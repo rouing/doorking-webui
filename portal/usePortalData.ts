@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PortalActivityReply, PortalMeReply, PortalStatusReply, ResidentRequest } from '../types.ts';
 import { ApiError, api, errorText, lsGet, lsSet } from '../api.ts';
+import { startWebTrace } from '../firebase.ts';
 import { openVisibilitySse, parsePortalStatus } from '../gateData.ts';
 
 export const portalUrl = (phone: string, suffix: string) => `/api/portal/gates/${encodeURIComponent(phone)}${suffix}`;
@@ -56,6 +57,8 @@ export function usePortalData({
 
   const loadMe = useCallback(async () => {
     setLoadingMe((prev) => prev || !meRef.current);
+    const trace = startWebTrace('screen_refresh');
+    trace?.putAttribute('screen', 'resident_portal');
     try {
       const reply = await api<PortalMeReply>('GET', portalUrl(gatePhone, `/me${codeQuery}`));
       setMe(reply);
@@ -63,7 +66,9 @@ export function usePortalData({
       setOffline(false);
       if (!codeQuery && reply.unit.directoryCode) onSelectCode(reply.unit.directoryCode);
       onError('');
+      trace?.putAttribute('result', 'success');
     } catch (err) {
+      trace?.putAttribute('result', 'error');
       const cached = lsGet<PortalMeReply | null>(cacheKey, null);
       if (!(err instanceof ApiError) && (meRef.current || cached)) {
         if (!meRef.current && cached) {
@@ -76,6 +81,7 @@ export function usePortalData({
         onError(errorText(err));
       }
     } finally {
+      trace?.stop();
       setLoadingMe(false);
     }
   }, [gatePhone, cacheKey, codeQuery, onSelectCode, onError]);
@@ -156,10 +162,18 @@ export function usePortalData({
 
   useEffect(() => {
     if (offline) return undefined;
+    const sseTrace = startWebTrace('sse_first_event');
+    sseTrace?.putAttribute('surface', 'portal');
+    let gotFirst = false;
     const sse = openVisibilitySse({
       url: portalUrl(gatePhone, '/events'),
       events: {
         status: (data) => {
+          if (!gotFirst) {
+            gotFirst = true;
+            sseTrace?.putAttribute('result', 'success');
+            sseTrace?.stop();
+          }
           const next = parsePortalStatus(data);
           if (next) applyStatus(next);
         },
@@ -167,7 +181,11 @@ export function usePortalData({
       onFallbackPoll: () => { void loadStatusRef.current(); },
       fallbackIntervalMs: 4000,
     });
-    return () => sse.close();
+    return () => {
+      if (!gotFirst) sseTrace?.putAttribute('result', 'closed');
+      sseTrace?.stop();
+      sse.close();
+    };
   }, [gatePhone, offline, applyStatus]);
 
   useEffect(() => {

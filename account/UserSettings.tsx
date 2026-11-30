@@ -10,6 +10,9 @@ import {
 } from '@mui/material';
 import LogoutIcon from '@mui/icons-material/Logout';
 import { api, errorText } from '../api.ts';
+import {
+  isWebDiagnosticsEnabled, isWebFirebaseConfigured, sendWebTestDiagnostic, setWebDiagnosticsEnabled,
+} from '../firebase.ts';
 import { fmtIntlPhone, fmtTime } from '../format.ts';
 import type { SignedIn } from '../App.tsx';
 import { Field } from '../panes/fields.tsx';
@@ -68,6 +71,11 @@ export function UserSettings({ session, onSaved, resident = false, onSignOut }: 
   const [phoneFeedback, setPhoneFeedback] = useState<{ severity: 'success' | 'error'; text: string } | null>(null);
   const [savingEmail, setSavingEmail] = useState(false);
   const [savingPhone, setSavingPhone] = useState(false);
+  const webFirebaseConfigured = isWebFirebaseConfigured();
+  const [diagnosticsEnabled, setDiagnosticsEnabled] = useState(() => isWebDiagnosticsEnabled());
+  const [togglingDiagnostics, setTogglingDiagnostics] = useState(false);
+  const [testingDiagnostics, setTestingDiagnostics] = useState(false);
+  const [diagnosticsFeedback, setDiagnosticsFeedback] = useState<{ severity: 'success' | 'info' | 'error'; text: string } | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -124,6 +132,40 @@ export function UserSettings({ session, onSaved, resident = false, onSignOut }: 
       setHiddenRelays(prevHidden);
       setPortalRelays(prevPortal);
       setRelayError(`Not saved: ${errorText(err)}`);
+    }
+  };
+
+  const toggleDiagnostics = async (enabled: boolean) => {
+    setTogglingDiagnostics(true);
+    setDiagnosticsFeedback(null);
+    setDiagnosticsEnabled(enabled);
+    try {
+      await setWebDiagnosticsEnabled(enabled);
+      setDiagnosticsEnabled(isWebDiagnosticsEnabled());
+      setDiagnosticsFeedback({
+        severity: 'info',
+        text: enabled ? 'Anonymous analytics & performance turned on for this browser.' : 'Anonymous analytics & performance turned off for this browser.',
+      });
+    } catch (err) {
+      setDiagnosticsEnabled(isWebDiagnosticsEnabled());
+      setDiagnosticsFeedback({ severity: 'error', text: `Could not update diagnostics setting: ${errorText(err)}` });
+    } finally {
+      setTogglingDiagnostics(false);
+    }
+  };
+
+  const runTestDiagnostic = async () => {
+    setTestingDiagnostics(true);
+    setDiagnosticsFeedback(null);
+    try {
+      const sent = await sendWebTestDiagnostic();
+      setDiagnosticsFeedback(sent
+        ? { severity: 'success', text: 'Test diagnostic sent (zero personal info).' }
+        : { severity: 'info', text: 'Diagnostics are currently turned off or unavailable in this browser.' });
+    } catch (err) {
+      setDiagnosticsFeedback({ severity: 'error', text: `Could not send test diagnostic: ${errorText(err)}` });
+    } finally {
+      setTestingDiagnostics(false);
     }
   };
 
@@ -444,6 +486,48 @@ export function UserSettings({ session, onSaved, resident = false, onSignOut }: 
           </Stack>
         </CardContent>
       </Card>
+
+      {webFirebaseConfigured && (
+        <Card>
+          <CardContent>
+            <Stack spacing={1.5}>
+              <Typography variant="h6" component="h2">Privacy &amp; diagnostics</Typography>
+              <FormControlLabel
+                control={
+                  <Switch
+                    checked={diagnosticsEnabled}
+                    disabled={togglingDiagnostics}
+                    onChange={(_, checked) => { void toggleDiagnostics(checked); }}
+                  />
+                }
+                label="Anonymous analytics & performance"
+              />
+              <Typography variant="body2" color="text.secondary">
+                Sends anonymous usage counts and performance timings with ads disabled and zero personal info, phone numbers, or gate codes. You can turn this off anytime.
+              </Typography>
+              <Stack direction="row" spacing={1.5} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+                <Button
+                  size="small"
+                  variant="outlined"
+                  disabled={!diagnosticsEnabled || testingDiagnostics}
+                  startIcon={testingDiagnostics ? <CircularProgress size={14} color="inherit" /> : undefined}
+                  onClick={() => { void runTestDiagnostic(); }}
+                >
+                  Send test diagnostic
+                </Button>
+              </Stack>
+              {diagnosticsFeedback && (
+                <Alert
+                  severity={diagnosticsFeedback.severity}
+                  role={diagnosticsFeedback.severity === 'error' ? 'alert' : undefined}
+                >
+                  {diagnosticsFeedback.text}
+                </Alert>
+              )}
+            </Stack>
+          </CardContent>
+        </Card>
+      )}
 
       <Card>
         <CardContent>

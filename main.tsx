@@ -4,8 +4,10 @@ import './styles.css';
 import { App } from './App.tsx';
 import { stackTablesOnPhones } from './stackTables.ts';
 import { lsGet } from './api.ts';
+import { initWebFirebase } from './firebase.ts';
 
 stackTablesOnPhones();
+void initWebFirebase();
 // Dark mode before the page draws (no white flash at start): the account's setting, remembered by this browser (App).
 document.documentElement.style.colorScheme = lsGet('dk-theme', false) ? 'dark' : 'light';
 // Best-effort portrait lock on touch devices where Screen Orientation API allows it (installed PWAs / Android).

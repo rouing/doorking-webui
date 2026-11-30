@@ -5,6 +5,7 @@ import {
 import { browserSupportsWebAuthn, sendSignal, startAuthentication, type AuthenticationResponseJSON } from '@simplewebauthn/browser';
 import type { SsoProviderInfo } from './types.ts';
 import { api, ApiError, errorText, lsGet, lsSet } from './api.ts';
+import { detectWebSurface, logWebEvent } from './firebase.ts';
 import { passkeyError, savePasskeyAfterSignIn } from './account/Passkeys.tsx';
 import { usePasskeyAutofill, type PasskeyOptions } from './account/passkeyAutofill.ts';
 import { ForgotPassword } from './account/SignInPages.tsx';
@@ -53,6 +54,7 @@ export function Login({ onSignedIn, emailEnabled, sso }: LoginProps) {
       }
       throw err;
     }
+    logWebEvent('auth_sign_in', { method: 'passkey', surface: detectWebSurface(), result: 'success' });
     onSignedIn();
   }
 
@@ -86,6 +88,7 @@ export function Login({ onSignedIn, emailEnabled, sso }: LoginProps) {
       lsSet('dk-remember-user', remember);
       lsSet('dk-user', remember ? user : '');
       setPassword('');
+      logWebEvent('auth_sign_in', { method: 'password', surface: detectWebSurface(), result: 'success' });
       onSignedIn();
       savePasskeyAfterSignIn();
     } catch (err) {

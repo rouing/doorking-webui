@@ -8,6 +8,7 @@ import { Choice } from '../panes/fields.tsx';
 import type { CameraSettings } from '../types.ts';
 import { gateUrl } from '../api.ts';
 import { useBackLayer } from '../back.ts';
+import { startWebTrace, type WebTraceHandle } from '../firebase.ts';
 
 const PAUSE_MS = 10 * 60000;
 type Status = { kind: 'connecting' | 'playing' } | { kind: 'stopped'; text: string; retry: boolean; isError?: boolean };
@@ -32,6 +33,15 @@ export function LiveView({ phone, settings, hideFloatingToggle = false, openSign
   const [attempt, setAttempt] = useState(0);
   const img = useRef<HTMLImageElement>(null);
   const lastOpen = useRef(openSignal);
+  const mediaTrace = useRef<WebTraceHandle | null>(null);
+
+  const finishMediaTrace = (result: 'success' | 'error') => {
+    const trace = mediaTrace.current;
+    if (!trace) return;
+    mediaTrace.current = null;
+    trace.putAttribute('result', result);
+    trace.stop();
+  };
 
   useEffect(() => {
     if (openSignal !== lastOpen.current) {
@@ -59,7 +69,11 @@ export function LiveView({ phone, settings, hideFloatingToggle = false, openSign
   useEffect(() => {
     if (dock !== 'open' || status.kind === 'stopped') return undefined;
     const watch = setInterval(() => {
-      if (img.current && img.current.naturalWidth) { clearInterval(watch); setStatus({ kind: 'playing' }); }
+      if (img.current && img.current.naturalWidth) {
+        clearInterval(watch);
+        finishMediaTrace('success');
+        setStatus({ kind: 'playing' });
+      }
     }, 300);
     const pause = setTimeout(() => setStatus({ kind: 'stopped', text: 'Live view paused after 10 minutes.', retry: true }), PAUSE_MS);
     return () => { clearInterval(watch); clearTimeout(pause); };
@@ -68,6 +82,20 @@ export function LiveView({ phone, settings, hideFloatingToggle = false, openSign
   const start = () => { setStatus({ kind: 'connecting' }); setAttempt(Date.now()); };
   const streaming = dock === 'open' && status.kind !== 'stopped';
   const src = streaming ? gateUrl(phone, `/cameras/live/${channel}?quality=${quality}&t=${attempt}`) : undefined;
+
+  useEffect(() => {
+    if (!src) return undefined;
+    const trace = startWebTrace('media_load');
+    trace?.putAttribute('kind', 'live_mjpeg');
+    mediaTrace.current = trace;
+    return () => {
+      if (mediaTrace.current === trace) {
+        mediaTrace.current = null;
+        trace?.putAttribute('result', 'closed');
+        trace?.stop();
+      }
+    };
+  }, [src]);
 
   const toggleOpen = () => {
     if (dock === 'open') { setDock('closed'); return; }
@@ -150,12 +178,19 @@ export function LiveView({ phone, settings, hideFloatingToggle = false, openSign
                   src={src}
                   alt="Live camera view"
                   hidden={status.kind !== 'playing'}
-                  onError={() => setStatus({
-                    kind: 'stopped',
-                    text: 'Could not show the live view. The recorder may be offline or busy.',
-                    retry: true,
-                    isError: true,
-                  })}
+                  onLoad={() => {
+                    finishMediaTrace('success');
+                    setStatus((prev) => (prev.kind === 'connecting' ? { kind: 'playing' } : prev));
+                  }}
+                  onError={() => {
+                    finishMediaTrace('error');
+                    setStatus({
+                      kind: 'stopped',
+                      text: 'Could not show the live view. The recorder may be offline or busy.',
+                      retry: true,
+                      isError: true,
+                    });
+                  }}
                 />
               )}
               {status.kind === 'connecting' && <Typography variant="body2">Connecting to the recorder…</Typography>}

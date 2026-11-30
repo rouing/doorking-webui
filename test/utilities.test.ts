@@ -2,6 +2,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createBackController, type BackHistory } from '../back.ts';
 import { doorKingCsv, parseImportCsv } from '../csv.ts';
+import {
+  DIAGNOSTICS_OPT_OUT_KEY, initWebFirebase, isWebDiagnosticsEnabled, isWebFirebaseConfigured,
+  logWebEvent, sanitizeWebEventParams, sanitizeWebTraceToken, sendWebTestDiagnostic,
+  setWebDiagnosticsEnabled, startWebTrace,
+} from '../firebase.ts';
 import { fmtDate, fmtIntlPhone, formatPhoneDigits, hidePortalHoldNoise, jobLabel, phoneFull } from '../format.ts';
 import { extractJobPayload, openVisibilitySse, parsePortalStatus } from '../gateData.ts';
 import { fmtPhone, generateSafeEntryCode, isWeakEntryCode, parseNanpPhone } from '../lib/shared.ts';
@@ -484,4 +489,93 @@ test('fmtDate converts UTC ISO timestamps to the requested local timezone withou
   assert.equal(fmtDate('2026-11-30T05:09:31.000Z', 'America/Chicago'), '11/29/2026');
   assert.equal(fmtDate('2026-11-29', 'America/Chicago'), '2026-11-29');
   assert.equal(fmtDate(null), '');
+});
+
+test('sanitizeWebTraceToken normalizes to lowercase [a-z0-9_], collapses underscores, and enforces 32-char max', () => {
+  assert.equal(sanitizeWebTraceToken('  Gate Buzz! (v2)  '), 'gate_buzz_v2');
+  assert.equal(sanitizeWebTraceToken('___Multiple---Separators___'), 'multiple_separators');
+  assert.equal(sanitizeWebTraceToken('Live-MJPEG'), 'live_mjpeg');
+  assert.equal(sanitizeWebTraceToken('---'), '');
+  assert.equal(sanitizeWebTraceToken('a'.repeat(40)), 'a'.repeat(32));
+  assert.equal(sanitizeWebTraceToken(`${'a'.repeat(31)}_extra`), 'a'.repeat(31));
+});
+
+test('sanitizeWebEventParams enforces strict zero-PII event and parameter allowlists', () => {
+  assert.equal(sanitizeWebEventParams('unlisted_event', { result: 'success' }), null);
+  assert.equal(sanitizeWebEventParams('login', { method: 'password' }), null);
+
+  assert.deepEqual(
+    sanitizeWebEventParams('auth_sign_in', {
+      method: 'Passkey',
+      surface: 'PWA',
+      result: 'Success!',
+      email: 'alice@example.com',
+      phone: '5551234567',
+      entryCode: '4821',
+    }),
+    { method: 'passkey', surface: 'pwa', result: 'success' },
+  );
+
+  assert.deepEqual(
+    sanitizeWebEventParams('gate_buzz', {
+      surface: 'web',
+      result: 'error',
+      relayName: 'Main Gate',
+      unit: '101',
+    }),
+    { surface: 'web', result: 'error' },
+  );
+
+  assert.deepEqual(
+    sanitizeWebEventParams('diagnostics_test', {
+      surface: 'pwa',
+      trigger: 'Manual Click',
+      outcome: 'sent',
+      empty: '---',
+    }),
+    { surface: 'pwa', trigger: 'manual_click', outcome: 'sent' },
+  );
+});
+
+test('isWebDiagnosticsEnabled and setWebDiagnosticsEnabled manage opt-out storage and no-op cleanly when unconfigured', async () => {
+  const store = new Map<string, string>();
+  const mockStorage = {
+    get length() { return store.size; },
+    clear() { store.clear(); },
+    getItem(key: string) { return store.has(key) ? store.get(key)! : null; },
+    key(index: number) { return [...store.keys()][index] ?? null; },
+    removeItem(key: string) { store.delete(key); },
+    setItem(key: string, value: string) { store.set(key, String(value)); },
+  } as Storage;
+
+  const prevDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', { value: mockStorage, configurable: true, writable: true });
+  try {
+    // Unconfigured in Node (no import.meta.env): config check is false and SDK entrypoints cleanly no-op.
+    assert.equal(isWebFirebaseConfigured(), false);
+
+    // Opt-out model defaults to enabled when key is absent or anything other than '1'.
+    assert.equal(isWebDiagnosticsEnabled(), true);
+    mockStorage.setItem(DIAGNOSTICS_OPT_OUT_KEY, '0');
+    assert.equal(isWebDiagnosticsEnabled(), true);
+
+    // Turning off persists '1' and flips isWebDiagnosticsEnabled() to false.
+    await setWebDiagnosticsEnabled(false);
+    assert.equal(mockStorage.getItem(DIAGNOSTICS_OPT_OUT_KEY), '1');
+    assert.equal(isWebDiagnosticsEnabled(), false);
+
+    // Turning back on removes the opt-out key and flips isWebDiagnosticsEnabled() back to true.
+    await setWebDiagnosticsEnabled(true);
+    assert.equal(mockStorage.getItem(DIAGNOSTICS_OPT_OUT_KEY), null);
+    assert.equal(isWebDiagnosticsEnabled(), true);
+
+    // All runtime entrypoints safely no-op when unconfigured.
+    await initWebFirebase();
+    logWebEvent('diagnostics_test', { surface: 'web', trigger: 'manual', outcome: 'sent' });
+    assert.equal(startWebTrace('screen_refresh'), null);
+    assert.equal(await sendWebTestDiagnostic(), false);
+  } finally {
+    if (prevDescriptor) Object.defineProperty(globalThis, 'localStorage', prevDescriptor);
+    else delete (globalThis as { localStorage?: Storage }).localStorage;
+  }
 });

@@ -14,6 +14,7 @@ import HistoryIcon from '@mui/icons-material/History';
 import PersonIcon from '@mui/icons-material/Person';
 import type { GateInfo, ResidentRequest, TransactionRow } from '../types.ts';
 import { api, apiBlob, errorText, lsGet, lsSet } from '../api.ts';
+import { detectWebSurface, logWebEvent, startWebTrace } from '../firebase.ts';
 import { downloadBlob } from '../csv.ts';
 import { useBackLayer } from '../back.ts';
 import { useConfirm } from '../Confirm.tsx';
@@ -117,10 +118,16 @@ export function ResidentPortal({ session, gate, onChange, onSessionReload, onBac
     setBuzzingRelay(relay);
     setNotice('');
     setError('');
+    const surface = detectWebSurface();
+    const trace = startWebTrace('gate_buzz_e2e');
+    trace?.putAttribute('surface', surface);
     try {
       const reply = await api<{ ok: boolean; alreadyOpen: boolean; cooldownSeconds?: number }>('POST', portalUrl(gate.phoneNumber, '/buzz'), {
         relay, code: data.me.unit.directoryCode,
       });
+      trace?.putAttribute('result', 'success');
+      trace?.stop();
+      logWebEvent('gate_buzz', { surface, result: 'success' });
       if (typeof reply.cooldownSeconds === 'number') data.applyCooldown(reply.cooldownSeconds);
       setNotice(reply.alreadyOpen ? `${relayName} is already open.` : `${relayName} opened.`);
       await Promise.all([
@@ -128,9 +135,13 @@ export function ResidentPortal({ session, gate, onChange, onSessionReload, onBac
         tab === 'activity' ? data.loadActivity() : Promise.resolve(),
       ]);
     } catch (err) {
+      trace?.putAttribute('result', 'error');
+      trace?.stop();
+      logWebEvent('gate_buzz', { surface, result: 'error' });
       setError(errorText(err));
       await data.loadStatus();
     } finally {
+      trace?.stop();
       setBuzzingRelay(null);
     }
   };

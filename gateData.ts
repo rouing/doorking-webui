@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CameraSettings, DataReply, GatePrefs, Job, PortalStatusReply, ResidentsReply } from './types.ts';
 import { ApiError, errorText, gateUrl, type GateApi } from './api.ts';
+import { startWebTrace, type WebTraceHandle } from './firebase.ts';
 
 /**
  * The gate's transactions, residents, preferences and camera settings. loadData reloads them: nothing pulled yet
@@ -27,23 +28,30 @@ export function useGateData(gapi: GateApi, afterLoad: () => void) {
   after.current = afterLoad;
 
   const loadData = useCallback(async () => {
+    const trace = startWebTrace('screen_refresh');
+    trace?.putAttribute('screen', 'staff_gate');
     const failures: string[] = [];
     const get = <T,>(path: string, empty: T) => gapi<T>('GET', path).catch((err) => {
       const missing = err instanceof ApiError && err.status === 404;
       if (!missing) failures.push(errorText(err));
       return missing ? empty : undefined;
     });
-    const [dataReply, residentsReply, prefsReply, camerasReply] = await Promise.all([get<DataReply | null>('/data', null),
-      get<ResidentsReply | null>('/residents', null), get<GatePrefs>('/prefs', {}), get<{ settings: CameraSettings | null } | null>('/cameras', null)]);
-    if (dataReply !== undefined) setData(dataReply);
-    if (residentsReply !== undefined) setResidents(residentsReply && residentsReply.rows ? residentsReply : null);
-    if (prefsReply !== undefined) setPrefs(prefsReply);
-    if (camerasReply !== undefined) {
-      const next = camerasReply ? camerasReply.settings : null;
-      setCameras((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
+    try {
+      const [dataReply, residentsReply, prefsReply, camerasReply] = await Promise.all([get<DataReply | null>('/data', null),
+        get<ResidentsReply | null>('/residents', null), get<GatePrefs>('/prefs', {}), get<{ settings: CameraSettings | null } | null>('/cameras', null)]);
+      if (dataReply !== undefined) setData(dataReply);
+      if (residentsReply !== undefined) setResidents(residentsReply && residentsReply.rows ? residentsReply : null);
+      if (prefsReply !== undefined) setPrefs(prefsReply);
+      if (camerasReply !== undefined) {
+        const next = camerasReply ? camerasReply.settings : null;
+        setCameras((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
+      }
+      setLoadError(failures.length ? `Couldn't load the gate's data: ${[...new Set(failures)].join('; ')}` : '');
+      trace?.putAttribute('result', failures.length ? 'error' : 'success');
+      after.current();
+    } finally {
+      trace?.stop();
     }
-    setLoadError(failures.length ? `Couldn't load the gate's data: ${[...new Set(failures)].join('; ')}` : '');
-    after.current();
   }, [gapi]);
 
   const loadOlder = useCallback(async () => {
@@ -252,6 +260,8 @@ export function parsePortalStatus(data: unknown): PortalStatusReply | null {
 export function useGateJob(phone: string, gapi: GateApi, events: GateJobEvents) {
   const [job, setJob] = useState<Job | null>(null);
   const sseRef = useRef<VisibilitySseHandle | null>(null);
+  const sseTraceRef = useRef<WebTraceHandle | null>(null);
+  const gotFirstSseRef = useRef(false);
   const pollGen = useRef(0);
   const prevState = useRef<Job['state'] | null>(null);
   const lastFinished = useRef<string | undefined>(undefined);
@@ -287,6 +297,11 @@ export function useGateJob(phone: string, gapi: GateApi, events: GateJobEvents) 
 
   const stop = useCallback(() => {
     pollGen.current++;
+    if (sseTraceRef.current) {
+      if (!gotFirstSseRef.current) sseTraceRef.current.putAttribute('result', 'closed');
+      sseTraceRef.current.stop();
+      sseTraceRef.current = null;
+    }
     sseRef.current?.close();
     sseRef.current = null;
     prevState.current = null;
@@ -295,10 +310,20 @@ export function useGateJob(phone: string, gapi: GateApi, events: GateJobEvents) 
 
   const start = useCallback(() => {
     stop();
+    gotFirstSseRef.current = false;
+    const sseTrace = startWebTrace('sse_first_event');
+    sseTrace?.putAttribute('surface', 'staff');
+    sseTraceRef.current = sseTrace;
     sseRef.current = openVisibilitySse({
       url: gateUrl(phone, '/events'),
       events: {
         job: (data) => {
+          if (!gotFirstSseRef.current) {
+            gotFirstSseRef.current = true;
+            sseTrace?.putAttribute('result', 'success');
+            sseTrace?.stop();
+            if (sseTraceRef.current === sseTrace) sseTraceRef.current = null;
+          }
           const nextJob = extractJobPayload(data);
           if (nextJob) applyJob(nextJob);
         },

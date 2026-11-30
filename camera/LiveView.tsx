@@ -85,11 +85,18 @@ export function LiveView({ phone, settings, hideFloatingToggle = false, openSign
 
   useEffect(() => {
     if (!src) return undefined;
+    const imgEl = img.current;
     const trace = startWebTrace('media_load');
     trace?.putAttribute('kind', 'live_mjpeg');
     trace?.putAttribute('surface', 'staff');
     mediaTrace.current = trace;
     return () => {
+      // Force the browser to abort the previous MJPEG HTTP/2 stream immediately on channel/quality switch or close.
+      const target = img.current ?? imgEl;
+      if (target) {
+        target.src = '';
+        target.removeAttribute('src');
+      }
       if (mediaTrace.current === trace) {
         mediaTrace.current = null;
         trace?.putAttribute('result', 'closed');
@@ -175,6 +182,7 @@ export function LiveView({ phone, settings, hideFloatingToggle = false, openSign
             <div className="live-body">
               {src && (
                 <img
+                  key={src}
                   ref={img}
                   src={src}
                   alt="Live camera view"

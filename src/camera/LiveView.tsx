@@ -91,11 +91,10 @@ export function LiveView({ phone, settings, hideFloatingToggle = false, openSign
     trace?.putAttribute('surface', 'staff');
     mediaTrace.current = trace;
     return () => {
-      // Force the browser to abort the previous MJPEG HTTP/2 stream immediately on channel/quality switch or close.
-      const target = img.current ?? imgEl;
-      if (target) {
-        target.src = '';
-        target.removeAttribute('src');
+      // Force the browser to abort ONLY the previous (unmounting) MJPEG <img> element, never the newly mounted one.
+      if (imgEl && imgEl !== img.current) {
+        imgEl.src = '';
+        imgEl.removeAttribute('src');
       }
       if (mediaTrace.current === trace) {
         mediaTrace.current = null;

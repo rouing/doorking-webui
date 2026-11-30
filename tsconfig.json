@@ -12,6 +12,6 @@
     "allowImportingTsExtensions": true,
     "skipLibCheck": true
   },
-  "include": ["."],
-  "exclude": ["node_modules", "dist", "vite.config.mts", "orval.config.ts", "test", "generated/api.ts"]
+  "include": ["src"],
+  "exclude": ["node_modules", "dist", "src/generated/api.ts"]
 }

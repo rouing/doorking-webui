@@ -74,7 +74,7 @@ docker run -p 8080:8080 doorking-webui
 
 ## Regenerating API Types
 
-TypeScript models in `generated/models/` are generated from `doorking-api`'s OpenAPI 3.1 spec (`docs/openapi.json`) via Orval on demand:
+TypeScript models in `src/generated/models/` are generated from `doorking-api`'s OpenAPI 3.1 spec (`docs/openapi.json`) via Orval on demand:
 
 ```bash
 npm run gen:types

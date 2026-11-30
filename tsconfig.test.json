@@ -4,5 +4,5 @@
     "types": ["node", "vite/client", "vite-plugin-pwa/react"]
   },
   "include": ["test/**/*.ts"],
-  "exclude": ["node_modules", "dist", "generated/api.ts"]
+  "exclude": ["node_modules", "dist", "src/generated/api.ts"]
 }

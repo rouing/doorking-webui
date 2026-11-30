@@ -13,7 +13,7 @@ export default defineConfig({
   root: fileURLToPath(new URL('.', import.meta.url)),
   plugins: [react(), VitePWA({
     strategies: 'injectManifest',
-    srcDir: '.',
+    srcDir: 'src',
     filename: 'sw.ts',
     registerType: 'prompt',
     injectRegister: false,

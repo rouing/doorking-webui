@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert';
-import { searchGate } from '../nav/quickJumpSearch.ts';
+import { searchGate } from '../src/nav/quickJumpSearch.ts';
 
 test('searchGate ranks exact card/entry/directory code matches above names and pages', () => {
   const residents = [

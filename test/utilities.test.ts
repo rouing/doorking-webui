@@ -1,17 +1,17 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { FirebasePerformance, PerformanceTrace } from 'firebase/performance';
-import { createBackController, type BackHistory } from '../back.ts';
-import { doorKingCsv, parseImportCsv } from '../csv.ts';
+import { createBackController, type BackHistory } from '../src/back.ts';
+import { doorKingCsv, parseImportCsv } from '../src/csv.ts';
 import {
   createWebTraceManager, DIAGNOSTICS_OPT_OUT_KEY, initWebFirebase, isWebDiagnosticsEnabled,
   isWebFirebaseConfigured, logWebEvent, sanitizeWebEventParams, sanitizeWebTraceToken,
   sendWebTestDiagnostic, setWebDiagnosticsEnabled, startWebTrace,
-} from '../firebase.ts';
-import { fmtDate, fmtIntlPhone, formatPhoneDigits, hidePortalHoldNoise, jobLabel, phoneFull } from '../format.ts';
-import { extractJobPayload, openVisibilitySse, parsePortalStatus } from '../gateData.ts';
-import { fmtPhone, generateSafeEntryCode, isWeakEntryCode, parseNanpPhone } from '../lib/shared.ts';
-import type { ResidentRow, TransactionRow } from '../types.ts';
+} from '../src/firebase.ts';
+import { fmtDate, fmtIntlPhone, formatPhoneDigits, hidePortalHoldNoise, jobLabel, phoneFull } from '../src/format.ts';
+import { extractJobPayload, openVisibilitySse, parsePortalStatus } from '../src/gateData.ts';
+import { fmtPhone, generateSafeEntryCode, isWeakEntryCode, parseNanpPhone } from '../src/lib/shared.ts';
+import type { ResidentRow, TransactionRow } from '../src/types.ts';
 
 function sampleResident(overrides: Partial<ResidentRow> = {}): ResidentRow {
   return {

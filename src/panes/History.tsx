@@ -23,11 +23,12 @@ import { alpha } from '@mui/material/styles';
 import CloseIcon from '@mui/icons-material/Close';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import type { HistoryEvent, HistoryReply, PullArchiveEntry, SendChange } from '../types.ts';
-import { errorText, useReadOnly, type GateApi } from '../api.ts';
+import { errorText, useIsAdmin, useReadOnly, type GateApi } from '../api.ts';
 import { useBackLayer } from '../back.ts';
 import { useConfirm } from '../Confirm.tsx';
 import { fmtDate, fmtTime, roleColor, roleLabel } from '../format.ts';
 import { usePhone } from '../phone.ts';
+import { LoginAuditCard } from '../settings/PortalAdminCards.tsx';
 import { ChangesDiffTable } from './ChangesDiffTable.tsx';
 
 export const ACTIONS: Record<string, string> = {
@@ -51,6 +52,7 @@ interface HistoryProps {
  */
 export function History({ gapi, onReverted }: HistoryProps) {
   const readOnly = useReadOnly();
+  const isAdmin = useIsAdmin();
   const phone = usePhone();
   const [history, setHistory] = useState<HistoryReply | null>(null);
   const [pulls, setPulls] = useState<PullArchiveEntry[]>([]);
@@ -220,6 +222,8 @@ export function History({ gapi, onReverted }: HistoryProps) {
           </AccordionDetails>
         </Accordion>
       )}
+
+      {isAdmin && <LoginAuditCard gapi={gapi} />}
 
       <Card elevation={0} sx={phone ? { border: 'none', bgcolor: 'transparent', boxShadow: 'none' } : undefined}>
         <CardContent sx={phone ? { p: 0, '&:last-child': { pb: 0 } } : undefined}>

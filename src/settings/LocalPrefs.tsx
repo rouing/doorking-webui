@@ -1,15 +1,18 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Alert,
   Button,
   Card,
   CardContent,
   Chip,
+  IconButton,
   Paper,
   Stack,
   TextField,
   Typography,
 } from '@mui/material';
+import AddIcon from '@mui/icons-material/Add';
+import DeleteOutlinedIcon from '@mui/icons-material/DeleteOutlined';
 import type { DeviceRange, GatePrefs } from '../types.ts';
 import { errorText, type GateApi } from '../api.ts';
 import { DEFAULT_DEVICE_ASSOCIATION } from '../lib/shared.ts';
@@ -87,6 +90,12 @@ interface DeviceAssociationProps {
   onSaved: () => Promise<void>;
 }
 
+const MAX_DEVICE_ASSOCIATIONS = 10;
+
+interface DeviceRow extends DeviceRange {
+  id: number;
+}
+
 /**
  * Device Association: names for ranges of device codes (00001-65407), up to 10 rows. The server checks names,
  * ranges and overlaps on save.
@@ -98,17 +107,31 @@ interface DeviceAssociationProps {
  * @returns Rendered React element.
  */
 export function DeviceAssociation({ prefs, gapi, onSaved }: DeviceAssociationProps) {
-  const fill = (list: DeviceRange[]) => Array.from({ length: 10 }, (_, i) => ({ ...(list[i] || { name: '', from: '', to: '' }) }));
-  const [rows, setRows] = useState(() => fill(prefs.deviceAssociation || DEFAULT_DEVICE_ASSOCIATION));
+  const initialList = prefs.deviceAssociation ?? DEFAULT_DEVICE_ASSOCIATION;
+  const nextRowId = useRef(initialList.length + 1);
+  const toRows = (list: DeviceRange[]): DeviceRow[] => list
+    .slice(0, MAX_DEVICE_ASSOCIATIONS)
+    .map((row) => ({ id: nextRowId.current++, name: row.name, from: row.from, to: row.to }));
+  const [rows, setRows] = useState<DeviceRow[]>(() => initialList
+    .slice(0, MAX_DEVICE_ASSOCIATIONS)
+    .map((row, i) => ({ id: i + 1, name: row.name, from: row.from, to: row.to })));
   const [info, setInfo] = useState('');
   const [error, setError] = useState('');
-  const set = (i: number, key: keyof DeviceRange, value: string) => setRows(rows.map((row, j) => (j === i ? { ...row, [key]: value } : row)));
+  const set = (i: number, key: keyof DeviceRange, value: string) => setRows((prev) => prev.map((row, j) => (j === i ? { ...row, [key]: value } : row)));
+  const addRow = () => {
+    setRows((prev) => (prev.length >= MAX_DEVICE_ASSOCIATIONS
+      ? prev
+      : [...prev, { id: nextRowId.current++, name: '', from: '', to: '' }]));
+  };
+  const removeRow = (index: number) => {
+    setRows((prev) => prev.filter((_, j) => j !== index));
+  };
   const save = async () => {
     setError('');
     setInfo('Saving…');
     try {
       const reply = await gapi<GatePrefs>('PUT', '/prefs', { deviceAssociation: rows.map((row) => ({ name: row.name.trim(), from: row.from.trim(), to: row.to.trim() })) });
-      setRows(fill(reply.deviceAssociation || []));
+      setRows(toRows(reply.deviceAssociation || []));
       setInfo('Saved.');
       await onSaved(); // card transactions take their Event Type from these ranges
     } catch (err) {
@@ -128,11 +151,29 @@ export function DeviceAssociation({ prefs, gapi, onSaved }: DeviceAssociationPro
             overlap. Stored locally and <strong>shared by every account that manages this gate</strong>. Not sent to the gate.
           </Typography>
           <Stack spacing={1} sx={{ width: '100%', maxWidth: 640 }}>
-            {rows.map((row, i) => {
+            <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
+              <Typography variant="caption" color="text.secondary" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                {rows.length} / {MAX_DEVICE_ASSOCIATIONS}
+              </Typography>
+              <Button
+                size="small"
+                variant="outlined"
+                startIcon={<AddIcon />}
+                disabled={rows.length >= MAX_DEVICE_ASSOCIATIONS}
+                onClick={addRow}
+              >
+                Add device association
+              </Button>
+            </Stack>
+            {rows.length === 0 ? (
+              <Typography variant="body2" color="text.secondary">
+                No device associations configured. Click <strong>Add device association</strong> to add a range.
+              </Typography>
+            ) : rows.map((row, i) => {
               const active = Boolean(row.name.trim() || row.from.trim() || row.to.trim());
               return (
-                <Paper key={i} variant="outlined" sx={{ px: 1.5, py: 0.75, width: '100%', boxSizing: 'border-box' }}>
-                  <Stack direction="row" spacing={1} sx={{ alignItems: 'center', width: '100%' }}>
+                <Paper key={row.id} variant="outlined" sx={{ px: 1.5, py: 0.75, width: '100%', boxSizing: 'border-box' }}>
+                  <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', width: '100%', flexWrap: { xs: 'wrap', sm: 'nowrap' } }}>
                     <Chip
                       size="small"
                       color={active ? 'primary' : 'default'}
@@ -144,34 +185,44 @@ export function DeviceAssociation({ prefs, gapi, onSaved }: DeviceAssociationPro
                       placeholder="Device name"
                       value={row.name}
                       slotProps={{ htmlInput: { maxLength: 12, 'aria-label': `Row ${i + 1} device name` } }}
-                      sx={{ flex: '1 1 auto', minWidth: 0, '& .MuiInputBase-input': { py: 0.5, px: 1, fontSize: '0.85rem' } }}
+                      sx={{ flex: '1 1 10ch', minWidth: 0, '& .MuiInputBase-input': { py: 0.5, px: 1, fontSize: '0.85rem' } }}
                       onChange={(event) => set(i, 'name', event.target.value)}
                     />
-                    <TextField
-                      size="small"
-                      placeholder="From"
-                      value={row.from}
-                      slotProps={{ htmlInput: { maxLength: 5, inputMode: 'numeric', 'aria-label': `Row ${i + 1} from` } }}
-                      sx={{
-                        width: '7.5ch',
-                        flexShrink: 0,
-                        '& .MuiInputBase-input': { py: 0.5, px: 0.75, fontSize: '0.85rem', textAlign: 'center', fontVariantNumeric: 'tabular-nums' },
-                      }}
-                      onChange={(event) => set(i, 'from', event.target.value)}
-                    />
-                    <Typography variant="caption" color="text.secondary" sx={{ flexShrink: 0 }}>–</Typography>
-                    <TextField
-                      size="small"
-                      placeholder="To"
-                      value={row.to}
-                      slotProps={{ htmlInput: { maxLength: 5, inputMode: 'numeric', 'aria-label': `Row ${i + 1} to` } }}
-                      sx={{
-                        width: '7.5ch',
-                        flexShrink: 0,
-                        '& .MuiInputBase-input': { py: 0.5, px: 0.75, fontSize: '0.85rem', textAlign: 'center', fontVariantNumeric: 'tabular-nums' },
-                      }}
-                      onChange={(event) => set(i, 'to', event.target.value)}
-                    />
+                    <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center', flexShrink: 0 }}>
+                      <TextField
+                        size="small"
+                        placeholder="From"
+                        value={row.from}
+                        slotProps={{ htmlInput: { maxLength: 5, inputMode: 'numeric', 'aria-label': `Row ${i + 1} from` } }}
+                        sx={{
+                          width: '7.5ch',
+                          flexShrink: 0,
+                          '& .MuiInputBase-input': { py: 0.5, px: 0.75, fontSize: '0.85rem', textAlign: 'center', fontVariantNumeric: 'tabular-nums' },
+                        }}
+                        onChange={(event) => set(i, 'from', event.target.value)}
+                      />
+                      <Typography variant="caption" color="text.secondary" sx={{ flexShrink: 0 }}>–</Typography>
+                      <TextField
+                        size="small"
+                        placeholder="To"
+                        value={row.to}
+                        slotProps={{ htmlInput: { maxLength: 5, inputMode: 'numeric', 'aria-label': `Row ${i + 1} to` } }}
+                        sx={{
+                          width: '7.5ch',
+                          flexShrink: 0,
+                          '& .MuiInputBase-input': { py: 0.5, px: 0.75, fontSize: '0.85rem', textAlign: 'center', fontVariantNumeric: 'tabular-nums' },
+                        }}
+                        onChange={(event) => set(i, 'to', event.target.value)}
+                      />
+                      <IconButton
+                        size="small"
+                        color="error"
+                        aria-label={`Remove device association ${i + 1}`}
+                        onClick={() => removeRow(i)}
+                      >
+                        <DeleteOutlinedIcon fontSize="small" />
+                      </IconButton>
+                    </Stack>
                   </Stack>
                 </Paper>
               );

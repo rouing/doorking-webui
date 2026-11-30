@@ -23,7 +23,7 @@ import { GateSettingsEditor } from './GateSettingsEditor.tsx';
 import { DeviceAssociation } from './LocalPrefs.tsx';
 import { useGateSettings } from './useGateSettings.ts';
 import { AddGateUserCard, ApiKeysCard, GateLoginCard, GateUsersCard } from './GateAccess.tsx';
-import { LoginAuditCard, ResidentPortalSettingsCard } from './PortalAdminCards.tsx';
+import { ResidentPortalSettingsCard } from './PortalAdminCards.tsx';
 import { WebhooksCard } from './Webhooks.tsx';
 
 interface DeleteGateDataProps {
@@ -286,7 +286,6 @@ export function SystemSettings({ phone, gapi, prefs, defaults, list, cameras, us
         <ResidentPortalSettingsCard key={JSON.stringify(prefs.residentPortal)} prefs={prefs} gapi={gapi}
           onSaved={async () => { await onReload(); onSessionChange(); }} />
       </SettingsSection>
-      <LoginAuditCard gapi={gapi} />
       <SettingsSection title="Integrations (API keys & Webhooks)">
         <ApiKeysCard phone={phone} gapi={gapi} />
         <WebhooksCard gapi={gapi} />

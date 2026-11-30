@@ -1,16 +1,19 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   Alert,
   Box,
   Button,
   Chip,
   FormControlLabel,
+  IconButton,
   Paper,
   Stack,
   Switch,
   TextField,
   Typography,
 } from '@mui/material';
+import AddIcon from '@mui/icons-material/Add';
+import DeleteOutlinedIcon from '@mui/icons-material/DeleteOutlined';
 import type { CameraSettings, GatePrefs } from '../types.ts';
 import { errorText, gateUrl, type GateApi } from '../api.ts';
 import { useConfirm } from '../Confirm.tsx';
@@ -35,8 +38,8 @@ interface CameraFormProps {
 }
 
 /**
- * Gate cameras: a Dahua/Amcrest recorder reached through Dahua's P2P cloud. Up to 4 channels. The password is
- * never sent back; leaving it blank keeps the saved one.
+ * Gate cameras: a Dahua/Amcrest recorder reached through Dahua's P2P cloud. The password is never sent back;
+ * leaving it blank keeps the saved one.
  *
  * @param props - Component props.
  * @param props.settings - Settings map or configuration.
@@ -49,20 +52,18 @@ interface CameraFormProps {
 export function CameraForm({ settings, prefs, phone, gapi, onSaved }: CameraFormProps) {
   const saved = settings;
   const openableRelays = openableRelaysOf(prefs);
+  const nextRowId = useRef((saved?.channels?.length || 0) + 1);
   const [form, setForm] = useState(() => ({
     serial: saved?.serial || '', username: saved?.username || '', password: '', clockOffset: String(saved?.clockOffset ?? 0), mode: saved?.mode || 'snapshots',
     frames: String(saved?.frames ?? 3), framesAfter: String(saved?.framesAfter ?? 0), clipTries: String(saved?.clipTries ?? 2), events: saved?.events || 'access',
     backfillHours: String(saved?.backfillHours ?? 24), keepDays: String(saved?.keepDays ?? 0), enabled: saved ? saved.enabled !== false : true,
   }));
-  /** Four rows, or as many as are saved (up to 8 through the API), so saving keeps every channel. */
-  const [channels, setChannels] = useState(() => Array.from({ length: Math.max(4, saved?.channels?.length || 0) }, (_, i) => {
-    const channel = (saved?.channels || [{ channel: 1, name: '' }])[i];
-    return {
-      channel: channel ? String(channel.channel) : '',
-      name: channel ? channel.name : '',
-      relays: normalizeRelays(channel?.relays),
-    };
-  }));
+  const [channels, setChannels] = useState(() => (saved?.channels || []).map((channel, i) => ({
+    id: i + 1,
+    channel: String(channel.channel),
+    name: channel.name || '',
+    relays: normalizeRelays(channel.relays),
+  })));
   const [info, setInfo] = useState('');
   const [error, setError] = useState('');
   const [live, setLive] = useState<{ frames: LiveFrame[]; stamp: number } | null>(null);
@@ -70,6 +71,20 @@ export function CameraForm({ settings, prefs, phone, gapi, onSaved }: CameraForm
   const [dialog, confirm] = useConfirm();
   const set = (key: keyof typeof form, value: string | boolean) => setForm({ ...form, [key]: value });
   const video = form.mode === 'video';
+
+  const addChannel = () => {
+    setChannels((prev) => {
+      const used = prev
+        .map((entry) => Number.parseInt(entry.channel.trim(), 10))
+        .filter((n) => Number.isInteger(n) && n > 0);
+      const nextNum = used.length ? Math.max(...used) + 1 : 1;
+      return [...prev, { id: nextRowId.current++, channel: String(nextNum), name: '', relays: [] }];
+    });
+  };
+
+  const removeChannel = (index: number) => {
+    setChannels((prev) => prev.filter((_, j) => j !== index));
+  };
 
   const toggleChannelRelay = (index: number, relay: number) => {
     setChannels((prev) => prev.map((entry, j) => {
@@ -200,10 +215,22 @@ export function CameraForm({ settings, prefs, phone, gapi, onSaved }: CameraForm
             </Field>
           </Box>
           <Stack spacing={1} sx={{ width: '100%', maxWidth: 640 }}>
-            {channels.map((channel, i) => {
+            <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
+              <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>
+                Channels{channels.length > 0 ? ` (${channels.length})` : ''}
+              </Typography>
+              <Button size="small" variant="outlined" startIcon={<AddIcon />} onClick={addChannel}>
+                Add channel
+              </Button>
+            </Stack>
+            {channels.length === 0 ? (
+              <Typography variant="body2" color="text.secondary">
+                No channels configured yet. Click <strong>Add channel</strong> to add a camera channel.
+              </Typography>
+            ) : channels.map((channel, i) => {
               const active = Boolean(channel.channel.trim());
               return (
-                <Paper key={i} variant="outlined" sx={{ px: 1.5, py: 0.75, width: '100%', boxSizing: 'border-box' }}>
+                <Paper key={channel.id} variant="outlined" sx={{ px: 1.5, py: 0.75, width: '100%', boxSizing: 'border-box' }}>
                   <Stack spacing={1}>
                     <Stack direction="row" spacing={1} sx={{ alignItems: 'center', width: '100%' }}>
                       <Chip size="small" label={`Ch ${i + 1}`} sx={{ minWidth: 48, flexShrink: 0 }} />
@@ -217,7 +244,7 @@ export function CameraForm({ settings, prefs, phone, gapi, onSaved }: CameraForm
                           flexShrink: 0,
                           '& .MuiInputBase-input': { py: 0.5, px: 0.75, fontSize: '0.85rem', textAlign: 'center', fontVariantNumeric: 'tabular-nums' },
                         }}
-                        onChange={(event) => setChannels(channels.map((entry, j) => (j === i ? { ...entry, channel: event.target.value } : entry)))}
+                        onChange={(event) => setChannels((prev) => prev.map((entry, j) => (j === i ? { ...entry, channel: event.target.value } : entry)))}
                       />
                       <TextField
                         size="small"
@@ -225,14 +252,22 @@ export function CameraForm({ settings, prefs, phone, gapi, onSaved }: CameraForm
                         value={channel.name}
                         slotProps={{ htmlInput: { maxLength: 40, 'aria-label': `Channel row ${i + 1} name` } }}
                         sx={{ flex: '1 1 auto', minWidth: 0, '& .MuiInputBase-input': { py: 0.5, px: 1, fontSize: '0.85rem' } }}
-                        onChange={(event) => setChannels(channels.map((entry, j) => (j === i ? { ...entry, name: event.target.value } : entry)))}
+                        onChange={(event) => setChannels((prev) => prev.map((entry, j) => (j === i ? { ...entry, name: event.target.value } : entry)))}
                       />
                       <Chip
                         size="small"
                         color={active ? 'success' : 'default'}
                         label={active ? 'Active' : 'Unused'}
-                        sx={{ minWidth: 64, flexShrink: 0 }}
+                        sx={{ minWidth: 64, flexShrink: 0, display: { xs: 'none', sm: 'inline-flex' } }}
                       />
+                      <IconButton
+                        size="small"
+                        color="error"
+                        aria-label={`Remove channel ${channel.channel.trim() || i + 1}`}
+                        onClick={() => removeChannel(i)}
+                      >
+                        <DeleteOutlinedIcon fontSize="small" />
+                      </IconButton>
                     </Stack>
                     {active && openableRelays.length > 0 && (
                       <Stack direction="row" sx={{ gap: '6px', alignItems: 'center', flexWrap: 'wrap' }}>

@@ -42,7 +42,7 @@ interface AuditProps {
   onOpenSnap: (transaction: TransactionRow) => void;
 }
 
-type AuditTab = 'dormant' | 'unknown' | 'codes' | 'traffic';
+type AuditTab = 'dormant' | 'dormantCards' | 'dormantCodes' | 'unknown' | 'codes' | 'traffic';
 
 /**
  * Access Hygiene & Insights page (`GET /api/gates/:phone/audit`).
@@ -122,9 +122,14 @@ export function Audit({ gapi, residents, transactions, onOpenResident, onOpenSna
     if (match) onOpenSnap(match);
   };
 
+  const dormantCards = audit?.dormantCards ?? [];
+  const dormantCodes = audit?.dormantCodes ?? [];
+
   if (phone) {
-    const mobileTabs: readonly { key: 'dormant' | 'unknown' | 'codes'; label: string }[] = [
-      { key: 'dormant', label: `Dormant (${audit?.dormant.length ?? 0})` },
+    const mobileTabs: readonly { key: Exclude<AuditTab, 'traffic'>; label: string }[] = [
+      { key: 'dormant', label: `Dormant Residents (${audit?.dormant.length ?? 0})` },
+      { key: 'dormantCards', label: `Dormant Cards (${dormantCards.length})` },
+      { key: 'dormantCodes', label: `Dormant Codes (${dormantCodes.length})` },
       { key: 'unknown', label: `Unknown (${audit?.unknownCards.length ?? 0})` },
       { key: 'codes', label: `Codes (${audit?.entryCodes.length ?? 0})` },
     ];
@@ -183,8 +188,19 @@ export function Audit({ gapi, residents, transactions, onOpenResident, onOpenSna
 
             <HourlyActivityChart byHour={audit.traffic.byHour} days={audit.days} phone />
 
-            {/* Borderless tonal segmented switcher */}
-            <Box sx={{ display: 'flex', gap: '4px', p: '4px', borderRadius: '999px', bgcolor: 'var(--md-surface-high)' }}>
+            {/* Borderless tonal scrollable pill switcher */}
+            <Box
+              sx={{
+                display: 'flex',
+                gap: '4px',
+                p: '4px',
+                borderRadius: '999px',
+                bgcolor: 'var(--md-surface-high)',
+                overflowX: 'auto',
+                scrollbarWidth: 'none',
+                '&::-webkit-scrollbar': { display: 'none' },
+              }}
+            >
               {mobileTabs.map((t) => {
                 const selected = activeMobileTab === t.key;
                 return (
@@ -194,17 +210,15 @@ export function Audit({ gapi, residents, transactions, onOpenResident, onOpenSna
                     onClick={() => setTab(t.key)}
                     aria-pressed={selected}
                     sx={{
-                      flex: 1,
-                      py: 1.25,
-                      px: 1,
+                      flexShrink: 0,
+                      py: 1.1,
+                      px: 1.75,
                       borderRadius: '999px',
                       fontSize: '0.75rem',
                       fontWeight: 500,
                       bgcolor: selected ? 'var(--md-primary-container)' : 'transparent',
                       color: selected ? 'var(--md-on-primary-container)' : 'text.secondary',
                       whiteSpace: 'nowrap',
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
                     }}
                   >
                     {t.label}
@@ -217,7 +231,7 @@ export function Audit({ gapi, residents, transactions, onOpenResident, onOpenSna
               <Stack spacing={1.25}>
                 {audit.dormant.length === 0 ? (
                   <Paper elevation={0} sx={{ p: 2, borderRadius: '12px', bgcolor: 'var(--md-surface-low)' }}>
-                    <Typography variant="body2">No dormant credentials in the last {days} days.</Typography>
+                    <Typography variant="body2">No dormant residents in the last {days} days.</Typography>
                   </Paper>
                 ) : audit.dormant.map((entry) => (
                   <Paper
@@ -234,6 +248,71 @@ export function Audit({ gapi, residents, transactions, onOpenResident, onOpenSna
                       <Stack direction="row" sx={{ gap: '6px', flexWrap: 'wrap' }}>
                         <Chip size="small" label={entry.type} sx={{ height: 26 }} />
                         {entry.entryCode && <Chip size="small" color="success" label={`#${entry.entryCode}`} sx={{ height: 26 }} />}
+                        <Chip size="small" color="warning" label={entry.lastSeen ? `Last seen ${fmtDate(entry.lastSeen)}` : 'Never seen'} sx={{ height: 26 }} />
+                      </Stack>
+                    </Stack>
+                  </Paper>
+                ))}
+              </Stack>
+            )}
+
+            {activeMobileTab === 'dormantCards' && (
+              <Stack spacing={1.25}>
+                {dormantCards.length === 0 ? (
+                  <Paper elevation={0} sx={{ p: 2, borderRadius: '12px', bgcolor: 'var(--md-surface-low)' }}>
+                    <Typography variant="body2">No dormant cards in the last {days} days.</Typography>
+                  </Paper>
+                ) : dormantCards.map((entry) => (
+                  <Paper
+                    key={`${entry.directoryCode}-${entry.cardNumber}`}
+                    elevation={0}
+                    onClick={entry.directoryCode ? () => openByCode(entry.directoryCode) : undefined}
+                    sx={{ p: 2, borderRadius: '12px', bgcolor: 'var(--md-surface-low)', cursor: entry.directoryCode ? 'pointer' : 'default' }}
+                  >
+                    <Stack spacing={1}>
+                      <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
+                        <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>Card #{entry.cardNumber}</Typography>
+                        <Chip
+                          size="small"
+                          color={entry.directoryCode ? 'primary' : 'default'}
+                          label={entry.directoryCode ? `Unit ${entry.directoryCode}` : 'Unassigned'}
+                          sx={{ height: 26 }}
+                        />
+                      </Stack>
+                      <Stack direction="row" sx={{ gap: '6px', flexWrap: 'wrap' }}>
+                        {entry.name && <Chip size="small" label={entry.name} sx={{ height: 26 }} />}
+                        {entry.type && <Chip size="small" label={entry.type} sx={{ height: 26 }} />}
+                        <Chip size="small" color="warning" label={entry.lastSeen ? `Last seen ${fmtDate(entry.lastSeen)}` : 'Never seen'} sx={{ height: 26 }} />
+                      </Stack>
+                    </Stack>
+                  </Paper>
+                ))}
+              </Stack>
+            )}
+
+            {activeMobileTab === 'dormantCodes' && (
+              <Stack spacing={1.25}>
+                {dormantCodes.length === 0 ? (
+                  <Paper elevation={0} sx={{ p: 2, borderRadius: '12px', bgcolor: 'var(--md-surface-low)' }}>
+                    <Typography variant="body2">No dormant entry codes in the last {days} days.</Typography>
+                  </Paper>
+                ) : dormantCodes.map((entry) => (
+                  <Paper
+                    key={`${entry.directoryCode}-${entry.entryCode}`}
+                    elevation={0}
+                    onClick={entry.directoryCode ? () => openByCode(entry.directoryCode) : undefined}
+                    sx={{ p: 2, borderRadius: '12px', bgcolor: 'var(--md-surface-low)', cursor: entry.directoryCode ? 'pointer' : 'default' }}
+                  >
+                    <Stack spacing={1}>
+                      <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
+                        <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>
+                          {entry.name || (entry.directoryCode ? `Unit ${entry.directoryCode}` : 'Unassigned')}
+                        </Typography>
+                        <Chip size="small" color="primary" label={`#${entry.entryCode}`} sx={{ height: 26 }} />
+                      </Stack>
+                      <Stack direction="row" sx={{ gap: '6px', flexWrap: 'wrap' }}>
+                        {entry.directoryCode && <Chip size="small" label={`Unit ${entry.directoryCode}`} sx={{ height: 26 }} />}
+                        {entry.type && <Chip size="small" label={entry.type} sx={{ height: 26 }} />}
                         <Chip size="small" color="warning" label={entry.lastSeen ? `Last seen ${fmtDate(entry.lastSeen)}` : 'Never seen'} sx={{ height: 26 }} />
                       </Stack>
                     </Stack>
@@ -331,7 +410,7 @@ export function Audit({ gapi, residents, transactions, onOpenResident, onOpenSna
           <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', sm: 'repeat(4, minmax(0, 1fr))' }, gap: 2 }}>
             <Card>
               <CardContent>
-                <Typography variant="caption" color="text.secondary">Dormant credentials</Typography>
+                <Typography variant="caption" color="text.secondary">Dormant residents</Typography>
                 <Typography variant="h4">{audit.dormant.length}</Typography>
                 <Typography variant="caption" color="text.secondary">Unused in {audit.days}d</Typography>
               </CardContent>
@@ -369,7 +448,9 @@ export function Audit({ gapi, residents, transactions, onOpenResident, onOpenSna
 
           <Box sx={{ borderBottom: 1, borderColor: 'divider' }}>
             <Tabs value={tab} onChange={(_, next: AuditTab) => setTab(next)} variant="scrollable" scrollButtons="auto">
-              <Tab value="dormant" label={`Dormant (${audit.dormant.length})`} />
+              <Tab value="dormant" label={`Dormant Residents (${audit.dormant.length})`} />
+              <Tab value="dormantCards" label={`Dormant Cards (${dormantCards.length})`} />
+              <Tab value="dormantCodes" label={`Dormant Codes (${dormantCodes.length})`} />
               <Tab value="unknown" label={`Unknown cards (${audit.unknownCards.length})`} />
               <Tab value="codes" label={`Entry codes (${audit.entryCodes.length})`} />
               <Tab value="traffic" label="Traffic" />
@@ -384,7 +465,7 @@ export function Audit({ gapi, residents, transactions, onOpenResident, onOpenSna
                     Active residents and vendors with cards or an entry code who have had zero recorded events in the last {audit.days} days.
                   </Typography>
                   {audit.dormant.length === 0 ? (
-                    <Typography variant="body2" color="text.secondary">No dormant credentials found.</Typography>
+                    <Typography variant="body2" color="text.secondary">No dormant residents found.</Typography>
                   ) : (
                     <TableContainer component={Paper} variant="outlined">
                       <Table size="small">
@@ -408,6 +489,94 @@ export function Audit({ gapi, residents, transactions, onOpenResident, onOpenSna
                               <TableCell>{entry.type}</TableCell>
                               <TableCell>{entry.entryCode || '—'}</TableCell>
                               <TableCell>{entry.cards.join(', ') || '—'}</TableCell>
+                              <TableCell>{entry.lastSeen ? fmtTime(entry.lastSeen) : 'Never'}</TableCell>
+                            </TableRow>
+                          ))}
+                        </TableBody>
+                      </Table>
+                    </TableContainer>
+                  )}
+                </Stack>
+              </CardContent>
+            </Card>
+          )}
+
+          {tab === 'dormantCards' && (
+            <Card>
+              <CardContent>
+                <Stack spacing={1.5}>
+                  <Typography variant="body2" color="text.secondary">
+                    Assigned cards and remotes with zero recorded events in the last {audit.days} days.
+                  </Typography>
+                  {dormantCards.length === 0 ? (
+                    <Typography variant="body2" color="text.secondary">No dormant cards found.</Typography>
+                  ) : (
+                    <TableContainer component={Paper} variant="outlined">
+                      <Table size="small">
+                        <TableHead>
+                          <TableRow>
+                            <TableCell>Card</TableCell>
+                            <TableCell>Owner</TableCell>
+                            <TableCell>Type</TableCell>
+                            <TableCell>Last seen</TableCell>
+                          </TableRow>
+                        </TableHead>
+                        <TableBody>
+                          {dormantCards.map((entry) => (
+                            <TableRow key={`${entry.directoryCode}-${entry.cardNumber}`}>
+                              <TableCell><Typography variant="body2" sx={{ fontWeight: 500 }}>{entry.cardNumber}</Typography></TableCell>
+                              <TableCell>
+                                {entry.directoryCode ? (
+                                  <Link href="#" onClick={(event) => { event.preventDefault(); openByCode(entry.directoryCode); }}>
+                                    {entry.name || entry.directoryCode} ({entry.directoryCode})
+                                  </Link>
+                                ) : <Typography variant="body2" color="text.secondary">Unassigned</Typography>}
+                              </TableCell>
+                              <TableCell>{entry.type || '—'}</TableCell>
+                              <TableCell>{entry.lastSeen ? fmtTime(entry.lastSeen) : 'Never'}</TableCell>
+                            </TableRow>
+                          ))}
+                        </TableBody>
+                      </Table>
+                    </TableContainer>
+                  )}
+                </Stack>
+              </CardContent>
+            </Card>
+          )}
+
+          {tab === 'dormantCodes' && (
+            <Card>
+              <CardContent>
+                <Stack spacing={1.5}>
+                  <Typography variant="body2" color="text.secondary">
+                    Assigned entry codes with zero recorded events in the last {audit.days} days.
+                  </Typography>
+                  {dormantCodes.length === 0 ? (
+                    <Typography variant="body2" color="text.secondary">No dormant entry codes found.</Typography>
+                  ) : (
+                    <TableContainer component={Paper} variant="outlined">
+                      <Table size="small">
+                        <TableHead>
+                          <TableRow>
+                            <TableCell>Entry code</TableCell>
+                            <TableCell>Owner</TableCell>
+                            <TableCell>Type</TableCell>
+                            <TableCell>Last seen</TableCell>
+                          </TableRow>
+                        </TableHead>
+                        <TableBody>
+                          {dormantCodes.map((entry) => (
+                            <TableRow key={`${entry.directoryCode}-${entry.entryCode}`}>
+                              <TableCell><Typography variant="body2" sx={{ fontWeight: 500 }}>{entry.entryCode}</Typography></TableCell>
+                              <TableCell>
+                                {entry.directoryCode ? (
+                                  <Link href="#" onClick={(event) => { event.preventDefault(); openByCode(entry.directoryCode); }}>
+                                    {entry.name || entry.directoryCode} ({entry.directoryCode})
+                                  </Link>
+                                ) : <Typography variant="body2" color="text.secondary">Unassigned</Typography>}
+                              </TableCell>
+                              <TableCell>{entry.type || '—'}</TableCell>
                               <TableCell>{entry.lastSeen ? fmtTime(entry.lastSeen) : 'Never'}</TableCell>
                             </TableRow>
                           ))}

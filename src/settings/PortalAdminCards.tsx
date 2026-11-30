@@ -174,6 +174,10 @@ export function ResidentPortalSettingsCard({ prefs, gapi, onSaved }: ResidentPor
                   label="Auto-send to gate immediately when a resident rerolls their entry code (off = save to working copy & notify admins / wait for scheduled send)"
                 />
                 <FormControlLabel
+                  control={<Switch size="small" checked={Boolean(cfg.autoSendVisibility)} onChange={(_, checked) => setCfg({ ...cfg, autoSendVisibility: checked })} />}
+                  label="Auto-send to gate immediately when a resident hides or unhides themselves"
+                />
+                <FormControlLabel
                   control={<Switch size="small" checked={cfg.showSnapshots} onChange={(_, checked) => setCfg({ ...cfg, showSnapshots: checked })} />}
                   label="Allow residents to view camera snapshots for their own unit's activity"
                 />
@@ -252,17 +256,22 @@ export function LoginAuditCard({ gapi }: LoginAuditCardProps) {
   const visible = entries.slice(0, shown);
 
   return (
-    <Accordion variant="outlined" expanded={expanded} onChange={(_, open) => setExpanded(open)} disableGutters>
+    <Accordion
+      disableGutters
+      elevation={0}
+      expanded={expanded}
+      onChange={(_, open) => setExpanded(open)}
+      sx={{ border: 'none', borderRadius: '16px !important', bgcolor: 'var(--md-surface-high)' }}
+    >
       <AccordionSummary expandIcon={<ExpandMoreIcon />}>
-        <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', flexWrap: 'wrap', pr: 1 }} useFlexGap>
-          <Typography variant="h6" component="h2">Login audit log</Typography>
-          {entries.length > 0 && (
-            <Chip size="small" label={`${entries.length} event${entries.length === 1 ? '' : 's'}`} />
-          )}
+        <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap', pr: 1 }} useFlexGap>
+          <Typography variant="subtitle1" component="h2" sx={{ fontWeight: 500 }}>
+            Login audit log{entries.length > 0 ? ` (${entries.length})` : ''}
+          </Typography>
         </Stack>
       </AccordionSummary>
-      <AccordionDetails>
-        <Stack spacing={2}>
+      <AccordionDetails sx={{ pt: 0 }}>
+        <Stack spacing={1.5}>
           <Stack direction="row" spacing={1.5} useFlexGap sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
             <Typography variant="body2" color="text.secondary">
               Recent sign-in attempts for staff and residents on this gate (retained for 180 days).
@@ -292,7 +301,7 @@ export function LoginAuditCard({ gapi }: LoginAuditCardProps) {
           ) : (
             <Stack spacing={1}>
               {visible.map((entry) => (
-                <Paper key={entry.id} elevation={0} sx={{ p: 1.5, borderRadius: 2, bgcolor: 'action.hover' }}>
+                <Paper key={entry.id} elevation={0} sx={{ p: 1.5, borderRadius: '12px', bgcolor: 'var(--md-surface-lowest)' }}>
                   <Stack spacing={0.5}>
                     <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
                       <Stack direction="row" spacing={0.75} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>

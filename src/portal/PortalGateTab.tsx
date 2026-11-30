@@ -8,7 +8,7 @@
 import { useEffect, useState } from 'react';
 import {
   Alert, Box, Button, Card, CardContent, Chip, CircularProgress, Divider, IconButton,
-  Paper, Skeleton, Stack, Typography,
+  Paper, Skeleton, Stack, Switch, Typography,
 } from '@mui/material';
 import CheckIcon from '@mui/icons-material/Check';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
@@ -34,18 +34,20 @@ interface PortalGateTabProps {
   status: PortalStatusReply | null;
   buzzingRelay: number | null;
   rerolling: boolean;
+  togglingVisibility: boolean;
   downloadingPdf: boolean;
   copied: string;
   onSelectUnit: (code: string) => void;
   onBuzz: (relay: number, relayName: string) => void;
   onReroll: () => Promise<boolean>;
+  onToggleVisibility: (hidden: boolean) => Promise<void> | void;
   onDownloadPdf: () => void;
   onCopy: (label: string, text: string) => void;
 }
 
 export function PortalGateTab({
-  me, loading, offline, status, buzzingRelay, rerolling, downloadingPdf, copied,
-  onSelectUnit, onBuzz, onReroll, onDownloadPdf, onCopy,
+  me, loading, offline, status, buzzingRelay, rerolling, togglingVisibility, downloadingPdf, copied,
+  onSelectUnit, onBuzz, onReroll, onToggleVisibility, onDownloadPdf, onCopy,
 }: PortalGateTabProps) {
   const [showCode, setShowCode] = useState(false);
 
@@ -229,13 +231,29 @@ export function PortalGateTab({
 
             <Divider />
 
-            <Stack spacing={0.75}>
+            <Stack spacing={1}>
               <Typography variant="body2">
                 <strong>Call-box phone:</strong> {me.unit.phone ? fmtPhone(me.unit.phone) : 'Not set'}
               </Typography>
-              <Typography variant="body2">
-                <strong>Directory listing:</strong> {me.unit.hidden ? 'Unlisted (dial code directly)' : 'Listed by name'}
-              </Typography>
+              <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
+                <Box sx={{ minWidth: 0 }}>
+                  <Typography variant="body2" sx={{ fontWeight: 500 }}>Hide from directory</Typography>
+                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+                    {me.unit.hidden
+                      ? 'Unlisted — visitors must dial your directory code directly'
+                      : 'Listed — visitors can look up your name at the call box'}
+                  </Typography>
+                </Box>
+                <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center', flexShrink: 0 }}>
+                  {togglingVisibility && <CircularProgress size={16} />}
+                  <Switch
+                    checked={me.unit.hidden}
+                    disabled={offline || togglingVisibility}
+                    onChange={(_, checked) => onToggleVisibility(checked)}
+                    slotProps={{ input: { 'aria-label': 'Hide from directory' } }}
+                  />
+                </Stack>
+              </Stack>
               {me.gate.adminPhone && (
                 <Typography variant="body2">
                   <strong>Management phone:</strong> {fmtPhone(me.gate.adminPhone)}

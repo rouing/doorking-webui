@@ -20,6 +20,7 @@ export const DEFAULT_RESIDENT_PORTAL_PREFS: ResidentPortalPrefs = {
   pulseSeconds: 4,
   maxRerollsPerDay: 2,
   autoSendReroll: false,
+  autoSendVisibility: false,
   showSnapshots: false,
   allowRequests: true,
   requirePasskeyForBuzz: false,

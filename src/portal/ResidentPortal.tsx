@@ -58,6 +58,7 @@ export function ResidentPortal({ session, gate, onChange, onSessionReload, onBac
   const copiedTimer = useRef<number | undefined>(undefined);
   const [buzzingRelay, setBuzzingRelay] = useState<number | null>(null);
   const [rerolling, setRerolling] = useState(false);
+  const [togglingVisibility, setTogglingVisibility] = useState(false);
   const [downloadingPdf, setDownloadingPdf] = useState(false);
   const [reporting, setReporting] = useState(false);
   const [submittingRequest, setSubmittingRequest] = useState(false);
@@ -185,6 +186,33 @@ export function ResidentPortal({ session, gate, onChange, onSessionReload, onBac
     } finally {
       trace?.stop();
       setRerolling(false);
+    }
+  };
+
+  const toggleVisibility = async (nextHidden: boolean) => {
+    if (!data.me || data.offline) return;
+    setTogglingVisibility(true);
+    setNotice('');
+    setError('');
+    try {
+      const reply = await api<{ hidden: boolean; syncedToGate?: boolean | 'sending'; nextScheduledSend?: string | null }>(
+        'POST', portalUrl(gate.phoneNumber, '/visibility'), { hidden: nextHidden, code: data.me.unit.directoryCode },
+      );
+      const statusLabel = nextHidden ? 'Hidden from directory' : 'Listed in directory';
+      if (reply.syncedToGate === 'sending') {
+        setNotice(`${statusLabel} — syncing to the gate now…`);
+      } else if (reply.syncedToGate === true) {
+        setNotice(`${statusLabel} and synced to the gate.`);
+      } else if (reply.nextScheduledSend) {
+        setNotice(`${statusLabel} — saved and scheduled to sync to the gate around ${new Date(reply.nextScheduledSend).toLocaleString()} (or sooner if management sends it).`);
+      } else {
+        setNotice(`${statusLabel} — saved and waiting for the next send to gate.`);
+      }
+      await Promise.all([data.loadMe(), data.loadStatus()]);
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setTogglingVisibility(false);
     }
   };
 
@@ -317,11 +345,13 @@ export function ResidentPortal({ session, gate, onChange, onSessionReload, onBac
               status={data.status}
               buzzingRelay={buzzingRelay}
               rerolling={rerolling}
+              togglingVisibility={togglingVisibility}
               downloadingPdf={downloadingPdf}
               copied={copied}
               onSelectUnit={setSelectedCode}
               onBuzz={buzzOpen}
               onReroll={rerollCode}
+              onToggleVisibility={toggleVisibility}
               onDownloadPdf={downloadPdf}
               onCopy={copyText}
             />

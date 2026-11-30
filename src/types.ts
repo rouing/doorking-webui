@@ -37,6 +37,7 @@ export interface ResidentPortalPrefs {
   pulseSeconds: number;
   maxRerollsPerDay: number;
   autoSendReroll: boolean;
+  autoSendVisibility?: boolean;
   showSnapshots: boolean;
   allowRequests: boolean;
   requirePasskeyForBuzz: boolean;
@@ -329,6 +330,24 @@ export interface DormantEntry {
   totalEvents: number;
 }
 
+export interface DormantCardEntry {
+  cardNumber: string;
+  directoryCode: string;
+  name: string;
+  type: string;
+  lastSeen: string | null;
+  totalEvents?: number;
+}
+
+export interface DormantCodeEntry {
+  entryCode: string;
+  directoryCode: string;
+  name: string;
+  type: string;
+  lastSeen: string | null;
+  totalEvents?: number;
+}
+
 export interface UnknownCardActivity {
   cardNumber: string;
   uses: number;
@@ -354,6 +373,8 @@ export interface EntryCodeUsage {
 export interface AccessAuditReply {
   days: number;
   dormant: DormantEntry[];
+  dormantCards?: DormantCardEntry[];
+  dormantCodes?: DormantCodeEntry[];
   unknownCards: UnknownCardActivity[];
   entryCodes: EntryCodeUsage[];
   traffic: {

@@ -1,3 +1,4 @@
+import { useCallback, useEffect, useRef } from 'react';
 import {
   Alert,
   Box,
@@ -16,6 +17,7 @@ import CloseIcon from '@mui/icons-material/Close';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import type { TransactionRow } from '../types.ts';
 import { useBackLayer } from '../back.ts';
+import { startWebTrace, type WebTraceHandle } from '../firebase.ts';
 import { fileChannel, frameCaption, isVideo, posterOf, shiftedTime, snapFiles, type Snaps } from './snapshots.ts';
 
 interface SnapTileProps {
@@ -44,6 +46,41 @@ function SnapTile({ transaction, file, thumb, snaps, onOpen }: SnapTileProps) {
   const key = `${transaction.minute}/${file}`;
   const video = isVideo(file);
   const saved = snapshot.files.includes(file);
+  const mediaSrc = saved ? snaps.src(transaction.minute, file) : '';
+  const imgRef = useRef<HTMLImageElement>(null);
+  const mediaTraceRef = useRef<WebTraceHandle | null>(null);
+
+  const finishMediaTrace = useCallback((result: 'success' | 'error' | 'closed') => {
+    const active = mediaTraceRef.current;
+    if (!active) return;
+    mediaTraceRef.current = null;
+    active.putAttribute('result', result);
+    active.stop();
+  }, []);
+
+  const startClipTrace = useCallback(() => {
+    if (mediaTraceRef.current) return;
+    const trace = startWebTrace('media_load');
+    trace?.putAttribute('kind', 'clip');
+    trace?.putAttribute('surface', 'staff');
+    mediaTraceRef.current = trace;
+  }, []);
+
+  useEffect(() => {
+    if (thumb || !saved || !mediaSrc) return undefined;
+    if (video) {
+      return () => finishMediaTrace('closed');
+    }
+    const trace = startWebTrace('media_load');
+    trace?.putAttribute('kind', 'snapshot');
+    trace?.putAttribute('surface', 'staff');
+    mediaTraceRef.current = trace;
+    if (imgRef.current && imgRef.current.complete && imgRef.current.naturalWidth > 0) {
+      finishMediaTrace('success');
+    }
+    return () => finishMediaTrace('closed');
+  }, [thumb, saved, video, mediaSrc, finishMediaTrace]);
+
   const label = `${snaps.channelName(fileChannel(file))} · ${frameCaption(file)}`;
   const partial = saved && snapshot.short ? snapshot.short[file] : 0;
   const shift = saved && snapshot.shifts ? snapshot.shifts[file] : 0;
@@ -102,15 +139,21 @@ function SnapTile({ transaction, file, thumb, snaps, onOpen }: SnapTileProps) {
             preload="none"
             title={title}
             poster={snaps.src(transaction.minute, file, posterOf(file))}
-            src={snaps.src(transaction.minute, file)}
+            src={mediaSrc}
+            onLoadStart={startClipTrace}
+            onLoadedData={() => finishMediaTrace('success')}
+            onError={() => finishMediaTrace('error')}
           />
         ) : (
           <img
+            ref={imgRef}
             className="snap-full"
-            src={snaps.src(transaction.minute, file)}
+            src={mediaSrc}
             loading="lazy"
             alt={label}
             title={title}
+            onLoad={() => finishMediaTrace('success')}
+            onError={() => finishMediaTrace('error')}
           />
         )}
         {partial ? <span className="snap-partial">Partial ({partial} s)</span> : null}

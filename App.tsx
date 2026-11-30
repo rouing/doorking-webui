@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Alert, Box, Button, CircularProgress, CssBaseline, IconButton, Stack, ThemeProvider, Typography } from '@mui/material';
 import { StyledEngineProvider } from '@mui/material/styles';
 import CloseIcon from '@mui/icons-material/Close';
 import type { SessionReply } from './types.ts';
 import { api, errorText, lsGet, lsSet, onSignedOut } from './api.ts';
+import { detectWebSurface, startWebTrace } from './firebase.ts';
 import { createAppTheme } from './theme.ts';
 import { StepUpDialog } from './account/Passkeys.tsx';
 import { APPROVAL_KEY } from './account/ApproveDevice.tsx';
@@ -109,6 +110,7 @@ export function App() {
   const [error, setError] = useState('');
   const [portalMode, setPortalMode] = useState(false);
   const [choseGateList, setChoseGateList] = useState(false);
+  const initialLoadDone = useRef(false);
 
   useEffect(() => {
     const initial = consumeInitialHash();
@@ -118,13 +120,25 @@ export function App() {
   }, []);
 
   const reload = useCallback(async () => {
+    const initial = !initialLoadDone.current;
+    const trace = startWebTrace('session_load');
+    trace?.putAttribute('trigger', initial ? 'initial' : 'reload');
+    trace?.putAttribute('surface', detectWebSurface());
     try {
       const reply = await api<SessionReply>('GET', '/api/session');
+      initialLoadDone.current = true;
       if (reply.loggedIn) lsSet('dk-theme', reply.dark);
       else clearPortalCache();
       setSession(reply);
       setError('');
-    } catch (err) { setError(errorText(err)); }
+      trace?.putAttribute('result', 'success');
+      trace?.putAttribute('state', reply.loggedIn ? 'authenticated' : reply.setup ? 'setup' : 'signed_out');
+    } catch (err) {
+      trace?.putAttribute('result', 'error');
+      setError(errorText(err));
+    } finally {
+      trace?.stop();
+    }
   }, []);
 
   useEffect(() => {

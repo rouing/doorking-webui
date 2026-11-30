@@ -18,6 +18,7 @@ import LockOpenOutlinedIcon from '@mui/icons-material/LockOpenOutlined';
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
 import type { GatePrefs, Relay, RelayTimer } from '../types.ts';
 import { errorText, useIsAdmin, type GateApi } from '../api.ts';
+import { detectWebSurface, startWebTrace } from '../firebase.ts';
 import { useConfirm } from '../Confirm.tsx';
 import { trackerOf, trackerRelays } from '../format.ts';
 import { GateSettingsEditor } from './GateSettingsEditor.tsx';
@@ -92,17 +93,24 @@ function LiveRelays({ gapi, labels, relays, commandRelays }: LiveRelaysProps) {
     setBusy(true);
     setError('');
     setInfo('Asking the gate…');
+    const trace = startWebTrace('relay_status_refresh');
+    trace?.putAttribute('surface', detectWebSurface());
     try {
       const reply = await gapi<{ checkedAt: string; relays: Relay[]; timers?: RelayTimer[] }>('GET', '/relays');
       setState(codes(reply.relays));
       setTimers(reply.timers || []);
       setNowMs(Date.now());
       setInfo(`Checked ${new Date(reply.checkedAt).toLocaleTimeString()}`);
+      trace?.putAttribute('result', 'success');
+      trace?.putMetric('active_timers', (reply.timers || []).length);
     } catch (err) {
+      trace?.putAttribute('result', 'error');
       setInfo('');
       setError(errorText(err));
+    } finally {
+      trace?.stop();
+      setBusy(false);
     }
-    setBusy(false);
   }, [gapi]);
   useEffect(() => { refresh(); }, [refresh]);
 
@@ -120,32 +128,49 @@ function LiveRelays({ gapi, labels, relays, commandRelays }: LiveRelaysProps) {
     setBusy(true);
     setError('');
     setInfo(on ? 'Holding open…' : 'Releasing…');
+    const timed = on && minutes > 0;
+    const trace = startWebTrace('relay_control');
+    trace?.putAttribute('action', on ? 'hold_open' : 'release');
+    trace?.putAttribute('timed', timed ? 'yes' : 'no');
+    trace?.putAttribute('surface', detectWebSurface());
+    if (timed) trace?.putMetric('hold_minutes', minutes);
     try {
-      const payload: Record<string, unknown> = { [i]: on, ...(on && minutes > 0 ? { holdMinutes: minutes } : {}) };
+      const payload: Record<string, unknown> = { [i]: on, ...(timed ? { holdMinutes: minutes } : {}) };
       const reply = await gapi<{ after: Relay[]; reply: string; timers?: RelayTimer[] }>('PUT', '/relays', payload);
       setState(codes(reply.after));
       setTimers(reply.timers || []);
       setNowMs(Date.now());
       setInfo(`Done (${reply.reply || 'ok'}) · ${new Date().toLocaleTimeString()}`);
+      trace?.putAttribute('result', 'success');
     } catch (err) {
+      trace?.putAttribute('result', 'error');
       setInfo('');
       setError(errorText(err));
+    } finally {
+      trace?.stop();
+      setBusy(false);
     }
-    setBusy(false);
   }
 
   async function cancelTimer(relayNum: number) {
     setBusy(true);
     setError('');
+    const trace = startWebTrace('relay_control');
+    trace?.putAttribute('action', 'cancel_timer');
+    trace?.putAttribute('surface', detectWebSurface());
     try {
       const reply = await gapi<{ timers: RelayTimer[] }>('DELETE', `/relays/${relayNum}/timer`);
       setTimers(reply.timers || []);
       setInfo(`Auto-release timer cancelled on ${labels[relayNum] || `Relay ${relayNum}`}`);
+      trace?.putAttribute('result', 'success');
     } catch (err) {
+      trace?.putAttribute('result', 'error');
       setInfo('');
       setError(errorText(err));
+    } finally {
+      trace?.stop();
+      setBusy(false);
     }
-    setBusy(false);
   }
 
   return (

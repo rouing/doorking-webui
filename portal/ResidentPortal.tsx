@@ -160,10 +160,14 @@ export function ResidentPortal({ session, gate, onChange, onSessionReload, onBac
     setRerolling(true);
     setNotice('');
     setError('');
+    const trace = startWebTrace('portal_code_reroll');
+    trace?.putAttribute('surface', detectWebSurface());
     try {
       const reply = await api<{ entryCode: string; syncedToGate: boolean | 'sending'; nextScheduledSend: string | null }>(
         'POST', portalUrl(gate.phoneNumber, '/reroll-code'), { code: data.me.unit.directoryCode },
       );
+      trace?.putAttribute('result', 'success');
+      trace?.stop();
       if (reply.syncedToGate === 'sending') {
         setNotice('New gate code generated and sending to the gate now…');
       } else if (reply.nextScheduledSend) {
@@ -174,9 +178,12 @@ export function ResidentPortal({ session, gate, onChange, onSessionReload, onBac
       await Promise.all([data.loadMe(), data.loadStatus()]);
       return true;
     } catch (err) {
+      trace?.putAttribute('result', 'error');
+      trace?.stop();
       setError(errorText(err));
       return false;
     } finally {
+      trace?.stop();
       setRerolling(false);
     }
   };

@@ -127,26 +127,38 @@ export function usePortalData({
 
   const loadActivity = useCallback(async () => {
     setLoadingActivity(true);
+    const trace = startWebTrace('screen_refresh');
+    trace?.putAttribute('screen', 'portal_activity');
     try {
       const act = await api<PortalActivityReply>('GET', portalUrl(gatePhone, `/activity${codeQuery}`));
       setActivity(act);
       setOffline(false);
+      trace?.putAttribute('result', 'success');
+      trace?.putMetric('row_count', act.rows.length);
     } catch (err) {
+      trace?.putAttribute('result', 'error');
       handlePortalError(err);
     } finally {
+      trace?.stop();
       setLoadingActivity(false);
     }
   }, [gatePhone, codeQuery, handlePortalError]);
 
   const loadRequests = useCallback(async () => {
     setLoadingRequests(true);
+    const trace = startWebTrace('screen_refresh');
+    trace?.putAttribute('screen', 'portal_requests');
     try {
       const reply = await api<{ requests: ResidentRequest[] }>('GET', portalUrl(gatePhone, '/requests'));
       setRequests(reply.requests);
       setOffline(false);
+      trace?.putAttribute('result', 'success');
+      trace?.putMetric('row_count', reply.requests.length);
     } catch (err) {
+      trace?.putAttribute('result', 'error');
       handlePortalError(err);
     } finally {
+      trace?.stop();
       setLoadingRequests(false);
     }
   }, [gatePhone, handlePortalError]);

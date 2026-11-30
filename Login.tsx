@@ -5,7 +5,7 @@ import {
 import { browserSupportsWebAuthn, sendSignal, startAuthentication, type AuthenticationResponseJSON } from '@simplewebauthn/browser';
 import type { SsoProviderInfo } from './types.ts';
 import { api, ApiError, errorText, lsGet, lsSet } from './api.ts';
-import { detectWebSurface, logWebEvent } from './firebase.ts';
+import { detectWebSurface, logWebEvent, startWebTrace } from './firebase.ts';
 import { passkeyError, savePasskeyAfterSignIn } from './account/Passkeys.tsx';
 import { usePasskeyAutofill, type PasskeyOptions } from './account/passkeyAutofill.ts';
 import { ForgotPassword } from './account/SignInPages.tsx';
@@ -28,6 +28,11 @@ interface LoginProps {
  * @param props.sso - Per-server SSO flow and discovery cache.
  * @returns Rendered React element.
  */
+function isPasskeyCancelled(err: unknown): boolean {
+  const name = err instanceof Error ? err.name : '';
+  return name === 'NotAllowedError' || name === 'AbortError';
+}
+
 export function Login({ onSignedIn, emailEnabled, sso }: LoginProps) {
   const [forgot, setForgot] = useState(false);
   const [remember, setRemember] = useState(() => lsGet('dk-remember-user', false));
@@ -60,7 +65,22 @@ export function Login({ onSignedIn, emailEnabled, sso }: LoginProps) {
 
   const autofill = usePasskeyAutofill({
     enabled: !forgot,
-    onAnswer: async (optionsJSON, response) => { setBusy(true); setError(''); await passkeySession(optionsJSON, response); },
+    onAnswer: async (optionsJSON, response) => {
+      setBusy(true);
+      setError('');
+      const trace = startWebTrace('auth_sign_in');
+      trace?.putAttribute('method', 'passkey_autofill');
+      trace?.putAttribute('surface', detectWebSurface());
+      try {
+        await passkeySession(optionsJSON, response);
+        trace?.putAttribute('result', 'success');
+      } catch (err) {
+        trace?.putAttribute('result', isPasskeyCancelled(err) ? 'cancelled' : 'error');
+        throw err;
+      } finally {
+        trace?.stop();
+      }
+    },
     onError: (err) => { setError(passkeyError(err)); setBusy(false); },
   });
 
@@ -72,28 +92,44 @@ export function Login({ onSignedIn, emailEnabled, sso }: LoginProps) {
   const withPasskey = () => autofill.whilePaused(async () => {
     setBusy(true);
     setError('');
+    const trace = startWebTrace('auth_sign_in');
+    trace?.putAttribute('method', 'passkey');
+    trace?.putAttribute('surface', detectWebSurface());
     try {
       const optionsJSON = await api<PasskeyOptions>('POST', '/api/passkey/options', {});
       await passkeySession(optionsJSON, await startAuthentication({ optionsJSON }));
-    } catch (err) { setError(passkeyError(err)); }
-    setBusy(false);
+      trace?.putAttribute('result', 'success');
+    } catch (err) {
+      trace?.putAttribute('result', isPasskeyCancelled(err) ? 'cancelled' : 'error');
+      setError(passkeyError(err));
+    } finally {
+      trace?.stop();
+      setBusy(false);
+    }
   });
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     setBusy(true);
     setError('');
+    const surface = detectWebSurface();
+    const trace = startWebTrace('auth_sign_in');
+    trace?.putAttribute('method', 'password');
+    trace?.putAttribute('surface', surface);
     try {
       await api('POST', '/api/session', { user, password });
       lsSet('dk-remember-user', remember);
       lsSet('dk-user', remember ? user : '');
       setPassword('');
-      logWebEvent('auth_sign_in', { method: 'password', surface: detectWebSurface(), result: 'success' });
+      trace?.putAttribute('result', 'success');
+      logWebEvent('auth_sign_in', { method: 'password', surface, result: 'success' });
       onSignedIn();
       savePasskeyAfterSignIn();
     } catch (err) {
+      trace?.putAttribute('result', 'error');
       setError(errorText(err));
     } finally {
+      trace?.stop();
       setBusy(false);
     }
   }
@@ -163,7 +199,16 @@ export function Login({ onSignedIn, emailEnabled, sso }: LoginProps) {
                       variant="outlined"
                       fullWidth
                       disabled={busy}
-                      onClick={() => { setError(''); startSso('/api/sso/start', { provider: provider.id }).catch((err) => setError(errorText(err))); }}
+                      onClick={() => {
+                        setError('');
+                        const trace = startWebTrace('auth_sign_in');
+                        trace?.putAttribute('method', 'sso');
+                        trace?.putAttribute('surface', detectWebSurface());
+                        startSso('/api/sso/start', { provider: provider.id }).then(
+                          () => { trace?.putAttribute('result', 'redirect'); trace?.stop(); },
+                          (err) => { trace?.putAttribute('result', 'error'); trace?.stop(); setError(errorText(err)); },
+                        );
+                      }}
                     >
                       Sign in with {provider.name}
                     </Button>

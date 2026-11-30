@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CameraSettings, DataReply, GatePrefs, Job, PortalStatusReply, ResidentsReply } from './types.ts';
 import { ApiError, errorText, gateUrl, type GateApi } from './api.ts';
-import { startWebTrace, type WebTraceHandle } from './firebase.ts';
+import { detectWebSurface, startWebTrace, type WebTraceHandle } from './firebase.ts';
 
 /**
  * The gate's transactions, residents, preferences and camera settings. loadData reloads them: nothing pulled yet
@@ -48,6 +48,9 @@ export function useGateData(gapi: GateApi, afterLoad: () => void) {
       }
       setLoadError(failures.length ? `Couldn't load the gate's data: ${[...new Set(failures)].join('; ')}` : '');
       trace?.putAttribute('result', failures.length ? 'error' : 'success');
+      if (dataReply?.transactions?.rows) trace?.putMetric('tx_count', dataReply.transactions.rows.length);
+      if (residentsReply?.rows) trace?.putMetric('resident_count', residentsReply.rows.length);
+      if (failures.length) trace?.putMetric('failure_count', failures.length);
       after.current();
     } finally {
       trace?.stop();
@@ -57,9 +60,20 @@ export function useGateData(gapi: GateApi, afterLoad: () => void) {
   const loadOlder = useCallback(async () => {
     const next = data?.transactions?.next;
     if (next == null) return;
-    const reply = await gapi<DataReply>('GET', `/data?before=${next}`);
-    setData((cur) => (cur?.transactions && reply.transactions
-      ? { ...cur, transactions: { ...cur.transactions, rows: [...cur.transactions.rows, ...reply.transactions.rows], next: reply.transactions.next } } : cur));
+    const trace = startWebTrace('screen_refresh');
+    trace?.putAttribute('screen', 'transactions_older');
+    try {
+      const reply = await gapi<DataReply>('GET', `/data?before=${next}`);
+      setData((cur) => (cur?.transactions && reply.transactions
+        ? { ...cur, transactions: { ...cur.transactions, rows: [...cur.transactions.rows, ...reply.transactions.rows], next: reply.transactions.next } } : cur));
+      trace?.putAttribute('result', 'success');
+      trace?.putMetric('row_count', reply.transactions?.rows?.length ?? 0);
+    } catch (err) {
+      trace?.putAttribute('result', 'error');
+      throw err;
+    } finally {
+      trace?.stop();
+    }
   }, [gapi, data]);
 
   return { data, residents, prefs, cameras, loadError, loadData, loadOlder };
@@ -261,6 +275,8 @@ export function useGateJob(phone: string, gapi: GateApi, events: GateJobEvents) 
   const [job, setJob] = useState<Job | null>(null);
   const sseRef = useRef<VisibilitySseHandle | null>(null);
   const sseTraceRef = useRef<WebTraceHandle | null>(null);
+  const jobTraceRef = useRef<WebTraceHandle | null>(null);
+  const jobTraceWhatRef = useRef<string>('');
   const gotFirstSseRef = useRef(false);
   const pollGen = useRef(0);
   const prevState = useRef<Job['state'] | null>(null);
@@ -268,14 +284,36 @@ export function useGateJob(phone: string, gapi: GateApi, events: GateJobEvents) 
   const on = useRef(events);
   on.current = events;
 
+  const finishJobTrace = useCallback((result: 'success' | 'error' | 'abandoned' | 'replaced', logLines?: number) => {
+    const active = jobTraceRef.current;
+    if (!active) return;
+    jobTraceRef.current = null;
+    jobTraceWhatRef.current = '';
+    active.putAttribute('result', result);
+    if (typeof logLines === 'number') active.putMetric('log_lines', logLines);
+    active.stop();
+  }, []);
+
   const applyJob = useCallback((latest: Job) => {
     const prev = prevState.current;
     prevState.current = latest.state;
     setJob(latest);
     if (latest.state === 'running') {
       if (lastFinished.current === undefined) lastFinished.current = '';
+      const what = latest.what || 'unknown';
+      if (!jobTraceRef.current || jobTraceWhatRef.current !== what) {
+        if (jobTraceRef.current) finishJobTrace('replaced');
+        const nextTrace = startWebTrace('gate_job');
+        nextTrace?.putAttribute('what', what);
+        nextTrace?.putAttribute('surface', detectWebSurface());
+        jobTraceRef.current = nextTrace;
+        jobTraceWhatRef.current = what;
+      }
       on.current.onRunning();
       return;
+    }
+    if (latest.state === 'done' || latest.state === 'failed') {
+      finishJobTrace(latest.state === 'done' ? 'success' : 'error', latest.log.length);
     }
     const finishedAt = latest.finishedAt || '';
     const first = lastFinished.current === undefined;
@@ -286,7 +324,7 @@ export function useGateJob(phone: string, gapi: GateApi, events: GateJobEvents) 
     if ((transitionedFromRunning || (!first && Boolean(finishedAt))) && latest.state === 'done') {
       on.current.onFinished(latest);
     }
-  }, []);
+  }, [finishJobTrace]);
 
   const pollOnce = useCallback(async () => {
     const gen = pollGen.current;
@@ -302,11 +340,12 @@ export function useGateJob(phone: string, gapi: GateApi, events: GateJobEvents) 
       sseTraceRef.current.stop();
       sseTraceRef.current = null;
     }
+    finishJobTrace('abandoned');
     sseRef.current?.close();
     sseRef.current = null;
     prevState.current = null;
     lastFinished.current = undefined;
-  }, []);
+  }, [finishJobTrace]);
 
   const start = useCallback(() => {
     stop();

@@ -33,6 +33,9 @@ const ALLOWED_PARAM_KEYS: ReadonlySet<string> = new Set([
 ]);
 
 const MAX_TOKEN_LENGTH = 32;
+const MAX_TRACE_ATTRIBUTES = 5;
+const MAX_TRACE_METRICS = 32;
+const MAX_BUFFERED_TRACES = 32;
 
 export interface WebTraceHandle {
   putAttribute: (key: string, value: string) => void;
@@ -53,11 +56,193 @@ interface WebFirebaseConfig {
 type AnalyticsModule = typeof import('firebase/analytics');
 type TraceFn = (performance: FirebasePerformance, name: string) => PerformanceTrace;
 
+interface BufferedTraceRecord {
+  name: string;
+  startTime: number;
+  duration: number;
+  attributes: Record<string, string>;
+  metrics: Record<string, number>;
+}
+
+export interface WebTraceManagerOptions {
+  isEnabled: () => boolean;
+  now?: () => number;
+  epochNow?: () => number;
+  maxBuffered?: number;
+}
+
+export interface WebTraceManager {
+  start: (name: string) => WebTraceHandle | null;
+  attach: (perf: FirebasePerformance, traceFn: TraceFn) => void;
+  markUnavailable: () => void;
+  resetUnavailable: () => void;
+  clearPending: () => void;
+  pendingCount: () => number;
+}
+
+const defaultNow = () => (typeof performance !== 'undefined' && typeof performance.now === 'function'
+  ? performance.now() : Date.now());
+const defaultEpochNow = () => Date.now();
+
+/**
+ * Manages live Firebase Performance traces once initialized and buffers pre-init traces so early boot / cold-start
+ * measurements are flushed via `trace.record(startTime, duration, options)` as soon as Performance Monitoring loads.
+ */
+export function createWebTraceManager(opts: WebTraceManagerOptions): WebTraceManager {
+  const now = opts.now ?? defaultNow;
+  const epochNow = opts.epochNow ?? defaultEpochNow;
+  const maxBuffered = Math.max(1, opts.maxBuffered ?? MAX_BUFFERED_TRACES);
+
+  let perf: FirebasePerformance | null = null;
+  let traceFn: TraceFn | null = null;
+  let unavailable = false;
+  let generation = 0;
+  const pending: BufferedTraceRecord[] = [];
+
+  const recordWithSdk = (entry: BufferedTraceRecord) => {
+    if (!perf || !traceFn || !opts.isEnabled()) return;
+    try {
+      const nativeTrace = traceFn(perf, entry.name);
+      const hasAttributes = Object.keys(entry.attributes).length > 0;
+      const hasMetrics = Object.keys(entry.metrics).length > 0;
+      nativeTrace.record(
+        entry.startTime,
+        entry.duration,
+        hasAttributes || hasMetrics
+          ? {
+              ...(hasAttributes ? { attributes: entry.attributes } : {}),
+              ...(hasMetrics ? { metrics: entry.metrics } : {}),
+            }
+          : undefined,
+      );
+    } catch { /* ignore SDK errors */ }
+  };
+
+  return {
+    start(name: string): WebTraceHandle | null {
+      if (!opts.isEnabled() || unavailable) return null;
+      const traceName = sanitizeWebTraceToken(name);
+      if (!traceName) return null;
+
+      if (perf && traceFn) {
+        let nativeTrace: PerformanceTrace;
+        try {
+          nativeTrace = traceFn(perf, traceName);
+          nativeTrace.start();
+        } catch {
+          return null;
+        }
+        let stopped = false;
+        return {
+          putAttribute(key: string, value: string) {
+            if (stopped || !opts.isEnabled()) return;
+            const k = sanitizeWebTraceToken(key);
+            const v = sanitizeWebTraceToken(value);
+            if (!k || !v) return;
+            try { nativeTrace.putAttribute(k, v); } catch { /* ignore */ }
+          },
+          putMetric(metricName: string, value: number) {
+            if (stopped || !opts.isEnabled() || !Number.isFinite(value)) return;
+            const m = sanitizeWebTraceToken(metricName);
+            if (!m) return;
+            try { nativeTrace.putMetric(m, Math.floor(value)); } catch { /* ignore */ }
+          },
+          stop() {
+            if (stopped) return;
+            stopped = true;
+            try { nativeTrace.stop(); } catch { /* ignore */ }
+          },
+        };
+      }
+
+      const startGen = generation;
+      const rawEpoch = epochNow();
+      const startTime = Number.isFinite(rawEpoch) && rawEpoch > 0 ? Math.floor(rawEpoch) : 1;
+      const startMono = now();
+      const attributes: Record<string, string> = {};
+      const metrics: Record<string, number> = {};
+      let stopped = false;
+
+      return {
+        putAttribute(key: string, value: string) {
+          if (stopped || startGen !== generation || unavailable || !opts.isEnabled()) return;
+          const k = sanitizeWebTraceToken(key);
+          const v = sanitizeWebTraceToken(value);
+          if (!k || !v) return;
+          if (!(k in attributes) && Object.keys(attributes).length >= MAX_TRACE_ATTRIBUTES) return;
+          attributes[k] = v;
+        },
+        putMetric(metricName: string, value: number) {
+          if (stopped || startGen !== generation || unavailable || !opts.isEnabled()) return;
+          if (!Number.isFinite(value)) return;
+          const m = sanitizeWebTraceToken(metricName);
+          if (!m) return;
+          if (!(m in metrics) && Object.keys(metrics).length >= MAX_TRACE_METRICS) return;
+          metrics[m] = Math.floor(value);
+        },
+        stop() {
+          if (stopped) return;
+          stopped = true;
+          if (startGen !== generation || unavailable || !opts.isEnabled()) return;
+          const rawDuration = now() - startMono;
+          const duration = Number.isFinite(rawDuration) && rawDuration > 0
+            ? Math.max(1, Math.round(rawDuration))
+            : 1;
+          const entry: BufferedTraceRecord = {
+            name: traceName,
+            startTime,
+            duration,
+            attributes: { ...attributes },
+            metrics: { ...metrics },
+          };
+          if (perf && traceFn) {
+            recordWithSdk(entry);
+          } else {
+            if (pending.length >= maxBuffered) pending.shift();
+            pending.push(entry);
+          }
+        },
+      };
+    },
+    attach(nextPerf: FirebasePerformance, nextTraceFn: TraceFn) {
+      perf = nextPerf;
+      traceFn = nextTraceFn;
+      unavailable = false;
+      if (pending.length === 0) return;
+      const toFlush = pending.splice(0, pending.length);
+      if (!opts.isEnabled()) return;
+      for (const entry of toFlush) {
+        recordWithSdk(entry);
+      }
+    },
+    markUnavailable() {
+      perf = null;
+      traceFn = null;
+      unavailable = true;
+      generation++;
+      pending.length = 0;
+    },
+    resetUnavailable() {
+      unavailable = false;
+    },
+    clearPending() {
+      generation++;
+      pending.length = 0;
+    },
+    pendingCount() {
+      return pending.length;
+    },
+  };
+}
+
 let analyticsMod: AnalyticsModule | null = null;
 let analyticsInstance: Analytics | null = null;
 let perfInstance: FirebasePerformance | null = null;
-let perfTraceFn: TraceFn | null = null;
 let initPromise: Promise<void> | null = null;
+
+const traceManager = createWebTraceManager({
+  isEnabled: () => isWebFirebaseConfigured() && isWebDiagnosticsEnabled(),
+});
 
 function isAllowedEventName(name: string): name is AllowedEventName {
   return ALLOWED_EVENTS.has(name);
@@ -205,6 +390,7 @@ export async function initWebFirebase(): Promise<void> {
   if (!config || !isWebDiagnosticsEnabled()) return;
   if (initPromise) return initPromise;
 
+  traceManager.resetUnavailable();
   initPromise = (async () => {
     try {
       const [appMod, aMod, pMod] = await Promise.all([
@@ -226,6 +412,7 @@ export async function initWebFirebase(): Promise<void> {
         analyticsInstance = null;
       }
 
+      let traceFn: TraceFn | null = null;
       try {
         try {
           perfInstance = pMod.initializePerformance(app, {
@@ -237,15 +424,23 @@ export async function initWebFirebase(): Promise<void> {
           perfInstance.dataCollectionEnabled = enabled;
           perfInstance.instrumentationEnabled = enabled;
         }
-        perfTraceFn = pMod.trace;
+        traceFn = pMod.trace;
       } catch {
         perfInstance = null;
-        perfTraceFn = null;
+        traceFn = null;
       }
 
       // Re-apply in case the user toggled opt-out while async checks were awaiting.
-      applyRuntimeFlags(isWebDiagnosticsEnabled());
+      const stillEnabled = isWebDiagnosticsEnabled();
+      applyRuntimeFlags(stillEnabled);
+      if (perfInstance && traceFn) {
+        if (!stillEnabled) traceManager.clearPending();
+        traceManager.attach(perfInstance, traceFn);
+      } else {
+        traceManager.markUnavailable();
+      }
     } catch {
+      traceManager.clearPending();
       initPromise = null;
     }
   })();
@@ -259,6 +454,7 @@ export async function initWebFirebase(): Promise<void> {
  */
 export async function setWebDiagnosticsEnabled(enabled: boolean): Promise<void> {
   writeOptOut(!enabled);
+  if (!enabled) traceManager.clearPending();
   if (typeof window === 'undefined' || !isWebFirebaseConfigured()) return;
   if (enabled) {
     if (!initPromise) {
@@ -295,45 +491,13 @@ export function logWebEvent(eventName: string, params: Record<string, string> = 
 }
 
 /**
- * Starts a Firebase Performance custom trace synchronously once Performance Monitoring is initialized.
- * Returns `null` when unconfigured, opted out, or not yet initialized. All methods are idempotent and sanitized.
+ * Starts a Firebase Performance custom trace synchronously.
+ * When Performance Monitoring is not initialized yet (e.g. during initial boot), measurements are buffered in memory
+ * and recorded via `trace.record(startTime, duration, options)` as soon as `initWebFirebase()` finishes.
+ * Returns `null` when unconfigured, opted out, or Performance Monitoring is unavailable.
  */
 export function startWebTrace(name: string): WebTraceHandle | null {
-  if (!isWebFirebaseConfigured() || !isWebDiagnosticsEnabled() || !perfInstance || !perfTraceFn) {
-    return null;
-  }
-  const traceName = sanitizeWebTraceToken(name);
-  if (!traceName) return null;
-
-  let nativeTrace: PerformanceTrace;
-  try {
-    nativeTrace = perfTraceFn(perfInstance, traceName);
-    nativeTrace.start();
-  } catch {
-    return null;
-  }
-
-  let stopped = false;
-  return {
-    putAttribute(key: string, value: string) {
-      if (stopped || !isWebDiagnosticsEnabled()) return;
-      const k = sanitizeWebTraceToken(key);
-      const v = sanitizeWebTraceToken(value);
-      if (!k || !v) return;
-      try { nativeTrace.putAttribute(k, v); } catch { /* ignore */ }
-    },
-    putMetric(metricName: string, value: number) {
-      if (stopped || !isWebDiagnosticsEnabled() || !Number.isFinite(value)) return;
-      const m = sanitizeWebTraceToken(metricName);
-      if (!m) return;
-      try { nativeTrace.putMetric(m, Math.floor(value)); } catch { /* ignore */ }
-    },
-    stop() {
-      if (stopped) return;
-      stopped = true;
-      try { nativeTrace.stop(); } catch { /* ignore */ }
-    },
-  };
+  return traceManager.start(name);
 }
 
 /** Fires a zero-PII test analytics event and performance trace when diagnostics are configured and enabled. */

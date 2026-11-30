@@ -4,7 +4,7 @@
  * Resident Portal "Activity" tab: own-unit gate events, suspicious-activity reporting dialog,
  * and multi-file camera snapshot/video viewer backed by actual saved `row.snapshotFiles`.
  */
-import { useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   Alert, Box, Button, Card, CardContent, Chip, CircularProgress, Dialog, DialogActions, DialogContent,
   DialogContentText, DialogTitle, Divider, IconButton, Skeleton, Stack, TextField, Typography,
@@ -16,6 +16,7 @@ import RefreshIcon from '@mui/icons-material/Refresh';
 import VideocamIcon from '@mui/icons-material/Videocam';
 import type { PortalActivityReply, TransactionRow } from '../types.ts';
 import { isVideo } from '../camera/snapshots.ts';
+import { startWebTrace, type WebTraceHandle } from '../firebase.ts';
 import { posterFile } from '../lib/shared.ts';
 import { useBackLayer } from '../back.ts';
 import { portalUrl } from './usePortalData.ts';
@@ -38,6 +39,16 @@ export function PortalActivityTab({
   const [reportNote, setReportNote] = useState('');
   const [snapRow, setSnapRow] = useState<TransactionRow | null>(null);
   const [activeFile, setActiveFile] = useState('');
+  const snapImgRef = useRef<HTMLImageElement>(null);
+  const mediaTraceRef = useRef<WebTraceHandle | null>(null);
+
+  const finishMediaTrace = useCallback((result: 'success' | 'error' | 'closed') => {
+    const active = mediaTraceRef.current;
+    if (!active) return;
+    mediaTraceRef.current = null;
+    active.putAttribute('result', result);
+    active.stop();
+  }, []);
 
   useBackLayer(reportRow !== null, () => { if (!reporting) setReportRow(null); });
   useBackLayer(snapRow !== null, () => setSnapRow(null));
@@ -47,6 +58,19 @@ export function PortalActivityTab({
     setSnapRow(row);
     setActiveFile(files[0] || '');
   };
+
+  useEffect(() => {
+    if (!snapRow || !activeFile) return undefined;
+    const video = isVideo(activeFile);
+    const trace = startWebTrace('media_load');
+    trace?.putAttribute('kind', video ? 'clip' : 'snapshot');
+    trace?.putAttribute('surface', 'portal');
+    mediaTraceRef.current = trace;
+    if (!video && snapImgRef.current && snapImgRef.current.complete && snapImgRef.current.naturalWidth > 0) {
+      finishMediaTrace('success');
+    }
+    return () => finishMediaTrace('closed');
+  }, [snapRow, activeFile, finishMediaTrace]);
 
   const handleReportSubmit = async (event: FormEvent) => {
     event.preventDefault();
@@ -225,14 +249,19 @@ export function PortalActivityTab({
                   poster={fileUrl(snapRow.minute, posterFile(activeFile))}
                   controls
                   playsInline
+                  onLoadedData={() => finishMediaTrace('success')}
+                  onError={() => finishMediaTrace('error')}
                   sx={{ width: '100%', borderRadius: 1.5, display: 'block', bgcolor: '#000' }}
                 />
               ) : (
                 <Box
+                  ref={snapImgRef}
                   component="img"
                   key={activeFile}
                   src={fileUrl(snapRow.minute, activeFile)}
                   alt={`Gate snapshot ${snapRow.minute} (${activeFile})`}
+                  onLoad={() => finishMediaTrace('success')}
+                  onError={() => finishMediaTrace('error')}
                   sx={{ width: '100%', borderRadius: 1.5, display: 'block', bgcolor: '#000' }}
                 />
               )}

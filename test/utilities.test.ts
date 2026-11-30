@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import type { FirebasePerformance, PerformanceTrace } from 'firebase/performance';
 import { createBackController, type BackHistory } from '../back.ts';
 import { doorKingCsv, parseImportCsv } from '../csv.ts';
 import {
-  DIAGNOSTICS_OPT_OUT_KEY, initWebFirebase, isWebDiagnosticsEnabled, isWebFirebaseConfigured,
-  logWebEvent, sanitizeWebEventParams, sanitizeWebTraceToken, sendWebTestDiagnostic,
-  setWebDiagnosticsEnabled, startWebTrace,
+  createWebTraceManager, DIAGNOSTICS_OPT_OUT_KEY, initWebFirebase, isWebDiagnosticsEnabled,
+  isWebFirebaseConfigured, logWebEvent, sanitizeWebEventParams, sanitizeWebTraceToken,
+  sendWebTestDiagnostic, setWebDiagnosticsEnabled, startWebTrace,
 } from '../firebase.ts';
 import { fmtDate, fmtIntlPhone, formatPhoneDigits, hidePortalHoldNoise, jobLabel, phoneFull } from '../format.ts';
 import { extractJobPayload, openVisibilitySse, parsePortalStatus } from '../gateData.ts';
@@ -578,4 +579,189 @@ test('isWebDiagnosticsEnabled and setWebDiagnosticsEnabled manage opt-out storag
     if (prevDescriptor) Object.defineProperty(globalThis, 'localStorage', prevDescriptor);
     else delete (globalThis as { localStorage?: Storage }).localStorage;
   }
+});
+
+test('createWebTraceManager buffers pre-init traces and flushes via trace.record() on attach', () => {
+  type RecordedCall = {
+    name: string;
+    startTime: number;
+    duration: number;
+    options?: { metrics?: Record<string, number>; attributes?: Record<string, string> };
+  };
+  type LiveTraceCall = {
+    name: string;
+    started: boolean;
+    stopped: number;
+    attributes: Record<string, string>;
+    metrics: Record<string, number>;
+  };
+
+  const recorded: RecordedCall[] = [];
+  const liveTraces: LiveTraceCall[] = [];
+  const fakePerf = {} as FirebasePerformance;
+  const fakeTraceFn = (_perf: FirebasePerformance, name: string): PerformanceTrace => {
+    const live: LiveTraceCall = { name, started: false, stopped: 0, attributes: {}, metrics: {} };
+    return {
+      start() { live.started = true; liveTraces.push(live); },
+      stop() { live.stopped++; },
+      record(startTime, duration, options) { recorded.push({ name, startTime, duration, options }); },
+      putAttribute(k, v) { live.attributes[k] = v; },
+      putMetric(m, n) { live.metrics[m] = n; },
+      incrementMetric() {},
+      getMetric() { return 0; },
+      getAttribute() { return undefined; },
+      removeAttribute() {},
+      getAttributes() { return live.attributes; },
+    };
+  };
+
+  let enabled = true;
+  let monoMs = 100;
+  let epochMs = 1_760_000_000_000;
+  const manager = createWebTraceManager({
+    isEnabled: () => enabled,
+    now: () => monoMs,
+    epochNow: () => epochMs,
+    maxBuffered: 2,
+  });
+
+  // 1. Pre-init trace started & stopped before attach is buffered (with sanitization, metric flooring, and 5-attr cap).
+  const boot = manager.start('  Session Load! ');
+  assert.ok(boot);
+  boot.putAttribute('Trigger', 'Initial');
+  boot.putAttribute('surface', 'PWA');
+  boot.putAttribute('state', 'Authenticated');
+  boot.putAttribute('result', 'Success');
+  boot.putAttribute('extra_5', 'kept');
+  boot.putAttribute('extra_6', 'dropped_over_limit');
+  boot.putMetric('Row Count', 12.9);
+  boot.putMetric('ignored_nan', Number.NaN);
+  monoMs += 42;
+  boot.stop();
+  boot.stop(); // idempotent
+  assert.equal(manager.pendingCount(), 1);
+  assert.equal(recorded.length, 0);
+
+  // 2. Zero-duration trace clamps duration to >= 1ms so trace.record() never throws.
+  epochMs += 50;
+  const fast = manager.start('gate_select');
+  assert.ok(fast);
+  fast.stop();
+  assert.equal(manager.pendingCount(), 2);
+
+  // 3. Pre-init trace still in-flight when attach() runs records immediately on later stop().
+  monoMs += 10;
+  epochMs += 10;
+  const spanning = manager.start('sse_first_event');
+  assert.ok(spanning);
+  spanning.putAttribute('surface', 'staff');
+
+  // Attach flushes the two completed pre-init traces in order.
+  manager.attach(fakePerf, fakeTraceFn);
+  assert.equal(manager.pendingCount(), 0);
+  assert.equal(recorded.length, 2);
+  assert.deepEqual(recorded[0], {
+    name: 'session_load',
+    startTime: 1_760_000_000_000,
+    duration: 42,
+    options: {
+      attributes: {
+        trigger: 'initial',
+        surface: 'pwa',
+        state: 'authenticated',
+        result: 'success',
+        extra_5: 'kept',
+      },
+      metrics: { row_count: 12 },
+    },
+  });
+  assert.deepEqual(recorded[1], {
+    name: 'gate_select',
+    startTime: 1_760_000_000_050,
+    duration: 1,
+    options: undefined,
+  });
+
+  // Stopping the spanning pre-init trace after attach records immediately via trace.record().
+  monoMs += 125;
+  spanning.putAttribute('result', 'success');
+  spanning.stop();
+  assert.equal(recorded.length, 3);
+  assert.deepEqual(recorded[2], {
+    name: 'sse_first_event',
+    startTime: 1_760_000_000_060,
+    duration: 125,
+    options: { attributes: { surface: 'staff', result: 'success' } },
+  });
+
+  // 4. Post-init trace uses live native start()/stop() instead of record().
+  const live = manager.start('relay_control');
+  assert.ok(live);
+  live.putAttribute('action', 'Hold Open');
+  live.putMetric('hold_minutes', 30.7);
+  live.stop();
+  live.stop();
+  assert.equal(recorded.length, 3);
+  assert.equal(liveTraces.length, 1);
+  assert.deepEqual(liveTraces[0], {
+    name: 'relay_control',
+    started: true,
+    stopped: 1,
+    attributes: { action: 'hold_open' },
+    metrics: { hold_minutes: 30 },
+  });
+
+  // 5. Disabled manager returns null without touching SDK.
+  enabled = false;
+  assert.equal(manager.start('screen_refresh'), null);
+});
+
+test('createWebTraceManager drops buffered/in-flight traces on opt-out, unavailability, and buffer overflow', () => {
+  const recorded: string[] = [];
+  const fakePerf = {} as FirebasePerformance;
+  const fakeTraceFn = (_perf: FirebasePerformance, name: string): PerformanceTrace => ({
+    start() {},
+    stop() {},
+    record() { recorded.push(name); },
+    putAttribute() {},
+    putMetric() {},
+    incrementMetric() {},
+    getMetric() { return 0; },
+    getAttribute() { return undefined; },
+    removeAttribute() {},
+    getAttributes() { return {}; },
+  });
+
+  let monoMs = 10;
+  const manager = createWebTraceManager({
+    isEnabled: () => true,
+    now: () => { monoMs += 5; return monoMs; },
+    epochNow: () => 1_760_000_000_000,
+    maxBuffered: 2,
+  });
+
+  // Buffer overflow keeps the newest maxBuffered entries.
+  manager.start('trace_one')?.stop();
+  manager.start('trace_two')?.stop();
+  manager.start('trace_three')?.stop();
+  assert.equal(manager.pendingCount(), 2);
+
+  // An in-flight trace started before clearPending() is dropped even if stopped afterwards.
+  const inFlight = manager.start('trace_inflight');
+  manager.clearPending();
+  assert.equal(manager.pendingCount(), 0);
+  inFlight?.stop();
+  assert.equal(manager.pendingCount(), 0);
+
+  // markUnavailable() clears pending and suppresses new traces until resetUnavailable().
+  manager.start('trace_four')?.stop();
+  assert.equal(manager.pendingCount(), 1);
+  manager.markUnavailable();
+  assert.equal(manager.pendingCount(), 0);
+  assert.equal(manager.start('trace_five'), null);
+
+  manager.resetUnavailable();
+  manager.start('trace_six')?.stop();
+  manager.attach(fakePerf, fakeTraceFn);
+  assert.deepEqual(recorded, ['trace_six']);
 });

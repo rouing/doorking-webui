@@ -27,6 +27,7 @@ import LogoutOutlinedIcon from '@mui/icons-material/LogoutOutlined';
 import PersonOutlinedIcon from '@mui/icons-material/PersonOutlined';
 import type { GateInfo, Job } from './types.ts';
 import { api, errorText } from './api.ts';
+import { startWebTrace } from './firebase.ts';
 import { useConfirm } from './Confirm.tsx';
 import { roleColor, roleLabel } from './format.ts';
 import { usePhone } from './phone.ts';
@@ -209,17 +210,52 @@ export function Gates({ session, autoOpen = false, onChange }: GatesProps) {
 
   const load = () => {
     const id = ++loadReqId.current;
+    const trace = startWebTrace('screen_refresh');
+    trace?.putAttribute('screen', 'gate_picker');
     return api<{ gates: GateInfo[] }>('GET', '/api/gates').then(
-      (reply) => { if (loadReqId.current === id) setGates(reply.gates); },
-      (err) => { if (loadReqId.current === id) setError(errorText(err)); },
+      (reply) => {
+        if (loadReqId.current === id) {
+          setGates(reply.gates);
+          trace?.putAttribute('result', 'success');
+          trace?.putMetric('gate_count', reply.gates.length);
+        } else {
+          trace?.putAttribute('result', 'superseded');
+        }
+        trace?.stop();
+      },
+      (err) => {
+        if (loadReqId.current === id) {
+          setError(errorText(err));
+          trace?.putAttribute('result', 'error');
+        } else {
+          trace?.putAttribute('result', 'superseded');
+        }
+        trace?.stop();
+      },
     );
   };
   useEffect(() => { load(); }, []);
 
+  const selectGate = async (gate: GateInfo, trigger: 'manual' | 'auto') => {
+    const trace = startWebTrace('gate_select');
+    trace?.putAttribute('trigger', trigger);
+    trace?.putAttribute('role', gate.role);
+    try {
+      await api('PUT', '/api/session/gate', { phoneNumber: gate.phoneNumber });
+      trace?.putAttribute('result', 'success');
+      onChange();
+    } catch (err) {
+      trace?.putAttribute('result', 'error');
+      throw err;
+    } finally {
+      trace?.stop();
+    }
+  };
+
   useEffect(() => {
     if (!autoOpen || autoOpened.current || !session.isResidentOnly || !gates || gates.length !== 1) return;
     autoOpened.current = true;
-    api('PUT', '/api/session/gate', { phoneNumber: gates[0].phoneNumber }).then(onChange, (err) => setError(errorText(err)));
+    selectGate(gates[0], 'auto').catch((err) => setError(errorText(err)));
   }, [autoOpen, session.isResidentOnly, gates, onChange]);
 
   const run = async (fn: () => Promise<unknown>) => {
@@ -227,7 +263,7 @@ export function Gates({ session, autoOpen = false, onChange }: GatesProps) {
     try { await fn(); } catch (err) { setError(errorText(err)); }
   };
 
-  const open = (gate: GateInfo) => run(async () => { await api('PUT', '/api/session/gate', { phoneNumber: gate.phoneNumber }); onChange(); });
+  const open = (gate: GateInfo) => run(() => selectGate(gate, 'manual'));
 
   const leave = async (gate: GateInfo) => {
     if (!await confirm({ title: `Leave ${gateLabel(gate)}?`, action: 'Leave', color: 'red',

@@ -87,6 +87,7 @@ export function LiveView({ phone, settings, hideFloatingToggle = false, openSign
     if (!src) return undefined;
     const trace = startWebTrace('media_load');
     trace?.putAttribute('kind', 'live_mjpeg');
+    trace?.putAttribute('surface', 'staff');
     mediaTrace.current = trace;
     return () => {
       if (mediaTrace.current === trace) {

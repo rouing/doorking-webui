@@ -9,6 +9,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CameraSettings, SnapshotMinute, SnapshotRun, SnapshotsReply } from '../types.ts';
 import { errorText, gateUrl, type GateApi } from '../api.ts';
+import { startWebTrace } from '../firebase.ts';
 import { fmtTime } from '../format.ts';
 import { frameJobs, posterFile } from '../lib/shared.ts';
 
@@ -136,13 +137,20 @@ export function useSnapshots(phone: string, gapi: GateApi, settings: CameraSetti
     const key = `${minute}/${file}`;
     setRefreshing((current) => ({ ...current, [key]: true }));
     setErrors(({ [key]: _, ...rest }) => rest);
+    const trace = startWebTrace('media_refresh');
+    trace?.putAttribute('kind', isVideo(file) ? 'clip' : 'snapshot');
+    trace?.putAttribute('surface', 'staff');
     try {
       const out = await gapi<{ snapshot: SnapshotMinute }>('POST', `/snapshots/${minute}/${encodeURIComponent(file)}/refresh`, {});
       setSnapshots((current) => ({ ...current, [minute]: out.snapshot }));
       setVersions((current) => ({ ...current, [key]: Date.now() }));
+      trace?.putAttribute('result', 'success');
     } catch (err) {
+      trace?.putAttribute('result', 'error');
       setErrors((current) => ({ ...current, [key]: errorText(err) }));
       setNote(`${fmtMinute(minute)} ${frameCaption(file)}: not refreshed (${errorText(err)})`);
+    } finally {
+      trace?.stop();
     }
     setRefreshing(({ [key]: _, ...rest }) => rest);
   };

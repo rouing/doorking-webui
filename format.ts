@@ -183,6 +183,14 @@ export function residentFinder(rows: ResidentRow[]): (transaction: TransactionRo
 
 export const fmtTime = (time: string | number | undefined | null) => (time ? new Date(time).toLocaleString('en-US') : '');
 
+export const fmtDate = (time: string | number | undefined | null, timeZone?: string) => {
+  if (!time) return '';
+  if (typeof time === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(time.trim())) return time.trim();
+  const d = new Date(time);
+  if (Number.isNaN(d.getTime())) return String(time);
+  return d.toLocaleDateString('en-US', timeZone ? { timeZone } : undefined);
+};
+
 /** Concise status pill label for a gate connection job (never overflows compact mobile/sidebar chips). */
 export function jobLabel(job: Job | null): string {
   if (!job || job.state === 'idle') return '';

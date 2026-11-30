@@ -26,7 +26,7 @@ import type { HistoryEvent, HistoryReply, PullArchiveEntry, SendChange } from '.
 import { errorText, useReadOnly, type GateApi } from '../api.ts';
 import { useBackLayer } from '../back.ts';
 import { useConfirm } from '../Confirm.tsx';
-import { fmtTime, roleColor, roleLabel } from '../format.ts';
+import { fmtDate, fmtTime, roleColor, roleLabel } from '../format.ts';
 import { usePhone } from '../phone.ts';
 import { ChangesDiffTable } from './ChangesDiffTable.tsx';
 
@@ -173,7 +173,7 @@ export function History({ gapi, onReverted }: HistoryProps) {
                       />
                     </Stack>
                     <Typography variant="caption" color="text.secondary">
-                      {user.lastSignIn ? user.lastSignIn.slice(0, 10) : 'Never'}
+                      {user.lastSignIn ? fmtDate(user.lastSignIn) : 'Never'}
                     </Typography>
                   </Stack>
                 </Paper>

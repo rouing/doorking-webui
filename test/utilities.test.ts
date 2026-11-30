@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createBackController, type BackHistory } from '../back.ts';
 import { doorKingCsv, parseImportCsv } from '../csv.ts';
-import { fmtIntlPhone, formatPhoneDigits, hidePortalHoldNoise, jobLabel, phoneFull } from '../format.ts';
+import { fmtDate, fmtIntlPhone, formatPhoneDigits, hidePortalHoldNoise, jobLabel, phoneFull } from '../format.ts';
 import { extractJobPayload, openVisibilitySse, parsePortalStatus } from '../gateData.ts';
 import { fmtPhone, generateSafeEntryCode, isWeakEntryCode, parseNanpPhone } from '../lib/shared.ts';
 import type { ResidentRow, TransactionRow } from '../types.ts';
@@ -478,4 +478,10 @@ test('openVisibilitySse reconnects with backoff after EventSource closes (readyS
   assert.equal(FakeEventSource.instances.length, 2);
 
   handle.close();
+});
+
+test('fmtDate converts UTC ISO timestamps to the requested local timezone without shifting bare dates', () => {
+  assert.equal(fmtDate('2026-11-30T05:09:31.000Z', 'America/Chicago'), '11/29/2026');
+  assert.equal(fmtDate('2026-11-29', 'America/Chicago'), '2026-11-29');
+  assert.equal(fmtDate(null), '');
 });

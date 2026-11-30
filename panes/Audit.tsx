@@ -30,7 +30,7 @@ import {
 } from '@mui/material';
 import type { AccessAuditReply, ResidentRequest, ResidentRow, SuspiciousReport, TransactionRow } from '../types.ts';
 import { errorText, useIsAdmin, useReadOnly, type GateApi } from '../api.ts';
-import { fmtTime } from '../format.ts';
+import { fmtDate, fmtTime } from '../format.ts';
 import { usePhone } from '../phone.ts';
 import { HourlyActivityChart, ResidentRequestsSection, SuspiciousReportsSection } from './AuditSections.tsx';
 
@@ -234,7 +234,7 @@ export function Audit({ gapi, residents, transactions, onOpenResident, onOpenSna
                       <Stack direction="row" sx={{ gap: '6px', flexWrap: 'wrap' }}>
                         <Chip size="small" label={entry.type} sx={{ height: 26 }} />
                         {entry.entryCode && <Chip size="small" color="success" label={`#${entry.entryCode}`} sx={{ height: 26 }} />}
-                        <Chip size="small" color="warning" label={entry.lastSeen ? `Last seen ${entry.lastSeen.slice(0, 10)}` : 'Never seen'} sx={{ height: 26 }} />
+                        <Chip size="small" color="warning" label={entry.lastSeen ? `Last seen ${fmtDate(entry.lastSeen)}` : 'Never seen'} sx={{ height: 26 }} />
                       </Stack>
                     </Stack>
                   </Paper>
@@ -258,7 +258,7 @@ export function Audit({ gapi, residents, transactions, onOpenResident, onOpenSna
                       <Stack direction="row" sx={{ gap: '6px', flexWrap: 'wrap', alignItems: 'center' }}>
                         {card.admits > 0 && <Chip size="small" color="success" label={`${card.admits} admit`} sx={{ height: 26 }} />}
                         {card.denies > 0 && <Chip size="small" color="error" label={`${card.denies} deny`} sx={{ height: 26 }} />}
-                        {card.lastSeen && <Chip size="small" label={`Last ${card.lastSeen.slice(0, 10)}`} sx={{ height: 26 }} />}
+                        {card.lastSeen && <Chip size="small" label={`Last ${fmtDate(card.lastSeen)}`} sx={{ height: 26 }} />}
                         {card.hasSnapshot && (
                           <Button size="small" variant="outlined" onClick={() => openMinuteSnap(card.lastMinute, card.cardNumber)}>Snapshot</Button>
                         )}

@@ -138,7 +138,8 @@ export interface WelcomeMessageInput {
 
 export function buildWelcomeMessage(info: WelcomeMessageInput): string {
   const site = (info.siteName || '').trim() || 'our community';
-  const greeting = (info.residentName || '').trim() ? `Hi ${info.residentName!.trim()},` : 'Hello,';
+  const residentName = (info.residentName || '').trim();
+  const greeting = residentName ? `Hi ${residentName},` : 'Hello,';
   const dirCode = (info.directoryCode || '').trim();
   const entryCode = (info.entryCode || '').trim();
   const grantDigit = (info.grantAccessDigit || '9').trim() || '9';

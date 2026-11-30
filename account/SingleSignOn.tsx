@@ -23,7 +23,11 @@ import { Field } from '../panes/fields.tsx';
  */
 export async function startSso(path: string, body: Record<string, unknown>): Promise<void> {
   const { url } = await api<{ url: string }>('POST', path, body);
-  window.location.assign(url);
+  const parsed = new URL(url, window.location.origin);
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    throw new Error('Invalid single sign-on redirect URL.');
+  }
+  window.location.assign(parsed.href);
 }
 
 interface SingleSignOnProps {

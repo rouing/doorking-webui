@@ -45,17 +45,18 @@ function useFitWidth(input: RefObject<HTMLInputElement | null>, max: number | nu
   const [width, setWidth] = useState<number | null>(null);
   useLayoutEffect(() => {
     const el = input.current;
-    if (!el || !max) return;
+    const parent = el?.parentElement;
+    if (!el || !parent || !max) return;
     const cs = getComputedStyle(el);
     const probe = document.createElement('span');
     probe.textContent = 'W'.repeat(max);
     Object.assign(probe.style, { position: 'absolute', visibility: 'hidden', whiteSpace: 'pre', fontFamily: cs.fontFamily,
       fontSize: cs.fontSize, fontWeight: cs.fontWeight, fontStyle: cs.fontStyle, letterSpacing: cs.letterSpacing });
-    el.parentElement!.append(probe);
+    parent.append(probe);
     const text = probe.getBoundingClientRect().width;
     probe.remove();
     const indent = parseFloat(cs.textIndent) || 0;
-    const root = el.parentElement!.getBoundingClientRect().width - el.getBoundingClientRect().width;
+    const root = parent.getBoundingClientRect().width - el.getBoundingClientRect().width;
     setWidth(Math.ceil(text + indent * 2 + root + SPARE_PX));
   }, [input, max]);
   return width;
@@ -146,7 +147,8 @@ interface SettingsBarProps {
 export function SettingsBar({ settings, gapi, onReload, blocked }: SettingsBarProps) {
   const [result, setResult] = useState<Result | null>(null);
   const unsaved = Object.keys(settings.edits).length;
-  const loaded = Boolean(settings.reply);
+  const reply = settings.reply;
+  const loaded = Boolean(reply);
 
   const save = async () => {
     try {
@@ -158,11 +160,11 @@ export function SettingsBar({ settings, gapi, onReload, blocked }: SettingsBarPr
   const discard = () => { settings.discard(); setResult(null); };
   useDraftActions(loaded ? { unsaved, blocked, save, discard } : null);
 
-  const status = !loaded ? '' : [
+  const status = !reply ? '' : [
     unsaved ? `${unsaved} unsaved change(s)` : 'No unsaved changes',
     settings.pending.length ? `${settings.pending.length} setting(s) saved, not sent (block(s) ${settings.blocks.join(', ')})` : '',
-    `gate pulled ${new Date(settings.reply!.pulled).toLocaleString()}`,
-    settings.pending.length ? `working copy saved ${new Date(settings.reply!.saved).toLocaleString()}` : '',
+    `gate pulled ${new Date(reply.pulled).toLocaleString()}`,
+    settings.pending.length ? `working copy saved ${new Date(reply.saved).toLocaleString()}` : '',
   ].filter(Boolean).join(' · ');
 
   return (

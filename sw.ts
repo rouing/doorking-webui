@@ -93,8 +93,14 @@ sw.addEventListener('push', (event) => {
 
 sw.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const parsed = new URL(event.notification.data?.url || '/', sw.location.origin);
-  const target = parsed.origin === sw.location.origin ? parsed.href : new URL('/', sw.location.origin).href;
+  const fallbackHref = new URL('/', sw.location.origin).href;
+  let target = fallbackHref;
+  try {
+    const parsed = new URL(event.notification.data?.url || '/', sw.location.origin);
+    if (parsed.origin === sw.location.origin) target = parsed.href;
+  } catch {
+    target = fallbackHref;
+  }
   event.waitUntil((async () => {
     const windows = await sw.clients.matchAll({ type: 'window', includeUncontrolled: true });
     for (const win of windows) {

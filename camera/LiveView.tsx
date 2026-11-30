@@ -31,9 +31,11 @@ export function LiveView({ phone, settings, hideFloatingToggle = false, openSign
   const [status, setStatus] = useState<Status>({ kind: 'connecting' });
   const [attempt, setAttempt] = useState(0);
   const img = useRef<HTMLImageElement>(null);
+  const lastOpen = useRef(openSignal);
 
   useEffect(() => {
-    if (openSignal > 0) {
+    if (openSignal !== lastOpen.current) {
+      lastOpen.current = openSignal;
       setDock('open');
       setStatus({ kind: 'connecting' });
       setAttempt((n) => n + 1);

@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { Alert, Button, Snackbar } from '@mui/material';
 import { useRegisterSW } from 'virtual:pwa-register/react';
 
@@ -5,20 +6,36 @@ const CHECK_MS = 60000;
 
 /**
  * Registers the service worker (vite.config.mts) and shows a notice when the server has a newer build of the page
- * than the one open (after `npm run build`). Checks every minute and when the tab gets focus. None under
+ * than the one open (after `npm run build`). Checks every minute while visible and when the tab gets focus. None under
  * `npm run dev`, which has no service worker.
  *
  * @returns Rendered React element.
  */
 export function UpdateNotice() {
+  const [registration, setRegistration] = useState<ServiceWorkerRegistration | null>(null);
   const { needRefresh: [needRefresh, setNeedRefresh], updateServiceWorker } = useRegisterSW({
-    onRegisteredSW(_url, registration) {
-      if (!registration) return;
-      const check = () => { if (navigator.onLine) registration.update().catch(() => { /* server not reachable: try again later */ }); };
-      setInterval(check, CHECK_MS);
-      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });
+    onRegisteredSW(_url, reg) {
+      setRegistration(reg ?? null);
     },
   });
+
+  useEffect(() => {
+    if (!registration) return undefined;
+    const check = () => {
+      if (navigator.onLine && document.visibilityState === 'visible') {
+        registration.update().catch(() => { /* server not reachable: try again later */ });
+      }
+    };
+    const timer = window.setInterval(check, CHECK_MS);
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') check();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [registration]);
   return (
     <Snackbar open={needRefresh} anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}>
       <Alert

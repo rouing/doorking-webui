@@ -15,7 +15,7 @@ import type { GateSettingRow } from '../types.ts';
 import type { GateApi } from '../api.ts';
 import { useConfirm } from '../Confirm.tsx';
 import { HelpTip } from '../HelpTip.tsx';
-import { CLEAR_NOTE, GroupPage, rowState } from './GroupPage.tsx';
+import { CLEAR_NOTE, GroupPage, rowState, settingStatusPill } from './GroupPage.tsx';
 import { useGateSettings, type GateSettings } from './useGateSettings.ts';
 
 type Holiday = { name: string; month: number; day: number };
@@ -40,15 +40,7 @@ function HolidayRow({ settings, setting, index, holidays }: HolidayRowProps) {
   const row = rowState(settings, [setting], { pendingText: 'Not sent' });
   const dirty = setting.key in settings.edits;
   const pending = setting.value !== setting.gate;
-  const pill = dirty
-    ? { label: 'Unsaved', color: 'primary' as const }
-    : pending
-      ? { label: 'Not sent', color: 'success' as const }
-      : v === ''
-        ? { label: 'Unused', color: 'default' as const }
-        : known
-          ? { label: 'Active', color: 'success' as const }
-          : { label: 'Custom', color: 'info' as const };
+  const pill = settingStatusPill({ edited: dirty, pending, active: v !== '', custom: v !== '' && !known });
 
   return (
     <Paper
@@ -239,13 +231,7 @@ export function FacilityPage({ gapi }: FacilityPageProps) {
             const cur = settings.current(setting);
             const dirty = setting.key in settings.edits;
             const pending = setting.value !== setting.gate;
-            const pill = dirty
-              ? { label: 'Unsaved', color: 'primary' as const }
-              : pending
-                ? { label: 'Not sent', color: 'success' as const }
-                : cur
-                  ? { label: 'Active', color: 'success' as const }
-                  : { label: 'Unused', color: 'default' as const };
+            const pill = settingStatusPill({ edited: dirty, pending, active: Boolean(cur) });
             return (
               <Paper
                 key={setting.key}

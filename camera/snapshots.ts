@@ -159,11 +159,12 @@ export function useSnapshots(phone: string, gapi: GateApi, settings: CameraSetti
     + (versions[`${minute}/${file}`] ? `?v=${versions[`${minute}/${file}`]}` : '');
 
   const running = Boolean(run && run.state === 'running');
+  const activeProgress = running ? run?.progress : undefined;
   return {
     settings, snapshots, run, running, video, noun, refreshing, errors, src, refresh, load,
     info: note || runText(run, noun),
-    byMinute: running && run!.progress ? run!.progress.byMinute : {},
-    current: running && run!.progress ? run!.progress.current : null,
+    byMinute: activeProgress ? activeProgress.byMinute : {},
+    current: activeProgress ? activeProgress.current : null,
     channelName: (wanted: number) => (settings && settings.channels.find((channel) => channel.channel === wanted)?.name) || `Channel ${wanted}`,
     runAll: () => act(() => gapi('POST', '/snapshots/run', {})),
     runMinute: (minute: string) => act(() => gapi('POST', '/snapshots/run', { minute }), `${fmtMinute(minute)}: `),

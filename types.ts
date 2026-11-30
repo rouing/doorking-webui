@@ -6,7 +6,6 @@
  * session, account, resident portal, and webhook shapes. Zero imports from `api/`.
  */
 import type { SsoProviderInfo } from './generated/models/index.ts';
-export type * as OpenApiModels from './generated/models/index.ts';
 export type {
   LoginAuditEntry,
   PasskeyInfo,
@@ -271,8 +270,6 @@ export interface CameraSettings {
   savedAt: string;
 }
 
-export type CameraSettingsInput = Omit<CameraSettings, 'savedBy' | 'savedAt'> & { password?: string };
-
 export interface SnapshotMinute {
   status: string;
   files: string[];
@@ -387,19 +384,6 @@ export interface WebhookInfo {
   createdAt: string;
 }
 
-export interface PortalEvent {
-  id: number;
-  phone: string;
-  directoryCode: string;
-  username: string;
-  relay: number;
-  eventType: string;
-  access: string;
-  ts: string;
-  result: string;
-  error: string | null;
-}
-
 export interface PortalMeReply {
   gate: { phoneNumber: string; siteName: string; adminPhone: string; grantAccessDigit: string };
   units: { directoryCode: string; name: string }[];
@@ -432,5 +416,3 @@ export interface WebhookDelivery {
   createdAt: string;
   sentAt: string | null;
 }
-
-export interface ApiError { error: string }

@@ -67,6 +67,8 @@ export interface VisibilitySseOptions {
   events: Record<string, (data: unknown) => void>;
   onFallbackPoll: () => void;
   fallbackIntervalMs?: number;
+  /** Backoff delays (ms) before reconnecting after EventSource closes (readyState === 2). Defaults to [5000, 10000, 15000]. */
+  reconnectDelaysMs?: number[];
   /** Optional EventSource constructor override for unit tests. */
   EventSourceCtor?: new (url: string) => EventSource;
   /** Optional Document-like object override for unit tests. */
@@ -79,13 +81,17 @@ export interface VisibilitySseHandle {
   isConnected: () => boolean;
 }
 
+const DEFAULT_RECONNECT_DELAYS_MS = [5000, 10000, 15000];
+
 /**
  * Opens an EventSource while the document is visible, closing it when hidden or closed and reconnecting when visible
  * again. Fallback polling only starts if EventSource fires `onerror` (or is unsupported) and stops automatically as
- * soon as `onopen` or any SSE event is received again.
+ * soon as `onopen` or any SSE event is received again. If the EventSource closes permanently (`readyState === 2`, e.g.
+ * HTTP 502/503 or server restart), a backoff reconnect timer re-establishes the stream while the tab remains visible.
  */
 export function openVisibilitySse(opts: VisibilitySseOptions): VisibilitySseHandle {
   const intervalMs = opts.fallbackIntervalMs ?? 4000;
+  const reconnectDelays = opts.reconnectDelaysMs?.length ? opts.reconnectDelaysMs : DEFAULT_RECONNECT_DELAYS_MS;
   const EventSourceImpl = opts.EventSourceCtor ?? (typeof EventSource !== 'undefined' ? EventSource : undefined);
   const doc = opts.doc ?? (typeof document !== 'undefined' ? document : undefined);
   const isVisible = () => !doc || doc.visibilityState === 'visible';
@@ -93,11 +99,20 @@ export function openVisibilitySse(opts: VisibilitySseOptions): VisibilitySseHand
   let closed = false;
   let source: EventSource | null = null;
   let fallbackTimer: ReturnType<typeof setInterval> | null = null;
+  let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  let reconnectAttempt = 0;
 
   const stopFallback = () => {
     if (fallbackTimer !== null) {
       clearInterval(fallbackTimer);
       fallbackTimer = null;
+    }
+  };
+
+  const stopReconnect = () => {
+    if (reconnectTimer !== null) {
+      clearTimeout(reconnectTimer);
+      reconnectTimer = null;
     }
   };
 
@@ -114,14 +129,27 @@ export function openVisibilitySse(opts: VisibilitySseOptions): VisibilitySseHand
 
   const disconnect = () => {
     stopFallback();
+    stopReconnect();
+    reconnectAttempt = 0;
     if (source) {
       source.close();
       source = null;
     }
   };
 
+  const scheduleReconnect = () => {
+    if (closed || !isVisible() || reconnectTimer !== null || source !== null) return;
+    const delay = reconnectDelays[Math.min(reconnectAttempt, reconnectDelays.length - 1)];
+    reconnectAttempt++;
+    reconnectTimer = setTimeout(() => {
+      reconnectTimer = null;
+      connect();
+    }, delay);
+  };
+
   const connect = () => {
     if (closed || !isVisible() || source) return;
+    stopReconnect();
     if (!EventSourceImpl) {
       opts.onFallbackPoll();
       startFallback();
@@ -131,6 +159,7 @@ export function openVisibilitySse(opts: VisibilitySseOptions): VisibilitySseHand
     source = es;
     const markHealthy = () => {
       if (source !== es || closed) return;
+      reconnectAttempt = 0;
       stopFallback();
     };
     es.onopen = markHealthy;
@@ -140,12 +169,14 @@ export function openVisibilitySse(opts: VisibilitySseOptions): VisibilitySseHand
       if (es.readyState === 2) {
         es.close();
         source = null;
+        scheduleReconnect();
       }
       startFallback();
     };
     for (const [eventName, handler] of Object.entries(opts.events)) {
       es.addEventListener(eventName, (ev) => {
         if (source !== es || closed) return;
+        reconnectAttempt = 0;
         stopFallback();
         const raw = (ev as MessageEvent).data;
         if (typeof raw !== 'string') return;
@@ -160,8 +191,12 @@ export function openVisibilitySse(opts: VisibilitySseOptions): VisibilitySseHand
 
   const onVisibility = () => {
     if (closed) return;
-    if (isVisible()) connect();
-    else disconnect();
+    if (isVisible()) {
+      reconnectAttempt = 0;
+      connect();
+    } else {
+      disconnect();
+    }
   };
 
   doc?.addEventListener('visibilitychange', onVisibility);
@@ -179,13 +214,15 @@ export function openVisibilitySse(opts: VisibilitySseOptions): VisibilitySseHand
   };
 }
 
+const VALID_JOB_STATES = new Set<Job['state']>(['idle', 'running', 'done', 'failed']);
+
 /** Extracts a `Job` from either `{ job: Job }` or a raw `Job` SSE payload. */
 export function extractJobPayload(data: unknown): Job | null {
   if (!data || typeof data !== 'object') return null;
   const obj = data as { job?: unknown; state?: unknown };
   const candidate = (obj.job && typeof obj.job === 'object' ? obj.job : obj) as Partial<Job>;
-  if (typeof candidate.state !== 'string') return null;
-  return { ...candidate, log: Array.isArray(candidate.log) ? candidate.log : [] } as Job;
+  if (typeof candidate.state !== 'string' || !VALID_JOB_STATES.has(candidate.state as Job['state'])) return null;
+  return { ...candidate, state: candidate.state as Job['state'], log: Array.isArray(candidate.log) ? candidate.log : [] } as Job;
 }
 
 /** Validates and normalizes a `PortalStatusReply` SSE payload (defaulting `cooldownSeconds` to 0 for staff streams). */
@@ -214,7 +251,6 @@ export function parsePortalStatus(data: unknown): PortalStatusReply | null {
  */
 export function useGateJob(phone: string, gapi: GateApi, events: GateJobEvents) {
   const [job, setJob] = useState<Job | null>(null);
-  const [status, setStatus] = useState<PortalStatusReply | null>(null);
   const sseRef = useRef<VisibilitySseHandle | null>(null);
   const pollGen = useRef(0);
   const prevState = useRef<Job['state'] | null>(null);
@@ -265,14 +301,6 @@ export function useGateJob(phone: string, gapi: GateApi, events: GateJobEvents) 
         job: (data) => {
           const nextJob = extractJobPayload(data);
           if (nextJob) applyJob(nextJob);
-          if (data && typeof data === 'object' && 'status' in data) {
-            const nextStatus = parsePortalStatus((data as { status?: unknown }).status);
-            if (nextStatus) setStatus(nextStatus);
-          }
-        },
-        status: (data) => {
-          const nextStatus = parsePortalStatus(data);
-          if (nextStatus) setStatus(nextStatus);
         },
       },
       onFallbackPoll: () => { void pollOnce(); },
@@ -286,5 +314,5 @@ export function useGateJob(phone: string, gapi: GateApi, events: GateJobEvents) 
     if (!sseRef.current?.isConnected()) void pollOnce();
   }, [pollOnce]);
 
-  return { job, status, start, stop, started };
+  return { job, start, stop, started };
 }

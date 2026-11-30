@@ -12,12 +12,13 @@ import {
 import PhoneAndroidOutlinedIcon from '@mui/icons-material/PhoneAndroidOutlined';
 import { browserSupportsWebAuthn, getBrowserCapabilities, sendSignal, startAuthentication, startRegistration } from '@simplewebauthn/browser';
 import type { PasskeyInfo } from '../types.ts';
-import { ApiError, api, errorText, onStepUp } from '../api.ts';
+import { api, errorText, onStepUp } from '../api.ts';
 import { useBackLayer } from '../back.ts';
 import { useConfirm } from '../Confirm.tsx';
 import { fmtTime } from '../format.ts';
 import { Field } from '../panes/fields.tsx';
 import { ApproveDevice, APPROVAL_KEY } from './ApproveDevice.tsx';
+import { formatCountdown, usePushApproval } from './usePushApproval.ts';
 
 // Short browser name parsed from a User-Agent string.
 function detectBrowser(ua: string): string {
@@ -50,14 +51,6 @@ export function describeDevice(userAgent?: string): string {
   return os ? `${browser} on ${os}` : browser;
 }
 
-// Formats remaining approval seconds as m:ss.
-function formatCountdown(seconds: number): string {
-  const clamped = Math.max(0, Math.ceil(seconds));
-  const mins = Math.floor(clamped / 60);
-  const secs = clamped % 60;
-  return `${mins}:${String(secs).padStart(2, '0')}`;
-}
-
 /**
  * A readable message for a failed passkey step (the browser's "not allowed" also means the user cancelled).
  *
@@ -75,19 +68,6 @@ interface PasskeysReply {
   passkeys: PasskeyInfo[];
   userHandle: string | null;
   pushApprovalAvailable?: boolean;
-}
-
-interface PushApprovalStartReply {
-  id: string;
-  numberMatch: number;
-  expiresAt: string;
-}
-
-interface PushApprovalStatusReply {
-  id: string;
-  status: 'pending' | 'approved' | 'denied' | 'expired';
-  approvalCode?: string;
-  expiresAt: string;
 }
 
 /**
@@ -197,9 +177,6 @@ interface PasskeysProps {
 export function Passkeys({ askPassword, stepUpMinutes }: PasskeysProps) {
   const [list, setList] = useState<PasskeyInfo[]>([]);
   const [pushApprovalAvailable, setPushApprovalAvailable] = useState(false);
-  const [pendingPush, setPendingPush] = useState<PushApprovalStartReply | null>(null);
-  const [pushStarting, setPushStarting] = useState(false);
-  const [pushSecondsLeft, setPushSecondsLeft] = useState(0);
   const [name, setName] = useState('');
   const [password, setPassword] = useState('');
   const [approval, setApproval] = useState(() => sessionStorage.getItem(APPROVAL_KEY) || ''); // a code from another device
@@ -258,100 +235,19 @@ export function Passkeys({ askPassword, stepUpMinutes }: PasskeysProps) {
   const registerPasskeyRef = useRef(registerPasskey);
   registerPasskeyRef.current = registerPasskey;
 
+  const { pendingPush, pushStarting, pushSecondsLeft, requestPushApproval, cancelPushApproval } = usePushApproval({
+    deviceLabel: describeDevice,
+    onApproved: (approvalCode) => {
+      setApproval(approvalCode);
+      void registerPasskeyRef.current(approvalCode);
+    },
+    onFeedback: setFeedback,
+  });
+
   async function add(event: FormEvent) {
     event.preventDefault();
     await registerPasskey();
   }
-
-  async function requestPushApproval() {
-    setPushStarting(true);
-    setFeedback(null);
-    try {
-      const reply = await api<PushApprovalStartReply>('POST', '/api/me/passkey-approval-requests', {
-        deviceLabel: describeDevice(),
-      });
-      const expiresMs = Date.parse(reply.expiresAt);
-      setPushSecondsLeft(Number.isNaN(expiresMs) ? 0 : Math.max(0, Math.ceil((expiresMs - Date.now()) / 1000)));
-      setPendingPush(reply);
-    } catch (err) {
-      setFeedback({ severity: 'error', text: errorText(err) });
-    }
-    setPushStarting(false);
-  }
-
-  const cancelPushApproval = () => { setPendingPush(null); };
-
-  useEffect(() => {
-    if (!pendingPush) return;
-    let cancelled = false;
-    let pollTimer: ReturnType<typeof setTimeout> | undefined;
-    let transientErrors = 0;
-    const expiresMs = Date.parse(pendingPush.expiresAt);
-
-    const updateCountdown = () => {
-      if (Number.isNaN(expiresMs)) return;
-      setPushSecondsLeft(Math.max(0, Math.ceil((expiresMs - Date.now()) / 1000)));
-    };
-    updateCountdown();
-    const tickTimer = setInterval(updateCountdown, 1000);
-
-    const schedulePoll = () => {
-      if (cancelled) return;
-      pollTimer = setTimeout(poll, 2000);
-    };
-
-    const poll = async () => {
-      if (cancelled) return;
-      try {
-        const reply = await api<PushApprovalStatusReply>(
-          'GET',
-          `/api/me/passkey-approval-requests/${encodeURIComponent(pendingPush.id)}`,
-        );
-        if (cancelled) return;
-        transientErrors = 0;
-        if (reply.status === 'pending') {
-          schedulePoll();
-          return;
-        }
-        setPendingPush(null);
-        if (reply.status === 'approved') {
-          if (!reply.approvalCode) {
-            setFeedback({ severity: 'error', text: 'Approval succeeded, but no approval code was returned.' });
-            return;
-          }
-          setApproval(reply.approvalCode);
-          void registerPasskeyRef.current(reply.approvalCode);
-          return;
-        }
-        if (reply.status === 'denied') {
-          setFeedback({ severity: 'error', text: 'The approval request was denied on your Android phone.' });
-          return;
-        }
-        setFeedback({ severity: 'info', text: 'The approval request expired. Try again when your phone is ready.' });
-      } catch (err) {
-        if (cancelled) return;
-        if (err instanceof ApiError && err.status >= 400 && err.status < 500) {
-          setPendingPush(null);
-          setFeedback({ severity: 'error', text: errorText(err) });
-          return;
-        }
-        transientErrors += 1;
-        if (transientErrors >= 3 || (!Number.isNaN(expiresMs) && Date.now() >= expiresMs)) {
-          setPendingPush(null);
-          setFeedback({ severity: 'error', text: `Could not check approval status: ${errorText(err)}` });
-          return;
-        }
-        schedulePoll();
-      }
-    };
-
-    schedulePoll();
-    return () => {
-      cancelled = true;
-      clearInterval(tickTimer);
-      if (pollTimer !== undefined) clearTimeout(pollTimer);
-    };
-  }, [pendingPush]);
 
   const openRename = (passkey: PasskeyInfo) => {
     setRenaming(passkey);

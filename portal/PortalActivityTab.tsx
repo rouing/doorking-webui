@@ -15,6 +15,7 @@ import PhotoCameraIcon from '@mui/icons-material/PhotoCamera';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import VideocamIcon from '@mui/icons-material/Videocam';
 import type { PortalActivityReply, TransactionRow } from '../types.ts';
+import { isVideo } from '../camera/snapshots.ts';
 import { posterFile } from '../lib/shared.ts';
 import { useBackLayer } from '../back.ts';
 import { portalUrl } from './usePortalData.ts';
@@ -29,8 +30,6 @@ interface PortalActivityTabProps {
   onRefresh: () => void;
   onSubmitReport: (row: TransactionRow, note: string) => Promise<boolean>;
 }
-
-const isVideoFile = (file: string) => file.endsWith('.mp4');
 
 export function PortalActivityTab({
   gatePhone, unitCode, activity, loading, offline, reporting, onRefresh, onSubmitReport,
@@ -93,7 +92,7 @@ export function PortalActivityTab({
               <Stack spacing={1.25} divider={<Divider flexItem />}>
                 {activity.rows.map((row) => {
                   const files = row.snapshotFiles || [];
-                  const hasVideo = files.some(isVideoFile);
+                  const hasVideo = files.some(isVideo);
                   return (
                     <Box key={`${row.source || 'gate'}-${row.txKey || row.ts}`} sx={{ pt: 0.5 }}>
                       <Stack spacing={0.75}>
@@ -210,7 +209,7 @@ export function PortalActivityTab({
                       key={file}
                       size="small"
                       variant={activeFile === file ? 'contained' : 'outlined'}
-                      startIcon={isVideoFile(file) ? <VideocamIcon fontSize="small" /> : <PhotoCameraIcon fontSize="small" />}
+                      startIcon={isVideo(file) ? <VideocamIcon fontSize="small" /> : <PhotoCameraIcon fontSize="small" />}
                       onClick={() => setActiveFile(file)}
                     >
                       {file.replace(/\.(jpg|mp4)$/i, '').toUpperCase()}
@@ -218,7 +217,7 @@ export function PortalActivityTab({
                   ))}
                 </Stack>
               )}
-              {isVideoFile(activeFile) ? (
+              {isVideo(activeFile) ? (
                 <Box
                   component="video"
                   key={activeFile}

@@ -4,7 +4,7 @@
  * Gate settings from the working copy of names.bin, with unsaved edits kept on the page (keyed by setting).
  * Save writes them into the working copy; settings saved but not yet on the gate are "pending".
  */
-import { useCallback, useContext, useEffect, useState } from 'react';
+import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { GateSettingRow, SettingsReply } from '../types.ts';
 import { errorText, WorkingCopySavedContext, type GateApi } from '../api.ts';
 
@@ -29,9 +29,16 @@ export function useGateSettings(gapi: GateApi) {
   const [reply, setReply] = useState<SettingsReply | null>(null);
   const [error, setError] = useState('');
   const [edits, setEdits] = useState<Record<string, string>>({});
+  const reqId = useRef(0);
 
   const load = useCallback(async () => {
-    try { setReply(await gapi<SettingsReply>('GET', '/settings')); setError(''); } catch (err) { setReply(null); setError(errorText(err)); }
+    const id = ++reqId.current;
+    try {
+      const next = await gapi<SettingsReply>('GET', '/settings');
+      if (reqId.current === id) { setReply(next); setError(''); }
+    } catch (err) {
+      if (reqId.current === id) { setReply(null); setError(errorText(err)); }
+    }
   }, [gapi]);
   useEffect(() => { load(); }, [load]);
 
@@ -61,6 +68,5 @@ export function useGateSettings(gapi: GateApi) {
     reply, error, fields, edits, current, edit, field, save, discard, load, pending,
     blocks: (names && names.changedBlocks) || [],
     conflicts: reply ? reply.cache.conflicts : [],
-    changes: pending.map((setting) => `${setting.name}: ${gsShow(setting.gate)} → ${gsShow(setting.value)}`),
   };
 }

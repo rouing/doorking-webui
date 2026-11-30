@@ -14,23 +14,13 @@ import {
 import type { CameraSettings, GatePrefs } from '../types.ts';
 import { errorText, gateUrl, type GateApi } from '../api.ts';
 import { useConfirm } from '../Confirm.tsx';
-import { trackerOf, trackerRelays } from '../format.ts';
+import { openableRelaysOf, relayLabel } from '../format.ts';
 import { Choice, Field } from '../panes/fields.tsx';
 import { MobileFilterChip } from '../panes/MobilePrimitives.tsx';
 
 type LiveFrame = { channel: number; name?: string; file?: string; error?: string };
 
 const nums = (list: number[]): string[] => list.map(String);
-
-// Openable gate relays: 0-2 minus Tracker command relays, plus enabled Tracker expansion relays.
-const openableRelaysOf = (prefs: GatePrefs | undefined): number[] => {
-  const tracker = trackerOf(prefs || {});
-  return trackerRelays(tracker).filter((relay) => !(relay === 2 && tracker.tracker2) && !(relay === 1 && tracker.tracker1));
-};
-
-// Configured relay label with "Relay #" fallback.
-const relayLabelOf = (prefs: GatePrefs | undefined, relay: number): string =>
-  prefs?.relayLabels?.[String(relay)]?.trim() || `Relay ${relay}`;
 
 // Sorted, deduplicated relay list (empty array means all relays).
 const normalizeRelays = (relays: number[] | undefined): number[] =>
@@ -257,7 +247,7 @@ export function CameraForm({ settings, prefs, phone, gapi, onSaved }: CameraForm
                         {openableRelays.map((relay) => (
                           <MobileFilterChip
                             key={relay}
-                            label={relayLabelOf(prefs, relay)}
+                            label={relayLabel(prefs?.relayLabels, relay)}
                             selected={channel.relays.includes(relay)}
                             showCheck
                             onClick={() => toggleChannelRelay(i, relay)}

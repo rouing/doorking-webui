@@ -4,104 +4,32 @@
  * CSV import dialog for Residents/Vendors with server-side dry-run preview (`POST /residents/import`).
  */
 import { useState, type ChangeEvent } from 'react';
-import Papa from 'papaparse';
 import {
   Alert,
   Button,
-  Chip,
   Dialog,
   DialogActions,
   DialogContent,
   DialogTitle,
   IconButton,
-  Paper,
   Stack,
-  Table,
-  TableBody,
-  TableCell,
-  TableContainer,
-  TableHead,
-  TableRow,
   TextField,
   Typography,
 } from '@mui/material';
 import CloseIcon from '@mui/icons-material/Close';
 import type { SendChange } from '../types.ts';
-import { parseNanpPhone } from '../lib/shared.ts';
+import { parseImportCsv, type ImportRow } from '../csv.ts';
 import { errorText, type GateApi } from '../api.ts';
 import { useBackLayer } from '../back.ts';
+import { ChangesDiffTable } from './ChangesDiffTable.tsx';
 
-interface ImportRow {
-  directoryCode: string;
-  name: string;
-  vendor?: boolean;
-  areaCode?: string;
-  phone?: string;
-  entryCode?: string;
-  securityLevel?: number;
-  cards?: string[];
-  note?: string;
-}
+export { parseImportCsv, type ImportRow };
 
 interface PreviewReply {
   added: number;
   updated: number;
   errors: { row: number; directoryCode: string; error: string }[];
   changes: SendChange[];
-}
-
-/**
- * Parses RFC 4180 CSV text (supporting multiline quoted notes via `papaparse`, in either simple
- * `directoryCode,name,phone,entryCode,securityLevel,cards,note` or DoorKing export format) into import rows.
- */
-export function parseImportCsv(text: string, defaultVendor: boolean): ImportRow[] {
-  const parsedCsv = Papa.parse<string[]>(text, { skipEmptyLines: 'greedy' });
-  const rows = (parsedCsv.data || []).map((row) => row.map((cell) => String(cell ?? '').trim()));
-  if (rows.length < 2) return [];
-  const headers = rows[0].map((h) => h.toLowerCase().replace(/[^a-z0-9]/g, ''));
-  const col = (...names: string[]) => {
-    for (const candidate of names) {
-      const idx = headers.indexOf(candidate);
-      if (idx >= 0) return idx;
-    }
-    return -1;
-  };
-  const codeCol = col('directorycode', 'dir', 'code');
-  const nameCol = col('name', 'resident');
-  const areaCodeCol = col('areacode', 'aac');
-  const phoneCol = col('phone', 'phonenumber');
-  const entryCol = col('entrycode', 'ent');
-  const securityCol = col('securitylevel', 'security', 'sl');
-  const vendorCol = col('vendor');
-  const noteCol = col('residentnotes', 'note', 'notes');
-  const cardCols = headers.map((h, idx) => (/^(cards?|device\d*)$/.test(h) ? idx : -1)).filter((idx) => idx >= 0);
-
-  const out: ImportRow[] = [];
-  for (const cells of rows.slice(1)) {
-    const directoryCode = codeCol >= 0 ? cells[codeCol] || '' : '';
-    const name = nameCol >= 0 ? cells[nameCol] || '' : '';
-    if (!directoryCode && !name) continue;
-    const rawPhone = (phoneCol >= 0 ? cells[phoneCol] || '' : '').replace(/\D/g, '');
-    const rawArea = (areaCodeCol >= 0 ? cells[areaCodeCol] || '' : '').replace(/\D/g, '');
-    const parsed = !rawArea ? parseNanpPhone(rawPhone, { keepLeadingOne: true }) : null;
-    const areaCode = rawArea || parsed?.areaCode || '';
-    const phone = parsed ? parsed.phone : rawPhone;
-    const cards = cardCols.flatMap((idx) => (cells[idx] || '').split(/[\s;]+/).map((c) => c.trim()).filter(Boolean));
-    const secText = securityCol >= 0 ? cells[securityCol] || '' : '';
-    const vendorText = vendorCol >= 0 ? (cells[vendorCol] || '').toLowerCase() : '';
-    out.push({
-      directoryCode,
-      name,
-      vendor: vendorCol >= 0 ? (vendorText === 'y' || vendorText === 'yes' || vendorText === 'true') : defaultVendor,
-      ...(areaCode && { areaCode }),
-      ...(phone && { phone }),
-      ...(entryCol >= 0 && cells[entryCol] && { entryCode: cells[entryCol] }),
-      ...(secText !== '' && !Number.isNaN(Number(secText)) && { securityLevel: Number(secText) }),
-      ...(cards.length > 0 && { cards }),
-      ...(noteCol >= 0 && cells[noteCol] && { note: cells[noteCol] }),
-    });
-  }
-  return out;
 }
 
 interface ImportCsvDialogProps {
@@ -209,37 +137,7 @@ export function ImportCsvDialog({ open, onOpenChange, vendor, gapi, onImported }
                 </Alert>
               )}
               {preview.changes.length > 0 && (
-                <TableContainer component={Paper} variant="outlined" sx={{ maxHeight: 240 }}>
-                  <Table size="small">
-                    <TableHead>
-                      <TableRow>
-                        <TableCell>Item</TableCell>
-                        <TableCell>Field</TableCell>
-                        <TableCell>Before</TableCell>
-                        <TableCell>After</TableCell>
-                      </TableRow>
-                    </TableHead>
-                    <TableBody>
-                      {preview.changes.slice(0, 40).flatMap((item) => item.fields.map((field, idx) => (
-                        <TableRow key={`${item.key}-${field.field}-${idx}`}>
-                          <TableCell>
-                            {idx === 0 && (
-                              <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-                                <Typography variant="body2" sx={{ fontWeight: 500 }}>{item.label}</Typography>
-                                <Chip size="small" label={item.change} color={item.change === 'added' ? 'success' : 'primary'} />
-                              </Stack>
-                            )}
-                          </TableCell>
-                          <TableCell>{field.field}</TableCell>
-                          <TableCell>
-                            <Typography variant="body2" color="text.secondary">{field.from || '—'}</Typography>
-                          </TableCell>
-                          <TableCell>{field.to || '—'}</TableCell>
-                        </TableRow>
-                      )))}
-                    </TableBody>
-                  </Table>
-                </TableContainer>
+                <ChangesDiffTable changes={preview.changes} fromLabel="Before" toLabel="After" maxHeight={240} maxItems={40} showChangedBadge />
               )}
             </Stack>
           )}

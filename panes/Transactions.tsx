@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useWindowVirtualizer } from '@tanstack/react-virtual';
 import {
   Alert,
@@ -160,6 +160,19 @@ interface TransactionsProps {
   onOpenSnap: (transaction: TransactionRow) => void;
 }
 
+const txSearchText = (transaction: TransactionRow, relayLabels: Partial<Record<string, string>>): string => [
+  transaction.date,
+  transaction.time,
+  transaction.source === 'portal' ? 'Portal Open' : transaction.eventType,
+  transaction.number || '',
+  transaction.name,
+  transaction.access,
+  transaction.relay,
+  transaction.relay ? (relayLabels[transaction.relay] || '') : '',
+  transaction.apb,
+  transaction.directoryCode,
+].join(' ').toLowerCase();
+
 /**
  * Window-level table virtualization for desktop transaction rows (`@tanstack/react-virtual`).
  * Measures the table container's document-relative offset (`getBoundingClientRect().top + scrollY`)
@@ -167,14 +180,15 @@ interface TransactionsProps {
  *
  * @param count - Number of virtualized rows (`0` on phones).
  * @param estimateSize - Estimated row height in pixels.
- * @param measureDeps - Values that may shift the table's vertical offset when toggled.
+ * @param measureKey - Serialized key of layout-affecting banners above the table.
  * @returns Container ref, virtualizer handle, visible items, and top/bottom spacer heights.
  */
-function useTableVirtualizer(count: number, estimateSize: number, measureDeps: unknown[]) {
+function useTableVirtualizer(count: number, estimateSize: number, measureKey: string) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [scrollMargin, setScrollMargin] = useState(0);
+  const hasRows = count > 0;
   useLayoutEffect(() => {
-    if (!count) return;
+    if (!hasRows) return undefined;
     const measure = () => {
       const element = containerRef.current;
       if (element) setScrollMargin(element.getBoundingClientRect().top + window.scrollY);
@@ -182,7 +196,7 @@ function useTableVirtualizer(count: number, estimateSize: number, measureDeps: u
     measure();
     window.addEventListener('resize', measure);
     return () => window.removeEventListener('resize', measure);
-  }, [count > 0, ...measureDeps]);
+  }, [hasRows, measureKey]);
   const virtualizer = useWindowVirtualizer({ count, estimateSize: () => estimateSize, overscan: 15, scrollMargin });
   const items = count ? virtualizer.getVirtualItems() : [];
   const topPad = items.length > 0 ? Math.max(0, items[0].start - scrollMargin) : 0;
@@ -196,36 +210,18 @@ interface TransactionRowViewProps {
   cols: Column[];
   person: ResidentRow | null;
   snaps: Snaps;
-  isOpen: boolean;
-  onToggle: () => void;
   onOpenResident: (resident: ResidentRow) => void;
   onOpenSnap: (transaction: TransactionRow) => void;
   rowRef?: (element: HTMLTableRowElement | null) => void;
 }
 
 /**
- * Renders one transaction row (desktop table row or expandable phone card).
- *
- * @param props - Row render props.
- * @param props.transaction - Transaction row to display.
- * @param props.index - Row index in the filtered/sorted list.
- * @param props.cols - Visible table columns.
- * @param props.person - Matching resident/vendor, or `null`.
- * @param props.snaps - Gate snapshot state and actions hook.
- * @param props.isOpen - Whether the phone card is expanded.
- * @param props.onToggle - Toggles phone card expansion.
- * @param props.onOpenResident - Callback to jump to the matching resident entry.
- * @param props.onOpenSnap - Callback to open the snapshot viewer for this transaction.
- * @param [props.rowRef] - Optional virtualizer measurement ref callback.
- * @returns Rendered table row element.
+ * Renders one desktop transaction table row.
  */
 function TransactionRowView({
-  transaction, index, cols, person, snaps, isOpen, onToggle, onOpenResident, onOpenSnap, rowRef,
+  transaction, index, cols, person, snaps, onOpenResident, onOpenSnap, rowRef,
 }: TransactionRowViewProps) {
   const tone = txTone(transaction);
-  const handleClick = (event: MouseEvent) => {
-    if (!(event.target as Element).closest('a, button')) onToggle();
-  };
   const residentLink = (label: string, resident: ResidentRow) => (
     <Link
       href="#"
@@ -240,9 +236,7 @@ function TransactionRowView({
       ref={rowRef}
       data-index={index}
       className="card-row"
-      data-open={isOpen || undefined}
       data-tone={tone || undefined}
-      onClick={handleClick}
       sx={{ bgcolor: tableToneBg(tone) }}
     >
       {cols.map(([, key]) => (
@@ -280,7 +274,6 @@ export function Transactions({ tx, apbEnabled = false, relayLabels = {}, exportD
   const phone = usePhone();
   const [days, setDays] = useState('7');
   const [filter, setFilter] = useState('');
-  const [openRow, setOpenRow] = useState<string | null>(null);
   const [sort, setSort] = useState<Sort | null>(null);
   const [olderLoading, setOlderLoading] = useState(false);
   const [olderError, setOlderError] = useState('');
@@ -295,13 +288,13 @@ export function Transactions({ tx, apbEnabled = false, relayLabels = {}, exportD
       out = out.filter((transaction) => transaction.ts >= since);
     }
     const query = filter.trim().toLowerCase();
-    if (query) out = out.filter((transaction) => Object.values(transaction).join(' ').toLowerCase().includes(query));
+    if (query) out = out.filter((transaction) => txSearchText(transaction, relayLabels).includes(query));
     return sortRows(out, sort, txValue);
-  }, [tx, days, filter, sort]);
+  }, [tx, days, filter, sort, relayLabels]);
 
   const PHONE_TX_STEP = 25;
   const { limit, showMore } = useShownRows(phone ? rows.length : 0, `${filter}|${days}`, phone ? PHONE_TX_STEP : undefined);
-  useEffect(() => { if (olderLoaded && phone) showMore(); }, [olderLoaded, phone]);
+  useEffect(() => { if (olderLoaded && phone) showMore(); }, [olderLoaded, phone, showMore]);
   const loadOlder = async () => {
     setOlderLoading(true);
     setOlderError('');
@@ -317,10 +310,19 @@ export function Transactions({ tx, apbEnabled = false, relayLabels = {}, exportD
   const csv = () => downloadCsv('transactions.csv', baseCols.map((column) => column[0]),
     rows.map((transaction) => baseCols.map(([, key]) => cell(fieldOf(transaction, key)))));
 
+  const measureKey = [
+    Boolean(snaps.settings),
+    Boolean(snaps.info),
+    Boolean(snaps.running),
+    Boolean(progress),
+    olderLoading,
+    Boolean(olderError),
+  ].join('|');
+
   const { containerRef, virtualizer, items, topPad, bottomPad } = useTableVirtualizer(
     phone ? 0 : rows.length,
     snaps.settings ? 58 : 36,
-    [Boolean(snaps.settings), Boolean(snaps.info), Boolean(snaps.running), Boolean(progress), olderLoading, Boolean(olderError)],
+    measureKey,
   );
 
   const renderEntry = (transaction: TransactionRow, index: number, rowRef?: (element: HTMLTableRowElement | null) => void) => {
@@ -333,8 +335,6 @@ export function Transactions({ tx, apbEnabled = false, relayLabels = {}, exportD
         cols={cols}
         person={who(transaction)}
         snaps={snaps}
-        isOpen={openRow === id}
-        onToggle={() => setOpenRow(openRow === id ? null : id)}
         onOpenResident={onOpenResident}
         onOpenSnap={onOpenSnap}
         rowRef={rowRef}
@@ -527,7 +527,7 @@ export function Transactions({ tx, apbEnabled = false, relayLabels = {}, exportD
         </Stack>
       ) : (
         <div ref={containerRef}>
-          <TableContainer component={Paper} variant="outlined" className="tx-table">
+          <TableContainer component={Paper} variant="outlined">
             <Table size="small">
               <SortHead
                 cols={cols}

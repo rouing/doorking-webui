@@ -56,6 +56,20 @@ export function rowState(settings: GateSettings, fields: (GateSettingRow | undef
   return { style: { background: isEdited ? UNSAVED_BG : isPending ? PENDING_BG : undefined }, status: isEdited ? 'unsaved' : isPending ? pendingText : '' };
 }
 
+/** Shared status pill descriptor for Board Settings cards (Hold Open, Security Levels, Holidays, Facility Codes). */
+export function settingStatusPill({ edited, pending, active, custom = false }: {
+  edited: boolean;
+  pending: boolean;
+  active: boolean;
+  custom?: boolean;
+}): { label: string; color: 'primary' | 'success' | 'info' | 'default' } {
+  if (edited) return { label: 'Unsaved', color: 'primary' };
+  if (pending) return { label: 'Not sent', color: 'success' };
+  if (!active) return { label: 'Unused', color: 'default' };
+  if (custom) return { label: 'Custom', color: 'info' };
+  return { label: 'Active', color: 'success' };
+}
+
 interface BoxProps {
   checked: boolean;
   onChange: (v: boolean) => void;
@@ -195,20 +209,9 @@ interface TimeBoxProps {
 
 /**
  * Native time input (displays 12-hour AM/PM in US locales while storing 24-hour "HH:MM" for the gate).
- * Supports optional floating label + clear button when used on Board Settings cards.
+ * Renders with floating label and clear button on Board Settings cards.
  */
 export function TimeBox({ label, value, onChange, ariaLabel, fullWidth = false }: TimeBoxProps) {
-  if (!fullWidth && !label) {
-    return (
-      <input
-        type="time"
-        className="time-input"
-        aria-label={ariaLabel}
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-      />
-    );
-  }
   return (
     <MuiBox
       sx={{
@@ -320,10 +323,10 @@ export function GroupPage({ title, intro, settings, group, buttons, headerRight,
   };
   const discard = () => { settings.discard(); setSaved(''); setSaveError(''); };
   useDraftActions({ unsaved, save, discard });
-  const canClear = Boolean(clearValue) && fields.some((setting) => {
-    const v = clearValue!(setting);
+  const canClear = Boolean(clearValue && fields.some((setting) => {
+    const v = clearValue(setting);
     return v !== undefined && settings.current(setting) !== v;
-  });
+  }));
   const info = !settings.reply ? '' : saved && !unsaved ? saved
     : [unsaved ? `${unsaved} unsaved change(s)` : '', pending ? `${pending} saved, not sent` : ''].filter(Boolean).join(' · ');
   return (

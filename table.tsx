@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Button, Stack, TableCell, TableHead, TableRow, TableSortLabel, Typography } from '@mui/material';
 import { usePhone } from './phone.ts';
 import { cmpCells } from './format.ts';
@@ -60,14 +60,19 @@ export function SortHead({ cols, sort, onSort, title, leading }: SortHeadProps) 
         {leading}
         {cols.map(([label, key]) => {
           const isPrimary = Boolean(sort && sort.col === key);
-          const isSecondary = Boolean(sort?.then && sort.then.col === key);
+          const secondary = sort?.then;
+          const isSecondary = Boolean(secondary && secondary.col === key);
           const active = isPrimary || isSecondary;
-          const dir = isPrimary ? (sort!.dir > 0 ? 'asc' : 'desc') : isSecondary ? (sort!.then!.dir > 0 ? 'asc' : 'desc') : 'asc';
+          const dir = isPrimary && sort
+            ? (sort.dir > 0 ? 'asc' : 'desc')
+            : isSecondary && secondary
+              ? (secondary.dir > 0 ? 'asc' : 'desc')
+              : 'asc';
           return (
             <TableCell key={key} sortDirection={active ? dir : false} sx={{ whiteSpace: 'nowrap' }} title={title ? title(key) : 'Click to sort'}>
               <TableSortLabel active={active} direction={dir} onClick={() => onSort(key)}>
                 {label}
-                {isPrimary && sort?.then ? ' (1)' : isSecondary ? ' (2)' : ''}
+                {isPrimary && secondary ? ' (1)' : isSecondary ? ' (2)' : ''}
               </TableSortLabel>
             </TableCell>
           );
@@ -98,14 +103,15 @@ export function useShownRows(total: number, reset: unknown, stepOverride?: numbe
   const step = stepOverride ?? (isPhone ? PHONE_ROWS : PAGE_ROWS);
   const [pages, setPages] = useState(1);
   useEffect(() => { setPages(1); }, [reset]);
+  const showMore = useCallback(() => setPages((shown) => shown + 1), []);
   const limit = step * pages;
   const more = total > limit ? (
     <Stack direction="row" spacing={2} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
       <Typography variant="body2" color="text.secondary">Showing {limit} of {total}</Typography>
-      <Button variant="outlined" size="small" onClick={() => setPages(pages + 1)}>
+      <Button variant="outlined" size="small" onClick={showMore}>
         Load more ({Math.min(step, total - limit)})
       </Button>
     </Stack>
   ) : null;
-  return { limit, more, showMore: () => setPages((shown) => shown + 1) };
+  return { limit, more, showMore };
 }

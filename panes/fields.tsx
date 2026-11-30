@@ -96,7 +96,7 @@ export function PhoneField({ value, onChange, ariaLabel }: PhoneFieldProps) {
         const input = event.target;
         let before = input.value.slice(0, input.selectionStart ?? input.value.length).replace(/\D/g, '').length;
         let digits = input.value.replace(/\D/g, '');
-        if ((event.nativeEvent as InputEvent).inputType === 'deleteContentBackward' && digits === value.replace(/\D/g, '') && before > 0) {
+        if ('inputType' in event.nativeEvent && event.nativeEvent.inputType === 'deleteContentBackward' && digits === value.replace(/\D/g, '') && before > 0) {
           digits = digits.slice(0, before - 1) + digits.slice(before);
           before -= 1;
         }

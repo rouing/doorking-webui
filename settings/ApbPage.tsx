@@ -13,6 +13,7 @@ import {
 import { Choice } from '../panes/fields.tsx';
 import type { GateSettingRow } from '../types.ts';
 import type { GateApi } from '../api.ts';
+import { relayLabel } from '../format.ts';
 import { HelpTip } from '../HelpTip.tsx';
 import { usePhone } from '../phone.ts';
 import { GroupPage, Head, rowState, setBit, TimeBox, TogglePill, WeekdayRow } from './GroupPage.tsx';
@@ -157,6 +158,18 @@ function Resync({ settings, all, list }: ResyncProps) {
   );
 }
 
+interface ApbRowConfig {
+  label: string;
+  fields: (GateSettingRow | undefined)[];
+  render: (fields: GateSettingRow[]) => ReactNode;
+  inline: boolean;
+  visible: boolean;
+}
+
+function allDefined(fields: (GateSettingRow | undefined)[]): fields is GateSettingRow[] {
+  return fields.every((field): field is GateSettingRow => field !== undefined);
+}
+
 interface ApbPageProps {
   gapi: GateApi;
   relayLabels: Record<string, string | undefined>;
@@ -177,7 +190,7 @@ export function ApbPage({ gapi, relayLabels, relays: shown }: ApbPageProps) {
   const settings = useGateSettings(gapi);
   const phone = usePhone();
   const field = (key: string) => settings.field(key);
-  const name = (relay: number) => relayLabels[relay]?.trim() || `Relay ${relay}`;
+  const name = (relay: number) => relayLabel(relayLabels, relay);
   const modeField = field('apbMode');
   const apbOn = Boolean(modeField && settings.current(modeField) !== 'Off');
   const schedEnabledField = field('apbScheduleEnabled');
@@ -185,61 +198,103 @@ export function ApbPage({ gapi, relayLabels, relays: shown }: ApbPageProps) {
   const schedDaysField = field('apbScheduleDays');
   const schedOn = Boolean(schedEnabledField && settings.current(schedEnabledField) === 'Yes');
 
-  const allRows: [string, (GateSettingRow | undefined)[], (fs: GateSettingRow[]) => ReactNode, boolean?, boolean?][] = [
-    ['True Anti Passback', [modeField], ([setting]) => (
-      <GateChoice value={settings.current(setting)} ariaLabel="True Anti Passback" options={['Off', 'Passive', 'Active', 'Trap']} onChange={(value) => settings.edit(setting, value)} />
-    ), true, true],
-    ['Relays In', [field('apbRelaysIn')], ([setting]) => <RelayPicks settings={settings} setting={setting} name={name} shown={shown} />, false, apbOn],
-    ['Relays Out', [field('apbRelaysOut')], ([setting]) => <RelayPicks settings={settings} setting={setting} name={name} shown={shown} />, false, apbOn],
-    ['Record Facility Counter Every', [field('apbCounterEvery')], ([setting]) => (
-      <GateChoice value={settings.current(setting)} ariaLabel="Record Facility Counter Every" options={['Off', '15 Mins', '30 Mins', 'Hour']} onChange={(value) => settings.edit(setting, value)} />
-    ), true, apbOn],
-    ['Reset Facility Counter to', [field('apbCounterReset')], ([setting]) => (
-      <TextField
-        size="small"
-        type="number"
-        value={settings.current(setting)}
-        slotProps={{ htmlInput: { min: 0, max: 65535, 'aria-label': 'Reset Facility Counter to' } }}
-        sx={{ width: '10ch', '& .MuiInputBase-input': { py: 0.5, px: 1, fontSize: '0.85rem' } }}
-        onChange={(event) => settings.edit(setting, event.target.value.trim())}
-      />
-    ), true, apbOn],
-    ['Re-Sync', [field('apbResyncAll'), field('apbResyncList')], ([a, setting]) => <Resync settings={settings} all={a} list={setting} />, false, apbOn],
-    ['Enable Scheduled Re-Sync All', [schedEnabledField, schedTimeField, schedDaysField], ([en, tm, dy]) => (
-      <Stack spacing={1.25}>
-        <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
-          <Typography variant="body2" color="text.secondary">
-            Automatically re-sync all devices on a recurring schedule
-          </Typography>
-          <Switch
-            size="small"
-            checked={settings.current(en) === 'Yes'}
-            slotProps={{ input: { 'aria-label': 'Enable Scheduled Re-Sync All' } }}
-            onChange={(_, on) => settings.edit(en, on ? 'Yes' : 'No')}
-          />
-        </Stack>
-        {schedOn && (
-          <Stack spacing={1.25}>
-            <TimeBox label="Re-Sync time" fullWidth value={settings.current(tm)} ariaLabel="Scheduled Re-Sync All time" onChange={(value) => settings.edit(tm, value)} />
-            <WeekdayRow
-              bits={settings.current(dy)}
-              labelPrefix="Re-Sync"
-              onToggle={(i, on) => settings.edit(dy, setBit(settings.current(dy), i, on))}
+  const allRows: ApbRowConfig[] = [
+    {
+      label: 'True Anti Passback',
+      fields: [modeField],
+      render: ([setting]) => (
+        <GateChoice value={settings.current(setting)} ariaLabel="True Anti Passback" options={['Off', 'Passive', 'Active', 'Trap']} onChange={(value) => settings.edit(setting, value)} />
+      ),
+      inline: true,
+      visible: true,
+    },
+    {
+      label: 'Relays In',
+      fields: [field('apbRelaysIn')],
+      render: ([setting]) => <RelayPicks settings={settings} setting={setting} name={name} shown={shown} />,
+      inline: false,
+      visible: apbOn,
+    },
+    {
+      label: 'Relays Out',
+      fields: [field('apbRelaysOut')],
+      render: ([setting]) => <RelayPicks settings={settings} setting={setting} name={name} shown={shown} />,
+      inline: false,
+      visible: apbOn,
+    },
+    {
+      label: 'Record Facility Counter Every',
+      fields: [field('apbCounterEvery')],
+      render: ([setting]) => (
+        <GateChoice value={settings.current(setting)} ariaLabel="Record Facility Counter Every" options={['Off', '15 Mins', '30 Mins', 'Hour']} onChange={(value) => settings.edit(setting, value)} />
+      ),
+      inline: true,
+      visible: apbOn,
+    },
+    {
+      label: 'Reset Facility Counter to',
+      fields: [field('apbCounterReset')],
+      render: ([setting]) => (
+        <TextField
+          size="small"
+          type="number"
+          value={settings.current(setting)}
+          slotProps={{ htmlInput: { min: 0, max: 65535, 'aria-label': 'Reset Facility Counter to' } }}
+          sx={{ width: '10ch', '& .MuiInputBase-input': { py: 0.5, px: 1, fontSize: '0.85rem' } }}
+          onChange={(event) => settings.edit(setting, event.target.value.trim())}
+        />
+      ),
+      inline: true,
+      visible: apbOn,
+    },
+    {
+      label: 'Re-Sync',
+      fields: [field('apbResyncAll'), field('apbResyncList')],
+      render: ([a, setting]) => <Resync settings={settings} all={a} list={setting} />,
+      inline: false,
+      visible: apbOn,
+    },
+    {
+      label: 'Enable Scheduled Re-Sync All',
+      fields: [schedEnabledField, schedTimeField, schedDaysField],
+      render: ([en, tm, dy]) => (
+        <Stack spacing={1.25}>
+          <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
+            <Typography variant="body2" color="text.secondary">
+              Automatically re-sync all devices on a recurring schedule
+            </Typography>
+            <Switch
+              size="small"
+              checked={settings.current(en) === 'Yes'}
+              slotProps={{ input: { 'aria-label': 'Enable Scheduled Re-Sync All' } }}
+              onChange={(_, on) => settings.edit(en, on ? 'Yes' : 'No')}
             />
           </Stack>
-        )}
-      </Stack>
-    ), false, apbOn],
+          {schedOn && (
+            <Stack spacing={1.25}>
+              <TimeBox label="Re-Sync time" fullWidth value={settings.current(tm)} ariaLabel="Scheduled Re-Sync All time" onChange={(value) => settings.edit(tm, value)} />
+              <WeekdayRow
+                bits={settings.current(dy)}
+                labelPrefix="Re-Sync"
+                onToggle={(i, on) => settings.edit(dy, setBit(settings.current(dy), i, on))}
+              />
+            </Stack>
+          )}
+        </Stack>
+      ),
+      inline: false,
+      visible: apbOn,
+    },
   ];
-  const rows = allRows.filter(([, , , , visible]) => visible);
+  const rows = allRows.filter((entry) => entry.visible);
   const intro = 'Set the anti-pass back mode, In/Out relays (up to 10 each), facility counter, one-time re-sync functions and the scheduled Re-Sync All. Anti-pass back applies only to cards in security levels 02–27; levels 01, 28, 29 and 30 are never limited by it. Clear sets every setting on this page back to unset. Edits go to the working copy (blue = unsaved, green = saved but not sent to the gate).';
   if (phone) {
     return (
       <GroupPage settings={settings} group="Anti-Pass Back" title="Anti-Pass Back" help="apb" bare clearValue={(setting) => CLEAR[setting.key]} intro={intro}>
         <Stack spacing={1.25} sx={{ width: '100%' }}>
-          {rows.map(([label, fs, build, inline]) => {
-            if (fs.some((setting) => !setting)) return null;
-            const row = rowState(settings, fs, { pendingText: 'Not sent' });
+          {rows.map(({ label, fields, render, inline }) => {
+            if (!allDefined(fields)) return null;
+            const row = rowState(settings, fields, { pendingText: 'Not sent' });
             const statusColor = row.status === 'unsaved' ? 'primary' : row.status ? 'success' : undefined;
             return (
               <Paper
@@ -259,7 +314,7 @@ export function ApbPage({ gapi, relayLabels, relays: shown }: ApbPageProps) {
                     </Typography>
                     <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center', flexShrink: 0 }}>
                       {row.status && <Chip size="small" color={statusColor} label={row.status === 'unsaved' ? 'Unsaved' : row.status} />}
-                      {build(fs as GateSettingRow[])}
+                      {render(fields)}
                     </Stack>
                   </Stack>
                 ) : (
@@ -270,7 +325,7 @@ export function ApbPage({ gapi, relayLabels, relays: shown }: ApbPageProps) {
                       </Typography>
                       {row.status && <Chip size="small" color={statusColor} label={row.status === 'unsaved' ? 'Unsaved' : row.status} />}
                     </Stack>
-                    {build(fs as GateSettingRow[])}
+                    {render(fields)}
                   </Stack>
                 )}
               </Paper>
@@ -284,13 +339,13 @@ export function ApbPage({ gapi, relayLabels, relays: shown }: ApbPageProps) {
     <GroupPage settings={settings} group="Anti-Pass Back" title="Anti-Pass Back" help="apb" clearValue={(setting) => CLEAR[setting.key]} intro={intro}>
       <Head cols={['Setting', 'Value', 'Status']} />
       <TableBody>
-        {rows.map(([label, fs, build]) => {
-          if (fs.some((setting) => !setting)) return null;
-          const row = rowState(settings, fs, { pendingText: 'saved, not sent' });
+        {rows.map(({ label, fields, render }) => {
+          if (!allDefined(fields)) return null;
+          const row = rowState(settings, fields, { pendingText: 'saved, not sent' });
           return (
             <TableRow key={label} sx={{ backgroundColor: row.style.background }}>
               <TableCell>{label}{ROW_HELP[label] && <HelpTip of={ROW_HELP[label]} />}</TableCell>
-              <TableCell>{build(fs as GateSettingRow[])}</TableCell>
+              <TableCell>{render(fields)}</TableCell>
               <TableCell><Typography variant="caption" color="text.secondary">{row.status}</Typography></TableCell>
             </TableRow>
           );

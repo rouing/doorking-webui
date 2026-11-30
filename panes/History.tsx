@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Accordion,
   AccordionDetails,
@@ -17,12 +17,6 @@ import {
   IconButton,
   Paper,
   Stack,
-  Table,
-  TableBody,
-  TableCell,
-  TableContainer,
-  TableHead,
-  TableRow,
   Typography,
 } from '@mui/material';
 import { alpha } from '@mui/material/styles';
@@ -32,9 +26,9 @@ import type { HistoryEvent, HistoryReply, PullArchiveEntry, SendChange } from '.
 import { errorText, useReadOnly, type GateApi } from '../api.ts';
 import { useBackLayer } from '../back.ts';
 import { useConfirm } from '../Confirm.tsx';
-import { fmtTime } from '../format.ts';
-import { roleLabel } from '../Gates.tsx';
+import { fmtTime, roleColor, roleLabel } from '../format.ts';
 import { usePhone } from '../phone.ts';
+import { ChangesDiffTable } from './ChangesDiffTable.tsx';
 
 export const ACTIONS: Record<string, string> = {
   change: 'Change', revert: 'Revert', pull: 'Pull', send: 'Send', relay: 'Relay', camera: 'Camera',
@@ -65,23 +59,36 @@ export function History({ gapi, onReverted }: HistoryProps) {
   const [shown, setShown] = useState(EVENTS_PAGE);
   const [info, setInfo] = useState('Loading…');
   const [error, setError] = useState('');
+  const [archiveWarning, setArchiveWarning] = useState('');
+  const reqId = useRef(0);
   const [dialog, confirm] = useConfirm();
 
   useBackLayer(diffView !== null, () => setDiffView(null));
 
   const load = useCallback(async () => {
+    const id = ++reqId.current;
     setInfo('Loading…');
     setError('');
+    setArchiveWarning('');
     try {
-      const [reply, archive] = await Promise.all([
+      const [historyRes, archiveRes] = await Promise.allSettled([
         gapi<HistoryReply>('GET', '/history'),
-        gapi<{ pulls: PullArchiveEntry[] }>('GET', '/pull-archive').catch(() => ({ pulls: [] })),
+        gapi<{ pulls: PullArchiveEntry[] }>('GET', '/pull-archive'),
       ]);
+      if (reqId.current !== id) return;
+      if (historyRes.status === 'rejected') throw historyRes.reason;
+      const reply = historyRes.value;
       setHistory(reply);
-      setPulls(archive.pulls);
+      if (archiveRes.status === 'fulfilled') {
+        setPulls(archiveRes.value.pulls);
+      } else {
+        setPulls([]);
+        setArchiveWarning(`Past pulls unavailable: ${errorText(archiveRes.reason)}`);
+      }
       setShown(EVENTS_PAGE);
       setInfo(`${reply.events.length} event${reply.events.length === 1 ? '' : 's'}, most recent first`);
     } catch (err) {
+      if (reqId.current !== id) return;
       setInfo('');
       setError(errorText(err));
     }
@@ -140,6 +147,7 @@ export function History({ gapi, onReverted }: HistoryProps) {
         </Typography>
       )}
       {error && <Alert severity="error">{error}</Alert>}
+      {archiveWarning && <Alert severity="warning">{archiveWarning}</Alert>}
 
       <Accordion disableGutters elevation={0} sx={{ border: 'none', borderRadius: '16px !important', bgcolor: 'var(--md-surface-high)' }}>
         <AccordionSummary expandIcon={<ExpandMoreIcon />}>
@@ -160,7 +168,7 @@ export function History({ gapi, onReverted }: HistoryProps) {
                       <Chip
                         size="small"
                         label={roleLabel(user.role)}
-                        color={user.role === 'admin' ? 'primary' : user.role === 'editor' ? 'warning' : user.role === 'resident' ? 'success' : 'default'}
+                        color={roleColor(user.role)}
                         sx={{ height: 26 }}
                       />
                     </Stack>
@@ -347,39 +355,7 @@ export function History({ gapi, onReverted }: HistoryProps) {
           {diffView && (diffView.changes.length === 0 ? (
             <Typography variant="body2" color="text.secondary">The working copy already matches this pull.</Typography>
           ) : (
-            <TableContainer component={Paper} variant="outlined" sx={{ maxHeight: 380 }}>
-              <Table size="small">
-                <TableHead>
-                  <TableRow>
-                    <TableCell>Item</TableCell>
-                    <TableCell>Field</TableCell>
-                    <TableCell>Current</TableCell>
-                    <TableCell>Archived</TableCell>
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {diffView.changes.flatMap((item) => (item.fields.length ? item.fields : [{ field: '', from: '', to: '' }]).map((field, index) => (
-                    <TableRow key={`${item.key}-${field.field}-${index}`}>
-                      <TableCell>
-                        {index === 0 && (
-                          <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-                            <Typography variant="body2" sx={{ fontWeight: 500 }}>{item.label}</Typography>
-                            {item.change !== 'changed' && (
-                              <Chip size="small" color={item.change === 'added' ? 'success' : 'error'} label={item.change} />
-                            )}
-                          </Stack>
-                        )}
-                      </TableCell>
-                      <TableCell>{field.field}</TableCell>
-                      <TableCell>
-                        <Typography variant="body2" color="text.secondary">{field.from || '—'}</Typography>
-                      </TableCell>
-                      <TableCell>{field.to || '—'}</TableCell>
-                    </TableRow>
-                  )))}
-                </TableBody>
-              </Table>
-            </TableContainer>
+            <ChangesDiffTable changes={diffView.changes} fromLabel="Current" toLabel="Archived" maxHeight={380} />
           ))}
         </DialogContent>
         <DialogActions sx={{ px: 3, py: 1.5 }}>

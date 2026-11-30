@@ -28,6 +28,7 @@ import PersonOutlinedIcon from '@mui/icons-material/PersonOutlined';
 import type { GateInfo, Job } from './types.ts';
 import { api, errorText } from './api.ts';
 import { useConfirm } from './Confirm.tsx';
+import { roleColor, roleLabel } from './format.ts';
 import { usePhone } from './phone.ts';
 import { fmtPhone } from './lib/shared.ts';
 import { UserSettings } from './account/UserSettings.tsx';
@@ -43,13 +44,6 @@ import type { SignedIn } from './App.tsx';
  * @returns Computed result.
  */
 export const gateLabel = (gate: GateInfo) => gate.siteName || `Gate ${gate.phoneNumber}`;
-/**
- * Role label.
- *
- * @param role - Gate access role (`admin` or `readonly`).
- * @returns Rendered React element.
- */
-export const roleLabel = (role: GateInfo['role']) => (role === 'admin' ? 'Admin' : role === 'editor' ? 'Editor' : role === 'resident' ? 'Resident' : 'Read only');
 
 interface AddGateProps {
   session: SignedIn;
@@ -72,7 +66,9 @@ function AddGate({ session, onAdded }: AddGateProps) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const set = (key: keyof typeof form, value: string) => setForm({ ...form, [key]: value });
+  const onAddedRef = useRef(onAdded);
+  onAddedRef.current = onAdded;
+  const set = (key: keyof typeof form, value: string) => setForm((prev) => ({ ...prev, [key]: value }));
 
   const mounted = useRef(true);
   const checking = useRef(false); // a gate add was started or seen running: a failed check is tried again
@@ -94,7 +90,7 @@ function AddGate({ session, onAdded }: AddGateProps) {
     if (latest && latest.state === 'running') { checking.current = true; timer.current = setTimeout(poll, 3000); return; }
     checking.current = false;
     setBusy(false);
-    if (latest && latest.state === 'done') { setForm({ phoneNumber: '', masterCode: '', dksUser: '', dksPassword: '' }); onAdded(); }
+    if (latest && latest.state === 'done') { setForm({ phoneNumber: '', masterCode: '', dksUser: '', dksPassword: '' }); onAddedRef.current(); }
   };
   useEffect(() => {
     mounted.current = true;
@@ -207,10 +203,17 @@ export function Gates({ session, autoOpen = false, onChange }: GatesProps) {
   const [settings, setSettings] = useState(false);
   const [addSheetOpen, setAddSheetOpen] = useState(false);
   const autoOpened = useRef(false);
+  const loadReqId = useRef(0);
   const [dialog, confirm] = useConfirm();
   const phone = usePhone();
 
-  const load = () => api<{ gates: GateInfo[] }>('GET', '/api/gates').then((reply) => setGates(reply.gates), (err) => setError(errorText(err)));
+  const load = () => {
+    const id = ++loadReqId.current;
+    return api<{ gates: GateInfo[] }>('GET', '/api/gates').then(
+      (reply) => { if (loadReqId.current === id) setGates(reply.gates); },
+      (err) => { if (loadReqId.current === id) setError(errorText(err)); },
+    );
+  };
   useEffect(() => { load(); }, []);
 
   useEffect(() => {
@@ -235,9 +238,6 @@ export function Gates({ session, autoOpen = false, onChange }: GatesProps) {
 
   const signOut = () => run(async () => { await api('DELETE', '/api/session'); onChange(); });
   const toggleTheme = () => run(async () => { await api('PUT', '/api/me', { dark: !session.dark }); onChange(); });
-
-  const roleColor = (role: GateInfo['role']) =>
-    role === 'admin' ? 'primary' : role === 'editor' ? 'warning' : role === 'resident' ? 'success' : 'default';
 
   if (phone) {
     return (

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createBackController, type BackHistory } from '../back.ts';
-import { doorKingCsv } from '../csv.ts';
+import { doorKingCsv, parseImportCsv } from '../csv.ts';
 import { fmtIntlPhone, formatPhoneDigits, hidePortalHoldNoise, jobLabel, phoneFull } from '../format.ts';
 import { extractJobPayload, openVisibilitySse, parsePortalStatus } from '../gateData.ts';
 import { fmtPhone, generateSafeEntryCode, isWeakEntryCode, parseNanpPhone } from '../lib/shared.ts';
@@ -14,13 +14,29 @@ function sampleResident(overrides: Partial<ResidentRow> = {}): ResidentRow {
     type: 'Resident',
     hidden: false,
     areaCode: '214',
+    areaCodeIndex: 0,
     phone: '5550100',
     entryCode: '4821',
     securityLevel: 1,
     floor: 0,
     elevatorRef: 0,
     cards: ['19910', '00042'],
+    entryOffset: 0,
+    recordOffset: 0,
     note: 'Unit note',
+    ...overrides,
+  };
+}
+
+function sampleTx(overrides: Partial<TransactionRow> & Pick<TransactionRow, 'ts' | 'minute' | 'date' | 'time' | 'eventType' | 'access' | 'raw'>): TransactionRow {
+  return {
+    number: null,
+    lookup: null,
+    name: '',
+    relay: '',
+    apb: '',
+    directoryCode: '',
+    camera: false,
     ...overrides,
   };
 }
@@ -57,14 +73,68 @@ test('doorKingCsv attaches unassignedCards to directory code 000', () => {
   assert.ok(csv.includes('000,,1,00777'));
 });
 
+test('parseImportCsv handles simple CSV with comma-separated cards and DoorKing export round-trip', () => {
+  const simple = [
+    'directoryCode,name,phone,entryCode,securityLevel,cards,note',
+    '101,"Smith, J",(214) 555-0101,4821,2,"10234, 10235; 10236 10237",Front unit',
+  ].join('\n');
+  const parsedSimple = parseImportCsv(simple, false);
+  assert.equal(parsedSimple.length, 1);
+  assert.deepEqual(parsedSimple[0], {
+    directoryCode: '101',
+    name: 'Smith, J',
+    vendor: false,
+    areaCode: '214',
+    phone: '5550101',
+    entryCode: '4821',
+    securityLevel: 2,
+    cards: ['10234', '10235', '10236', '10237'],
+    note: 'Front unit',
+  });
+
+  const exported = doorKingCsv('Oakridge', [
+    sampleResident({ directoryCode: '101', name: 'Alice, "A"', hidden: false, floor: 3, elevatorRef: 2, cards: ['19910', '00042'], note: 'Main floor' }),
+    sampleResident({ directoryCode: '102', name: 'Hidden User', hidden: true, floor: 5, elevatorRef: 4, cards: ['500'], note: '' }),
+  ]);
+  const roundTripped = parseImportCsv(exported, false);
+  assert.equal(roundTripped.length, 2);
+  assert.deepEqual(roundTripped[0], {
+    directoryCode: '101',
+    name: 'Alice, "A"',
+    vendor: false,
+    hidden: false,
+    areaCode: '214',
+    phone: '5550100',
+    entryCode: '4821',
+    securityLevel: 1,
+    floor: 3,
+    elevatorRef: 2,
+    cards: ['00042', '19910'],
+    note: 'Main floor',
+  });
+  assert.deepEqual(roundTripped[1], {
+    directoryCode: '102',
+    name: 'Hidden User',
+    vendor: false,
+    hidden: true,
+    areaCode: '214',
+    phone: '5550100',
+    entryCode: '4821',
+    securityLevel: 1,
+    floor: 5,
+    elevatorRef: 4,
+    cards: ['00500'],
+  });
+});
+
 test('hidePortalHoldNoise hides paired Hold Begin/End for Portal Open and keeps real holds', () => {
   const baseTs = 1795542936000;
   const rows: TransactionRow[] = [
-    { ts: baseTs, date: '2026-11-24', time: '11:55 AM', minute: '20261124-1155', eventType: 'Portal Open', access: 'Admit', name: 'Alice', directoryCode: '101', relay: 'Entry', number: '101', raw: 'p1', source: 'portal' },
-    { ts: baseTs - 36_000, date: '2026-11-24', time: '11:55 AM', minute: '20261124-1155', eventType: 'Hold End', access: 'Rels', name: '', directoryCode: '', relay: 'Entry', number: '', raw: 'h1' },
-    { ts: baseTs - 36_000, date: '2026-11-24', time: '11:55 AM', minute: '20261124-1155', eventType: 'Hold Begin', access: 'Hold', name: '', directoryCode: '', relay: 'Entry', number: '', raw: 'h2' },
-    { ts: baseTs - 3_600_000, date: '2026-11-24', time: '10:55 AM', minute: '20261124-1055', eventType: 'Hold End', access: 'Rels', name: '', directoryCode: '', relay: 'Entry', number: '', raw: 'h3' },
-    { ts: baseTs - 5_400_000, date: '2026-11-24', time: '10:25 AM', minute: '20261124-1025', eventType: 'Hold Begin', access: 'Hold', name: '', directoryCode: '', relay: 'Entry', number: '', raw: 'h4' },
+    sampleTx({ ts: baseTs, date: '2026-11-24', time: '11:55 AM', minute: '20261124-1155', eventType: 'Portal Open', access: 'Admit', name: 'Alice', directoryCode: '101', relay: 'Entry', number: '101', raw: 'p1', source: 'portal' }),
+    sampleTx({ ts: baseTs - 36_000, date: '2026-11-24', time: '11:55 AM', minute: '20261124-1155', eventType: 'Hold End', access: 'Rels', relay: 'Entry', number: '', raw: 'h1' }),
+    sampleTx({ ts: baseTs - 36_000, date: '2026-11-24', time: '11:55 AM', minute: '20261124-1155', eventType: 'Hold Begin', access: 'Hold', relay: 'Entry', number: '', raw: 'h2' }),
+    sampleTx({ ts: baseTs - 3_600_000, date: '2026-11-24', time: '10:55 AM', minute: '20261124-1055', eventType: 'Hold End', access: 'Rels', relay: 'Entry', number: '', raw: 'h3' }),
+    sampleTx({ ts: baseTs - 5_400_000, date: '2026-11-24', time: '10:25 AM', minute: '20261124-1025', eventType: 'Hold Begin', access: 'Hold', relay: 'Entry', number: '', raw: 'h4' }),
   ];
   const out = hidePortalHoldNoise(rows);
   assert.equal(out.length, 3);
@@ -200,6 +270,7 @@ test('extractJobPayload and parsePortalStatus handle wrapped and raw SSE payload
   assert.equal(raw?.state, 'done');
   assert.deepEqual(raw?.log, []);
   assert.equal(extractJobPayload({ unrelated: true }), null);
+  assert.equal(extractJobPayload({ state: 'unknown', log: [] }), null);
 
   const portalStatus = parsePortalStatus({ available: false, busyReason: 'pulling', percent: 45, phase: 'Reading', cooldownSeconds: 12 });
   assert.deepEqual(portalStatus, { available: false, busyReason: 'pulling', percent: 45, phase: 'Reading', cooldownSeconds: 12 });
@@ -323,4 +394,88 @@ test('openVisibilitySse manages visibility lifecycle and error-only fallback pol
   handle.close();
   assert.equal(FakeEventSource.instances[1].closed, true);
   assert.equal(docListeners.size, 0);
+});
+
+test('openVisibilitySse reconnects with backoff after EventSource closes (readyState === 2)', async () => {
+  class FakeEventSource {
+    static instances: FakeEventSource[] = [];
+    url: string;
+    readyState = 0;
+    closed = false;
+    onopen: ((ev: Event) => void) | null = null;
+    onmessage: ((ev: MessageEvent) => void) | null = null;
+    onerror: ((ev: Event) => void) | null = null;
+
+    constructor(url: string) {
+      this.url = url;
+      FakeEventSource.instances.push(this);
+    }
+
+    addEventListener() {}
+
+    open() {
+      this.readyState = 1;
+      this.onopen?.({} as Event);
+    }
+
+    fail(readyState = 0) {
+      this.readyState = readyState;
+      this.onerror?.({} as Event);
+    }
+
+    close() {
+      this.closed = true;
+      this.readyState = 2;
+    }
+  }
+
+  let visibilityState: DocumentVisibilityState = 'visible';
+  const docListeners = new Set<() => void>();
+  const fakeDoc = {
+    get visibilityState() { return visibilityState; },
+    addEventListener(_type: string, fn: EventListenerOrEventListenerObject) {
+      if (typeof fn === 'function') docListeners.add(fn as () => void);
+    },
+    removeEventListener(_type: string, fn: EventListenerOrEventListenerObject) {
+      if (typeof fn === 'function') docListeners.delete(fn as () => void);
+    },
+    setVisibility(next: DocumentVisibilityState) {
+      visibilityState = next;
+      for (const fn of [...docListeners]) fn();
+    },
+  };
+
+  let fallbackPolls = 0;
+  const handle = openVisibilitySse({
+    url: '/api/gates/5551234567/events',
+    events: {},
+    onFallbackPoll: () => { fallbackPolls++; },
+    fallbackIntervalMs: 15,
+    reconnectDelaysMs: [20, 40, 60],
+    EventSourceCtor: FakeEventSource as unknown as new (url: string) => EventSource,
+    doc: fakeDoc as unknown as Pick<Document, 'visibilityState' | 'addEventListener' | 'removeEventListener'>,
+  });
+
+  assert.equal(FakeEventSource.instances.length, 1);
+  // Permanent close (e.g. HTTP 502/503 or server restart): starts fallback AND schedules backoff reconnect.
+  FakeEventSource.instances[0].fail(2);
+  assert.equal(FakeEventSource.instances[0].closed, true);
+  assert.equal(handle.isFallbackActive(), true);
+
+  await new Promise((r) => setTimeout(r, 45));
+  assert.equal(FakeEventSource.instances.length, 2);
+  assert.ok(fallbackPolls >= 1);
+
+  // Reconnected stream opens cleanly -> stops fallback polling.
+  FakeEventSource.instances[1].open();
+  assert.equal(handle.isConnected(), true);
+  assert.equal(handle.isFallbackActive(), false);
+
+  // If hidden before reconnect timer fires, reconnect is cancelled.
+  FakeEventSource.instances[1].fail(2);
+  fakeDoc.setVisibility('hidden');
+  await new Promise((r) => setTimeout(r, 45));
+  assert.equal(FakeEventSource.instances.length, 2);
+
+  handle.close();
 });

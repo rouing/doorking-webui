@@ -106,7 +106,7 @@ async function offerOnce(stop: AbortSignal, handlers: Handlers): Promise<Next> {
   try {
     return await answer(optionsJSON, await startAuthentication({ optionsJSON, useBrowserAutofill: true }), handlers);
   } catch (err) {
-    return await afterFailure(err, renew.signal);
+    return afterFailure(err, renew.signal);
   } finally {
     clearTimeout(timer);
     ended.abort();

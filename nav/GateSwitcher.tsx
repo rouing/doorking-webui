@@ -1,11 +1,12 @@
-import { useState, type MouseEvent } from 'react';
+import { useRef, useState, type MouseEvent } from 'react';
 import { Button, Divider, ListItemIcon, ListItemText, Menu, MenuItem, Typography } from '@mui/material';
 import CheckIcon from '@mui/icons-material/Check';
 import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown';
 import type { GateInfo } from '../types.ts';
 import { api, errorText } from '../api.ts';
 import { useBackLayer } from '../back.ts';
-import { gateLabel, roleLabel } from '../Gates.tsx';
+import { roleLabel } from '../format.ts';
+import { gateLabel } from '../Gates.tsx';
 
 interface GateSwitcherProps {
   gate: GateInfo; // the open gate
@@ -26,15 +27,17 @@ export function GateSwitcher({ gate, onSwitch, onAllGates }: GateSwitcherProps) 
   const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null);
   const [gates, setGates] = useState<GateInfo[] | null>(null);
   const [error, setError] = useState('');
+  const reqId = useRef(0);
   const open = Boolean(anchorEl);
   const close = () => setAnchorEl(null);
   useBackLayer(open, close);
 
   const openMenu = (event: MouseEvent<HTMLButtonElement>) => {
     setAnchorEl(event.currentTarget);
+    const id = ++reqId.current;
     api<{ gates: GateInfo[] }>('GET', '/api/gates').then(
-      (reply) => { setGates(reply.gates); setError(''); },
-      (err) => setError(errorText(err)),
+      (reply) => { if (reqId.current === id) { setGates(reply.gates); setError(''); } },
+      (err) => { if (reqId.current === id) setError(errorText(err)); },
     );
   };
 

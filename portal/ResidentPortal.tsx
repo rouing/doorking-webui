@@ -4,7 +4,7 @@
  * Mobile-first Resident Self-Service Portal & "Buzz Me In" PWA shell rendered when a signed-in user opens a gate
  * with `role === 'resident'`. Delegates state/polling to `usePortalData` and renders focused tab components.
  */
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Alert, AppBar, BottomNavigation, BottomNavigationAction, Box, Button, Container, Paper, Stack, Toolbar, Typography,
 } from '@mui/material';
@@ -13,7 +13,7 @@ import EditNoteIcon from '@mui/icons-material/EditNote';
 import HistoryIcon from '@mui/icons-material/History';
 import PersonIcon from '@mui/icons-material/Person';
 import type { GateInfo, ResidentRequest, TransactionRow } from '../types.ts';
-import { api, errorText, lsGet, lsSet } from '../api.ts';
+import { api, apiBlob, errorText, lsGet, lsSet } from '../api.ts';
 import { downloadBlob } from '../csv.ts';
 import { useBackLayer } from '../back.ts';
 import { useConfirm } from '../Confirm.tsx';
@@ -54,6 +54,7 @@ export function ResidentPortal({ session, gate, onChange, onSessionReload, onBac
   tabRef.current = tab;
   const [selectedCode, setSelectedCode] = useState('');
   const [copied, setCopied] = useState('');
+  const copiedTimer = useRef<number | undefined>(undefined);
   const [buzzingRelay, setBuzzingRelay] = useState<number | null>(null);
   const [rerolling, setRerolling] = useState(false);
   const [downloadingPdf, setDownloadingPdf] = useState(false);
@@ -94,13 +95,14 @@ export function ResidentPortal({ session, gate, onChange, onSessionReload, onBac
   useBackLayer(Boolean(onBackToStaff), () => onBackToStaff?.());
   useBackLayer(tabHistory.length > 0, goBackTab);
 
+  useEffect(() => () => { window.clearTimeout(copiedTimer.current); }, []);
+
   const data = usePortalData({
     gatePhone: gate.phoneNumber,
     username: session.user,
     activeTab: tab,
     selectedCode,
     onSelectCode: setSelectedCode,
-    fastPollRequested: buzzingRelay !== null || rerolling,
     onError: setError,
   });
 
@@ -173,13 +175,9 @@ export function ResidentPortal({ session, gate, onChange, onSessionReload, onBac
     setDownloadingPdf(true);
     setError('');
     try {
-      const res = await fetch(portalUrl(gate.phoneNumber, '/instructions.pdf'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ code: data.me.unit.directoryCode }),
+      const { blob } = await apiBlob('POST', portalUrl(gate.phoneNumber, '/instructions.pdf'), {
+        code: data.me.unit.directoryCode,
       });
-      if (!res.ok) throw new Error((await res.json().catch(() => ({ error: `HTTP ${res.status}` })) as { error?: string }).error || `HTTP ${res.status}`);
-      const blob = await res.blob();
       downloadBlob(`ResidentInstructions-${data.me.unit.directoryCode}.pdf`, blob);
     } catch (err) {
       setError(`PDF download failed: ${errorText(err)}`);
@@ -192,7 +190,8 @@ export function ResidentPortal({ session, gate, onChange, onSessionReload, onBac
     try {
       await navigator.clipboard.writeText(text);
       setCopied(label);
-      window.setTimeout(() => setCopied(''), 2000);
+      window.clearTimeout(copiedTimer.current);
+      copiedTimer.current = window.setTimeout(() => setCopied(''), 2000);
     } catch (err) {
       setError(errorText(err));
     }

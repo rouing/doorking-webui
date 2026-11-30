@@ -22,6 +22,7 @@ import SensorsIcon from '@mui/icons-material/Sensors';
 import VisibilityIcon from '@mui/icons-material/Visibility';
 import VisibilityOffIcon from '@mui/icons-material/VisibilityOff';
 import type { PortalMeReply, PortalStatusReply } from '../types.ts';
+import { cardKind } from '../format.ts';
 import { buildWelcomeMessage, fmtPhone } from '../lib/shared.ts';
 
 const CODE_AUTO_HIDE_MS = 30_000;
@@ -65,7 +66,8 @@ export function PortalGateTab({
   if (!me) return null;
 
   const isBusy = Boolean(status && !status.available);
-  const isCooldown = !isBusy && Boolean(status && status.cooldownSeconds > 0);
+  const cooldownSeconds = status?.cooldownSeconds ?? 0;
+  const isCooldown = !isBusy && cooldownSeconds > 0;
   const welcomeText = buildWelcomeMessage({
     siteName: me.gate.siteName,
     residentName: me.unit.name,
@@ -101,7 +103,7 @@ export function PortalGateTab({
           : isBusy
             ? (status?.percent != null ? `${name} · Busy ${status.percent}%` : `${name} · Busy`)
             : isCooldown
-              ? `${name} · Wait ${status!.cooldownSeconds}s`
+              ? `${name} · Wait ${cooldownSeconds}s`
               : `Open ${name}`;
         const icon = isBuzzing
           ? <CircularProgress size={18} color="inherit" />
@@ -256,8 +258,7 @@ export function PortalGateTab({
                 {me.unit.cards.map((card, index) => {
                   const topRadius = index === 0 ? 12 : 4;
                   const bottomRadius = index === me.unit.cards.length - 1 ? 12 : 4;
-                  const isRemote = /click|remote|trans/i.test(card.device);
-                  const isKey = /key|fob/i.test(card.device);
+                  const kind = cardKind(card.device);
                   return (
                     <Paper
                       key={card.number}
@@ -287,7 +288,7 @@ export function PortalGateTab({
                           flexShrink: 0,
                         }}
                       >
-                        {isRemote ? <SensorsIcon fontSize="small" /> : isKey ? <KeyIcon fontSize="small" /> : <CreditCardIcon fontSize="small" />}
+                        {kind === 'remote' ? <SensorsIcon fontSize="small" /> : kind === 'fob' ? <KeyIcon fontSize="small" /> : <CreditCardIcon fontSize="small" />}
                       </Box>
                       <Box sx={{ flex: 1, minWidth: 0 }}>
                         <Typography variant="subtitle2" sx={{ fontFamily: 'monospace', fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>

@@ -16,13 +16,6 @@ html, body { margin: 0; }
 .readonly-page { border: 0; margin: 0; padding: 0; min-width: 0; }
 .note-cell { max-width: 14rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-.time-input {
-  height: 36px; padding: 0 10px; border: 1px solid var(--md-outline-variant, var(--mui-palette-divider)); border-radius: 12px;
-  background: var(--md-surface-lowest, var(--mui-palette-background-paper)); color: inherit; font: inherit; font-size: 0.875rem;
-  font-variant-numeric: tabular-nums;
-}
-.time-input:focus-visible { outline: 2px solid var(--mui-palette-primary-main); outline-offset: 1px; }
-
 .job-log {
   margin: 0; padding: 12px 14px; border-radius: 12px;
   background: var(--md-surface-high, var(--mui-palette-action-hover));
@@ -58,17 +51,6 @@ html, body { margin: 0; }
 .live-window { position: fixed; z-index: 1200; }
 .live-body { background: #000; border-radius: 6px; overflow: hidden; aspect-ratio: 16 / 9; display: flex; align-items: center; justify-content: center; color: #d1d5db; }
 .live-body img { width: 100%; height: 100%; object-fit: contain; display: block; }
-
-/* Full-width tappable gate tile button on "Your gates" (M3 Expressive borderless tonal surface). */
-.gate-tile {
-  display: block; width: 100%; text-align: left; cursor: pointer;
-  background: var(--md-surface-low, var(--mui-palette-background-paper)); color: inherit; font: inherit;
-  border: 0; border-radius: var(--md-card-radius, 16px); padding: 16px 18px;
-  transition: background-color 160ms cubic-bezier(0.2, 0, 0, 1), transform 120ms cubic-bezier(0.2, 0, 0, 1);
-}
-.gate-tile:hover { background: var(--md-surface-high, var(--mui-palette-action-hover)); }
-.gate-tile:active { transform: scale(0.99); }
-.gate-tile:focus-visible { outline: 2px solid var(--mui-palette-primary-main); outline-offset: 2px; }
 
 /* Portrait-only guard for phones rotated into landscape (min-width: 560px avoids false triggers from soft keyboards). */
 .portrait-lock { display: none; }
@@ -143,41 +125,9 @@ html, body { margin: 0; }
   .MuiTableBody-root > tr > td:empty { display: none; }
   .MuiTableBody-root > tr.detail-row { margin-top: -12px; border-top: 0; border-radius: 0 0 10px 10px; }
   .MuiTableBody-root > tr.detail-row > td { padding: 12px 4px 8px; }
-  .dir-table .MuiTableBody-root > tr.card-row[data-open] { margin-bottom: 0; border-radius: 10px 10px 0 0; }
-  .tx-table .MuiTableBody-root > tr.card-row[data-tone='green'] { background: color-mix(in srgb, var(--mui-palette-success-main) 13%, var(--mui-palette-background-paper)); }
-  .tx-table .MuiTableBody-root > tr.card-row[data-tone='amber'] { background: color-mix(in srgb, var(--mui-palette-warning-main) 16%, var(--mui-palette-background-paper)); }
-  .tx-table .MuiTableBody-root > tr.card-row[data-tone='red'] { background: color-mix(in srgb, var(--mui-palette-error-main) 14%, var(--mui-palette-background-paper)); }
   .note-cell { max-width: none; white-space: normal; }
   .lcd-input { min-width: 0 !important; max-width: 100% !important; }
   .snap-grid { grid-template-columns: 1fr; }
-
-  /* Directory & Transactions phone cards: concise summary until tapped. */
-  .dir-table .MuiTableBody-root > tr.card-row { display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; row-gap: 4px; padding: 10px 12px; }
-  .dir-table .MuiTableBody-root > tr.card-row > td { display: none; width: auto; padding: 0; text-align: left; }
-  .dir-table .MuiTableBody-root > tr.card-row > td[data-col='name'] { display: block; order: 1; flex: 1 1 60%; font-weight: 600; font-size: 0.95rem; }
-  .dir-table .MuiTableBody-root > tr.card-row > td[data-col='directoryCode'] { display: block; order: 2; font-variant-numeric: tabular-nums; color: var(--mui-palette-text-secondary); }
-  .dir-table .MuiTableBody-root > tr.card-row > td[data-col='phoneFull'] { display: block; order: 3; font-size: 0.85rem; }
-  .dir-table .MuiTableBody-root > tr.card-row > td[data-col='entryCode'] { display: block; order: 4; font-size: 0.85rem; color: var(--mui-palette-text-secondary); }
-  .dir-table .MuiTableBody-root > tr.card-row > td[data-col='entryCode']:not(:empty)::before { content: 'Code '; margin-right: 2px; }
-  .dir-table .MuiTableBody-root > tr.card-row > td[data-col='name']::before,
-  .dir-table .MuiTableBody-root > tr.card-row > td[data-col='directoryCode']::before,
-  .dir-table .MuiTableBody-root > tr.card-row > td[data-col='phoneFull']::before { display: none; }
-  .dir-table .MuiTableBody-root > tr.card-row > td[title] { display: flex; order: 9; flex-basis: 100%; }
-  .dir-table .MuiTableBody-root > tr.card-row > td[title]::before { display: inline; }
-
-  .tx-table .MuiTableBody-root > tr.card-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 10px; row-gap: 2px; padding: 10px 12px; }
-  .tx-table .MuiTableBody-root > tr.card-row > td { display: none; width: auto; padding: 0; text-align: left; }
-  .tx-table .MuiTableBody-root > tr.card-row > td::before { display: none; }
-  .tx-table .MuiTableBody-root > tr.card-row > td[data-col='name'] { display: block; grid-column: 1; grid-row: 1; font-weight: 600; }
-  .tx-table .MuiTableBody-root > tr.card-row > td[data-col='name']:empty::after { content: 'Unknown'; color: var(--mui-palette-text-secondary); font-weight: 400; }
-  .tx-table .MuiTableBody-root > tr.card-row > td[data-col='time'] { display: block; grid-column: 2; grid-row: 1; font-size: 0.78rem; color: var(--mui-palette-text-secondary); white-space: nowrap; }
-  .tx-table .MuiTableBody-root > tr.card-row > td[data-col='eventType'] { display: block; grid-column: 1; grid-row: 2; font-size: 0.8rem; color: var(--mui-palette-text-secondary); }
-  .tx-table .MuiTableBody-root > tr.card-row > td[data-col='date'] { display: block; grid-column: 2; grid-row: 2; font-size: 0.75rem; color: var(--mui-palette-text-secondary); white-space: nowrap; }
-  .tx-table .MuiTableBody-root > tr.card-row > td[data-col='snap'] { display: flex; grid-column: 1 / -1; grid-row: 3; margin-top: 4px; gap: 8px; flex-wrap: wrap; }
-  .tx-table .MuiTableBody-root > tr.card-row[data-open] { display: block; }
-  .tx-table .MuiTableBody-root > tr.card-row[data-open] > td { display: flex; padding: 4px 0; text-align: right; }
-  .tx-table .MuiTableBody-root > tr.card-row[data-open] > td::before { display: inline; }
-  .tx-table .MuiTableBody-root > tr.card-row[data-open] > td:empty { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -187,6 +137,5 @@ html, body { margin: 0; }
 @media (pointer: coarse) {
   .MuiButton-root, .MuiIconButton-root { min-height: 44px; }
   .MuiIconButton-root { min-width: 44px; }
-  .MuiInputBase-input, .time-input { font-size: 16px !important; }
-  .time-input { height: 44px; }
+  .MuiInputBase-input { font-size: 16px !important; }
 }

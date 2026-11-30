@@ -12,6 +12,7 @@ import type { PushSubscriptionInfo } from '../types.ts';
 import { api, errorText } from '../api.ts';
 import { useConfirm } from '../Confirm.tsx';
 import { fmtTime } from '../format.ts';
+import { describeDevice } from './Passkeys.tsx';
 
 function urlBase64ToUint8Array(base64: string): Uint8Array<ArrayBuffer> {
   const padding = '='.repeat((4 - (base64.length % 4)) % 4);
@@ -19,16 +20,6 @@ function urlBase64ToUint8Array(base64: string): Uint8Array<ArrayBuffer> {
   const bytes = new Uint8Array(new ArrayBuffer(raw.length));
   for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
   return bytes;
-}
-
-function defaultDeviceLabel(): string {
-  const ua = navigator.userAgent || '';
-  if (/iPhone|iPad/.test(ua)) return 'iOS device';
-  if (/Android/.test(ua)) return 'Android device';
-  if (/Macintosh/.test(ua)) return 'Mac browser';
-  if (/Windows/.test(ua)) return 'Windows browser';
-  if (/Linux/.test(ua)) return 'Linux browser';
-  return 'Browser';
 }
 
 /**
@@ -49,22 +40,30 @@ export function PushNotificationsCard() {
   const [permission, setPermission] = useState<NotificationPermission>(
     () => (supported ? Notification.permission : 'default'),
   );
-  const [label, setLabel] = useState(() => (typeof navigator !== 'undefined' ? defaultDeviceLabel() : 'Browser'));
+  const [label, setLabel] = useState(() => describeDevice());
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ severity: 'info' | 'success' | 'error'; text: string } | null>(null);
   const [dialog, confirm] = useConfirm();
 
   const load = useCallback(async () => {
-    try {
-      const [reply, fcmReply] = await Promise.all([
-        api<{ publicKey: string; subscriptions: PushSubscriptionInfo[] }>('GET', '/api/me/push'),
-        api<{ enabled: boolean; tokens: PushSubscriptionInfo[] }>('GET', '/api/me/fcm').catch(() => ({ enabled: false, tokens: [] })),
-      ]);
-      setPublicKey(reply.publicKey);
-      setSubscriptions(reply.subscriptions);
-      setFcmTokens(fcmReply.tokens || []);
-    } catch (err) {
-      setFeedback({ severity: 'error', text: errorText(err) });
+    const [pushRes, fcmRes] = await Promise.allSettled([
+      api<{ publicKey: string; subscriptions: PushSubscriptionInfo[] }>('GET', '/api/me/push'),
+      api<{ enabled: boolean; tokens: PushSubscriptionInfo[] }>('GET', '/api/me/fcm'),
+    ]);
+    const errors: string[] = [];
+    if (pushRes.status === 'fulfilled') {
+      setPublicKey(pushRes.value.publicKey);
+      setSubscriptions(pushRes.value.subscriptions);
+    } else {
+      errors.push(errorText(pushRes.reason));
+    }
+    if (fcmRes.status === 'fulfilled') {
+      setFcmTokens(fcmRes.value.tokens || []);
+    } else {
+      errors.push(`Android devices: ${errorText(fcmRes.reason)}`);
+    }
+    if (errors.length) {
+      setFeedback({ severity: 'error', text: errors.join(' · ') });
     }
     if (supported) {
       setPermission(Notification.permission);
@@ -101,7 +100,7 @@ export function PushNotificationsCard() {
       const reply = await api<{ subscriptions: PushSubscriptionInfo[] }>('POST', '/api/me/push', {
         endpoint: json.endpoint,
         keys: json.keys,
-        label: label.trim() || defaultDeviceLabel(),
+        label: label.trim() || describeDevice(),
       });
       setSubscriptions(reply.subscriptions);
       setSubscribedHere(true);
@@ -120,13 +119,20 @@ export function PushNotificationsCard() {
     try {
       const reg = await navigator.serviceWorker.ready;
       const sub = await reg.pushManager.getSubscription();
+      let serverWarning = '';
       if (sub) {
-        await api('DELETE', `/api/me/push/${encodeURIComponent(sub.endpoint)}`).catch(() => {});
+        try {
+          await api('DELETE', `/api/me/push/${encodeURIComponent(sub.endpoint)}`);
+        } catch (err) {
+          serverWarning = ` (could not remove from server: ${errorText(err)})`;
+        }
         await sub.unsubscribe();
       }
       setSubscribedHere(false);
       await load();
-      setFeedback({ severity: 'success', text: 'Push notifications disabled on this device.' });
+      setFeedback(serverWarning
+        ? { severity: 'error', text: `Push notifications unsubscribed locally${serverWarning}` }
+        : { severity: 'success', text: 'Push notifications disabled on this device.' });
     } catch (err) {
       setFeedback({ severity: 'error', text: `Could not disable push: ${errorText(err)}` });
     } finally {

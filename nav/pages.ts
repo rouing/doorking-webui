@@ -11,7 +11,7 @@ export const NAV = [
 export const PINNED_NAV = [
   { key: 'history', label: 'History' }, { key: 'schedules', label: 'Scheduled Transfers' }, { key: 'prefs', label: 'System Settings' },
 ] as const;
-export type NavKey = Extract<(typeof NAV)[number], { key: string }>['key'] | (typeof PINNED_NAV)[number]['key'] | 'relays' | 'user';
+export type NavKey = Extract<(typeof NAV)[number], { key: string }>['key'] | (typeof PINNED_NAV)[number]['key'] | 'user';
 
 /** Board-setting pages grouped under a single "Board Settings" hub with scrollable tabs on phones. */
 export const BOARD_SETTING_TABS: readonly { key: NavKey; label: string }[] = [

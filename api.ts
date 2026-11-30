@@ -43,23 +43,49 @@ export function onStepUp(fn: (reply: Record<string, unknown>) => Promise<boolean
  * @param [body] - Parsed JSON request body.
  * @returns Promise resolving to `T`.
  */
-export function api<T = unknown>(method: string, url: string, body?: unknown): Promise<T> { return call<T>(method, url, body, false); }
+export function api<T = unknown>(method: string, url: string, body?: unknown): Promise<T> { return call<T>(method, url, body); }
 
-async function call<T>(method: string, url: string, body: unknown, retried: boolean): Promise<T> {
+/**
+ * Fetches a binary response (e.g. generated PDF) with the same 401 session-expiry redirect and
+ * 403 step-up passkey retry handling as `api()`.
+ *
+ * @param method - HTTP method.
+ * @param url - Target URL.
+ * @param [body] - Optional JSON request body.
+ * @returns Promise resolving to `{ blob, headers }`.
+ */
+export async function apiBlob(method: string, url: string, body?: unknown): Promise<{ blob: Blob; headers: Headers }> {
+  const res = await fetchWithAuth(method, url, body, false);
+  return { blob: await res.blob(), headers: res.headers };
+}
+
+async function fetchWithAuth(method: string, url: string, body: unknown, retried: boolean): Promise<Response> {
   const res = await fetch(url, {
     method,
     /** The server rejects any POST/PUT without a JSON content-type (415), so set it for every non-GET. */
     headers: method === 'GET' ? {} : { 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
+  if (res.ok) return res;
   const json = await res.json().catch(() => ({})) as Record<string, unknown>;
   if ((res.status === 401 && !(method === 'POST' && url === '/api/session')) || (res.status === 403 && json.mustChangePassword)) signedOut();
   if (res.status === 403 && json.stepUp && !retried) {
     stepping ||= stepUp(json).finally(() => { stepping = null; });
-    if (await stepping) return call<T>(method, url, body, true);
+    if (await stepping) return fetchWithAuth(method, url, body, true);
   }
-  if (!res.ok) throw new ApiError(typeof json.error === 'string' ? json.error : `HTTP ${res.status}`, res.status, json);
-  return json as T;
+  throw new ApiError(typeof json.error === 'string' ? json.error : `HTTP ${res.status}`, res.status, json);
+}
+
+async function call<T>(method: string, url: string, body: unknown): Promise<T> {
+  const res = await fetchWithAuth(method, url, body, false);
+  if (res.status === 204) return {} as T;
+  const text = await res.text();
+  if (!text.trim()) return {} as T;
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    throw new ApiError('Server returned an invalid response', res.status, {});
+  }
 }
 
 export type GateApi = <T = unknown>(method: string, sub: string, body?: unknown) => Promise<T>;
@@ -90,8 +116,6 @@ export const errorText = (err: unknown) => (err instanceof Error ? err.message :
 
 /** The signed-in user's role on the open gate (`admin`, `editor`, or `readonly`). */
 export const GateRoleContext = createContext<GateRole>('readonly');
-/** Returns the signed-in user's role on the open gate. */
-export const useGateRole = () => useContext(GateRoleContext);
 /** True when the signed-in user is a gate admin (may send to gate, control live relays, manage users/login/webhooks). */
 export const useIsAdmin = () => useContext(GateRoleContext) === 'admin';
 

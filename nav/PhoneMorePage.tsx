@@ -31,7 +31,7 @@ import SettingsOutlinedIcon from '@mui/icons-material/SettingsOutlined';
 import SwapHorizOutlinedIcon from '@mui/icons-material/SwapHorizOutlined';
 import TuneOutlinedIcon from '@mui/icons-material/TuneOutlined';
 import type { GateInfo } from '../types.ts';
-import { roleLabel as formatRoleLabel } from '../Gates.tsx';
+import { roleLabel as formatRoleLabel } from '../format.ts';
 import type { NavKey } from './pages.ts';
 
 interface PhoneMorePageProps {

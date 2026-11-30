@@ -256,14 +256,6 @@ export function GateApp({ session, gate, onChange, onOpenPortal }: GateAppProps)
     && residents?.rows?.some((r) => r.portalEnabled && r.portalUsername === session.user),
   ) || Boolean(session.hasPortalUnit);
 
-  const sidebarItems = (
-    <SidebarItems gate={gate} user={session.user} page={nav} phone={phone} elevators={features.elevators} job={job}
-      progressShown={dock !== 'closed'} gapi={gapi} readOnly={readOnly} isAdmin={isAdmin} workingCopy={workingCopy} hasWorkingCopy={Boolean(residents)} draft={draft} onGo={go}
-      onOpenSearch={() => { setMoreHub(false); setQuickJump(true); }}
-      onSwitchGate={switchGate} onAllGates={allGates} onPull={pull} onShowProgress={() => setDock('open')} onReset={afterReset}
-      onJobStarted={jobStarted} onNotify={setActionInfo} onOpenPortal={hasPortalUnit ? onOpenPortal : undefined} onSignOut={signOut} />
-  );
-
   return (
     <div className="app">
       {dialog}
@@ -310,7 +302,35 @@ export function GateApp({ session, gate, onChange, onOpenPortal }: GateAppProps)
           onOpenGate={openGateSheet}
         />
       )}
-      {!phone && <aside className="sidebar">{sidebarItems}</aside>}
+      {!phone && (
+        <aside className="sidebar">
+          <SidebarItems
+            gate={gate}
+            user={session.user}
+            page={nav}
+            elevators={features.elevators}
+            job={job}
+            progressShown={dock !== 'closed'}
+            gapi={gapi}
+            readOnly={readOnly}
+            isAdmin={isAdmin}
+            workingCopy={workingCopy}
+            hasWorkingCopy={Boolean(residents)}
+            draft={draft}
+            onGo={go}
+            onOpenSearch={() => { setMoreHub(false); setQuickJump(true); }}
+            onSwitchGate={switchGate}
+            onAllGates={allGates}
+            onPull={pull}
+            onShowProgress={() => setDock('open')}
+            onReset={afterReset}
+            onJobStarted={jobStarted}
+            onNotify={setActionInfo}
+            onOpenPortal={hasPortalUnit ? onOpenPortal : undefined}
+            onSignOut={signOut}
+          />
+        </aside>
+      )}
       <main className="content">
         {phone && !moreHub && isBoardSettingPage(nav) && (
           <Box sx={{ borderBottom: 1, borderColor: 'divider', mx: -2, mb: 2, px: 1 }}>

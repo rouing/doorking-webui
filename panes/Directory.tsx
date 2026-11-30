@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   Box,
@@ -41,7 +41,8 @@ import PictureAsPdfOutlinedIcon from '@mui/icons-material/PictureAsPdfOutlined';
 import SensorsOutlinedIcon from '@mui/icons-material/SensorsOutlined';
 import { MobileFilterChip, MobileSearchBar } from './MobilePrimitives.tsx';
 import type { DeviceRange, EntryChange, GateFeatures, ResidentRow, ResidentsReply, TransactionRow } from '../types.ts';
-import { cell, dirCell, doorKingCsv, downloadText, fieldOf, fmtTime, isEmptySlot, phoneFull, txTone } from '../format.ts';
+import { cardKind, cell, dirCell, doorKingCsv, downloadText, fieldOf, fmtTime, isEmptySlot, phoneFull, txTone } from '../format.ts';
+import { deviceNameFor } from '../lib/shared.ts';
 import { nextSort, SortHead, sortRows, useShownRows, type Column, type Sort } from '../table.tsx';
 import { CardList } from './fields.tsx';
 import { SnapCell } from '../camera/SnapViews.tsx';
@@ -64,6 +65,23 @@ const COLUMNS: Record<'residents' | 'vendors', Column[]> = {
   vendors: [['Directory Code', 'directoryCode'], ['Name', 'name'], ['Entry Code', 'entryCode'], ['Security', 'securityLevel'],
     ['Cards', 'cards'], ['Notes', 'note']],
 };
+
+const residentSearchText = (resident: ResidentRow): string => [
+  resident.directoryCode,
+  resident.name,
+  resident.type,
+  dirCell(resident, 'hidden'),
+  phoneFull(resident),
+  resident.areaCode,
+  resident.phone,
+  resident.entryCode,
+  dirCell(resident, 'securityLevel'),
+  resident.floor === '' ? '' : String(resident.floor),
+  resident.elevatorRef === '' ? '' : String(resident.elevatorRef),
+  resident.cards.join(' '),
+  resident.note || '',
+  resident.email || '',
+].join(' ').toLowerCase();
 
 interface DirectoryProps {
   kind: 'residents' | 'vendors';
@@ -141,7 +159,7 @@ export function Directory({ kind, gatePhone, adminPhone, account, list, tx, devi
   const rows = useMemo(() => {
     let out = (list ? list.rows : []).filter((resident) => (resident.type === 'Vendor') === (kind === 'vendors') && !isEmptySlot(resident));
     const query = filter.trim().toLowerCase();
-    if (query) out = out.filter((resident) => [...Object.values(resident), dirCell(resident, 'securityLevel')].join(' ').toLowerCase().includes(query));
+    if (query) out = out.filter((resident) => residentSearchText(resident).includes(query));
     return sortRows(out, sort, (col) => (resident: ResidentRow) => dirCell(resident, col));
   }, [list, kind, filter, sort]);
   /**
@@ -167,8 +185,12 @@ export function Directory({ kind, gatePhone, adminPhone, account, list, tx, devi
     vendor ? `vendors-${gatePhone}.csv` : `residents-${gatePhone}.csv`,
     doorKingCsv(account, list.rows || [], list.unassignedCards),
   );
+  const lastExport = useRef(exportSignal);
   useEffect(() => {
-    if (exportSignal > 0) csv();
+    if (exportSignal !== lastExport.current) {
+      lastExport.current = exportSignal;
+      csv();
+    }
   }, [exportSignal]);
   const toggleSelected = (code: string) => {
     setSelected((cur) => { const next = new Set(cur); if (next.has(code)) next.delete(code); else next.add(code); return next; });
@@ -270,7 +292,7 @@ export function Directory({ kind, gatePhone, adminPhone, account, list, tx, devi
           <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
             <Stack direction="row" sx={{ gap: '6px', alignItems: 'center' }}>
               {([['Name', 'name'], ['Unit', 'directoryCode'], ['Code', 'entryCode']] as const).map(([label, key]) => {
-                const active = sort?.col === key || (!sort && key === 'name');
+                const active = sort?.col === key;
                 return (
                   <MobileFilterChip
                     key={key}
@@ -459,11 +481,8 @@ export function Directory({ kind, gatePhone, adminPhone, account, list, tx, devi
                               </Stack>
                               <Stack spacing="4px">
                                 {resident.cards.map((cardNum, idx) => {
-                                  const num = Number(cardNum);
-                                  const match = devices.find((r) => Number(r.from) <= num && num <= Number(r.to));
-                                  const devLabel = match?.name || 'Access Card';
-                                  const isRemote = /click|remote|trans/i.test(devLabel);
-                                  const isFob = /key|fob/i.test(devLabel);
+                                  const devLabel = deviceNameFor(devices, cardNum) || 'Access Card';
+                                  const kindOfCard = cardKind(devLabel);
                                   const isDupCard = dups.card.has(cardNum);
                                   const topR = idx === 0 ? '12px' : '4px';
                                   const botR = idx === resident.cards.length - 1 ? '12px' : '4px';
@@ -479,9 +498,9 @@ export function Directory({ kind, gatePhone, adminPhone, account, list, tx, devi
                                       }}
                                     >
                                       <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center' }}>
-                                        {isRemote ? (
+                                        {kindOfCard === 'remote' ? (
                                           <SensorsOutlinedIcon sx={{ fontSize: 18, color: 'primary.main' }} />
-                                        ) : isFob ? (
+                                        ) : kindOfCard === 'fob' ? (
                                           <KeyOutlinedIcon sx={{ fontSize: 18, color: 'primary.main' }} />
                                         ) : (
                                           <CreditCardOutlinedIcon sx={{ fontSize: 18, color: 'primary.main' }} />
@@ -653,7 +672,7 @@ export function Directory({ kind, gatePhone, adminPhone, account, list, tx, devi
           </Drawer>
         </>
       ) : (
-        <TableContainer component={Paper} variant="outlined" className="dir-table">
+        <TableContainer component={Paper} variant="outlined">
           <Table size="small">
             <SortHead
               cols={cols}
@@ -898,9 +917,8 @@ const normalizeDirCode = (code: string) => code.trim().replace(/^0+/, '') || cod
 function recentTransactionsForResident(tx: TransactionRow[] | null, directoryCode: string): TransactionRow[] {
   if (!tx) return [];
   const target = normalizeDirCode(directoryCode);
-  return hidePortalHoldNoise(tx)
-    .filter((t) => t.directoryCode && normalizeDirCode(t.directoryCode) === target)
-    .slice(0, 5);
+  const matching = tx.filter((t) => t.directoryCode && normalizeDirCode(t.directoryCode) === target);
+  return hidePortalHoldNoise(matching).slice(0, 5);
 }
 
 /**
@@ -908,8 +926,11 @@ function recentTransactionsForResident(tx: TransactionRow[] | null, directoryCod
  * Used strictly in the desktop Residents/Vendors expanded row; mobile uses `MobileRecentTransactions`.
  */
 function RecentTransactions({ resident, tx, snaps, onOpenSnap }: RecentTransactionsProps) {
+  const recent = useMemo(
+    () => recentTransactionsForResident(tx, resident.directoryCode),
+    [tx, resident.directoryCode],
+  );
   if (!tx) return <Typography variant="body2" color="text.secondary">No transactions yet. Pull transactions from the gate.</Typography>;
-  const recent = recentTransactionsForResident(tx, resident.directoryCode);
   if (!recent.length) return <Typography variant="body2" color="text.secondary">No transactions for this entry.</Typography>;
   const cols = snaps.settings ? [...RECENT_TX_COLS, ['Camera', 'snap'] as [string, string]] : RECENT_TX_COLS;
   return (

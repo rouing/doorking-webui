@@ -34,7 +34,6 @@ interface UsePortalDataOptions {
   activeTab: 'gate' | 'activity' | 'requests' | 'account';
   selectedCode: string;
   onSelectCode: (code: string) => void;
-  fastPollRequested?: boolean;
   onError: (msg: string) => void;
 }
 

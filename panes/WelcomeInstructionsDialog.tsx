@@ -4,7 +4,7 @@
  * Modal for generating a copy-paste-ready resident welcome message and downloading an auto-filled
  * `ResidentInstructions.pdf` handout (DoorKing form 1834-066).
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Alert,
   Box,
@@ -22,7 +22,7 @@ import {
 } from '@mui/material';
 import CloseIcon from '@mui/icons-material/Close';
 import { buildWelcomeMessage } from '../lib/shared.ts';
-import { errorText, gateUrl, useReadOnly } from '../api.ts';
+import { apiBlob, errorText, gateUrl, useReadOnly } from '../api.ts';
 import { downloadBlob } from '../csv.ts';
 import { useBackLayer } from '../back.ts';
 import { Field } from './fields.tsx';
@@ -61,11 +61,13 @@ export function WelcomeInstructionsDialog({
   const [grantDigit, setGrantDigit] = useState(defaultGrantDigit || '9');
   const [customMessage, setCustomMessage] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const copiedTimer = useRef<number | undefined>(undefined);
   const [busyPdf, setBusyPdf] = useState(false);
   const [info, setInfo] = useState('');
   const [error, setError] = useState('');
 
   useBackLayer(open, () => onOpenChange(false));
+  useEffect(() => () => { window.clearTimeout(copiedTimer.current); }, []);
 
   useEffect(() => {
     if (!open) return;
@@ -95,7 +97,8 @@ export function WelcomeInstructionsDialog({
       await navigator.clipboard.writeText(message);
       setCopied(true);
       setInfo('Welcome message copied to clipboard.');
-      setTimeout(() => setCopied(false), 2500);
+      window.clearTimeout(copiedTimer.current);
+      copiedTimer.current = window.setTimeout(() => setCopied(false), 2500);
     } catch (err) {
       setInfo('');
       setError(`Could not copy: ${errorText(err)}`);
@@ -108,24 +111,15 @@ export function WelcomeInstructionsDialog({
     setError('');
     try {
       const shouldSave = !readOnly && saveAdminPhone && adminPhone.trim() !== defaultAdminPhone.trim();
-      const res = await fetch(gateUrl(phone, '/residents/instructions.pdf'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          residentName: resident.name,
-          directoryCode: resident.directoryCode,
-          entryCode: resident.entryCode,
-          adminPhone: adminPhone.trim(),
-          grantAccessDigit: grantDigit.trim() || '9',
-          saveAdminPhone: shouldSave,
-        }),
+      const { blob, headers } = await apiBlob('POST', gateUrl(phone, '/residents/instructions.pdf'), {
+        residentName: resident.name,
+        directoryCode: resident.directoryCode,
+        entryCode: resident.entryCode,
+        adminPhone: adminPhone.trim(),
+        grantAccessDigit: grantDigit.trim() || '9',
+        saveAdminPhone: shouldSave,
       });
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({ error: `HTTP ${res.status}` })) as { error?: string };
-        throw new Error(err.error || `HTTP ${res.status}`);
-      }
-      const blob = await res.blob();
-      const disposition = res.headers.get('Content-Disposition') || '';
+      const disposition = headers.get('Content-Disposition') || '';
       const match = /filename="([^"]+)"/.exec(disposition);
       const filename = match ? match[1] : 'ResidentInstructions.pdf';
       downloadBlob(filename, blob);

@@ -18,6 +18,22 @@ import { PushNotificationsCard } from './PushNotifications.tsx';
 import { SingleSignOn } from './SingleSignOn.tsx';
 import { PasswordForm } from './passwords.tsx';
 
+interface AiClientInfo {
+  id: string;
+  clientName: string;
+  scopes: string[];
+  allowActivity: boolean;
+  createdAt: string;
+  lastSeen: string;
+  relaySummary: Array<{ phone: string; siteName: string; relays: Array<{ relay: number; name: string }> }>;
+}
+
+interface PortalRelayGroup {
+  phone: string;
+  siteName: string;
+  relays: Array<{ relay: number; name: string; hidden: boolean }>;
+}
+
 interface UserSettingsProps {
   session: SignedIn;
   onSaved: () => void;
@@ -45,16 +61,8 @@ export function UserSettings({ session, onSaved, resident = false, onSignOut }: 
   const [relayError, setRelayError] = useState('');
   const [aiError, setAiError] = useState('');
   const [aiBusyId, setAiBusyId] = useState('');
-  const [aiClients, setAiClients] = useState<Array<{
-    id: string;
-    clientName: string;
-    scopes: string[];
-    allowActivity: boolean;
-    createdAt: string;
-    lastSeen: string;
-    relaySummary: Array<{ phone: string; siteName: string; relays: Array<{ relay: number; name: string }> }>;
-  }>>([]);
-  const [portalRelays, setPortalRelays] = useState<Array<{ phone: string; siteName: string; relays: Array<{ relay: number; name: string; hidden: boolean }> }>>([]);
+  const [aiClients, setAiClients] = useState<AiClientInfo[]>([]);
+  const [portalRelays, setPortalRelays] = useState<PortalRelayGroup[]>([]);
   const [hiddenRelays, setHiddenRelays] = useState<Record<string, number[]>>({});
   const [emailFeedback, setEmailFeedback] = useState<{ severity: 'success' | 'error' | 'warning'; text: string } | null>(null);
   const [phoneFeedback, setPhoneFeedback] = useState<{ severity: 'success' | 'error'; text: string } | null>(null);
@@ -63,17 +71,23 @@ export function UserSettings({ session, onSaved, resident = false, onSignOut }: 
 
   useEffect(() => {
     let alive = true;
+    setRelayError('');
+    setAiError('');
     void api<{
       hiddenRelays?: Record<string, number[]>;
-      portalRelays?: Array<{ phone: string; siteName: string; relays: Array<{ relay: number; name: string; hidden: boolean }> }>;
+      portalRelays?: PortalRelayGroup[];
     }>('GET', '/api/me').then((me) => {
       if (!alive) return;
       setHiddenRelays(me.hiddenRelays || {});
       setPortalRelays(me.portalRelays || []);
-    }).catch(() => {});
-    void api<{ clients?: typeof aiClients }>('GET', '/api/me/ai-clients').then((reply) => {
+    }, (err) => {
+      if (alive) setRelayError(`Could not load gate relay visibility: ${errorText(err)}`);
+    });
+    void api<{ clients?: AiClientInfo[] }>('GET', '/api/me/ai-clients').then((reply) => {
       if (alive) setAiClients(reply.clients || []);
-    }).catch(() => {});
+    }, (err) => {
+      if (alive) setAiError(`Could not load connected AI clients: ${errorText(err)}`);
+    });
     return () => { alive = false; };
   }, [session.user]);
 
@@ -81,7 +95,7 @@ export function UserSettings({ session, onSaved, resident = false, onSignOut }: 
     setAiBusyId(id);
     setAiError('');
     try {
-      const reply = await api<{ clients?: typeof aiClients }>('DELETE', `/api/me/ai-clients/${encodeURIComponent(id)}`);
+      const reply = await api<{ clients?: AiClientInfo[] }>('DELETE', `/api/me/ai-clients/${encodeURIComponent(id)}`);
       setAiClients(reply.clients || []);
     } catch (err) {
       setAiError(`Could not revoke: ${errorText(err)}`);
@@ -217,34 +231,38 @@ export function UserSettings({ session, onSaved, resident = false, onSignOut }: 
         </CardContent>
       </Card>
 
-      {portalRelays.length > 0 && (
+      {(portalRelays.length > 0 || relayError) && (
         <Card>
           <CardContent>
             <Stack spacing={1.5}>
               <Typography variant="h6" component="h2">Visible gate relays</Typography>
-              <Typography variant="body2" color="text.secondary">
-                Choose which gate open buttons appear in Resident View, the Android app, and Android Auto.
-              </Typography>
-              {portalRelays.map((group) => (
-                <Stack key={group.phone} spacing={0.5}>
-                  {portalRelays.length > 1 && (
-                    <Typography variant="subtitle2" color="text.secondary">{group.siteName || group.phone}</Typography>
-                  )}
-                  {group.relays.map((opt) => (
-                    <FormControlLabel
-                      key={opt.relay}
-                      control={
-                        <Switch
-                          size="small"
-                          checked={!opt.hidden}
-                          onChange={(_, checked) => toggleRelayVisibility(group.phone, opt.relay, checked)}
+              {portalRelays.length > 0 && (
+                <>
+                  <Typography variant="body2" color="text.secondary">
+                    Choose which gate open buttons appear in Resident View, the Android app, and Android Auto.
+                  </Typography>
+                  {portalRelays.map((group) => (
+                    <Stack key={group.phone} spacing={0.5}>
+                      {portalRelays.length > 1 && (
+                        <Typography variant="subtitle2" color="text.secondary">{group.siteName || group.phone}</Typography>
+                      )}
+                      {group.relays.map((opt) => (
+                        <FormControlLabel
+                          key={opt.relay}
+                          control={
+                            <Switch
+                              size="small"
+                              checked={!opt.hidden}
+                              onChange={(_, checked) => toggleRelayVisibility(group.phone, opt.relay, checked)}
+                            />
+                          }
+                          label={opt.name || `Relay ${opt.relay}`}
                         />
-                      }
-                      label={opt.name || `Relay ${opt.relay}`}
-                    />
+                      ))}
+                    </Stack>
                   ))}
-                </Stack>
-              ))}
+                </>
+              )}
               {relayError && <Alert severity="error" role="alert">{relayError}</Alert>}
             </Stack>
           </CardContent>

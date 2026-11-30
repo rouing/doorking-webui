@@ -17,45 +17,83 @@ import { UpdateNotice } from './UpdateNotice.tsx';
 
 export type SignedIn = Extract<SessionReply, { loggedIn: true }>;
 
-/**
- * First-account setup, sign-in, a forced password change, then the gate list, then the open gate. The open gate is
- * kept in the server session, so a reload opens the same gate. Dark mode is an account setting; this browser
- * remembers the last one for the sign-in page.
- * An email link in the address (#verify=, #reset=, #invite=), read once when the page opens.
- *
- * @returns `{ kind: 'verify' | 'reset' | 'invite'; token: string } | null` result.
- */
-function linkInAddress(): { kind: 'verify' | 'reset' | 'invite'; token: string } | null {
-  const match = /^#(verify|reset|invite)=([A-Za-z0-9_-]+)$/.exec(window.location.hash);
-  return match ? { kind: match[1] as 'verify' | 'reset' | 'invite', token: match[2] } : null;
+interface InitialEmailLink {
+  kind: 'verify' | 'reset' | 'invite';
+  token: string;
 }
 
-/**
- * An approval code from a scanned QR code (#approve=<code>, account/ApproveDevice.tsx): kept for User Settings →
- * Passkeys and removed from the address. True when there was one.
- *
- * @returns True when the condition holds.
- */
-function approvalInAddress(): boolean {
-  const match = /^#approve=([A-Za-z0-9-]{8,12})$/.exec(window.location.hash);
-  if (!match) return false;
-  sessionStorage.setItem(APPROVAL_KEY, match[1]);
-  window.history.replaceState(null, '', window.location.pathname);
-  return true;
+interface InitialHashState {
+  link: InitialEmailLink | null;
+  ssoNotice: { ok: boolean; text: string } | null;
+  approvalNotice: boolean;
 }
 
+const SSO_ERROR_ALLOWLIST: readonly [RegExp, string][] = [
+  [/expired or was already used/i, 'This sign-in link has expired or was already used. Please try signing in again.'],
+  [/another browser or tab/i, 'This sign-in was started in another browser or tab. Please try again in the same window.'],
+  [/already linked to another user/i, 'This work account is already linked to another DoorKing user.'],
+  [/invitation was already used/i, 'This invitation was already used. Please sign in instead.'],
+  [/no account (?:linked|for)/i, 'No DoorKing account is linked to this work account. Ask a gate admin to invite you or link it in User Settings.'],
+  [/domain|allowed|isn't verified|not verified/i, 'This email domain or unverified work account is not permitted to sign in here.'],
+  [/resident portal/i, 'Single sign-on is not available for Resident Portal accounts.'],
+  [/fresh sign-in|hours old|auth_time/i, 'Your work account requires a fresh sign-in. Sign out of your provider and try again.'],
+  [/sign in again, then link/i, 'Please sign in again, then link your work account from User Settings.'],
+  [/unknown sign-in provider/i, 'Unknown sign-in provider.'],
+  [/didn't sign you in|couldn't be checked/i, 'The single sign-on provider did not complete sign-in. Please try again.'],
+];
+const SSO_GENERIC_ERROR = 'Single sign-on could not be completed. Please try again.';
+
+function mapSsoError(raw: string): string {
+  let decoded = raw;
+  try { decoded = decodeURIComponent(raw); } catch { /* fall back to generic */ }
+  const trimmed = decoded.trim();
+  if (!trimmed) return SSO_GENERIC_ERROR;
+  for (const [pattern, safeMessage] of SSO_ERROR_ALLOWLIST) {
+    if (pattern.test(trimmed)) return safeMessage;
+  }
+  return SSO_GENERIC_ERROR;
+}
+
+let consumedInitialHash: InitialHashState | null = null;
+
 /**
- * The result of a single sign-on redirect in the address (#sso=linked, #sso-error=<message>), read once and removed.
- *
- * @returns `{ ok: boolean; text: string } | null` result.
+ * Parses and immediately scrubs one-time hash parameters (`#verify=`, `#reset=`, `#invite=`, `#approve=`, `#sso=`,
+ * `#sso-error=`) once per page load (StrictMode-safe) so tokens never linger in the URL bar or browser history.
  */
-function ssoInAddress(): { ok: boolean; text: string } | null {
-  const match = /^#sso(-error)?=(.*)$/.exec(window.location.hash);
-  if (!match) return null;
-  window.history.replaceState(null, '', window.location.pathname);
-  let text = match[2];
-  try { text = decodeURIComponent(match[2]); } catch { /* shown as it is */ }
-  return match[1] ? { ok: false, text } : { ok: true, text: 'The sign-in was linked to your account.' };
+function consumeInitialHash(): InitialHashState {
+  if (consumedInitialHash) return consumedInitialHash;
+  const hash = window.location.hash;
+  let link: InitialEmailLink | null = null;
+  let ssoNotice: { ok: boolean; text: string } | null = null;
+  let approvalNotice = false;
+  let shouldScrub = false;
+
+  const linkMatch = /^#(verify|reset|invite)=([A-Za-z0-9_-]+)$/.exec(hash);
+  if (linkMatch) {
+    link = { kind: linkMatch[1] as InitialEmailLink['kind'], token: linkMatch[2] };
+    shouldScrub = true;
+  } else {
+    const approveMatch = /^#approve=([A-Za-z0-9-]{8,12})$/.exec(hash);
+    if (approveMatch) {
+      try { sessionStorage.setItem(APPROVAL_KEY, approveMatch[1]); } catch { /* storage blocked */ }
+      approvalNotice = true;
+      shouldScrub = true;
+    } else {
+      const ssoMatch = /^#sso(-error)?=(.*)$/.exec(hash);
+      if (ssoMatch) {
+        ssoNotice = ssoMatch[1]
+          ? { ok: false, text: mapSsoError(ssoMatch[2]) }
+          : { ok: true, text: 'The sign-in was linked to your account.' };
+        shouldScrub = true;
+      }
+    }
+  }
+
+  if (shouldScrub) {
+    window.history.replaceState(null, '', window.location.pathname + window.location.search);
+  }
+  consumedInitialHash = { link, ssoNotice, approvalNotice };
+  return consumedInitialHash;
 }
 
 /**
@@ -64,13 +102,20 @@ function ssoInAddress(): { ok: boolean; text: string } | null {
  * @returns Rendered React element.
  */
 export function App() {
-  const [link, setLink] = useState(linkInAddress);
-  const [ssoNotice, setSsoNotice] = useState(ssoInAddress);
-  const [approvalNotice, setApprovalNotice] = useState(approvalInAddress);
+  const [link, setLink] = useState<InitialEmailLink | null>(null);
+  const [ssoNotice, setSsoNotice] = useState<{ ok: boolean; text: string } | null>(null);
+  const [approvalNotice, setApprovalNotice] = useState(false);
   const [session, setSession] = useState<SessionReply | null>(null);
   const [error, setError] = useState('');
   const [portalMode, setPortalMode] = useState(false);
   const [choseGateList, setChoseGateList] = useState(false);
+
+  useEffect(() => {
+    const initial = consumeInitialHash();
+    if (initial.link) setLink(initial.link);
+    if (initial.ssoNotice) setSsoNotice(initial.ssoNotice);
+    if (initial.approvalNotice) setApprovalNotice(true);
+  }, []);
 
   const reload = useCallback(async () => {
     try {
@@ -106,7 +151,11 @@ export function App() {
     });
   }, [dark, theme.palette.background.paper]);
 
-  const linkDone = () => { window.history.replaceState(null, '', window.location.pathname); setLink(null); reload(); };
+  const linkDone = () => {
+    window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    setLink(null);
+    reload();
+  };
 
   const renderPage = (): ReactNode => {
     if (link) return <EmailLink kind={link.kind} sso={session ? session.sso : []} token={link.token} onDone={linkDone} />;

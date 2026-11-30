@@ -5,6 +5,7 @@
  */
 import Papa from 'papaparse';
 import type { ResidentRow } from './types.ts';
+import { parseNanpPhone } from './lib/shared.ts';
 
 /** Triggers a browser file download from a Blob, deferring URL revocation for Safari/iOS compatibility. */
 export function downloadBlob(name: string, blob: Blob) {
@@ -48,4 +49,87 @@ export function doorKingCsv(account: string, rows: ResidentRow[], unassignedCard
       ...devices.slice(1).flatMap((_, i) => [dev(i + 1), quoted('')]), quoted(resident.note || '')].join(',');
   });
   return [header.join(','), ...lines].join('\r\n') + '\r\n';
+}
+
+export interface ImportRow {
+  directoryCode: string;
+  name: string;
+  vendor?: boolean;
+  hidden?: boolean;
+  areaCode?: string;
+  phone?: string;
+  entryCode?: string;
+  securityLevel?: number;
+  floor?: number;
+  elevatorRef?: number;
+  cards?: string[];
+  note?: string;
+}
+
+/**
+ * Parses RFC 4180 CSV text (supporting multiline quoted notes via `papaparse`, in either simple
+ * `directoryCode,name,phone,entryCode,securityLevel,cards,note` or DoorKing export format) into import rows.
+ */
+export function parseImportCsv(text: string, defaultVendor: boolean): ImportRow[] {
+  const parsedCsv = Papa.parse<string[]>(text, { skipEmptyLines: 'greedy' });
+  const rows = (parsedCsv.data || []).map((row) => row.map((cell) => String(cell ?? '').trim()));
+  if (rows.length < 2) return [];
+  const headers = rows[0].map((h) => h.toLowerCase().replace(/[^a-z0-9]/g, ''));
+  const col = (...names: string[]) => {
+    for (const candidate of names) {
+      const idx = headers.indexOf(candidate);
+      if (idx >= 0) return idx;
+    }
+    return -1;
+  };
+  const codeCol = col('directorycode', 'dir', 'code');
+  const nameCol = col('name', 'resident');
+  const hiddenCol = col('h', 'hidden');
+  const areaCodeCol = col('areacode', 'aac');
+  const phoneCol = col('phone', 'phonenumber');
+  const entryCol = col('entrycode', 'ent');
+  const securityCol = col('securitylevel', 'security', 'sl');
+  const floorCol = col('fl', 'floor');
+  const elevatorCol = col('er', 'elevatorref', 'elevator');
+  const vendorCol = col('vendor');
+  const noteCol = col('residentnotes', 'note', 'notes');
+  const cardCols = headers.map((h, idx) => (/^(cards?|device\d*)$/.test(h) ? idx : -1)).filter((idx) => idx >= 0);
+
+  const out: ImportRow[] = [];
+  for (const cells of rows.slice(1)) {
+    const directoryCode = codeCol >= 0 ? cells[codeCol] || '' : '';
+    const name = nameCol >= 0 ? cells[nameCol] || '' : '';
+    if (!directoryCode && !name) continue;
+    const rawPhone = (phoneCol >= 0 ? cells[phoneCol] || '' : '').replace(/\D/g, '');
+    const rawArea = (areaCodeCol >= 0 ? cells[areaCodeCol] || '' : '').replace(/\D/g, '');
+    const parsed = !rawArea ? parseNanpPhone(rawPhone, { keepLeadingOne: true }) : null;
+    const areaCode = rawArea || parsed?.areaCode || '';
+    const phone = parsed ? parsed.phone : rawPhone;
+    const cards = cardCols.flatMap((idx) => (cells[idx] || '').split(/[\s,;]+/).map((c) => c.trim()).filter(Boolean));
+    const secText = securityCol >= 0 ? cells[securityCol] || '' : '';
+    const floorText = floorCol >= 0 ? cells[floorCol] || '' : '';
+    const elevText = elevatorCol >= 0 ? cells[elevatorCol] || '' : '';
+    const vendorText = vendorCol >= 0 ? (cells[vendorCol] || '').toLowerCase() : '';
+    const hiddenText = hiddenCol >= 0 ? (cells[hiddenCol] || '').toLowerCase() : '';
+    const hidden = hiddenText === 'y' || hiddenText === 'yes' || hiddenText === 'true' || hiddenText === '1'
+      ? true
+      : hiddenText === 'n' || hiddenText === 'no' || hiddenText === 'false' || hiddenText === '0'
+        ? false
+        : undefined;
+    out.push({
+      directoryCode,
+      name,
+      vendor: vendorCol >= 0 ? (vendorText === 'y' || vendorText === 'yes' || vendorText === 'true') : defaultVendor,
+      ...(hidden !== undefined && { hidden }),
+      ...(areaCode && { areaCode }),
+      ...(phone && { phone }),
+      ...(entryCol >= 0 && cells[entryCol] && { entryCode: cells[entryCol] }),
+      ...(secText !== '' && !Number.isNaN(Number(secText)) && { securityLevel: Number(secText) }),
+      ...(floorText !== '' && !Number.isNaN(Number(floorText)) && { floor: Number(floorText) }),
+      ...(elevText !== '' && !Number.isNaN(Number(elevText)) && { elevatorRef: Number(elevText) }),
+      ...(cards.length > 0 && { cards }),
+      ...(noteCol >= 0 && cells[noteCol] && { note: cells[noteCol] }),
+    });
+  }
+  return out;
 }

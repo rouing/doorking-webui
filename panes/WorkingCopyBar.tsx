@@ -2,20 +2,13 @@ import { useState } from 'react';
 import {
   Alert,
   Button,
-  Chip,
-  Paper,
   Stack,
-  Table,
-  TableBody,
-  TableCell,
-  TableContainer,
-  TableHead,
-  TableRow,
   Typography,
 } from '@mui/material';
 import type { ConflictView, ResidentsReply, SendPreview } from '../types.ts';
 import { errorText, useReadOnly, type GateApi } from '../api.ts';
 import { useConfirm } from '../Confirm.tsx';
+import { ChangesDiffTable } from './ChangesDiffTable.tsx';
 
 interface ConflictListProps {
   conflicts: ConflictView[];
@@ -161,7 +154,7 @@ const SEND_NOTE = 'Only changes saved to the working copy are sent; unsaved edit
 
 /**
  * Send to gate and Reset to gate for the sidebar's gate connection and the phone's Gate sheet: the actions, and when
- * each is unavailable (canSend, canReset; sendHint says why Send can't run).
+ * each is available (`canSend`, `canReset`).
  *
  * @param options - Options object.
  * @param options.gapi - Gate-scoped API fetch helper.
@@ -180,7 +173,6 @@ export function useGateActions({ gapi, workingCopy, hasWorkingCopy, running, onR
     ...actions,
     canSend: !running && workingCopy.edited && !conflicts,
     canReset: !running && hasWorkingCopy,
-    sendHint: conflicts ? 'Decide the conflicts first' : workingCopy.edited ? undefined : 'Nothing to send: the working copy matches the gate',
   };
 }
 
@@ -202,39 +194,7 @@ function SendSummary({ preview, lines }: SendSummaryProps) {
       <Typography variant="body1">This changes the physical gate.</Typography>
       {lines.map((line) => <Typography key={line} variant="body2" color="text.secondary">{line}</Typography>)}
       {changes.length > 0 && (
-        <TableContainer component={Paper} variant="outlined" sx={{ maxHeight: 280 }}>
-          <Table size="small">
-            <TableHead>
-              <TableRow>
-                <TableCell>Item</TableCell>
-                <TableCell>Field</TableCell>
-                <TableCell>Gate</TableCell>
-                <TableCell>New</TableCell>
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              {changes.flatMap((item) => (item.fields.length ? item.fields : [{ field: '', from: '', to: '' }]).map((field, index) => (
-                <TableRow key={`${item.key}-${field.field}-${index}`}>
-                  <TableCell>
-                    {index === 0 && (
-                      <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-                        <Typography variant="body2" sx={{ fontWeight: 500 }}>{item.label}</Typography>
-                        {item.change !== 'changed' && (
-                          <Chip size="small" label={item.change} color={item.change === 'added' ? 'success' : 'error'} />
-                        )}
-                      </Stack>
-                    )}
-                  </TableCell>
-                  <TableCell>{field.field}</TableCell>
-                  <TableCell>
-                    <Typography variant="body2" color="text.secondary">{field.from || '—'}</Typography>
-                  </TableCell>
-                  <TableCell>{field.to || '—'}</TableCell>
-                </TableRow>
-              )))}
-            </TableBody>
-          </Table>
-        </TableContainer>
+        <ChangesDiffTable changes={changes} fromLabel="Gate" toLabel="New" maxHeight={280} />
       )}
       <Stack spacing={0.5}>
         {blocks.map(([file, changed]) => (

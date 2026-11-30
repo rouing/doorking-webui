@@ -12,9 +12,18 @@ interface Ask { title: string; body?: ReactNode; action: string; color?: 'red' |
  */
 export function useConfirm(): [ReactNode, (ask: Ask) => Promise<boolean>] {
   const [ask, setAsk] = useState<Ask | null>(null);
-  const resolve = useRef<(ok: boolean) => void>(() => {});
-  const confirm = useCallback((next: Ask) => new Promise<boolean>((res) => { resolve.current = res; setAsk(next); }), []);
-  const close = (ok: boolean) => { setAsk(null); resolve.current(ok); };
+  const resolve = useRef<((ok: boolean) => void) | null>(null);
+  const confirm = useCallback((next: Ask) => new Promise<boolean>((res) => {
+    if (resolve.current) resolve.current(false);
+    resolve.current = res;
+    setAsk(next);
+  }), []);
+  const close = (ok: boolean) => {
+    const fn = resolve.current;
+    resolve.current = null;
+    setAsk(null);
+    fn?.(ok);
+  };
   useBackLayer(ask !== null, () => close(false));
   const dialog = (
     <Dialog open={ask !== null} onClose={() => close(false)} maxWidth="sm" fullWidth

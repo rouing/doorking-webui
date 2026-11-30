@@ -4,7 +4,7 @@
  * Admin cards in System Settings for configuring the Resident Self-Service Portal & "Buzz Me In" PWA and viewing
  * the per-gate Login Audit Log.
  */
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Accordion,
   AccordionDetails,
@@ -29,7 +29,7 @@ import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import type { GatePrefs, LoginAuditEntry, ResidentPortalPrefs } from '../types.ts';
 import { DEFAULT_RESIDENT_PORTAL_PREFS } from '../lib/shared.ts';
 import { errorText, type GateApi } from '../api.ts';
-import { fmtTime, trackerOf, trackerRelays } from '../format.ts';
+import { fmtTime, openableRelaysOf, relayLabel } from '../format.ts';
 import { Field } from '../panes/fields.tsx';
 
 interface ResidentPortalSettingsCardProps {
@@ -46,9 +46,7 @@ export function ResidentPortalSettingsCard({ prefs, gapi, onSaved }: ResidentPor
   const [busy, setBusy] = useState(false);
   const [info, setInfo] = useState('');
   const [error, setError] = useState('');
-  const labels = prefs.relayLabels || {};
-  const tracker = trackerOf(prefs);
-  const openableRelays = trackerRelays(tracker).filter((r) => !(r === 2 && tracker.tracker2) && !(r === 1 && tracker.tracker1));
+  const openableRelays = openableRelaysOf(prefs);
 
   const parsedPulse = pulseText.trim() === '' ? NaN : Number(pulseText);
   const pulseInvalid = cfg.enabled && cfg.buzzEnabled && (!Number.isInteger(parsedPulse) || parsedPulse < 2 || parsedPulse > 15);
@@ -147,7 +145,7 @@ export function ResidentPortalSettingsCard({ prefs, gapi, onSaved }: ResidentPor
                           key={r}
                           sx={{ mr: 0 }}
                           control={<Switch size="small" checked={cfg.buzzRelays.includes(r)} onChange={(_, checked) => toggleRelay(r, checked)} />}
-                          label={labels[String(r)] || `Relay ${r}`}
+                          label={relayLabel(prefs.relayLabels, r)}
                         />
                       ))}
                     </Stack>
@@ -230,17 +228,19 @@ export function LoginAuditCard({ gapi }: LoginAuditCardProps) {
   const [shown, setShown] = useState(AUDIT_PAGE);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const reqId = useRef(0);
 
   const load = useCallback(async () => {
+    const id = ++reqId.current;
     setLoading(true);
     setError('');
     try {
       const reply = await gapi<{ entries: LoginAuditEntry[] }>('GET', `/login-audit?limit=200${filter === 'failed' ? '&outcome=failed' : ''}`);
-      setEntries(reply.entries);
+      if (reqId.current === id) setEntries(reply.entries);
     } catch (err) {
-      setError(errorText(err));
+      if (reqId.current === id) setError(errorText(err));
     } finally {
-      setLoading(false);
+      if (reqId.current === id) setLoading(false);
     }
   }, [gapi, filter]);
 

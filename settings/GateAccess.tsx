@@ -26,17 +26,10 @@ import {
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import type { ApiKeyInfo, GateLogin, GateRole, GateUser } from '../types.ts';
 import { ApiError, errorText, type GateApi } from '../api.ts';
-import { fmtIntlPhone, fmtTime } from '../format.ts';
+import { fmtIntlPhone, fmtTime, roleColor, roleLabel } from '../format.ts';
 import { Choice, Field } from '../panes/fields.tsx';
 import { useConfirm } from '../Confirm.tsx';
 import { HelpTip } from '../HelpTip.tsx';
-
-const ROLE_LABELS: Record<GateRole, string> = {
-  readonly: 'Read only',
-  editor: 'Editor',
-  admin: 'Admin',
-  resident: 'Resident',
-};
 
 const ROLE_SENTENCE: Record<GateRole, string> = {
   readonly: 'read only',
@@ -44,10 +37,6 @@ const ROLE_SENTENCE: Record<GateRole, string> = {
   admin: 'an admin',
   resident: 'a resident',
 };
-
-function roleLabel(role: GateRole): string {
-  return ROLE_LABELS[role] ?? role;
-}
 
 interface GateLoginCardProps {
   gapi: GateApi;
@@ -188,15 +177,15 @@ export function GateUsersCard({ gapi, me, emailEnabled, refreshKey = 0, onSessio
     try { setUsers((await fn()).users); setInfo(done); return true; } catch (err) { setInfo(''); setError(errorText(err)); return false; }
   };
   const changeRole = async (user: GateUser, role: GateRole) => {
-    await run(() => gapi('PUT', `/users/${encodeURIComponent(user.username)}`, { role }),
+    const ok = await run(() => gapi('PUT', `/users/${encodeURIComponent(user.username)}`, { role }),
       `${user.username} is now ${ROLE_SENTENCE[role] ?? role}.`);
-    if (user.username === me) onSessionChange();
+    if (ok && user.username === me) onSessionChange();
   };
   const remove = async (user: GateUser) => {
     if (!await confirm({ title: `Remove ${user.username} from this gate?`, action: 'Remove', color: 'red',
       body: 'They will no longer see this gate. Their account stays (it may have other gates).' })) return;
-    await run(() => gapi('DELETE', `/users/${encodeURIComponent(user.username)}`), `${user.username} removed.`);
-    if (user.username === me) onSessionChange();
+    const ok = await run(() => gapi('DELETE', `/users/${encodeURIComponent(user.username)}`), `${user.username} removed.`);
+    if (ok && user.username === me) onSessionChange();
   };
   const resendInvite = (user: GateUser) => run(() => gapi('POST', `/users/${encodeURIComponent(user.username)}/invite`, {}),
     `Invitation sent again to ${user.pendingEmail}.`);
@@ -506,8 +495,9 @@ export function ApiKeysCard({ phone, gapi }: ApiKeysCardProps) {
     }
   };
   const copy = async () => {
+    if (!created) return;
     try {
-      await navigator.clipboard.writeText(created!.key);
+      await navigator.clipboard.writeText(created.key);
       setError('');
       setInfo('Copied.');
     } catch {
@@ -549,14 +539,13 @@ export function ApiKeysCard({ phone, gapi }: ApiKeysCardProps) {
             <Stack spacing={1}>
               {keys.map((apiKey) => {
                 const expired = Boolean(apiKey.expiresAt && new Date(apiKey.expiresAt).getTime() <= Date.now());
-                const roleColor = apiKey.role === 'admin' ? 'primary' : apiKey.role === 'editor' ? 'warning' : 'default';
                 return (
                   <Paper key={apiKey.id} elevation={0} sx={{ p: 1.5, borderRadius: 2, bgcolor: 'action.hover' }}>
                     <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
                       <Stack spacing={0.75} sx={{ flex: 1, minWidth: 0 }}>
                         <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>{apiKey.name}</Typography>
                         <Stack direction="row" spacing={0.75} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-                          <Chip size="small" color={roleColor} label={roleLabel(apiKey.role)} />
+                          <Chip size="small" color={roleColor(apiKey.role)} label={roleLabel(apiKey.role)} />
                           {apiKey.scopes && apiKey.scopes.length > 0 && (
                             <Tooltip title={apiKey.scopes.join(', ')}>
                               <Chip size="small" color="info" label={`Scoped (${apiKey.scopes.length})`} />

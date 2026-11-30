@@ -2,9 +2,9 @@ import { useState } from 'react';
 import { Chip, MenuItem, Paper, Select, Stack, TableBody, TableCell, TableRow, TextField, Typography } from '@mui/material';
 import type { GatePrefs, GateSettingRow } from '../types.ts';
 import type { GateApi } from '../api.ts';
-import { trackerOf, trackerRelays } from '../format.ts';
+import { relayLabel, trackerOf, trackerRelays } from '../format.ts';
 import { MobileFilterChip } from '../panes/MobilePrimitives.tsx';
-import { Box, CLEAR_NOTE, GroupPage, Head, rowState, setBit, TimeBox, WeekdayRow } from './GroupPage.tsx';
+import { Box, CLEAR_NOTE, GroupPage, Head, rowState, setBit, settingStatusPill, TimeBox, WeekdayRow } from './GroupPage.tsx';
 import { useGateSettings } from './useGateSettings.ts';
 import { HOL_FOR_SL } from './ListPages.tsx';
 
@@ -45,9 +45,6 @@ interface HoldOpenPageProps {
   relayLabels?: Record<string, string | undefined>;
 }
 
-const relayName = (relayLabels: Record<string, string | undefined> | undefined, relay: number) =>
-  relayLabels?.[String(relay)]?.trim() || `Relay ${relay}`;
-
 /**
  * Hold Open: begin/end times and days per row (7 rows + Holiday), and which relays each row holds open. The relay
  * columns are stored per relay as one flag per row. shown: relays 0-2 plus the Tracker relays.
@@ -79,13 +76,7 @@ export function HoldOpenPage({ gapi, relays: shown, relayLabels }: HoldOpenPageP
           const curEnd = settings.current(end);
           const curDays = settings.current(days);
           const active = Boolean(curBegin || curEnd);
-          const pill = edited
-            ? { label: 'Unsaved', color: 'primary' as const }
-            : pending
-              ? { label: 'Not sent', color: 'success' as const }
-              : active
-                ? { label: 'Active', color: 'success' as const }
-                : { label: 'Unused', color: 'default' as const };
+          const pill = settingStatusPill({ edited, pending, active });
           return (
             <Paper
               key={label}
@@ -117,7 +108,7 @@ export function HoldOpenPage({ gapi, relays: shown, relayLabels }: HoldOpenPageP
                   {relays.map((relay, i) => relay && (
                     <MobileFilterChip
                       key={i}
-                      label={relayName(relayLabels, shown[i])}
+                      label={relayLabel(relayLabels, shown[i])}
                       selected={settings.current(relay)[rowIndex] === '1'}
                       showCheck
                       onClick={() => settings.edit(relay, setBit(settings.current(relay), rowIndex, settings.current(relay)[rowIndex] !== '1'))}
@@ -259,7 +250,12 @@ interface SecurityPageProps {
 export function SecurityPage({ gapi, floors: showFloors, relays: shown, relayLabels }: SecurityPageProps) {
   const settings = useGateSettings(gapi);
   const hol = settings.field(HOL_FOR_SL)?.value === 'Yes';
-  const levels = [...new Set(settings.fields.filter((setting) => setting.group === 'Security').map((setting) => Number(/^sec(\d+)tz/.exec(setting.key)![1])))].sort((a, b) => a - b);
+  const levels = [...new Set(settings.fields
+    .filter((setting) => setting.group === 'Security')
+    .flatMap((setting) => {
+      const match = /^sec(\d+)tz/.exec(setting.key);
+      return match ? [Number(match[1])] : [];
+    }))].sort((a, b) => a - b);
   const [picked, setPicked] = useState(2);
   const level = levels.includes(picked) ? picked : levels[0];
   const field = (tz: number, part: string) => settings.field(`sec${level}tz${tz}${part}`);
@@ -307,13 +303,7 @@ export function SecurityPage({ gapi, floors: showFloors, relays: shown, relayLab
           const curDays = settings.current(days);
           const curRelays = settings.current(relays);
           const active = Boolean(curBegin || curEnd);
-          const pill = edited
-            ? { label: 'Unsaved', color: 'primary' as const }
-            : pending
-              ? { label: 'Not sent', color: 'success' as const }
-              : active
-                ? { label: 'Active', color: 'success' as const }
-                : { label: 'Unused', color: 'default' as const };
+          const pill = settingStatusPill({ edited, pending, active });
           return (
             <Paper
               key={tz}
@@ -345,7 +335,7 @@ export function SecurityPage({ gapi, floors: showFloors, relays: shown, relayLab
                   {shown.map((relay) => (
                     <MobileFilterChip
                       key={relay}
-                      label={relayName(relayLabels, relay)}
+                      label={relayLabel(relayLabels, relay)}
                       selected={curRelays[relay] === '1'}
                       showCheck
                       onClick={() => settings.edit(relays, setBit(curRelays, relay, curRelays[relay] !== '1'))}

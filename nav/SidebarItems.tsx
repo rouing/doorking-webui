@@ -4,12 +4,11 @@ import SearchIcon from '@mui/icons-material/Search';
 import type { GateInfo, Job } from '../types.ts';
 import type { DraftActions, GateApi } from '../api.ts';
 import { HelpTip } from '../HelpTip.tsx';
-import { roleLabel } from '../Gates.tsx';
+import { roleLabel } from '../format.ts';
 import { JOB_COLORS, jobLabel } from '../JobDock.tsx';
 import { useGateActions, type WorkingCopyState } from '../panes/WorkingCopyBar.tsx';
 import { GateSwitcher } from './GateSwitcher.tsx';
 import { NAV, pageShown, PINNED_NAV, type NavKey } from './pages.ts';
-import { TAB_PAGES } from './PhoneNav.tsx';
 
 const WORKING_COPY_COLOR: Record<WorkingCopyState['color'], string> = {
   gray: 'text.secondary',
@@ -22,7 +21,6 @@ interface SidebarItemsProps {
   gate: GateInfo;
   user: string;
   page: NavKey; // the open page
-  phone: boolean; // the phone's More menu: leaves out what the tab bar and Gate sheet have
   elevators: boolean; // the gate's Elevators feature (shows the elevator pages)
   job: Job | null;
   progressShown: boolean; // the progress window is open or minimized
@@ -169,7 +167,7 @@ function GateConnection({ job, progressShown, gapi, readOnly, isAdmin, workingCo
       )}
       {(statusLabel || showProgress) && (
         <Stack spacing={0.5} sx={{ alignItems: 'stretch' }}>
-          {statusLabel && <Chip size="small" label={statusLabel} color={JOB_COLORS[job!.state]} sx={{ width: '100%' }} />}
+          {statusLabel && job && <Chip size="small" label={statusLabel} color={JOB_COLORS[job.state]} sx={{ width: '100%' }} />}
           {showProgress && (
             <Button variant="text" size="small" onClick={onShowProgress}>Show progress</Button>
           )}
@@ -206,23 +204,19 @@ function GateConnection({ job, progressShown, gapi, readOnly, isAdmin, workingCo
  * @param props.onSignOut - On sign out.
  * @returns Rendered React element.
  */
-export function SidebarItems({ gate, user, page, phone, elevators, job, progressShown, gapi, readOnly, isAdmin, workingCopy, hasWorkingCopy, draft, onGo,
+export function SidebarItems({ gate, user, page, elevators, job, progressShown, gapi, readOnly, isAdmin, workingCopy, hasWorkingCopy, draft, onGo,
   onOpenSearch, onSwitchGate, onAllGates, onPull, onShowProgress, onReset, onJobStarted, onNotify, onOpenPortal, onSignOut }: SidebarItemsProps) {
-  const listed = (key: NavKey) => pageShown(key, elevators)
-    && !(phone && (TAB_PAGES.includes(key) || key === 'relays'));
   return (
     <>
       <Box className="sidebar-nav" sx={{ p: 1.5, display: 'flex', flexDirection: 'column', gap: 0.75 }}>
         <GateSwitcher gate={gate} onSwitch={onSwitchGate} onAllGates={onAllGates} />
-        {!phone && (
-          <Box sx={{ display: 'flex', alignItems: 'center', px: 1 }}>
-            <Typography variant="caption" sx={{ color: WORKING_COPY_COLOR[workingCopy.color], display: 'flex', alignItems: 'center' }}>
-              <Box component="span" sx={{ display: 'inline-block', width: 7, height: 7, borderRadius: '50%', bgcolor: 'currentColor', mr: 0.75, flexShrink: 0 }} />
-              {workingCopy.label}
-            </Typography>
-            <HelpTip of="workingCopy" />
-          </Box>
-        )}
+        <Box sx={{ display: 'flex', alignItems: 'center', px: 1 }}>
+          <Typography variant="caption" sx={{ color: WORKING_COPY_COLOR[workingCopy.color], display: 'flex', alignItems: 'center' }}>
+            <Box component="span" sx={{ display: 'inline-block', width: 7, height: 7, borderRadius: '50%', bgcolor: 'currentColor', mr: 0.75, flexShrink: 0 }} />
+            {workingCopy.label}
+          </Typography>
+          <HelpTip of="workingCopy" />
+        </Box>
         <Button
           fullWidth
           size="small"
@@ -234,11 +228,9 @@ export function SidebarItems({ gate, user, page, phone, elevators, job, progress
           sx={{ justifyContent: 'flex-start', borderColor: 'divider', color: 'text.secondary' }}
         >
           Search…
-          {!phone && (
-            <Typography component="span" variant="caption" color="text.secondary" sx={{ ml: 'auto' }}>
-              Ctrl+K
-            </Typography>
-          )}
+          <Typography component="span" variant="caption" color="text.secondary" sx={{ ml: 'auto' }}>
+            Ctrl+K
+          </Typography>
         </Button>
         {onOpenPortal && (
           <Button
@@ -266,7 +258,7 @@ export function SidebarItems({ gate, user, page, phone, elevators, job, progress
                 {item.section}
               </Typography>
             )
-            : listed(item.key) && <NavButton key={item.key} label={item.label} current={page === item.key} onClick={() => onGo(item.key)} />))}
+            : pageShown(item.key, elevators) && <NavButton key={item.key} label={item.label} current={page === item.key} onClick={() => onGo(item.key)} />))}
         </List>
       </Box>
       <Box className="sidebar-bottom" sx={{ p: 1.5, pt: 0.75, display: 'flex', flexDirection: 'column', gap: 0.75, borderTop: 1, borderColor: 'divider' }}>
@@ -283,23 +275,21 @@ export function SidebarItems({ gate, user, page, phone, elevators, job, progress
             <ListItemText primary="Help ↗" slotProps={{ primary: { variant: 'body2' } }} />
           </ListItemButton>
         </List>
-        {!phone && (
-          <GateConnection
-            job={job}
-            progressShown={progressShown}
-            gapi={gapi}
-            readOnly={readOnly}
-            isAdmin={isAdmin}
-            workingCopy={workingCopy}
-            hasWorkingCopy={hasWorkingCopy}
-            draft={draft}
-            onPull={onPull}
-            onShowProgress={onShowProgress}
-            onReset={onReset}
-            onJobStarted={onJobStarted}
-            onNotify={onNotify}
-          />
-        )}
+        <GateConnection
+          job={job}
+          progressShown={progressShown}
+          gapi={gapi}
+          readOnly={readOnly}
+          isAdmin={isAdmin}
+          workingCopy={workingCopy}
+          hasWorkingCopy={hasWorkingCopy}
+          draft={draft}
+          onPull={onPull}
+          onShowProgress={onShowProgress}
+          onReset={onReset}
+          onJobStarted={onJobStarted}
+          onNotify={onNotify}
+        />
         <Divider />
         <Typography variant="caption" color="text.secondary" sx={{ px: 0.5 }}>
           {user} · {roleLabel(gate.role)}

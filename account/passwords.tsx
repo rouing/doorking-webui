@@ -9,8 +9,6 @@ import { api, errorText } from '../api.ts';
 import { Field } from '../panes/fields.tsx';
 import { PASSWORD_MIN } from '../lib/shared.ts';
 
-export const MIN_PASSWORD_LENGTH = PASSWORD_MIN;
-
 /**
  * New password twice; returns an error message, or '' when they are fine.
  *

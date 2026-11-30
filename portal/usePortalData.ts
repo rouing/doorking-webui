@@ -1,11 +1,13 @@
 /**
  * @module web/ui/portal/usePortalData
  *
- * State, offline cache (excluding sensitive `entryCode`), and adaptive live status polling for the Resident Portal.
+ * State, offline cache (excluding sensitive `entryCode`), and foreground SSE live status (with graceful fallback
+ * polling and local 1-second cooldown ticking) for the Resident Portal.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PortalActivityReply, PortalMeReply, PortalStatusReply, ResidentRequest } from '../types.ts';
 import { ApiError, api, errorText, lsGet, lsSet } from '../api.ts';
+import { openVisibilitySse, parsePortalStatus } from '../gateData.ts';
 
 export const portalUrl = (phone: string, suffix: string) => `/api/portal/gates/${encodeURIComponent(phone)}${suffix}`;
 
@@ -32,12 +34,12 @@ interface UsePortalDataOptions {
   activeTab: 'gate' | 'activity' | 'requests' | 'account';
   selectedCode: string;
   onSelectCode: (code: string) => void;
-  fastPollRequested: boolean;
+  fastPollRequested?: boolean;
   onError: (msg: string) => void;
 }
 
 export function usePortalData({
-  gatePhone, username, activeTab, selectedCode, onSelectCode, fastPollRequested, onError,
+  gatePhone, username, activeTab, selectedCode, onSelectCode, onError,
 }: UsePortalDataOptions) {
   const cacheKey = `${PORTAL_CACHE_PREFIX}${username}-${gatePhone}`;
   const codeQuery = selectedCode ? `?code=${encodeURIComponent(selectedCode)}` : '';
@@ -87,15 +89,36 @@ export function usePortalData({
     }
   }, [onError]);
 
+  const prevAvailableRef = useRef<boolean | null>(null);
+  const loadMeRef = useRef<() => Promise<void>>(async () => {});
+  loadMeRef.current = loadMe;
+
+  const applyStatus = useCallback((next: PortalStatusReply) => {
+    const wasUnavailable = prevAvailableRef.current === false;
+    prevAvailableRef.current = next.available;
+    setStatus(next);
+    setOffline(false);
+    if (wasUnavailable && next.available) void loadMeRef.current();
+  }, []);
+
+  const applyCooldown = useCallback((cooldownSeconds: number) => {
+    const next = Math.max(0, Math.ceil(cooldownSeconds));
+    setStatus((prev) => (prev
+      ? { ...prev, cooldownSeconds: next }
+      : { available: true, cooldownSeconds: next }));
+  }, []);
+
   const loadStatus = useCallback(async () => {
     try {
       const reply = await api<PortalStatusReply>('GET', portalUrl(gatePhone, '/status'));
-      setStatus(reply);
-      setOffline(false);
+      applyStatus(reply);
     } catch (err) {
       handlePortalError(err);
     }
-  }, [gatePhone, handlePortalError]);
+  }, [gatePhone, applyStatus, handlePortalError]);
+
+  const loadStatusRef = useRef<() => Promise<void>>(loadStatus);
+  loadStatusRef.current = loadStatus;
 
   const loadActivity = useCallback(async () => {
     setLoadingActivity(true);
@@ -129,42 +152,55 @@ export function usePortalData({
   }, [loadMe, selectedCode]);
 
   useEffect(() => {
-    void loadStatus();
-  }, [loadStatus]);
+    prevAvailableRef.current = null;
+  }, [gatePhone]);
 
   useEffect(() => {
-    const onOnline = () => { setOffline(false); void loadMe(); void loadStatus(); };
+    if (offline) return undefined;
+    const sse = openVisibilitySse({
+      url: portalUrl(gatePhone, '/events'),
+      events: {
+        status: (data) => {
+          const next = parsePortalStatus(data);
+          if (next) applyStatus(next);
+        },
+      },
+      onFallbackPoll: () => { void loadStatusRef.current(); },
+      fallbackIntervalMs: 4000,
+    });
+    return () => sse.close();
+  }, [gatePhone, offline, applyStatus]);
+
+  useEffect(() => {
+    const onOnline = () => { setOffline(false); void loadMeRef.current(); void loadStatusRef.current(); };
     const onOffline = () => setOffline(true);
-    const onVisibility = () => {
-      if (document.visibilityState === 'visible' && navigator.onLine) void loadStatus();
-    };
     window.addEventListener('online', onOnline);
     window.addEventListener('offline', onOffline);
-    document.addEventListener('visibilitychange', onVisibility);
     return () => {
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
-      document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [loadMe, loadStatus]);
+  }, []);
 
   useEffect(() => {
     if (activeTab === 'activity') void loadActivity();
     if (activeTab === 'requests') void loadRequests();
   }, [activeTab, loadActivity, loadRequests]);
 
+  const hasCooldown = Boolean(status && status.cooldownSeconds > 0);
   useEffect(() => {
-    const needsFastPoll = Boolean((status && (!status.available || status.cooldownSeconds > 0)) || fastPollRequested);
+    if (!hasCooldown) return undefined;
     const id = window.setInterval(() => {
-      if (offline || (typeof document !== 'undefined' && document.hidden)) return;
-      void loadStatus();
-      if (status && !status.available) void loadMe();
-    }, needsFastPoll ? 2000 : 15000);
+      setStatus((prev) => {
+        if (!prev || prev.cooldownSeconds <= 0) return prev;
+        return { ...prev, cooldownSeconds: Math.max(0, prev.cooldownSeconds - 1) };
+      });
+    }, 1000);
     return () => window.clearInterval(id);
-  }, [offline, status, fastPollRequested, loadStatus, loadMe]);
+  }, [hasCooldown]);
 
   return {
     me, loadingMe, offline, status, activity, loadingActivity, requests, loadingRequests,
-    loadMe, loadStatus, loadActivity, loadRequests,
+    loadMe, loadStatus, applyCooldown, loadActivity, loadRequests,
   };
 }

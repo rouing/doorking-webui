@@ -3,6 +3,7 @@ import test from 'node:test';
 import { createBackController, type BackHistory } from '../back.ts';
 import { doorKingCsv } from '../csv.ts';
 import { fmtIntlPhone, formatPhoneDigits, hidePortalHoldNoise, jobLabel, phoneFull } from '../format.ts';
+import { extractJobPayload, openVisibilitySse, parsePortalStatus } from '../gateData.ts';
 import { fmtPhone, generateSafeEntryCode, isWeakEntryCode, parseNanpPhone } from '../lib/shared.ts';
 import type { ResidentRow, TransactionRow } from '../types.ts';
 
@@ -188,4 +189,138 @@ test('createBackController keeps a multi-step layer armed while close() returns 
   assert.equal(exited, true);
   assert.equal(ctrl.size, 0);
   assert.equal(ctrl.depth, 0);
+});
+
+test('extractJobPayload and parsePortalStatus handle wrapped and raw SSE payloads', () => {
+  const wrapped = extractJobPayload({ job: { state: 'running', what: 'residents', log: ['line 1'] } });
+  assert.equal(wrapped?.state, 'running');
+  assert.deepEqual(wrapped?.log, ['line 1']);
+
+  const raw = extractJobPayload({ state: 'done', what: 'send', finishedAt: '2026-11-30T12:00:00Z' });
+  assert.equal(raw?.state, 'done');
+  assert.deepEqual(raw?.log, []);
+  assert.equal(extractJobPayload({ unrelated: true }), null);
+
+  const portalStatus = parsePortalStatus({ available: false, busyReason: 'pulling', percent: 45, phase: 'Reading', cooldownSeconds: 12 });
+  assert.deepEqual(portalStatus, { available: false, busyReason: 'pulling', percent: 45, phase: 'Reading', cooldownSeconds: 12 });
+
+  const staffStatus = parsePortalStatus({ available: true, percent: null });
+  assert.deepEqual(staffStatus, { available: true, percent: null, cooldownSeconds: 0 });
+  assert.equal(parsePortalStatus({ cooldownSeconds: 5 }), null);
+});
+
+test('openVisibilitySse manages visibility lifecycle and error-only fallback polling', async () => {
+  class FakeEventSource {
+    static instances: FakeEventSource[] = [];
+    url: string;
+    readyState = 0;
+    closed = false;
+    onopen: ((ev: Event) => void) | null = null;
+    onmessage: ((ev: MessageEvent) => void) | null = null;
+    onerror: ((ev: Event) => void) | null = null;
+    private listeners = new Map<string, Set<(ev: MessageEvent) => void>>();
+
+    constructor(url: string) {
+      this.url = url;
+      FakeEventSource.instances.push(this);
+    }
+
+    addEventListener(type: string, fn: (ev: MessageEvent) => void) {
+      const set = this.listeners.get(type) ?? new Set();
+      set.add(fn);
+      this.listeners.set(type, set);
+    }
+
+    emit(type: string, data: unknown) {
+      const ev = { data: JSON.stringify(data) } as MessageEvent;
+      for (const fn of this.listeners.get(type) ?? []) fn(ev);
+    }
+
+    open() {
+      this.readyState = 1;
+      this.onopen?.({} as Event);
+    }
+
+    fail(readyState = 0) {
+      this.readyState = readyState;
+      this.onerror?.({} as Event);
+    }
+
+    close() {
+      this.closed = true;
+      this.readyState = 2;
+    }
+  }
+
+  let visibilityState: DocumentVisibilityState = 'visible';
+  const docListeners = new Set<() => void>();
+  const fakeDoc = {
+    get visibilityState() { return visibilityState; },
+    addEventListener(_type: string, fn: EventListenerOrEventListenerObject) {
+      if (typeof fn === 'function') docListeners.add(fn as () => void);
+    },
+    removeEventListener(_type: string, fn: EventListenerOrEventListenerObject) {
+      if (typeof fn === 'function') docListeners.delete(fn as () => void);
+    },
+    setVisibility(next: DocumentVisibilityState) {
+      visibilityState = next;
+      for (const fn of [...docListeners]) fn();
+    },
+  };
+
+  const receivedStatuses: unknown[] = [];
+  let fallbackPolls = 0;
+  const handle = openVisibilitySse({
+    url: '/api/portal/gates/5551234567/events',
+    events: { status: (d) => receivedStatuses.push(d) },
+    onFallbackPoll: () => { fallbackPolls++; },
+    fallbackIntervalMs: 20,
+    EventSourceCtor: FakeEventSource as unknown as new (url: string) => EventSource,
+    doc: fakeDoc as unknown as Pick<Document, 'visibilityState' | 'addEventListener' | 'removeEventListener'>,
+  });
+
+  // Connects immediately when visible, with no fallback polling while healthy.
+  assert.equal(FakeEventSource.instances.length, 1);
+  assert.equal(FakeEventSource.instances[0].url, '/api/portal/gates/5551234567/events');
+  assert.equal(handle.isFallbackActive(), false);
+
+  FakeEventSource.instances[0].open();
+  assert.equal(handle.isConnected(), true);
+  FakeEventSource.instances[0].emit('status', { available: true, cooldownSeconds: 0 });
+  assert.equal(receivedStatuses.length, 1);
+
+  // Fallback polling starts only on onerror and stops automatically on onopen.
+  FakeEventSource.instances[0].fail(0);
+  assert.equal(handle.isFallbackActive(), true);
+  await new Promise((r) => setTimeout(r, 55));
+  assert.ok(fallbackPolls >= 1);
+
+  FakeEventSource.instances[0].open();
+  assert.equal(handle.isFallbackActive(), false);
+  const pollsAfterOpen = fallbackPolls;
+  await new Promise((r) => setTimeout(r, 45));
+  assert.equal(fallbackPolls, pollsAfterOpen);
+
+  // Fallback polling also stops automatically when an SSE event arrives.
+  FakeEventSource.instances[0].fail(0);
+  assert.equal(handle.isFallbackActive(), true);
+  FakeEventSource.instances[0].emit('status', { available: false, cooldownSeconds: 0 });
+  assert.equal(handle.isFallbackActive(), false);
+  assert.equal(receivedStatuses.length, 2);
+
+  // Hiding the document closes EventSource and stops fallback polling; showing reconnects.
+  FakeEventSource.instances[0].fail(0);
+  assert.equal(handle.isFallbackActive(), true);
+  fakeDoc.setVisibility('hidden');
+  assert.equal(FakeEventSource.instances[0].closed, true);
+  assert.equal(handle.isFallbackActive(), false);
+
+  fakeDoc.setVisibility('visible');
+  assert.equal(FakeEventSource.instances.length, 2);
+  assert.equal(FakeEventSource.instances[1].closed, false);
+
+  // close() tears down EventSource and visibility listener.
+  handle.close();
+  assert.equal(FakeEventSource.instances[1].closed, true);
+  assert.equal(docListeners.size, 0);
 });

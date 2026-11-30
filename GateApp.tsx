@@ -99,7 +99,7 @@ export function GateApp({ session, gate, onChange, onOpenPortal }: GateAppProps)
   const [error, setError] = useState('');
   const [dialog, confirm] = useConfirm();
   /** When a pull or send finishes, the data reloads and its page shows. */
-  const { job, start: watchJob, stop: stopWatching, started } = useGateJob(gapi, {
+  const { job, start: watchJob, stop: stopWatching, started } = useGateJob(gate.phoneNumber, gapi, {
     onRunning: () => setDock((current) => (current === 'closed' ? 'open' : current)),
     onFinished: (finished) => { setNav(finished.what === 'transactions' ? 'transactions' : 'residents'); window.scrollTo(0, 0); loadData(); },
   });

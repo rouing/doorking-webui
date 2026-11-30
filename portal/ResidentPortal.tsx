@@ -116,11 +116,15 @@ export function ResidentPortal({ session, gate, onChange, onSessionReload, onBac
     setNotice('');
     setError('');
     try {
-      const reply = await api<{ ok: boolean; alreadyOpen: boolean }>('POST', portalUrl(gate.phoneNumber, '/buzz'), {
+      const reply = await api<{ ok: boolean; alreadyOpen: boolean; cooldownSeconds?: number }>('POST', portalUrl(gate.phoneNumber, '/buzz'), {
         relay, code: data.me.unit.directoryCode,
       });
+      if (typeof reply.cooldownSeconds === 'number') data.applyCooldown(reply.cooldownSeconds);
       setNotice(reply.alreadyOpen ? `${relayName} is already open.` : `${relayName} opened.`);
-      await Promise.all([data.loadStatus(), tab === 'activity' ? data.loadActivity() : Promise.resolve()]);
+      await Promise.all([
+        typeof reply.cooldownSeconds === 'number' ? Promise.resolve() : data.loadStatus(),
+        tab === 'activity' ? data.loadActivity() : Promise.resolve(),
+      ]);
     } catch (err) {
       setError(errorText(err));
       await data.loadStatus();

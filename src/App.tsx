@@ -57,6 +57,30 @@ export function App() {
   const initialLoadDone = useRef(false);
 
   useEffect(() => {
+    // If a stale PWA service worker ever serves index.html for a server-handled OAuth route
+    // (/authorize or /oauth/*), promote/clear it once and reload so the browser hits doorking-mcp.
+    if (/^\/(?:authorize|oauth)(?:\/|$)/.test(window.location.pathname)) {
+      const key = 'dk_oauth_sw_bypass';
+      const target = `${window.location.pathname}${window.location.search}`;
+      let alreadyTried = false;
+      try { alreadyTried = window.sessionStorage.getItem(key) === target; } catch { /* ignore */ }
+      if (!alreadyTried) {
+        try { window.sessionStorage.setItem(key, target); } catch { /* ignore */ }
+        void (async () => {
+          try {
+            const regs = await navigator.serviceWorker?.getRegistrations();
+            if (regs?.length) {
+              for (const reg of regs) {
+                if (reg.waiting) reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+                else await reg.unregister();
+              }
+            }
+          } catch { /* ignore */ }
+          window.location.reload();
+        })();
+        return;
+      }
+    }
     const initial = readInitialHashOnce();
     if (initial.link) setLink(initial.link);
     if (initial.ssoNotice) setSsoNotice(initial.ssoNotice);

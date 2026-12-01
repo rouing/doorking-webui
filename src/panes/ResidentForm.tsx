@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Alert,
   Box,
@@ -81,6 +81,11 @@ export function ResidentForm({
   const [email, setEmail] = useState(resident ? resident.email || '' : '');
   const [portalEnabled, setPortalEnabled] = useState(Boolean(resident?.portalEnabled));
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    setEmail(resident?.email || '');
+    setPortalEnabled(Boolean(resident?.portalEnabled));
+  }, [resident?.directoryCode, resident?.email, resident?.portalEnabled]);
   const [info, setInfo] = useState('');
   const [error, setError] = useState('');
   const [welcomeOpen, setWelcomeOpen] = useState(false);

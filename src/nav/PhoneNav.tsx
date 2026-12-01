@@ -448,21 +448,22 @@ export function GateSheet({
               {workingCopy.conflicts.length > 0 && (
                 <Typography variant="caption" color="error">Decide the conflicts on the Residents page first.</Typography>
               )}
-              <Button
-                variant="contained"
-                fullWidth
-                startIcon={<RestoreOutlinedIcon sx={{ fontSize: 18 }} />}
-                disabled={!actions.canReset}
-                onClick={closeThen(actions.reset)}
-                sx={{
-                  ...sheetBtnSx,
-                  bgcolor: 'var(--md-error-container)',
-                  color: 'var(--md-on-error-container)',
-                  '&:hover': { bgcolor: 'var(--md-error-container)', filter: 'brightness(0.95)', boxShadow: 'none' },
-                }}
-              >
-                Reset to Gate
-              </Button>
+              {actions.canReset && (
+                <Button
+                  variant="contained"
+                  fullWidth
+                  startIcon={<RestoreOutlinedIcon sx={{ fontSize: 18 }} />}
+                  onClick={closeThen(actions.reset)}
+                  sx={{
+                    ...sheetBtnSx,
+                    bgcolor: 'var(--md-error-container)',
+                    color: 'var(--md-on-error-container)',
+                    '&:hover': { bgcolor: 'var(--md-error-container)', filter: 'brightness(0.95)', boxShadow: 'none' },
+                  }}
+                >
+                  Reset to Gate
+                </Button>
+              )}
               <Divider />
             </>
           )}

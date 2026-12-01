@@ -171,7 +171,11 @@ export function GateConfig({ prefs, defaults, list, gapi, gate = {}, onSaved }: 
     setTrackerError('');
     setTrackerInfo('Saving…');
     try {
-      await gapi('PUT', '/prefs', { tracker: { ...prefs.tracker, enabled: on } });
+      await gapi('PUT', '/prefs', {
+        tracker: on
+          ? { ...prefs.tracker, enabled: true }
+          : { enabled: false, tracker1: false, tracker2: false },
+      });
       setTrackerInfo('Saved.');
       await onSaved();
     } catch (err) {

@@ -128,6 +128,10 @@ export function Directory({ kind, gatePhone, adminPhone, account, list, tx, devi
   const [open, setOpen] = useState<string | null>(highlight);
   const [editing, setEditing] = useState(false);
   const [editingTarget, setEditingTarget] = useState<ResidentRow | null>(null);
+  const activeEditingTarget = useMemo(
+    () => (editingTarget ? (list?.rows.find((row) => row.directoryCode === editingTarget.directoryCode) ?? editingTarget) : null),
+    [editingTarget, list],
+  );
   const [adding, setAdding] = useState(false);
   const [importing, setImporting] = useState(false);
   const [welcomeResident, setWelcomeResident] = useState<ResidentRow | null>(null);
@@ -325,6 +329,7 @@ export function Directory({ kind, gatePhone, adminPhone, account, list, tx, devi
         <Card>
           <CardContent>
             <ResidentForm
+              key="add"
               resident={null}
               vendor={vendor}
               gatePhone={gatePhone}
@@ -337,7 +342,7 @@ export function Directory({ kind, gatePhone, adminPhone, account, list, tx, devi
               devices={devices}
               features={features}
               gapi={gapi}
-              onDone={async (warning) => { setAdding(false); if (warning) setFormWarning(warning); await onReload(); }}
+              onDone={async (warning) => { await onReload(); setAdding(false); if (warning) setFormWarning(warning); }}
               onAdminPhoneSaved={onReload}
               onCancel={() => setAdding(false)}
             />
@@ -793,17 +798,18 @@ export function Directory({ kind, gatePhone, adminPhone, account, list, tx, devi
           >
             <Box sx={{ width: 32, height: 4, borderRadius: 2, bgcolor: 'text.disabled', mx: 'auto', mt: 1.5, mb: 0.5, opacity: 0.4 }} />
             <Box sx={{ px: 2.5, py: 1.5 }}>
-              {list && (adding || editingTarget) && (
+              {list && (adding || activeEditingTarget) && (
                 <ResidentForm
-                  resident={editingTarget}
+                  key={activeEditingTarget ? `edit-${activeEditingTarget.directoryCode}` : 'add'}
+                  resident={activeEditingTarget}
                   vendor={vendor}
                   gatePhone={gatePhone}
                   siteName={account}
                   dirDigits={list.dirDigits}
                   emptyCodes={list.emptyCodes}
                   usedEntryCodes={
-                    editingTarget
-                      ? usedEntryCodes.filter((code) => code !== editingTarget.entryCode)
+                    activeEditingTarget
+                      ? usedEntryCodes.filter((code) => code !== activeEditingTarget.entryCode)
                       : usedEntryCodes
                   }
                   adminPhone={adminPhone}
@@ -811,7 +817,7 @@ export function Directory({ kind, gatePhone, adminPhone, account, list, tx, devi
                   devices={devices}
                   features={features}
                   gapi={gapi}
-                  onDone={async (warning) => { setAdding(false); setEditingTarget(null); if (warning) setFormWarning(warning); await onReload(); }}
+                  onDone={async (warning) => { await onReload(); setAdding(false); setEditingTarget(null); if (warning) setFormWarning(warning); }}
                   onAdminPhoneSaved={onReload}
                   onCancel={() => { setAdding(false); setEditingTarget(null); }}
                 />
@@ -882,6 +888,7 @@ export function Directory({ kind, gatePhone, adminPhone, account, list, tx, devi
                       <TableCell colSpan={cols.length + (!readOnly ? 1 : 0)} sx={{ bgcolor: 'background.paper' }}>
                         {editing && list ? (
                           <ResidentForm
+                            key={resident.directoryCode}
                             resident={resident}
                             vendor={vendor}
                             gatePhone={gatePhone}
@@ -894,7 +901,7 @@ export function Directory({ kind, gatePhone, adminPhone, account, list, tx, devi
                             devices={devices}
                             features={features}
                             gapi={gapi}
-                            onDone={async () => { setEditing(false); await onReload(); }}
+                            onDone={async (warning) => { await onReload(); setEditing(false); if (warning) setFormWarning(warning); }}
                             onAdminPhoneSaved={onReload}
                             onCancel={() => setEditing(false)}
                           />

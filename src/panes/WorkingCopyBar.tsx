@@ -172,7 +172,7 @@ export function useGateActions({ gapi, workingCopy, hasWorkingCopy, running, onR
   return {
     ...actions,
     canSend: !running && workingCopy.edited && !conflicts,
-    canReset: !running && hasWorkingCopy,
+    canReset: !running && hasWorkingCopy && (workingCopy.edited || conflicts),
   };
 }
 

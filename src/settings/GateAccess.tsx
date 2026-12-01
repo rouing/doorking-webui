@@ -982,12 +982,13 @@ export function AddGateUserCard({ gapi, emailEnabled, onChanged }: AddGateUserCa
           <Stack spacing={1.5}>
             <Typography variant="subtitle1" component="h3" sx={{ fontWeight: 600 }}>Share with an existing account</Typography>
             <Stack direction="row" spacing={2} useFlexGap sx={{ alignItems: 'flex-end', flexWrap: 'wrap' }}>
-              <Field label="Username">
+              <Field label="Username or email">
                 <TextField
                   size="small"
                   value={share.username}
+                  placeholder="Username or email"
                   autoComplete="off"
-                  slotProps={{ htmlInput: { 'aria-label': 'Existing username to share with' } }}
+                  slotProps={{ htmlInput: { 'aria-label': 'Username or email' } }}
                   onChange={(event) => setShare({ ...share, username: event.target.value })}
                 />
               </Field>

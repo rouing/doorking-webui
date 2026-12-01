@@ -2,7 +2,13 @@ import type { ReactNode } from 'react';
 import {
   Alert,
   Box as MuiBox,
+  Chip,
+  FormControl,
+  FormHelperText,
+  InputLabel,
+  MenuItem,
   Paper,
+  Select,
   Stack,
   Table,
   TableBody,
@@ -10,6 +16,7 @@ import {
   TableContainer,
   TableHead,
   TableRow,
+  TextField,
   Tooltip,
   Typography,
 } from '@mui/material';
@@ -18,12 +25,90 @@ import type { GateSettingRow } from '../types.ts';
 import type { GateApi } from '../api.ts';
 import { HelpTip } from '../HelpTip.tsx';
 import { usePhone } from '../phone.ts';
-import { Box, PENDING_BG, setBit, UNSAVED_BG } from './GroupPage.tsx';
-import { SettingInput, SettingsBar } from './SettingsBar.tsx';
+import { Box, INVALID_BG, PENDING_BG, setBit, TogglePill, UNSAVED_BG } from './GroupPage.tsx';
+import { SettingInput, SettingsBar, settingTitle, settingTone } from './SettingsBar.tsx';
 import { useGateSettings, type GateSettings } from './useGateSettings.ts';
 
 /** Relay bitmask settings shown as a checkbox per relay (bit r = relay r). */
 const RELAY_BITS: [string, string][] = [['relayPostalSwitch', 'Postal switch'], ['relayRotaryDial9', 'Rotary dial 9']];
+
+/** Valid tone-open digits (1–9); empty string means off/blank. */
+const TONE_DIGITS = ['1', '2', '3', '4', '5', '6', '7', '8', '9'] as const;
+
+const RELAY_TONE_COLS: [string, string][] = [
+  ['ToneMomentary', 'Momentary'],
+  ['ToneHold', 'Hold'],
+  ['ToneRelease', 'Release'],
+  ['ToneHold1Hr', 'Hold 1 Hr'],
+];
+
+interface RelayToneSelectProps {
+  settings: GateSettings;
+  setting: GateSettingRow;
+  invalid?: string;
+  label?: string;
+  fullWidth?: boolean;
+  disabled?: boolean;
+}
+
+/**
+ * Dropdown selector for a relay tone-open digit (`—` for off/blank, or `1` through `9`).
+ */
+export function RelayToneSelect({
+  settings,
+  setting,
+  invalid,
+  label,
+  fullWidth = false,
+  disabled = false,
+}: RelayToneSelectProps) {
+  const value = settings.current(setting).trim();
+  const bg = invalid ? INVALID_BG : settingTone(settings, setting);
+  const title = invalid ? `${invalid}\n${settingTitle(settings, setting)}` : settingTitle(settings, setting);
+  const hasUnexpectedValue = value !== '' && !(TONE_DIGITS as readonly string[]).includes(value);
+  const labelId = label ? `${setting.key}-label` : undefined;
+
+  return (
+    <FormControl
+      size="small"
+      error={Boolean(invalid)}
+      fullWidth={fullWidth}
+      disabled={disabled || !setting.editable}
+      title={title}
+      sx={fullWidth ? undefined : { minWidth: 72, flexShrink: 0 }}
+    >
+      {label && (
+        <InputLabel id={labelId} shrink>
+          {label}
+        </InputLabel>
+      )}
+      <Select
+        labelId={labelId}
+        label={label}
+        displayEmpty
+        value={value}
+        inputProps={{
+          'aria-label': setting.name,
+          'aria-invalid': Boolean(invalid) || undefined,
+        }}
+        renderValue={(selected) => (selected ? String(selected) : '—')}
+        sx={{
+          backgroundColor: bg,
+          opacity: setting.editable ? undefined : 0.7,
+          ...(!fullWidth ? { '& .MuiSelect-select': { py: 0.5, fontSize: '0.85rem' } } : {}),
+        }}
+        onChange={(event) => settings.edit(setting, String(event.target.value))}
+      >
+        <MenuItem value="">—</MenuItem>
+        {TONE_DIGITS.map((digit) => (
+          <MenuItem key={digit} value={digit}>{digit}</MenuItem>
+        ))}
+        {hasUnexpectedValue && <MenuItem value={value}>{value}</MenuItem>}
+      </Select>
+      {invalid && <FormHelperText sx={{ mx: 0 }}>{invalid}</FormHelperText>}
+    </FormControl>
+  );
+}
 
 /** Settings groups that have their own page (kept out of this editor). */
 export const DEDICATED_GROUPS = new Set(['Holidays', 'Facility Codes', 'Hold Open', 'Elevator', 'Relay Elevator', 'Security', 'Anti-Pass Back']);
@@ -179,7 +264,9 @@ function RelayTable({ settings, fields, relayLabels, lockedRelays, relays, nameC
         return (
           <TableCell key={suffix}>
             {setting
-              ? <SettingInput settings={settings} setting={setting} invalid={clash.keys.has(setting.key) ? 'Duplicate digit' : undefined} />
+              ? (suffix.startsWith('Tone')
+                ? <RelayToneSelect settings={settings} setting={setting} invalid={clash.keys.has(setting.key) ? 'Duplicate digit' : undefined} />
+                : <SettingInput settings={settings} setting={setting} invalid={clash.keys.has(setting.key) ? 'Duplicate digit' : undefined} />)
               : <Typography variant="body2" color="text.secondary">—</Typography>}
           </TableCell>
         );
@@ -254,6 +341,239 @@ function RelayTable({ settings, fields, relayLabels, lockedRelays, relays, nameC
   );
 }
 
+/**
+ * Mobile tonal card list for relay settings (Relays 0–2 plus enabled Tracker relays), matching Android's
+ * BoardSettingsScreen → Relays layout with 1–9 tone dropdowns, inline renaming, strike time, entry code range,
+ * postal switch and rotary dial 9 chips.
+ */
+function RelayCards({ settings, fields, relayLabels, lockedRelays, relays, nameCell, clash }: RelayTableProps) {
+  const byKey = new Map(fields.map((setting) => [setting.key, setting]));
+  const used = new Set<string>();
+  for (const relay of relays) {
+    if (relay > 2) continue;
+    for (const [suffix] of RELAY_COLS) {
+      const s = byKey.get(`relay${relay}${suffix}`);
+      if (s) used.add(s.key);
+    }
+  }
+  const postalField = byKey.get('relayPostalSwitch');
+  const rotaryField = byKey.get('relayRotaryDial9');
+  if (postalField) used.add(postalField.key);
+  if (rotaryField) used.add(rotaryField.key);
+  const rest = fields.filter((setting) => !used.has(setting.key));
+
+  return (
+    <Stack spacing={1.5}>
+      {clash.lines.length > 0 && (
+        <Alert severity="error" role="alert">
+          <MuiBox component="strong">Each tone-open digit can be used only once.</MuiBox> Change the red boxes before saving:
+          <MuiBox component="ul" sx={{ m: 0, pl: 2.5 }}>
+            {clash.lines.map((line) => <li key={line}>{line}</li>)}
+          </MuiBox>
+        </Alert>
+      )}
+      {relays.map((relay) => {
+        const customLabel = relayLabels[relay] && relayLabels[relay] !== `Relay ${relay}` ? relayLabels[relay] : '';
+        const lockedNote = lockedRelays[relay];
+        const isLocked = Boolean(lockedNote);
+        const timeField = relay <= 2 ? byKey.get(`relay${relay}Time`) : undefined;
+        const rangeFromField = relay <= 2 ? byKey.get(`relay${relay}EntryCodeRangeFrom`) : undefined;
+        const rangeToField = relay <= 2 ? byKey.get(`relay${relay}EntryCodeRangeTo`) : undefined;
+        const toneFields = relay <= 2
+          ? RELAY_TONE_COLS.map(([suffix, label]) => ({ suffix, label, setting: byKey.get(`relay${relay}${suffix}`) }))
+          : [];
+
+        const relayFields = [
+          timeField,
+          rangeFromField,
+          rangeToField,
+          ...toneFields.map((t) => t.setting),
+        ].filter((f): f is GateSettingRow => Boolean(f));
+
+        const bitEdited = relay <= 2 && [postalField, rotaryField].some(
+          (f) => f && settings.current(f)[relay] !== f.value[relay],
+        );
+        const bitPending = relay <= 2 && [postalField, rotaryField].some(
+          (f) => f && f.value[relay] !== f.gate[relay],
+        );
+        const dirty = relayFields.some((f) => f.key in settings.edits) || bitEdited;
+        const pending = !dirty && (relayFields.some((f) => f.value !== f.gate) || bitPending);
+
+        return (
+          <Paper
+            key={relay}
+            elevation={0}
+            sx={{
+              p: 2,
+              borderRadius: '12px',
+              bgcolor: 'var(--md-surface-low)',
+            }}
+          >
+            <Stack spacing={1.5}>
+              <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
+                <Stack sx={{ minWidth: 0 }}>
+                  <Typography variant="subtitle1" sx={{ fontWeight: 600 }} noWrap>
+                    {customLabel || `Relay ${relay}`}
+                  </Typography>
+                  {customLabel && (
+                    <Typography variant="caption" color="text.secondary">
+                      Relay {relay}
+                    </Typography>
+                  )}
+                </Stack>
+                {isLocked ? (
+                  <Chip size="small" icon={<LockOutlinedIcon sx={{ fontSize: 14 }} />} label="Tracker command" />
+                ) : dirty ? (
+                  <Chip size="small" color="primary" label="Unsaved" />
+                ) : pending ? (
+                  <Chip size="small" color="success" label="Not sent" />
+                ) : null}
+              </Stack>
+
+              {nameCell ? nameCell(relay) : null}
+
+              {relay > 2 ? (
+                <Typography variant="body2" color="text.secondary">
+                  {relay <= 10
+                    ? 'Tracker 2 relay (commanded by Relay 2): times are set at the Tracker hardware.'
+                    : 'Tracker 1 relay (commanded by Relay 1): times are set at the Tracker hardware.'}
+                </Typography>
+              ) : isLocked ? (
+                <Typography variant="body2" color="text.secondary">
+                  {lockedNote}
+                </Typography>
+              ) : (
+                <>
+                  {timeField && (
+                    <TextField
+                      size="small"
+                      fullWidth
+                      label="Strike time (seconds)"
+                      value={settings.current(timeField)}
+                      title={settingTitle(settings, timeField)}
+                      slotProps={{
+                        htmlInput: {
+                          inputMode: 'numeric',
+                          maxLength: 3,
+                          readOnly: !timeField.editable,
+                          'aria-label': timeField.name,
+                        },
+                      }}
+                      sx={{
+                        '& .MuiInputBase-root': { backgroundColor: settingTone(settings, timeField) },
+                      }}
+                      onChange={(event) => settings.edit(timeField, event.target.value)}
+                    />
+                  )}
+
+                  {toneFields.some((t) => t.setting) && (
+                    <Stack spacing={1}>
+                      <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600, display: 'flex', alignItems: 'center' }}>
+                        Tone to open<HelpTip of="toneToOpen" />
+                      </Typography>
+                      <MuiBox sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 1.25 }}>
+                        {toneFields.map(({ suffix, label, setting }) => (setting ? (
+                          <RelayToneSelect
+                            key={suffix}
+                            settings={settings}
+                            setting={setting}
+                            label={label}
+                            fullWidth
+                            invalid={clash.keys.has(setting.key) ? 'Duplicate digit' : undefined}
+                          />
+                        ) : null))}
+                      </MuiBox>
+                    </Stack>
+                  )}
+
+                  {(rangeFromField || rangeToField) && (
+                    <Stack spacing={1}>
+                      <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600, display: 'flex', alignItems: 'center' }}>
+                        Entry code range<HelpTip of="entryCodeRange" />
+                      </Typography>
+                      <MuiBox sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 1.25 }}>
+                        {rangeFromField && (
+                          <TextField
+                            size="small"
+                            fullWidth
+                            label="From"
+                            placeholder="0000"
+                            value={settings.current(rangeFromField)}
+                            title={settingTitle(settings, rangeFromField)}
+                            slotProps={{
+                              htmlInput: {
+                                inputMode: 'numeric',
+                                maxLength: 4,
+                                readOnly: !rangeFromField.editable,
+                                'aria-label': rangeFromField.name,
+                              },
+                            }}
+                            sx={{
+                              '& .MuiInputBase-root': { backgroundColor: settingTone(settings, rangeFromField) },
+                            }}
+                            onChange={(event) => settings.edit(rangeFromField, event.target.value)}
+                          />
+                        )}
+                        {rangeToField && (
+                          <TextField
+                            size="small"
+                            fullWidth
+                            label="To"
+                            placeholder="0000"
+                            value={settings.current(rangeToField)}
+                            title={settingTitle(settings, rangeToField)}
+                            slotProps={{
+                              htmlInput: {
+                                inputMode: 'numeric',
+                                maxLength: 4,
+                                readOnly: !rangeToField.editable,
+                                'aria-label': rangeToField.name,
+                              },
+                            }}
+                            sx={{
+                              '& .MuiInputBase-root': { backgroundColor: settingTone(settings, rangeToField) },
+                            }}
+                            onChange={(event) => settings.edit(rangeToField, event.target.value)}
+                          />
+                        )}
+                      </MuiBox>
+                    </Stack>
+                  )}
+
+                  {(postalField || rotaryField) && (
+                    <Stack spacing={0.75}>
+                      <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600 }}>
+                        Activated by
+                      </Typography>
+                      <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
+                        {RELAY_BITS.map(([key, bitLabel]) => {
+                          const setting = byKey.get(key);
+                          if (!setting) return null;
+                          const on = settings.current(setting)[relay] === '1';
+                          return (
+                            <TogglePill
+                              key={key}
+                              label={bitLabel}
+                              active={on}
+                              ariaLabel={`${bitLabel} for Relay ${relay}`}
+                              onToggle={(checked) => settings.edit(setting, setBit(settings.current(setting), relay, checked))}
+                            />
+                          );
+                        })}
+                      </Stack>
+                    </Stack>
+                  )}
+                </>
+              )}
+            </Stack>
+          </Paper>
+        );
+      })}
+      {rest.length > 0 && <FieldGrid settings={settings} fields={rest} />}
+    </Stack>
+  );
+}
+
 interface GateSettingsEditorProps {
   settings: GateSettings;
   view: 'prefs' | 'relays' | 'display';
@@ -285,6 +605,7 @@ interface GateSettingsEditorProps {
  */
 export function GateSettingsEditor({ settings, view, displayMode = 'single', relayLabels = {}, lockedRelays = {}, relays = [0, 1, 2], nameCell,
   gapi, onReload }: GateSettingsEditorProps) {
+  const phone = usePhone();
   const shown = settings.fields.filter((setting) => !DEDICATED_GROUPS.has(setting.group));
   const groups = [...new Set(shown.map((setting) => setting.group))];
   const hiddenDisplay = displayMode === 'single' ? 'Display (8 line)' : 'Display (single line)';
@@ -293,7 +614,7 @@ export function GateSettingsEditor({ settings, view, displayMode = 'single', rel
   const clash = view === 'relays' ? toneClashes(settings, lockedRelays) : { keys: new Set<string>(), lines: [] };
 
   return (
-    <Stack spacing={3}>
+    <Stack spacing={phone ? 1.5 : 3}>
       <SettingsBar settings={settings} gapi={gapi} onReload={onReload}
         blocked={clash.lines.length ? 'Two or more tones use the same digit; change the red boxes first' : undefined} />
       {view === 'display' ? wanted.map((group) => (
@@ -318,8 +639,12 @@ export function GateSettingsEditor({ settings, view, displayMode = 'single', rel
       )) : wanted.map((group) => (
         <Stack key={group} spacing={1.5}>
           {view === 'prefs' && <Typography variant="h6" component="h3">{group}</Typography>}
-          {group === 'Relays' ? <RelayTable settings={settings} fields={shown.filter((setting) => setting.group === group)} relayLabels={relayLabels} lockedRelays={lockedRelays}
-            relays={relays} nameCell={nameCell} clash={clash} />
+          {group === 'Relays'
+            ? (phone
+              ? <RelayCards settings={settings} fields={shown.filter((setting) => setting.group === group)} relayLabels={relayLabels} lockedRelays={lockedRelays}
+                  relays={relays} nameCell={nameCell} clash={clash} />
+              : <RelayTable settings={settings} fields={shown.filter((setting) => setting.group === group)} relayLabels={relayLabels} lockedRelays={lockedRelays}
+                  relays={relays} nameCell={nameCell} clash={clash} />)
             : <FieldRows settings={settings} fields={shown.filter((setting) => setting.group === group)} />}
         </Stack>
       ))}

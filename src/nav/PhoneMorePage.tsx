@@ -37,6 +37,7 @@ interface PhoneMorePageProps {
   gate: GateInfo;
   user: string;
   onGo: (page: NavKey) => void;
+  onLiveRelays: () => void;
   onAllGates: () => void;
   onOpenPortal?: () => void;
 }
@@ -72,6 +73,7 @@ export function PhoneMorePage({
   gate,
   user,
   onGo,
+  onLiveRelays,
   onAllGates,
   onOpenPortal,
 }: PhoneMorePageProps) {
@@ -112,9 +114,9 @@ export function PhoneMorePage({
               <Divider component="li" />
               <MoreRow
                 title="Board Settings"
-                subtitle="Facility codes, Holidays, Security Levels, Hold open, Display, APB"
+                subtitle="Relays, Facility codes, Holidays, Security, Hold open, Display, APB, Device Assoc."
                 icon={<TuneOutlinedIcon />}
-                onClick={() => onGo('facility')}
+                onClick={() => onGo('relaySettings')}
               />
               <Divider component="li" />
               <MoreRow
@@ -137,9 +139,9 @@ export function PhoneMorePage({
             <List disablePadding>
               <MoreRow
                 title="Live Relays"
-                subtitle="Hold open, timed release & relay settings"
+                subtitle="Hold open, timed release & rename relays"
                 icon={<LockOpenOutlinedIcon />}
-                onClick={() => onGo('relays')}
+                onClick={onLiveRelays}
               />
               <Divider component="li" />
               <MoreRow

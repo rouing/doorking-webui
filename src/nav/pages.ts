@@ -12,10 +12,16 @@ export const NAV = [
 export const PINNED_NAV = [
   { key: 'history', label: 'History' }, { key: 'schedules', label: 'Schedules' }, { key: 'prefs', label: 'System Settings' },
 ] as const;
-export type NavKey = Extract<(typeof NAV)[number], { key: string }>['key'] | (typeof PINNED_NAV)[number]['key'] | 'user';
+export type NavKey =
+  | Extract<(typeof NAV)[number], { key: string }>['key']
+  | (typeof PINNED_NAV)[number]['key']
+  | 'relaySettings'
+  | 'deviceAssociation'
+  | 'user';
 
 /** Board-setting pages grouped under a single "Board Settings" hub with scrollable tabs on phones. */
 export const BOARD_SETTING_TABS: readonly { key: NavKey; label: string }[] = [
+  { key: 'relaySettings', label: 'Relays' },
   { key: 'facility', label: 'Facility Codes' },
   { key: 'holidays', label: 'Holidays' },
   { key: 'security', label: 'Security Levels' },
@@ -24,6 +30,7 @@ export const BOARD_SETTING_TABS: readonly { key: NavKey; label: string }[] = [
   { key: 'apb', label: 'Anti-Pass Back' },
   { key: 'elevator', label: 'Elevators' },
   { key: 'relayElevator', label: 'Relay / Elev.' },
+  { key: 'deviceAssociation', label: 'Device Assoc.' },
   { key: 'gateSettings', label: 'Gate Settings' },
 ];
 
@@ -36,6 +43,7 @@ export const PAGE_TITLES: Record<NavKey, string> = {
   audit: 'Insights',
   display: 'Board Settings',
   relays: 'Live Relays',
+  relaySettings: 'Board Settings',
   holdOpen: 'Board Settings',
   holidays: 'Board Settings',
   security: 'Board Settings',
@@ -43,6 +51,7 @@ export const PAGE_TITLES: Record<NavKey, string> = {
   elevator: 'Board Settings',
   relayElevator: 'Board Settings',
   apb: 'Board Settings',
+  deviceAssociation: 'Board Settings',
   gateSettings: 'Board Settings',
   history: 'History',
   schedules: 'Schedules',

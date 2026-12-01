@@ -17,6 +17,7 @@ import type { CameraSettings, GateConfig as Config, GatePrefs, ResidentsReply } 
 import { errorText, gateUrl, useIsAdmin, useReadOnly, type GateApi } from '../api.ts';
 import { useConfirm } from '../Confirm.tsx';
 import { HelpTip } from '../HelpTip.tsx';
+import { usePhone } from '../phone.ts';
 import { CameraForm } from './CameraForm.tsx';
 import { GateConfig } from './GateConfig.tsx';
 import { DeviceAssociation } from './LocalPrefs.tsx';
@@ -231,6 +232,7 @@ export function SystemSettings({ phone, gapi, prefs, defaults, list, cameras, us
   const settings = useGateSettings(gapi);
   const readOnly = useReadOnly();
   const isAdmin = useIsAdmin();
+  const isPhone = usePhone();
   const [usersRefresh, setUsersRefresh] = useState(0);
   const reloadAll = async () => { await onReload(); await settings.load(); };
   const shared = (
@@ -245,7 +247,7 @@ export function SystemSettings({ phone, gapi, prefs, defaults, list, cameras, us
         <fieldset disabled className="readonly-page">
           <Stack spacing={3}>
             {shared}
-            <DeviceAssociation prefs={prefs} gapi={gapi} onSaved={onReload} />
+            {!isPhone && <DeviceAssociation prefs={prefs} gapi={gapi} onSaved={onReload} />}
           </Stack>
         </fieldset>
       </Stack>
@@ -256,7 +258,7 @@ export function SystemSettings({ phone, gapi, prefs, defaults, list, cameras, us
       <Stack spacing={3}>
         <Typography variant="h5" component="h1">System Settings</Typography>
         {shared}
-        <DeviceAssociation prefs={prefs} gapi={gapi} onSaved={onReload} />
+        {!isPhone && <DeviceAssociation prefs={prefs} gapi={gapi} onSaved={onReload} />}
       </Stack>
     );
   }
@@ -283,7 +285,7 @@ export function SystemSettings({ phone, gapi, prefs, defaults, list, cameras, us
       <SettingsSection title="Gate configuration">
         {shared}
         <WorkingCopyFiles phone={phone} available={Boolean(settings.reply)} />
-        <DeviceAssociation prefs={prefs} gapi={gapi} onSaved={onReload} />
+        {!isPhone && <DeviceAssociation prefs={prefs} gapi={gapi} onSaved={onReload} />}
       </SettingsSection>
       <SettingsSection title="Cameras">
         <CameraForm settings={cameras} prefs={prefs} phone={phone} gapi={gapi} onSaved={onReload} />

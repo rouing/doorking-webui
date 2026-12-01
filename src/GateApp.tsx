@@ -31,13 +31,14 @@ import { Schedules } from './panes/Schedules.tsx';
 import { ApbPage } from './settings/ApbPage.tsx';
 import { GateSettingsPage } from './settings/GateSettingsEditor.tsx';
 import { FacilityPage, HolidaysPage } from './settings/ListPages.tsx';
+import { DeviceAssociation } from './settings/LocalPrefs.tsx';
 import { ElevatorPage, HoldOpenPage, RelayElevatorPage, SecurityPage } from './settings/SchedulePages.tsx';
-import { DisplayPage, RelaysPage } from './settings/RelaysDisplay.tsx';
+import { DisplayPage, LiveRelaysSheet, RelaySettingsPage, RelaysPage } from './settings/RelaysDisplay.tsx';
 import { SystemSettings } from './settings/SystemSettings.tsx';
 import { Transactions } from './panes/Transactions.tsx';
 import type { SignedIn } from './App.tsx';
 
-const EDIT_PAGES: NavKey[] = ['display', 'relays', 'holdOpen', 'holidays', 'security', 'facility', 'elevator', 'relayElevator', 'apb', 'gateSettings', 'schedules'];
+const EDIT_PAGES: NavKey[] = ['display', 'relays', 'relaySettings', 'holdOpen', 'holidays', 'security', 'facility', 'elevator', 'relayElevator', 'apb', 'deviceAssociation', 'gateSettings', 'schedules'];
 const ADMIN_ONLY_PAGES: NavKey[] = ['schedules'];
 const MAX_NAV_HISTORY = 25;
 
@@ -91,6 +92,7 @@ export function GateApp({ session, gate, onChange, onOpenPortal }: GateAppProps)
   navRef.current = nav;
   moreHubRef.current = moreHub;
   const [gateSheet, setGateSheet] = useState(false); // the Gate tab's sheet (phones)
+  const [liveRelaysSheet, setLiveRelaysSheet] = useState(false); // slide-up Live Relays sheet (phones)
   const [dirExportSignal, setDirExportSignal] = useState(0);
   const [txExportOpen, setTxExportOpen] = useState(false);
   const [liveCamSignal, setLiveCamSignal] = useState(0);
@@ -157,12 +159,14 @@ export function GateApp({ session, gate, onChange, onOpenPortal }: GateAppProps)
     setHighlight(null);
     setMoreHub(false);
     setGateSheet(false);
+    setLiveRelaysSheet(false);
     window.scrollTo(0, 0);
   };
   const openMoreHub = () => {
     if (!moreHubRef.current) pushHistory(navRef.current, moreHubRef.current);
     moreHubRef.current = true;
     setGateSheet(false);
+    setLiveRelaysSheet(false);
     setMoreHub(true);
     window.scrollTo(0, 0);
   };
@@ -232,6 +236,7 @@ export function GateApp({ session, gate, onChange, onOpenPortal }: GateAppProps)
       cameras={cameras} user={session.user} emailEnabled={session.emailEnabled} onReload={loadData} onSessionChange={onChange} onJobStarted={jobStarted} />,
     user: () => <UserSettings session={session} onSaved={onChange} onSignOut={phone ? signOut : undefined} />,
     relays: () => <RelaysPage gapi={gapi} prefs={prefs} onReload={loadData} />,
+    relaySettings: () => <RelaySettingsPage gapi={gapi} prefs={prefs} onReload={loadData} />,
     display: () => <DisplayPage gapi={gapi} onReload={loadData} />,
     holdOpen: () => <HoldOpenPage gapi={gapi} relays={relays} relayLabels={prefs.relayLabels || {}} />,
     holidays: () => <HolidaysPage gapi={gapi} />,
@@ -240,6 +245,7 @@ export function GateApp({ session, gate, onChange, onOpenPortal }: GateAppProps)
     elevator: () => <ElevatorPage gapi={gapi} />,
     relayElevator: () => <RelayElevatorPage gapi={gapi} prefs={prefs} />,
     apb: () => <ApbPage gapi={gapi} relayLabels={prefs.relayLabels || {}} relays={relays} />,
+    deviceAssociation: () => <DeviceAssociation prefs={prefs} gapi={gapi} onSaved={loadData} />,
     gateSettings: () => <GateSettingsPage gapi={gapi} onReload={loadData} />,
   };
   const page = <Fragment key={pageKey}>{pageShown(nav, features.elevators) ? pages[nav]() : directory('residents')}</Fragment>;
@@ -380,6 +386,7 @@ export function GateApp({ session, gate, onChange, onOpenPortal }: GateAppProps)
             gate={gate}
             user={session.user}
             onGo={go}
+            onLiveRelays={() => setLiveRelaysSheet(true)}
             onAllGates={allGates}
             onOpenPortal={hasPortalUnit ? onOpenPortal : undefined}
           />
@@ -409,8 +416,16 @@ export function GateApp({ session, gate, onChange, onOpenPortal }: GateAppProps)
             onOpenMore={openMoreHub}
           />
           <GateSheet open={gateSheet} onOpenChange={setGateSheet} gapi={gapi} job={job} readOnly={readOnly} isAdmin={isAdmin} workingCopy={workingCopy}
-            hasWorkingCopy={Boolean(residents)} draft={draft} onPull={pull} onShowProgress={() => setDock('open')} onLiveRelays={() => go('relays')}
+            hasWorkingCopy={Boolean(residents)} draft={draft} onPull={pull} onShowProgress={() => setDock('open')} onLiveRelays={() => setLiveRelaysSheet(true)}
             onReset={afterReset} onJobStarted={jobStarted} onNotify={setActionInfo} />
+          <LiveRelaysSheet
+            open={liveRelaysSheet}
+            onOpenChange={setLiveRelaysSheet}
+            gapi={gapi}
+            prefs={prefs}
+            isAdmin={isAdmin}
+            onReload={loadData}
+          />
         </>
       )}
       {!phone && (

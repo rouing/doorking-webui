@@ -23,6 +23,8 @@ interface RelayNameBoxProps {
   prefs: GatePrefs;
   gapi: GateApi;
   onSaved: () => Promise<void>;
+  fullWidth?: boolean;
+  label?: string;
 }
 
 /**
@@ -34,9 +36,11 @@ interface RelayNameBoxProps {
  * @param props.prefs - Gate-scoped preferences object.
  * @param props.gapi - Gate-scoped API fetch helper.
  * @param props.onSaved - On saved.
+ * @param props.fullWidth - Stretch input to fill its container (used on mobile relay cards).
+ * @param props.label - Optional visible input label.
  * @returns Rendered React element.
  */
-export function RelayNameBox({ relay, prefs, gapi, onSaved }: RelayNameBoxProps) {
+export function RelayNameBox({ relay, prefs, gapi, onSaved, fullWidth = false, label }: RelayNameBoxProps) {
   const k = String(relay);
   const saved = (prefs.relayLabels && prefs.relayLabels[k]) || `Relay ${k}`;
   const [value, setValue] = useState(saved);
@@ -61,6 +65,8 @@ export function RelayNameBox({ relay, prefs, gapi, onSaved }: RelayNameBoxProps)
   return (
     <TextField
       size="small"
+      fullWidth={fullWidth}
+      label={label}
       value={value}
       error={Boolean(error)}
       helperText={error || (saving ? 'Saving…' : undefined)}
@@ -72,7 +78,9 @@ export function RelayNameBox({ relay, prefs, gapi, onSaved }: RelayNameBoxProps)
         },
       }}
       title={error || 'Relay name, saved when you leave the box. Shared by every account that manages this gate; not sent to the gate.'}
-      sx={{
+      sx={fullWidth ? {
+        '& .MuiFormHelperText-root': { mx: 0 },
+      } : {
         width: '16ch',
         '& .MuiInputBase-input': { py: 0.5, px: 1, fontSize: '0.85rem' },
         '& .MuiFormHelperText-root': { mx: 0 },

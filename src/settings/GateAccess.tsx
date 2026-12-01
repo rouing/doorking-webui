@@ -253,10 +253,11 @@ function EditGateUserDialog({
   const trimmedEmail = email.trim();
   const trimmedPhone = phone.trim();
 
+  const hasPortalUnits = Boolean(user?.portalUnits && user.portalUnits.length > 0);
   const emailInvalid = trimmedEmail !== '' && !SIMPLE_EMAIL_RE.test(trimmedEmail);
-  const patchBody: { role?: 'admin' | 'editor' | 'readonly'; email?: string; phone?: string } = {};
+  const patchBody: { role?: GateRole; email?: string; phone?: string } = {};
   if (user) {
-    if (role !== user.role && role !== 'resident') patchBody.role = role;
+    if (role !== user.role && (role !== 'resident' || hasPortalUnits)) patchBody.role = role;
     if (trimmedEmail !== initialEmail) patchBody.email = trimmedEmail;
     if (trimmedPhone !== initialPhone) patchBody.phone = trimmedPhone;
   }
@@ -423,8 +424,8 @@ function EditGateUserDialog({
   };
 
   const mfa = user ? mfaCounts(user) : null;
-  const isPortalUser = Boolean(user && (user.role === 'resident' || (user.portalUnits && user.portalUnits.length > 0)));
-  const roleOptions: readonly [string, string][] = user?.role === 'resident'
+  const isPortalUser = Boolean(user && (user.role === 'resident' || hasPortalUnits));
+  const roleOptions: readonly [string, string][] = (user?.role === 'resident' || hasPortalUnits)
     ? [['resident', 'Resident (Portal)'], ['readonly', 'Read only'], ['editor', 'Editor'], ['admin', 'Admin']]
     : [['readonly', 'Read only'], ['editor', 'Editor'], ['admin', 'Admin']];
 
@@ -494,7 +495,12 @@ function EditGateUserDialog({
                       onChange={(next) => setRole(next as GateRole)}
                       options={roleOptions}
                     />
-                    {user.role === 'resident' && role !== 'resident' && (
+                    {hasPortalUnits && (
+                      <Typography variant="caption" color="text.secondary">
+                        Changing this user&apos;s role preserves their Resident Portal login and unit binding.
+                      </Typography>
+                    )}
+                    {!hasPortalUnits && user.role === 'resident' && role !== 'resident' && (
                       <Typography variant="caption" color="text.secondary">
                         Upgrading grants staff access to this gate.
                       </Typography>
@@ -711,13 +717,7 @@ export function GateUsersCard({ gapi, me, emailEnabled, refreshKey = 0, onReload
   const visible = filtered.slice(0, shown);
 
   return (
-    <Accordion
-      variant="outlined"
-      disableGutters
-      expanded={expanded}
-      onChange={(_, open) => setExpanded(open)}
-      slotProps={{ transition: { unmountOnExit: true } }}
-    >
+    <>
       {isAdmin && (
         <EditGateUserDialog
           user={editingUser}
@@ -741,7 +741,14 @@ export function GateUsersCard({ gapi, me, emailEnabled, refreshKey = 0, onReload
           onSessionChange={onSessionChange}
         />
       )}
-      <AccordionSummary expandIcon={<ExpandMoreIcon />}>
+      <Accordion
+        variant="outlined"
+        disableGutters
+        expanded={expanded}
+        onChange={(_, open) => setExpanded(open)}
+        slotProps={{ transition: { unmountOnExit: true } }}
+      >
+        <AccordionSummary expandIcon={<ExpandMoreIcon />}>
         <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap', pr: 1 }}>
           <Typography variant="h6" component="h2" sx={{ display: 'flex', alignItems: 'center' }}>
             Gate users<HelpTip of="gateRole" />
@@ -798,7 +805,7 @@ export function GateUsersCard({ gapi, me, emailEnabled, refreshKey = 0, onReload
                             <Chip key={unit} size="small" variant="outlined" color="success" label={`Unit ${unit}`} />
                           ))}
                         </Stack>
-                        {isAdmin && (
+                        {isAdmin && user.username !== me && (
                           <Tooltip title={`Edit ${user.username}`}>
                             <IconButton
                               size="small"
@@ -852,6 +859,7 @@ export function GateUsersCard({ gapi, me, emailEnabled, refreshKey = 0, onReload
         </Stack>
       </AccordionDetails>
     </Accordion>
+    </>
   );
 }
 

@@ -7,17 +7,27 @@ import {
   Card,
   CardContent,
   Chip,
+  Drawer,
+  FormControl,
   FormControlLabel,
+  IconButton,
+  InputLabel,
   MenuItem,
+  Paper,
   Select,
   Stack,
   Switch,
+  TextField,
   Typography,
 } from '@mui/material';
+import CloseIcon from '@mui/icons-material/Close';
+import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import LockOpenOutlinedIcon from '@mui/icons-material/LockOpenOutlined';
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
+import RefreshIcon from '@mui/icons-material/Refresh';
 import type { GatePrefs, Relay, RelayTimer } from '../types.ts';
 import { errorText, useIsAdmin, type GateApi } from '../api.ts';
+import { useBackLayer } from '../back.ts';
 import { detectWebSurface, startWebTrace } from '../firebase.ts';
 import { useConfirm } from '../Confirm.tsx';
 import { trackerOf, trackerRelays } from '../format.ts';
@@ -48,6 +58,15 @@ const HOLD_OPTIONS: [string, string][] = [
   ['0', 'Hold until manually released'],
 ];
 
+const SHEET_HOLD_OPTIONS: [string, string][] = [
+  ['15', '15 min'],
+  ['30', '30 min'],
+  ['60', '1 hour'],
+  ['120', '2 hours'],
+  ['240', '4 hours'],
+  ['0', 'Until released'],
+];
+
 /** Formats remaining time until `releaseAt` as a concise countdown string. */
 function countdownText(releaseAt: string, nowMs: number): string {
   const remaining = Math.max(0, new Date(releaseAt).getTime() - nowMs);
@@ -59,20 +78,25 @@ function countdownText(releaseAt: string, nowMs: number): string {
   return rem ? `${hours}h ${rem}m left` : `${hours}h left`;
 }
 
+/** Formats remaining auto-release countdown for mobile sheet status pills. */
+function autoReleasePillText(releaseAt: string, nowMs: number): string {
+  const remaining = Math.max(0, new Date(releaseAt).getTime() - nowMs);
+  const mins = Math.ceil(remaining / 60000);
+  if (mins <= 0) return 'Auto-release soon';
+  if (mins < 60) return `Auto-release in ${mins}m`;
+  const hours = Math.floor(mins / 60);
+  const rem = mins % 60;
+  return rem ? `Auto-release in ${hours}h ${rem}m` : `Auto-release in ${hours}h`;
+}
+
+const relayCodesMap = (list: Relay[]) => Object.fromEntries(
+  Array.from({ length: 19 }, (_, i) => [i, list.find((relay) => relay.relay === i)?.code ?? '2']),
+);
+
 /**
- * Live relay control: a button per relay (0-2, plus the Tracker relays when their box is ticked; amber/warning = held
- * open, outlined/default = closed, disabled = not checked or Tracker command relay). Refresh reads GetRelays when the
- * page opens and on demand; tapping a button toggles that relay (SetRelays) right away.
- *
- * @param props - Component props.
- * @param props.gapi - Gate-scoped API fetch helper.
- * @param props.labels - Labels.
- * @param props.relays - Relays.
- * @param props.commandRelays - Relay numbers acting as Tracker command relays (disabled in live control).
- * @returns Rendered React element.
+ * Shared live relay state & actions hook used by both the desktop LiveRelays card and the mobile LiveRelaysSheet drawer.
  */
-function LiveRelays({ gapi, labels, relays, commandRelays }: LiveRelaysProps) {
-  const isAdmin = useIsAdmin();
+function useLiveRelays(gapi: GateApi, labels: Record<string, string>, active: boolean) {
   const [state, setState] = useState<Record<number, string> | null>(null);
   const [timers, setTimers] = useState<RelayTimer[]>([]);
   const [holdMinutes, setHoldMinutes] = useState('30');
@@ -81,13 +105,12 @@ function LiveRelays({ gapi, labels, relays, commandRelays }: LiveRelaysProps) {
   const [info, setInfo] = useState('');
   const [error, setError] = useState('');
   const [dialog, confirm] = useConfirm();
-  const codes = (list: Relay[]) => Object.fromEntries(Array.from({ length: 19 }, (_, i) => [i, list.find((relay) => relay.relay === i)?.code ?? '2']));
 
   useEffect(() => {
-    if (!timers.length) return;
+    if (!active || !timers.length) return;
     const interval = setInterval(() => setNowMs(Date.now()), 15000);
     return () => clearInterval(interval);
-  }, [timers.length]);
+  }, [active, timers.length]);
 
   const refresh = useCallback(async () => {
     setBusy(true);
@@ -97,7 +120,7 @@ function LiveRelays({ gapi, labels, relays, commandRelays }: LiveRelaysProps) {
     trace?.putAttribute('surface', detectWebSurface());
     try {
       const reply = await gapi<{ checkedAt: string; relays: Relay[]; timers?: RelayTimer[] }>('GET', '/relays');
-      setState(codes(reply.relays));
+      setState(relayCodesMap(reply.relays));
       setTimers(reply.timers || []);
       setNowMs(Date.now());
       setInfo(`Checked ${new Date(reply.checkedAt).toLocaleTimeString()}`);
@@ -112,7 +135,10 @@ function LiveRelays({ gapi, labels, relays, commandRelays }: LiveRelaysProps) {
       setBusy(false);
     }
   }, [gapi]);
-  useEffect(() => { refresh(); }, [refresh]);
+
+  useEffect(() => {
+    if (active) void refresh();
+  }, [active, refresh]);
 
   async function toggle(i: number) {
     if (!state) return;
@@ -137,7 +163,7 @@ function LiveRelays({ gapi, labels, relays, commandRelays }: LiveRelaysProps) {
     try {
       const payload: Record<string, unknown> = { [i]: on, ...(timed ? { holdMinutes: minutes } : {}) };
       const reply = await gapi<{ after: Relay[]; reply: string; timers?: RelayTimer[] }>('PUT', '/relays', payload);
-      setState(codes(reply.after));
+      setState(relayCodesMap(reply.after));
       setTimers(reply.timers || []);
       setNowMs(Date.now());
       setInfo(`Done (${reply.reply || 'ok'}) · ${new Date().toLocaleTimeString()}`);
@@ -172,6 +198,25 @@ function LiveRelays({ gapi, labels, relays, commandRelays }: LiveRelaysProps) {
       setBusy(false);
     }
   }
+
+  return { state, timers, holdMinutes, setHoldMinutes, nowMs, busy, info, error, setError, dialog, refresh, toggle, cancelTimer };
+}
+
+/**
+ * Live relay control: a button per relay (0-2, plus the Tracker relays when their box is ticked; amber/warning = held
+ * open, outlined/default = closed, disabled = not checked or Tracker command relay). Refresh reads GetRelays when the
+ * page opens and on demand; tapping a button toggles that relay (SetRelays) right away.
+ *
+ * @param props - Component props.
+ * @param props.gapi - Gate-scoped API fetch helper.
+ * @param props.labels - Labels.
+ * @param props.relays - Relays.
+ * @param props.commandRelays - Relay numbers acting as Tracker command relays (disabled in live control).
+ * @returns Rendered React element.
+ */
+function LiveRelays({ gapi, labels, relays, commandRelays }: LiveRelaysProps) {
+  const isAdmin = useIsAdmin();
+  const { state, timers, holdMinutes, setHoldMinutes, nowMs, busy, info, error, dialog, refresh, toggle, cancelTimer } = useLiveRelays(gapi, labels, true);
 
   return (
     <Card>
@@ -412,6 +457,343 @@ export function RelaysPage({ prefs, ...common }: RelaysPageProps) {
         </CardContent>
       </Card>
     </Stack>
+  );
+}
+
+/**
+ * Mobile Board Settings → Relays tab: clean tonal cards per relay with inline renaming, strike time, 1–9 tone
+ * dropdowns, entry code range, postal switch, and rotary dial 9 (matching Android's BoardSettingsScreen → Relays).
+ */
+export function RelaySettingsPage({ prefs, ...common }: RelaysPageProps) {
+  const phone = usePhone();
+  const settings = useGateSettings(common.gapi);
+  const tracker = trackerOf(prefs);
+  const relays = trackerRelays(tracker);
+  const labels = Object.fromEntries(relays.map((i) => [i, (prefs.relayLabels && prefs.relayLabels[String(i)]) || `Relay ${i}`]));
+  const lockedRelays = Object.fromEntries(TRACKERS.filter((option) => tracker[option.key]).map((option) => [option.relay, TRACKER_NOTE(option.range)]));
+  return (
+    <Stack spacing={phone ? 1.25 : 3}>
+      <Typography
+        component="h1"
+        sx={{
+          display: 'flex',
+          alignItems: 'center',
+          fontSize: phone ? '1.375rem' : '1.5rem',
+          fontWeight: phone ? 500 : 700,
+        }}
+      >
+        Relays
+      </Typography>
+      {tracker.enabled && <TrackerRelays prefs={prefs} settings={settings} gapi={common.gapi} onReload={common.onReload} />}
+      <GateSettingsEditor
+        settings={settings}
+        view="relays"
+        relayLabels={labels}
+        lockedRelays={lockedRelays}
+        relays={relays}
+        nameCell={(relay) => (
+          <RelayNameBox
+            relay={relay}
+            prefs={prefs}
+            gapi={common.gapi}
+            onSaved={common.onReload}
+            fullWidth={phone}
+            label={phone ? 'Relay name' : undefined}
+          />
+        )}
+        {...common}
+      />
+    </Stack>
+  );
+}
+
+interface LiveRelaysSheetProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  gapi: GateApi;
+  prefs: GatePrefs;
+  isAdmin: boolean;
+  onReload: () => Promise<void>;
+}
+
+/**
+ * Mobile/PWA slide-up bottom Drawer for Live Relays, mirroring Android's `LiveRelaysSheetContent`:
+ * drag handle pill, Live Relays header with Refresh and Close buttons, admin hold duration dropdown,
+ * and borderless tonal cards per openable relay with inline renaming, status pills, Hold Open / Release,
+ * and Cancel timer controls.
+ */
+export function LiveRelaysSheet({
+  open,
+  onOpenChange,
+  gapi,
+  prefs,
+  isAdmin,
+  onReload,
+}: LiveRelaysSheetProps) {
+  useBackLayer(open, () => onOpenChange(false));
+
+  const tracker = trackerOf(prefs);
+  const allRelays = trackerRelays(tracker);
+  const commandRelays: number[] = TRACKERS.filter((option) => tracker[option.key]).map((option) => option.relay);
+  const openableRelays = allRelays.filter((r) => !commandRelays.includes(r));
+  const labels = Object.fromEntries(allRelays.map((i) => [i, (prefs.relayLabels && prefs.relayLabels[String(i)]) || `Relay ${i}`]));
+
+  const { state, timers, holdMinutes, setHoldMinutes, nowMs, busy, info, error, setError, dialog, refresh, toggle, cancelTimer } =
+    useLiveRelays(gapi, labels, open);
+
+  const [editingRelay, setEditingRelay] = useState<number | null>(null);
+  const [editingName, setEditingName] = useState('');
+  const [savingName, setSavingName] = useState(false);
+
+  useEffect(() => {
+    if (!open) {
+      setEditingRelay(null);
+      setEditingName('');
+    }
+  }, [open]);
+
+  const saveRelayName = async (relayNum: number) => {
+    const next = editingName.trim() || `Relay ${relayNum}`;
+    setSavingName(true);
+    setError('');
+    try {
+      await gapi('PUT', '/prefs', { relayLabels: { [String(relayNum)]: next } });
+      await onReload();
+      setEditingRelay(null);
+    } catch (err) {
+      setError(`Rename failed: ${errorText(err)}`);
+    } finally {
+      setSavingName(false);
+    }
+  };
+
+  return (
+    <>
+      {dialog}
+      <Drawer
+        anchor="bottom"
+        open={open}
+        onClose={() => onOpenChange(false)}
+        slotProps={{
+          paper: {
+            sx: {
+              maxHeight: '88dvh',
+              overflowY: 'auto',
+              borderTopLeftRadius: 28,
+              borderTopRightRadius: 28,
+              bgcolor: 'var(--md-surface-low)',
+              pb: 'env(safe-area-inset-bottom)',
+            },
+          },
+        }}
+      >
+        <Box sx={{ width: 32, height: 4, borderRadius: 2, bgcolor: 'text.disabled', mx: 'auto', mt: 1.5, mb: 0.5, opacity: 0.4 }} />
+        <Stack sx={{ px: 2.5, py: 1.5, gap: 1.5 }}>
+          <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
+            <Box sx={{ minWidth: 0 }}>
+              <Typography sx={{ fontSize: '1.15rem', lineHeight: 1.25, fontWeight: 600 }}>
+                Live Relays
+              </Typography>
+              {info && (
+                <Typography variant="caption" color="text.secondary" noWrap sx={{ display: 'block' }}>
+                  {info}
+                </Typography>
+              )}
+            </Box>
+            <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center', flexShrink: 0 }}>
+              <IconButton
+                size="small"
+                aria-label="Refresh live relays"
+                disabled={busy}
+                onClick={() => { void refresh(); }}
+              >
+                <RefreshIcon fontSize="small" />
+              </IconButton>
+              <IconButton
+                size="small"
+                aria-label="Close live relays"
+                onClick={() => onOpenChange(false)}
+              >
+                <CloseIcon fontSize="small" />
+              </IconButton>
+            </Stack>
+          </Stack>
+
+          {error && <Alert severity="error">{error}</Alert>}
+
+          {isAdmin && (
+            <FormControl size="small" fullWidth disabled={busy}>
+              <InputLabel id="live-relays-sheet-hold-label">Hold duration</InputLabel>
+              <Select
+                labelId="live-relays-sheet-hold-label"
+                label="Hold duration"
+                value={holdMinutes}
+                onChange={(event) => setHoldMinutes(String(event.target.value))}
+              >
+                {SHEET_HOLD_OPTIONS.map(([val, label]) => (
+                  <MenuItem key={val} value={val}>{label}</MenuItem>
+                ))}
+              </Select>
+            </FormControl>
+          )}
+
+          <Stack spacing={1.25}>
+            {openableRelays.map((i) => {
+              const code = state ? state[i] : null;
+              const heldOpen = code === '1';
+              const normal = code === '0';
+              const timer = timers.find((entry) => entry.relay === i);
+              const label = labels[i] || `Relay ${i}`;
+              const isEditingThis = editingRelay === i;
+
+              return (
+                <Paper
+                  key={i}
+                  elevation={0}
+                  sx={{
+                    p: 2,
+                    borderRadius: '16px',
+                    bgcolor: 'var(--md-surface-high)',
+                  }}
+                >
+                  <Stack spacing={1.25}>
+                    <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
+                      <Stack spacing={0.75} sx={{ minWidth: 0, flex: 1 }}>
+                        <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center', minWidth: 0 }}>
+                          <Typography variant="subtitle1" sx={{ fontWeight: 600 }} noWrap>
+                            {label}
+                          </Typography>
+                          {isAdmin && !isEditingThis && (
+                            <IconButton
+                              size="small"
+                              aria-label={`Rename ${label}`}
+                              disabled={savingName}
+                              onClick={() => {
+                                setEditingRelay(i);
+                                setEditingName(prefs.relayLabels?.[String(i)] || '');
+                              }}
+                              sx={{ p: 0.5, color: 'text.secondary' }}
+                            >
+                              <EditOutlinedIcon sx={{ fontSize: 16 }} />
+                            </IconButton>
+                          )}
+                        </Stack>
+                        <Stack direction="row" spacing={0.75} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+                          <Chip
+                            size="small"
+                            label={heldOpen ? 'Held open' : normal ? 'Normal' : busy ? 'Checking…' : 'Unknown'}
+                            color={heldOpen ? 'warning' : normal ? 'success' : 'default'}
+                            sx={{ height: 24, fontSize: '0.72rem', fontWeight: 500 }}
+                          />
+                          {timer && (
+                            <Chip
+                              size="small"
+                              color="primary"
+                              label={autoReleasePillText(timer.releaseAt, nowMs)}
+                              sx={{ height: 24, fontSize: '0.72rem', fontWeight: 500 }}
+                            />
+                          )}
+                        </Stack>
+                      </Stack>
+
+                      {isAdmin && (
+                        <Button
+                          variant="contained"
+                          color={heldOpen ? 'primary' : 'warning'}
+                          disabled={busy || code === null}
+                          startIcon={heldOpen ? <LockOutlinedIcon sx={{ fontSize: 16 }} /> : <LockOpenOutlinedIcon sx={{ fontSize: 16 }} />}
+                          onClick={() => { void toggle(i); }}
+                          sx={{
+                            borderRadius: '999px',
+                            px: 2,
+                            minHeight: 38,
+                            flexShrink: 0,
+                            boxShadow: 'none',
+                            textTransform: 'none',
+                            fontWeight: 600,
+                            '&:hover': { boxShadow: 'none' },
+                          }}
+                        >
+                          {heldOpen ? 'Release' : 'Hold Open'}
+                        </Button>
+                      )}
+                    </Stack>
+
+                    {isEditingThis && (
+                      <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+                        <TextField
+                          size="small"
+                          fullWidth
+                          autoFocus
+                          label="Relay name"
+                          placeholder={`Relay ${i}`}
+                          value={editingName}
+                          disabled={savingName}
+                          slotProps={{ htmlInput: { maxLength: 24, 'aria-label': `Relay ${i} name` } }}
+                          onChange={(event) => setEditingName(event.target.value)}
+                          onKeyDown={(event) => {
+                            if (event.key === 'Enter') {
+                              event.preventDefault();
+                              void saveRelayName(i);
+                            }
+                          }}
+                        />
+                        <Button
+                          size="small"
+                          color="inherit"
+                          disabled={savingName}
+                          onClick={() => setEditingRelay(null)}
+                        >
+                          Cancel
+                        </Button>
+                        <Button
+                          size="small"
+                          variant="contained"
+                          disabled={savingName}
+                          onClick={() => { void saveRelayName(i); }}
+                          sx={{ borderRadius: '999px', boxShadow: 'none', '&:hover': { boxShadow: 'none' } }}
+                        >
+                          {savingName ? 'Saving…' : 'Save'}
+                        </Button>
+                      </Stack>
+                    )}
+
+                    {timer?.lastError && (
+                      <Typography variant="caption" color="error">
+                        Auto-release retry failed: {timer.lastError}
+                      </Typography>
+                    )}
+
+                    {isAdmin && timer && (
+                      <Box>
+                        <Button
+                          size="small"
+                          variant="text"
+                          disabled={busy}
+                          onClick={() => { void cancelTimer(i); }}
+                          sx={{ px: 0.5, textTransform: 'none' }}
+                        >
+                          Cancel timer
+                        </Button>
+                      </Box>
+                    )}
+                  </Stack>
+                </Paper>
+              );
+            })}
+          </Stack>
+
+          <Button
+            variant="text"
+            fullWidth
+            onClick={() => onOpenChange(false)}
+            sx={{ minHeight: 40, borderRadius: '999px', color: 'primary.main', fontWeight: 500 }}
+          >
+            Close
+          </Button>
+        </Stack>
+      </Drawer>
+    </>
   );
 }
 

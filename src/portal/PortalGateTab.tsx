@@ -13,10 +13,10 @@ import {
 import CheckIcon from '@mui/icons-material/Check';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import CreditCardIcon from '@mui/icons-material/CreditCard';
+import DownloadOutlinedIcon from '@mui/icons-material/DownloadOutlined';
 import HourglassTopIcon from '@mui/icons-material/HourglassTop';
 import KeyIcon from '@mui/icons-material/Key';
 import LockOpenIcon from '@mui/icons-material/LockOpen';
-import PictureAsPdfIcon from '@mui/icons-material/PictureAsPdf';
 import ScheduleIcon from '@mui/icons-material/Schedule';
 import SensorsIcon from '@mui/icons-material/Sensors';
 import VisibilityIcon from '@mui/icons-material/Visibility';
@@ -210,7 +210,7 @@ export function PortalGateTab({
               <Stack direction="row" spacing={1}>
                 <Button
                   variant="outlined"
-                  startIcon={downloadingPdf ? <CircularProgress size={16} color="inherit" /> : <PictureAsPdfIcon />}
+                  startIcon={downloadingPdf ? <CircularProgress size={16} color="inherit" /> : <DownloadOutlinedIcon />}
                   disabled={offline || downloadingPdf}
                   onClick={onDownloadPdf}
                   sx={{ flex: 1 }}

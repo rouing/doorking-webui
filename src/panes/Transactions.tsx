@@ -30,6 +30,7 @@ import type { ResidentRow, TransactionRow } from '../types.ts';
 import { cell, downloadCsv, fieldOf, fmtTime, hidePortalHoldNoise, residentFinder, txTone } from '../format.ts';
 export { hidePortalHoldNoise };
 import { nextSort, SortHead, sortRows, useShownRows, type Column, type Sort } from '../table.tsx';
+import { useBackLayer } from '../back.ts';
 import { usePhone } from '../phone.ts';
 import { SnapCell } from '../camera/SnapViews.tsx';
 import type { Snaps } from '../camera/snapshots.ts';
@@ -279,9 +280,19 @@ export function Transactions({ tx, apbEnabled = false, relayLabels = {}, exportD
   const [olderError, setOlderError] = useState('');
   const [olderLoaded, setOlderLoaded] = useState(0);
 
+  useBackLayer(phone && exportDialogOpen, () => onExportDialogChange?.(false));
+
   const who = useMemo(() => residentFinder(residents), [residents]);
+  const baseRows = useMemo(() => hidePortalHoldNoise(tx ? tx.rows : []), [tx]);
+  const pastDateWindow = useMemo(() => {
+    const count = Number(days);
+    if (!count || !baseRows.length) return false;
+    const since = baseRows[0].ts - count * 86400000;
+    const oldest = baseRows.reduce((min, row) => Math.min(min, row.ts), baseRows[0].ts);
+    return oldest <= since;
+  }, [baseRows, days]);
   const rows = useMemo(() => {
-    let out = hidePortalHoldNoise(tx ? tx.rows : []);
+    let out = baseRows;
     const count = Number(days);
     if (count && out.length) {
       const since = out[0].ts - count * 86400000;
@@ -290,7 +301,7 @@ export function Transactions({ tx, apbEnabled = false, relayLabels = {}, exportD
     const query = filter.trim().toLowerCase();
     if (query) out = out.filter((transaction) => txSearchText(transaction, relayLabels).includes(query));
     return sortRows(out, sort, txValue);
-  }, [tx, days, filter, sort, relayLabels]);
+  }, [baseRows, days, filter, sort, relayLabels]);
 
   const PHONE_TX_STEP = 25;
   const { limit, showMore } = useShownRows(phone ? rows.length : 0, `${filter}|${days}`, phone ? PHONE_TX_STEP : undefined);
@@ -300,6 +311,7 @@ export function Transactions({ tx, apbEnabled = false, relayLabels = {}, exportD
     setOlderError('');
     try {
       await onLoadOlder();
+      if (pastDateWindow) setDays('0');
       setOlderLoaded((count) => count + 1);
     } catch (err) {
       setOlderError(`Not loaded: ${errorText(err)}`);
@@ -378,13 +390,13 @@ export function Transactions({ tx, apbEnabled = false, relayLabels = {}, exportD
           </DialogActions>
         </Dialog>
       )}
-      {!phone && <Typography variant="h5">Transactions</Typography>}
+      {!phone && <Typography variant="h5">Activity</Typography>}
       {phone ? (
         <Stack spacing={1}>
           <MobileSearchBar
             value={filter}
             onChange={setFilter}
-            placeholder="Search transactions"
+            placeholder="Search activity"
           />
           <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
             <Stack direction="row" sx={{ gap: '6px', alignItems: 'center' }}>
@@ -458,7 +470,7 @@ export function Transactions({ tx, apbEnabled = false, relayLabels = {}, exportD
             value={filter}
             onChange={(event) => setFilter(event.target.value)}
           />
-          <Button variant="outlined" onClick={csv} disabled={!rows.length}>Download CSV</Button>
+          <Button variant="outlined" onClick={csv} disabled={!rows.length}>Export Activity CSV</Button>
           {snaps.settings && (
             <Button variant="outlined" disabled={snaps.running} onClick={snaps.runAll}>
               {snaps.video ? 'Get camera videos' : 'Get camera snapshots'}
@@ -486,9 +498,11 @@ export function Transactions({ tx, apbEnabled = false, relayLabels = {}, exportD
               color="inherit"
               onClick={loadOlder}
               disabled={olderLoading}
-              title={`Only the newest ${tx.rows.length} transactions are loaded`}
+              title={pastDateWindow
+                ? 'All transactions in this date range are loaded — click to switch to All dates and load older transactions'
+                : `Only the newest ${tx.rows.length} transactions are loaded`}
             >
-              {olderLoading ? 'Loading…' : 'Load older transactions'}
+              {olderLoading ? 'Loading…' : pastDateWindow ? 'Load older (All dates)' : 'Load older transactions'}
             </Button>
           )}
         </Stack>
@@ -521,7 +535,7 @@ export function Transactions({ tx, apbEnabled = false, relayLabels = {}, exportD
             </Stack>
           ) : tx && tx.next != null ? (
             <Button variant="outlined" fullWidth disabled={olderLoading} onClick={loadOlder}>
-              {olderLoading ? 'Loading…' : 'Load more'}
+              {olderLoading ? 'Loading…' : pastDateWindow ? 'Load older (All dates)' : 'Load more'}
             </Button>
           ) : null}
         </Stack>

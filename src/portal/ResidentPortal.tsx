@@ -314,9 +314,9 @@ export function ResidentPortal({ session, gate, onChange, onSessionReload, onBac
           </Box>
           <Stack direction="row" spacing={1} sx={{ flexShrink: 0 }}>
             {onBackToStaff && (
-              <Button size="small" variant="outlined" onClick={onBackToStaff}>Staff view</Button>
+              <Button size="small" variant="outlined" onClick={onBackToStaff}>Staff Console</Button>
             )}
-            <Button size="small" variant="outlined" color="inherit" onClick={switchGate}>Gates</Button>
+            <Button size="small" variant="outlined" color="inherit" onClick={switchGate}>Switch Gate</Button>
           </Stack>
         </Toolbar>
       </AppBar>

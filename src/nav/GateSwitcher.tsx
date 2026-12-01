@@ -75,7 +75,7 @@ export function GateSwitcher({ gate, onSwitch, onAllGates }: GateSwitcherProps) 
         slotProps={{ paper: { sx: { minWidth: 220, maxWidth: 'min(360px, 90vw)' } } }}
       >
         <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600, px: 2, py: 0.5, display: 'block' }}>
-          Your gates
+          Your Gates
         </Typography>
         {!gates && !error && <MenuItem disabled>Loading…</MenuItem>}
         {error && <MenuItem disabled>{error}</MenuItem>}
@@ -97,7 +97,7 @@ export function GateSwitcher({ gate, onSwitch, onAllGates }: GateSwitcherProps) 
           </MenuItem>
         ))}
         <Divider />
-        <MenuItem onClick={() => { close(); onAllGates(); }}>All gates…</MenuItem>
+        <MenuItem onClick={() => { close(); onAllGates(); }}>Switch Gate</MenuItem>
       </Menu>
     </>
   );

@@ -1,7 +1,8 @@
 /**
  * @module web/ui/panes/AuditSections
  *
- * Extracted chart and resident-report/request cards for the Access Insights dashboard (`Audit.tsx`).
+ * Extracted chart for Insights (`Audit.tsx`) and resident-report/request review sections used in
+ * System Settings → Security & Resident Portal (`PortalAdminCards.tsx`).
  */
 import {
   Box,
@@ -141,38 +142,54 @@ interface SuspiciousReportsSectionProps {
   reports: SuspiciousReport[];
   isAdmin: boolean;
   phone: boolean;
-  onOpenByCode: (code: string) => void;
+  showEmpty?: boolean;
+  onOpenByCode?: (code: string) => void;
   onResolve: (id: number) => void;
 }
 
-/** Suspicious activity reports section for both phone and desktop Insights views. */
-export function SuspiciousReportsSection({ reports, isAdmin, phone, onOpenByCode, onResolve }: SuspiciousReportsSectionProps) {
+/** Suspicious activity reports section for both phone and desktop admin views. */
+export function SuspiciousReportsSection({
+  reports, isAdmin, phone, showEmpty = false, onOpenByCode, onResolve,
+}: SuspiciousReportsSectionProps) {
+  const openCount = reports.filter((r) => r.status === 'open').length;
   if (phone) {
-    const openReports = reports.filter((r) => r.status === 'open');
-    if (!openReports.length) return null;
+    if (!reports.length) {
+      if (!showEmpty) return null;
+      return (
+        <Paper elevation={0} sx={{ p: 2, borderRadius: '16px', bgcolor: 'var(--md-surface-high)' }}>
+          <Stack spacing={0.5}>
+            <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>Suspicious Activity Reports</Typography>
+            <Typography variant="body2" color="text.secondary">No suspicious activity reports.</Typography>
+          </Stack>
+        </Paper>
+      );
+    }
     return (
       <Paper elevation={0} sx={{ p: 2, borderRadius: '16px', bgcolor: 'var(--md-surface-high)' }}>
         <Stack spacing={1.25}>
-          <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
-            <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>Suspicious Activity</Typography>
-            <Chip size="small" color="error" label={`${openReports.length} open`} />
+          <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
+            <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>Suspicious Activity Reports</Typography>
+            <Chip size="small" color={openCount > 0 ? 'error' : 'default'} label={`${openCount} open`} />
           </Stack>
-          {openReports.map((rep) => (
+          {reports.slice(0, 20).map((rep) => (
             <Paper key={rep.id} elevation={0} sx={{ p: 1.5, borderRadius: '12px', bgcolor: 'var(--md-surface-lowest)' }}>
               <Stack spacing={0.75}>
-                <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>
-                  Unit {rep.directoryCode}{rep.residentName ? ` · ${rep.residentName}` : ''}
-                </Typography>
-                <Typography variant="caption" color="text.secondary">{rep.txSummary}</Typography>
+                <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
+                  <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>
+                    Unit {rep.directoryCode}{rep.residentName ? ` · ${rep.residentName}` : ''}
+                  </Typography>
+                  <Chip size="small" color={rep.status === 'open' ? 'error' : 'success'} label={rep.status} />
+                </Stack>
+                <Typography variant="caption" color="text.secondary">{fmtTime(rep.createdAt)} · {rep.txSummary}</Typography>
                 {rep.note && <Typography variant="caption">{rep.note}</Typography>}
-                {isAdmin && (
+                {isAdmin && rep.status === 'open' && (
                   <Button
                     size="small"
                     variant="outlined"
                     onClick={() => onResolve(rep.id)}
                     sx={{ alignSelf: 'flex-start' }}
                   >
-                    Mark resolved
+                    Resolve
                   </Button>
                 )}
               </Stack>
@@ -182,14 +199,29 @@ export function SuspiciousReportsSection({ reports, isAdmin, phone, onOpenByCode
       </Paper>
     );
   }
-  if (!reports.length) return null;
+  if (!reports.length) {
+    if (!showEmpty) return null;
+    return (
+      <Card>
+        <CardContent>
+          <Stack spacing={1}>
+            <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+              <Typography variant="h6">Suspicious activity reports</Typography>
+              <Chip size="small" label="0 open" />
+            </Stack>
+            <Typography variant="body2" color="text.secondary">No suspicious activity reports.</Typography>
+          </Stack>
+        </CardContent>
+      </Card>
+    );
+  }
   return (
     <Card>
       <CardContent>
         <Stack spacing={1.5}>
           <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
             <Typography variant="h6">Suspicious activity reports</Typography>
-            <Chip size="small" color="error" label={`${reports.filter((report) => report.status === 'open').length} open`} />
+            <Chip size="small" color={openCount > 0 ? 'error' : 'default'} label={`${openCount} open`} />
           </Stack>
           <TableContainer component={Paper} variant="outlined">
             <Table size="small">
@@ -208,9 +240,13 @@ export function SuspiciousReportsSection({ reports, isAdmin, phone, onOpenByCode
                   <TableRow key={rep.id}>
                     <TableCell>{fmtTime(rep.createdAt)}</TableCell>
                     <TableCell>
-                      <Link href="#" onClick={(event) => { event.preventDefault(); onOpenByCode(rep.directoryCode); }}>
-                        {rep.directoryCode}{rep.residentName ? ` · ${rep.residentName}` : ''}
-                      </Link>
+                      {onOpenByCode ? (
+                        <Link href="#" onClick={(event) => { event.preventDefault(); onOpenByCode(rep.directoryCode); }}>
+                          {rep.directoryCode}{rep.residentName ? ` · ${rep.residentName}` : ''}
+                        </Link>
+                      ) : (
+                        <>{rep.directoryCode}{rep.residentName ? ` · ${rep.residentName}` : ''}</>
+                      )}
                     </TableCell>
                     <TableCell>{rep.txSummary}</TableCell>
                     <TableCell>{rep.note || '—'}</TableCell>
@@ -237,30 +273,54 @@ interface ResidentRequestsSectionProps {
   requests: ResidentRequest[];
   readOnly: boolean;
   phone: boolean;
-  onOpenByCode: (code: string) => void;
+  showEmpty?: boolean;
+  onOpenByCode?: (code: string) => void;
   onReview: (id: number, decision: 'approved' | 'rejected') => void;
 }
 
-/** Resident change requests section for both phone and desktop Insights views. */
-export function ResidentRequestsSection({ requests, readOnly, phone, onOpenByCode, onReview }: ResidentRequestsSectionProps) {
+/** Resident change requests section for both phone and desktop admin views. */
+export function ResidentRequestsSection({
+  requests, readOnly, phone, showEmpty = false, onOpenByCode, onReview,
+}: ResidentRequestsSectionProps) {
+  const pendingCount = requests.filter((r) => r.status === 'pending').length;
   if (phone) {
-    const pendingRequests = requests.filter((r) => r.status === 'pending');
-    if (!pendingRequests.length) return null;
+    if (!requests.length) {
+      if (!showEmpty) return null;
+      return (
+        <Paper elevation={0} sx={{ p: 2, borderRadius: '16px', bgcolor: 'var(--md-surface-high)' }}>
+          <Stack spacing={0.5}>
+            <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>Resident Requests</Typography>
+            <Typography variant="body2" color="text.secondary">No resident change requests.</Typography>
+          </Stack>
+        </Paper>
+      );
+    }
     return (
       <Paper elevation={0} sx={{ p: 2, borderRadius: '16px', bgcolor: 'var(--md-surface-high)' }}>
         <Stack spacing={1.25}>
-          <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
+          <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
             <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>Resident Requests</Typography>
-            <Chip size="small" color="warning" label={`${pendingRequests.length} pending`} />
+            <Chip size="small" color={pendingCount > 0 ? 'warning' : 'default'} label={`${pendingCount} pending`} />
           </Stack>
-          {pendingRequests.map((req) => (
+          {requests.slice(0, 20).map((req) => (
             <Paper key={req.id} elevation={0} sx={{ p: 1.5, borderRadius: '12px', bgcolor: 'var(--md-surface-lowest)' }}>
               <Stack spacing={0.75}>
-                <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>
-                  Unit {req.directoryCode}{req.residentName ? ` · ${req.residentName}` : ''} · {req.kind}
+                <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
+                  <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>
+                    Unit {req.directoryCode}{req.residentName ? ` · ${req.residentName}` : ''} · {req.kind}
+                  </Typography>
+                  <Chip
+                    size="small"
+                    color={req.status === 'approved' ? 'success' : req.status === 'rejected' ? 'error' : 'warning'}
+                    label={req.status}
+                  />
+                </Stack>
+                <Typography variant="caption" color="text.secondary">
+                  {fmtTime(req.createdAt)}
+                  {typeof req.payload?.phone === 'string' && req.payload.phone ? ` · Phone: ${req.payload.phone}` : ''}
                 </Typography>
                 {req.note && <Typography variant="caption" color="text.secondary">{req.note}</Typography>}
-                {!readOnly && (
+                {!readOnly && req.status === 'pending' && (
                   <Stack direction="row" spacing={1}>
                     <Button
                       size="small"
@@ -288,14 +348,29 @@ export function ResidentRequestsSection({ requests, readOnly, phone, onOpenByCod
       </Paper>
     );
   }
-  if (!requests.length) return null;
+  if (!requests.length) {
+    if (!showEmpty) return null;
+    return (
+      <Card>
+        <CardContent>
+          <Stack spacing={1}>
+            <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+              <Typography variant="h6">Resident change requests</Typography>
+              <Chip size="small" label="0 pending" />
+            </Stack>
+            <Typography variant="body2" color="text.secondary">No resident change requests.</Typography>
+          </Stack>
+        </CardContent>
+      </Card>
+    );
+  }
   return (
     <Card>
       <CardContent>
         <Stack spacing={1.5}>
           <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
             <Typography variant="h6">Resident change requests</Typography>
-            <Chip size="small" color="warning" label={`${requests.filter((request) => request.status === 'pending').length} pending`} />
+            <Chip size="small" color={pendingCount > 0 ? 'warning' : 'default'} label={`${pendingCount} pending`} />
           </Stack>
           <TableContainer component={Paper} variant="outlined">
             <Table size="small">
@@ -314,9 +389,13 @@ export function ResidentRequestsSection({ requests, readOnly, phone, onOpenByCod
                   <TableRow key={req.id}>
                     <TableCell>{fmtTime(req.createdAt)}</TableCell>
                     <TableCell>
-                      <Link href="#" onClick={(event) => { event.preventDefault(); onOpenByCode(req.directoryCode); }}>
-                        {req.directoryCode}{req.residentName ? ` · ${req.residentName}` : ''}
-                      </Link>
+                      {onOpenByCode ? (
+                        <Link href="#" onClick={(event) => { event.preventDefault(); onOpenByCode(req.directoryCode); }}>
+                          {req.directoryCode}{req.residentName ? ` · ${req.residentName}` : ''}
+                        </Link>
+                      ) : (
+                        <>{req.directoryCode}{req.residentName ? ` · ${req.residentName}` : ''}</>
+                      )}
                     </TableCell>
                     <TableCell><Chip size="small" variant="outlined" label={req.kind} /></TableCell>
                     <TableCell>

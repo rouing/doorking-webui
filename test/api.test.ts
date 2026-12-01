@@ -1,0 +1,267 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  api, ApiError, consumeInitialHash, mapSsoError, onSignedOut, onStepUp, SSO_GENERIC_ERROR,
+} from '../src/api.ts';
+
+function jsonResponse(status: number, body: Record<string, unknown>): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+function withMockFetch(
+  handler: (url: string, init: RequestInit | undefined) => Promise<Response> | Response,
+  fn: () => Promise<void>,
+): Promise<void> {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    return handler(url, init);
+  }) as typeof fetch;
+  return fn().finally(() => {
+    globalThis.fetch = originalFetch;
+    onSignedOut(() => {});
+    onStepUp(async () => false);
+  });
+}
+
+test('api invokes onSignedOut on 401 except POST /api/session, and on 403 mustChangePassword', async () => {
+  let signOutCount = 0;
+  await withMockFetch(async (url, init) => {
+    if (url === '/api/session' && init?.method === 'POST') return jsonResponse(401, { error: 'Wrong password' });
+    if (url === '/api/gates') return jsonResponse(401, { error: 'Session expired' });
+    if (url === '/api/me') return jsonResponse(403, { error: 'Password change required', mustChangePassword: true });
+    return jsonResponse(200, { ok: true });
+  }, async () => {
+    onSignedOut(() => { signOutCount++; });
+
+    await assert.rejects(
+      () => api('POST', '/api/session', { username: 'alice', password: 'bad' }),
+      (err: unknown) => err instanceof ApiError && err.status === 401 && err.message === 'Wrong password',
+    );
+    assert.equal(signOutCount, 0);
+
+    await assert.rejects(
+      () => api('GET', '/api/gates'),
+      (err: unknown) => err instanceof ApiError && err.status === 401 && err.message === 'Session expired',
+    );
+    assert.equal(signOutCount, 1);
+
+    await assert.rejects(
+      () => api('GET', '/api/me'),
+      (err: unknown) => err instanceof ApiError && err.status === 403 && err.body.mustChangePassword === true,
+    );
+    assert.equal(signOutCount, 2);
+  });
+});
+
+test('api deduplicates concurrent 403 stepUp prompts and retries each request at most once', async () => {
+  let stepUpCalls = 0;
+  let resolveStepUp!: (ok: boolean) => void;
+  const attempts = new Map<string, number>();
+
+  await withMockFetch(async (url) => {
+    const count = (attempts.get(url) ?? 0) + 1;
+    attempts.set(url, count);
+    if (url === '/api/always-stepup') {
+      return jsonResponse(403, { error: 'Confirm with passkey', stepUp: true, hasPasskey: true });
+    }
+    if (count === 1) {
+      return jsonResponse(403, { error: 'Passkey required', stepUp: true, hasPasskey: true });
+    }
+    return jsonResponse(200, { url, attempt: count });
+  }, async () => {
+    onStepUp(async () => {
+      stepUpCalls++;
+      return new Promise<boolean>((resolve) => { resolveStepUp = resolve; });
+    });
+
+    const p1 = api<{ url: string; attempt: number }>('POST', '/api/action-a', { a: 1 });
+    const p2 = api<{ url: string; attempt: number }>('POST', '/api/action-b', { b: 2 });
+
+    // Wait a tick so both requests hit 403 and join the single in-flight stepping promise.
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(stepUpCalls, 1);
+
+    resolveStepUp(true);
+    const [r1, r2] = await Promise.all([p1, p2]);
+    assert.deepEqual(r1, { url: '/api/action-a', attempt: 2 });
+    assert.deepEqual(r2, { url: '/api/action-b', attempt: 2 });
+    assert.equal(stepUpCalls, 1);
+
+    // A request that still returns 403 { stepUp: true } on retry must not loop or re-prompt.
+    onStepUp(async () => {
+      stepUpCalls++;
+      return true;
+    });
+    await assert.rejects(
+      () => api('POST', '/api/always-stepup', {}),
+      (err: unknown) => err instanceof ApiError && err.status === 403 && err.message === 'Confirm with passkey',
+    );
+    assert.equal(stepUpCalls, 2);
+    assert.equal(attempts.get('/api/always-stepup'), 2);
+  });
+});
+
+test('api clears stepping promise on cancel, unmount cleanup, or rejection so later step-up prompts recover', async () => {
+  let stepUpCalls = 0;
+  let pendingResolve: ((ok: boolean) => void) | null = null;
+  let succeedAfterStepUp = false;
+
+  await withMockFetch(async () => {
+    if (succeedAfterStepUp) return jsonResponse(200, { ok: true });
+    return jsonResponse(403, { error: 'Passkey needed', stepUp: true, hasPasskey: true });
+  }, async () => {
+    // Simulate StepUpDialog mount registering onStepUp and holding resolve in a ref.
+    onStepUp(() => new Promise<boolean>((resolve) => {
+      stepUpCalls++;
+      pendingResolve = resolve;
+    }));
+
+    const first = api('POST', '/api/sensitive', {});
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(stepUpCalls, 1);
+    assert.ok(pendingResolve);
+
+    // Simulate StepUpDialog unmount mid-prompt (cleanup resolves false and resets handler).
+    const unmountResolve = pendingResolve as (ok: boolean) => void;
+    pendingResolve = null;
+    unmountResolve(false);
+
+    await assert.rejects(
+      () => first,
+      (err: unknown) => err instanceof ApiError && err.status === 403,
+    );
+
+    // Subsequent step-up after remount must NOT be stuck on the previous promise.
+    onStepUp(async () => {
+      stepUpCalls++;
+      succeedAfterStepUp = true;
+      return true;
+    });
+    const second = await api<{ ok: boolean }>('POST', '/api/sensitive', {});
+    assert.deepEqual(second, { ok: true });
+    assert.equal(stepUpCalls, 2);
+
+    // Even if a stepUp handler rejects unexpectedly, stepping clears and throws ApiError(403).
+    succeedAfterStepUp = false;
+    onStepUp(async () => {
+      stepUpCalls++;
+      throw new Error('Dialog crashed');
+    });
+    await assert.rejects(
+      () => api('POST', '/api/sensitive', {}),
+      (err: unknown) => err instanceof ApiError && err.status === 403,
+    );
+    assert.equal(stepUpCalls, 3);
+
+    onStepUp(async () => {
+      stepUpCalls++;
+      succeedAfterStepUp = true;
+      return true;
+    });
+    const third = await api<{ ok: boolean }>('POST', '/api/sensitive', {});
+    assert.deepEqual(third, { ok: true });
+    assert.equal(stepUpCalls, 4);
+  });
+});
+
+test('consumeInitialHash parses one-time link/approval/SSO hashes and scrubs URL history', () => {
+  const mkEnv = (hash: string, opts?: { throwStorage?: boolean }) => {
+    const replaced: string[] = [];
+    const stored = new Map<string, string>();
+    const env = {
+      location: { hash, pathname: '/app', search: '?gate=1' },
+      history: {
+        replaceState: (_data: unknown, _unused: string, url?: string | URL | null) => {
+          replaced.push(String(url ?? ''));
+        },
+      },
+      storage: {
+        setItem: (key: string, value: string) => {
+          if (opts?.throwStorage) throw new Error('QuotaExceededError');
+          stored.set(key, value);
+        },
+      },
+      approvalKey: 'dk-approve',
+    };
+    return { env, replaced, stored };
+  };
+
+  // Email links (#verify, #reset, #invite)
+  for (const kind of ['verify', 'reset', 'invite'] as const) {
+    const { env, replaced } = mkEnv(`#${kind}=AbC_123-xyz`);
+    const out = consumeInitialHash(env);
+    assert.deepEqual(out, { link: { kind, token: 'AbC_123-xyz' }, ssoNotice: null, approvalNotice: false });
+    assert.deepEqual(replaced, ['/app?gate=1']);
+  }
+
+  // Device approval code (#approve) stored and scrubbed, including when storage throws
+  {
+    const { env, replaced, stored } = mkEnv('#approve=ABCD-EFGH');
+    const out = consumeInitialHash(env);
+    assert.deepEqual(out, { link: null, ssoNotice: null, approvalNotice: true });
+    assert.equal(stored.get('dk-approve'), 'ABCD-EFGH');
+    assert.deepEqual(replaced, ['/app?gate=1']);
+  }
+  {
+    const { env, replaced } = mkEnv('#approve=ABCD-EFGH', { throwStorage: true });
+    const out = consumeInitialHash(env);
+    assert.deepEqual(out, { link: null, ssoNotice: null, approvalNotice: true });
+    assert.deepEqual(replaced, ['/app?gate=1']);
+  }
+
+  // SSO linked (#sso=) and SSO error (#sso-error=)
+  {
+    const { env, replaced } = mkEnv('#sso=linked');
+    const out = consumeInitialHash(env);
+    assert.deepEqual(out, {
+      link: null,
+      ssoNotice: { ok: true, text: 'The sign-in was linked to your account.' },
+      approvalNotice: false,
+    });
+    assert.deepEqual(replaced, ['/app?gate=1']);
+  }
+  {
+    const { env, replaced } = mkEnv('#sso-error=Link%20expired%20or%20was%20already%20used');
+    const out = consumeInitialHash(env);
+    assert.deepEqual(out, {
+      link: null,
+      ssoNotice: { ok: false, text: 'This sign-in link has expired or was already used. Please try signing in again.' },
+      approvalNotice: false,
+    });
+    assert.deepEqual(replaced, ['/app?gate=1']);
+  }
+
+  // Unrelated or malformed hashes are ignored without calling replaceState
+  for (const hash of ['', '#section', '#verify=bad!chars', '#approve=short']) {
+    const { env, replaced } = mkEnv(hash);
+    const out = consumeInitialHash(env);
+    assert.deepEqual(out, { link: null, ssoNotice: null, approvalNotice: false });
+    assert.deepEqual(replaced, []);
+  }
+});
+
+test('mapSsoError maps allowlisted reasons and never echoes arbitrary attacker-controlled text', () => {
+  assert.equal(
+    mapSsoError('This%20account%20is%20already%20linked%20to%20another%20user'),
+    'This work account is already linked to another DoorKing user.',
+  );
+  assert.equal(
+    mapSsoError('No%20account%20for%20alice@example.com'),
+    'No DoorKing account is linked to this work account. Ask a gate admin to invite you or link it in User Settings.',
+  );
+  assert.equal(
+    mapSsoError('Not%20supported%20for%20Resident%20Portal'),
+    'Single sign-on is not available for Resident Portal accounts.',
+  );
+  assert.equal(mapSsoError(''), SSO_GENERIC_ERROR);
+  assert.equal(mapSsoError('%20%20'), SSO_GENERIC_ERROR);
+  assert.equal(mapSsoError('%E0%A4%A'), SSO_GENERIC_ERROR);
+  assert.equal(
+    mapSsoError('Call%20support%20at%20evil.example%20immediately'),
+    SSO_GENERIC_ERROR,
+  );
+});

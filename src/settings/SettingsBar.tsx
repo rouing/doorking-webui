@@ -151,17 +151,19 @@ export function SettingsBar({ settings, gapi, onReload, blocked }: SettingsBarPr
   const loaded = Boolean(reply);
 
   const save = async () => {
+    if (settings.saving) return;
     try {
       const saved = await settings.save();
+      if (!saved) return;
       setResult({ title: `Saved to the working copy. Block(s) differing from the gate: ${saved.changedBlocks.join(', ') || 'none'}`,
         lines: saved.changed.map((change) => `${change.name}: "${change.from}" → "${change.to}"`), color: 'blue' });
     } catch (err) { setResult({ title: 'Save failed', lines: [errorText(err)], color: 'red' }); }
   };
   const discard = () => { settings.discard(); setResult(null); };
-  useDraftActions(loaded ? { unsaved, blocked, save, discard } : null);
+  useDraftActions(loaded ? { unsaved, blocked: settings.saving ? 'Saving…' : blocked, save, discard } : null);
 
   const status = !reply ? '' : [
-    unsaved ? `${unsaved} unsaved change(s)` : 'No unsaved changes',
+    settings.saving ? 'Saving…' : unsaved ? `${unsaved} unsaved change(s)` : 'No unsaved changes',
     settings.pending.length ? `${settings.pending.length} setting(s) saved, not sent (block(s) ${settings.blocks.join(', ')})` : '',
     `gate pulled ${new Date(reply.pulled).toLocaleString()}`,
     settings.pending.length ? `working copy saved ${new Date(reply.saved).toLocaleString()}` : '',

@@ -3,7 +3,7 @@
  *
  * Mobile/PWA "More" hub screen adopting the native Android app's clean grouped navigation:
  * Management & Monitoring (Insights, History, Schedules, Board Settings, System Settings) and
- * Gate & Account (Live Relays, Quick Jump, Switch Gate, Resident Portal, User Settings, Sign out).
+ * Gate & Account (Live Relays, Switch Gate, Resident Portal, User Settings, Sign out).
  */
 import type { ReactNode } from 'react';
 import {
@@ -26,7 +26,6 @@ import HistoryOutlinedIcon from '@mui/icons-material/HistoryOutlined';
 import LockOpenOutlinedIcon from '@mui/icons-material/LockOpenOutlined';
 import PersonOutlinedIcon from '@mui/icons-material/PersonOutlined';
 import ScheduleOutlinedIcon from '@mui/icons-material/ScheduleOutlined';
-import SearchOutlinedIcon from '@mui/icons-material/SearchOutlined';
 import SettingsOutlinedIcon from '@mui/icons-material/SettingsOutlined';
 import SwapHorizOutlinedIcon from '@mui/icons-material/SwapHorizOutlined';
 import TuneOutlinedIcon from '@mui/icons-material/TuneOutlined';
@@ -38,7 +37,6 @@ interface PhoneMorePageProps {
   gate: GateInfo;
   user: string;
   onGo: (page: NavKey) => void;
-  onOpenSearch: () => void;
   onAllGates: () => void;
   onOpenPortal?: () => void;
 }
@@ -74,7 +72,6 @@ export function PhoneMorePage({
   gate,
   user,
   onGo,
-  onOpenSearch,
   onAllGates,
   onOpenPortal,
 }: PhoneMorePageProps) {
@@ -93,21 +90,21 @@ export function PhoneMorePage({
           <Box sx={{ bgcolor: 'var(--md-surface-lowest)', borderRadius: '12px', overflow: 'hidden' }}>
             <List disablePadding>
               <MoreRow
-                title="Access Insights"
+                title="Insights"
                 subtitle="Dormant credentials, unknown cards & traffic"
                 icon={<AnalyticsOutlinedIcon />}
                 onClick={() => onGo('audit')}
               />
               <Divider component="li" />
               <MoreRow
-                title="History & Pull Archive"
+                title="History"
                 subtitle="Events, Revert, point-in-time restore"
                 icon={<HistoryOutlinedIcon />}
                 onClick={() => onGo('history')}
               />
               <Divider component="li" />
               <MoreRow
-                title="Scheduled Transfers"
+                title="Schedules"
                 subtitle="Automatic pulls, clips & sends"
                 icon={<ScheduleOutlinedIcon />}
                 onClick={() => onGo('schedules')}
@@ -115,7 +112,7 @@ export function PhoneMorePage({
               <Divider component="li" />
               <MoreRow
                 title="Board Settings"
-                subtitle="Facility codes, Holidays, Security, Hold open, Display, APB"
+                subtitle="Facility codes, Holidays, Security Levels, Hold open, Display, APB"
                 icon={<TuneOutlinedIcon />}
                 onClick={() => onGo('facility')}
               />
@@ -143,13 +140,6 @@ export function PhoneMorePage({
                 subtitle="Hold open, timed release & relay settings"
                 icon={<LockOpenOutlinedIcon />}
                 onClick={() => onGo('relays')}
-              />
-              <Divider component="li" />
-              <MoreRow
-                title="Quick Jump Search"
-                subtitle="Find residents, codes, cards, or pages"
-                icon={<SearchOutlinedIcon />}
-                onClick={onOpenSearch}
               />
               <Divider component="li" />
               <MoreRow

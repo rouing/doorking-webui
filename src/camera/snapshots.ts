@@ -6,7 +6,7 @@
  * ch<N>-a<SS>.jpg (seconds into the minute after it). In video mode each channel has ch<N>.mp4 (2 minutes from the
  * minute's start) with its first frame in ch<N>.jpg.
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CameraSettings, SnapshotMinute, SnapshotRun, SnapshotsReply } from '../types.ts';
 import { errorText, gateUrl, type GateApi } from '../api.ts';
 import { startWebTrace } from '../firebase.ts';
@@ -94,6 +94,8 @@ export type Snaps = ReturnType<typeof useSnapshots>;
  * @param settings - Settings map or configuration.
  * @returns Operation result.
  */
+const EMPTY_BY_MINUTE: Record<string, { frames: number; done: number }> = {};
+
 export function useSnapshots(phone: string, gapi: GateApi, settings: CameraSettings | null) {
   const [snapshots, setSnapshots] = useState<Record<string, SnapshotMinute>>({});
   const [run, setRun] = useState<SnapshotRun | null>(null);
@@ -104,36 +106,69 @@ export function useSnapshots(phone: string, gapi: GateApi, settings: CameraSetti
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const pollGen = useRef(0);
   const runActive = useRef(false);
+  const pendingVisibleLoad = useRef(false);
   const video = Boolean(settings && settings.mode === 'video');
   const noun = video ? 'videos' : 'pictures';
 
+  const isVisible = () => typeof document === 'undefined' || document.visibilityState === 'visible';
+
   /**
-   * Polls every 2 s while a run is going (a failed check is tried again). pollGen: bumped on cleanup, so a check still
-   * on its way doesn't start polling again for a closed gate.
+   * Polls every 2 s while a run is going and the tab is visible (a failed check is tried again). pollGen: bumped on
+   * cleanup, so a check still on its way doesn't start polling again for a closed gate.
    */
   const load = useCallback(async () => {
     clearTimeout(timer.current);
-    if (!settings) { setSnapshots({}); setRun(null); return; }
+    if (!settings) {
+      runActive.current = false;
+      pendingVisibleLoad.current = false;
+      setSnapshots((prev) => (Object.keys(prev).length ? {} : prev));
+      setRun((prev) => (prev === null ? prev : null));
+      return;
+    }
+    if (!isVisible()) {
+      pendingVisibleLoad.current = true;
+      return;
+    }
+    pendingVisibleLoad.current = false;
     const gen = pollGen.current;
     const out = await gapi<SnapshotsReply>('GET', '/snapshots').catch(() => null);
     if (gen !== pollGen.current) return;
     if (!out) {
-      if (runActive.current) timer.current = setTimeout(load, 2000);
+      if (runActive.current && isVisible()) timer.current = setTimeout(load, 2000);
       return;
     }
     runActive.current = Boolean(out.run && out.run.state === 'running');
     setSnapshots((prev) => (JSON.stringify(prev) === JSON.stringify(out.snapshots) ? prev : out.snapshots));
-    setRun(out.run as SnapshotRun | null);
-    if (out.run && out.run.state === 'running') timer.current = setTimeout(load, 2000);
+    const nextRun = (out.run as SnapshotRun | null) ?? null;
+    setRun((prev) => (JSON.stringify(prev) === JSON.stringify(nextRun) ? prev : nextRun));
+    if (runActive.current && isVisible()) timer.current = setTimeout(load, 2000);
   }, [gapi, settings]);
 
-  useEffect(() => { load(); return () => { pollGen.current++; clearTimeout(timer.current); }; }, [load]);
+  useEffect(() => {
+    load();
+    const onVisibility = () => {
+      if (isVisible()) {
+        if (runActive.current || pendingVisibleLoad.current) {
+          pendingVisibleLoad.current = false;
+          void load();
+        }
+      } else {
+        clearTimeout(timer.current);
+      }
+    };
+    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      pollGen.current++;
+      clearTimeout(timer.current);
+      if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [load]);
 
-  const act = async (fn: () => Promise<unknown>, prefix = '') => {
+  const act = useCallback(async (fn: () => Promise<unknown>, prefix = '') => {
     try { setNote(''); await fn(); await load(); } catch (err) { setNote(`${prefix}${errorText(err)}`); }
-  };
+  }, [load]);
 
-  const refresh = async (minute: string, file: string) => {
+  const refresh = useCallback(async (minute: string, file: string) => {
     const key = `${minute}/${file}`;
     setRefreshing((current) => ({ ...current, [key]: true }));
     setErrors(({ [key]: _, ...rest }) => rest);
@@ -153,7 +188,7 @@ export function useSnapshots(phone: string, gapi: GateApi, settings: CameraSetti
       trace?.stop();
     }
     setRefreshing(({ [key]: _, ...rest }) => rest);
-  };
+  }, [gapi]);
 
   /**
    * URL of file (or of url, e.g. a video's picture) with the refresh version of file.
@@ -163,19 +198,42 @@ export function useSnapshots(phone: string, gapi: GateApi, settings: CameraSetti
    * @param [url] - Target URL.
    * @returns Computed result.
    */
-  const src = (minute: string, file: string, url = file) => gateUrl(phone, `/snapshots/${minute}/${url}`)
-    + (versions[`${minute}/${file}`] ? `?v=${versions[`${minute}/${file}`]}` : '');
+  const src = useCallback((minute: string, file: string, url = file) => gateUrl(phone, `/snapshots/${minute}/${url}`)
+    + (versions[`${minute}/${file}`] ? `?v=${versions[`${minute}/${file}`]}` : ''), [phone, versions]);
 
-  const running = Boolean(run && run.state === 'running');
-  const activeProgress = running ? run?.progress : undefined;
-  return {
-    settings, snapshots, run, running, video, noun, refreshing, errors, src, refresh, load,
-    info: note || runText(run, noun),
-    byMinute: activeProgress ? activeProgress.byMinute : {},
-    current: activeProgress ? activeProgress.current : null,
-    channelName: (wanted: number) => (settings && settings.channels.find((channel) => channel.channel === wanted)?.name) || `Channel ${wanted}`,
-    runAll: () => act(() => gapi('POST', '/snapshots/run', {})),
-    runMinute: (minute: string) => act(() => gapi('POST', '/snapshots/run', { minute }), `${fmtMinute(minute)}: `),
-    stop: () => act(() => gapi('POST', '/snapshots/stop', {})),
-  };
+  const channelName = useCallback(
+    (wanted: number) => (settings && settings.channels.find((channel) => channel.channel === wanted)?.name) || `Channel ${wanted}`,
+    [settings],
+  );
+  const runAll = useCallback(() => act(() => gapi('POST', '/snapshots/run', {})), [act, gapi]);
+  const runMinute = useCallback(
+    (minute: string) => act(() => gapi('POST', '/snapshots/run', { minute }), `${fmtMinute(minute)}: `),
+    [act, gapi],
+  );
+  const stop = useCallback(() => act(() => gapi('POST', '/snapshots/stop', {})), [act, gapi]);
+
+  return useMemo(() => {
+    const running = Boolean(run && run.state === 'running');
+    const activeProgress = running ? run?.progress : undefined;
+    return {
+      settings,
+      snapshots,
+      run,
+      running,
+      video,
+      noun,
+      refreshing,
+      errors,
+      src,
+      refresh,
+      load,
+      info: note || runText(run, noun),
+      byMinute: activeProgress ? activeProgress.byMinute : EMPTY_BY_MINUTE,
+      current: activeProgress ? activeProgress.current : null,
+      channelName,
+      runAll,
+      runMinute,
+      stop,
+    };
+  }, [settings, snapshots, run, video, noun, refreshing, errors, src, refresh, load, note, channelName, runAll, runMinute, stop]);
 }

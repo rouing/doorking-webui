@@ -29,6 +29,8 @@ export function useGateSettings(gapi: GateApi) {
   const [reply, setReply] = useState<SettingsReply | null>(null);
   const [error, setError] = useState('');
   const [edits, setEdits] = useState<Record<string, string>>({});
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
   const reqId = useRef(0);
 
   const load = useCallback(async () => {
@@ -56,16 +58,26 @@ export function useGateSettings(gapi: GateApi) {
    * @returns Promise resolving to the operation result.
    */
   const save = async (keys?: string[]) => {
-    const body = keys ? Object.fromEntries(Object.entries(edits).filter(([k]) => keys.includes(k))) : edits;
-    const result = await gapi<{ changed: { name: string; from: string; to: string }[]; changedBlocks: number[] }>('PUT', '/settings', body);
-    setEdits((current) => (keys ? Object.fromEntries(Object.entries(current).filter(([k]) => !keys.includes(k))) : {}));
-    await Promise.all([load(), saved()]);
-    return result;
+    if (savingRef.current) return null;
+    const body = keys ? Object.fromEntries(Object.entries(edits).filter(([k]) => keys.includes(k))) : { ...edits };
+    savingRef.current = true;
+    setSaving(true);
+    try {
+      const result = await gapi<{ changed: { name: string; from: string; to: string }[]; changedBlocks: number[] }>('PUT', '/settings', body);
+      setEdits((current) => Object.fromEntries(
+        Object.entries(current).filter(([k, v]) => !(k in body && body[k] === v)),
+      ));
+      await Promise.all([load(), saved()]);
+      return result;
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
   };
   const discard = (keys?: string[]) => setEdits((current) => (keys ? Object.fromEntries(Object.entries(current).filter(([k]) => !keys.includes(k))) : {}));
 
   return {
-    reply, error, fields, edits, current, edit, field, save, discard, load, pending,
+    reply, error, fields, edits, saving, current, edit, field, save, discard, load, pending,
     blocks: (names && names.changedBlocks) || [],
     conflicts: reply ? reply.cache.conflicts : [],
   };

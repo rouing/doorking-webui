@@ -17,9 +17,10 @@ import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
 import type { GateSettingRow } from '../types.ts';
 import type { GateApi } from '../api.ts';
 import { HelpTip } from '../HelpTip.tsx';
+import { usePhone } from '../phone.ts';
 import { Box, PENDING_BG, setBit, UNSAVED_BG } from './GroupPage.tsx';
 import { SettingInput, SettingsBar } from './SettingsBar.tsx';
-import type { GateSettings } from './useGateSettings.ts';
+import { useGateSettings, type GateSettings } from './useGateSettings.ts';
 
 /** Relay bitmask settings shown as a checkbox per relay (bit r = relay r). */
 const RELAY_BITS: [string, string][] = [['relayPostalSwitch', 'Postal switch'], ['relayRotaryDial9', 'Rotary dial 9']];
@@ -322,6 +323,40 @@ export function GateSettingsEditor({ settings, view, displayMode = 'single', rel
             : <FieldRows settings={settings} fields={shown.filter((setting) => setting.group === group)} />}
         </Stack>
       ))}
+    </Stack>
+  );
+}
+
+interface GateSettingsPageProps {
+  gapi: GateApi;
+  onReload: () => Promise<void>;
+}
+
+/**
+ * Gate Settings: board-level hardware and dialing settings from names.bin (outside Relays and Display).
+ *
+ * @param props - Component props.
+ * @param props.gapi - Gate-scoped API fetch helper.
+ * @param props.onReload - Callback to reload the gate data.
+ * @returns Rendered React element.
+ */
+export function GateSettingsPage({ gapi, onReload }: GateSettingsPageProps) {
+  const phone = usePhone();
+  const settings = useGateSettings(gapi);
+  return (
+    <Stack spacing={phone ? 1.25 : 3}>
+      <Typography
+        component="h1"
+        sx={{
+          display: 'flex',
+          alignItems: 'center',
+          fontSize: phone ? '1.375rem' : '1.5rem',
+          fontWeight: phone ? 500 : 700,
+        }}
+      >
+        Gate Settings
+      </Typography>
+      <GateSettingsEditor settings={settings} view="prefs" gapi={gapi} onReload={onReload} />
     </Stack>
   );
 }

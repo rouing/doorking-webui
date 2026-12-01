@@ -70,7 +70,13 @@ async function fetchWithAuth(method: string, url: string, body: unknown, retried
   const json = await res.json().catch(() => ({})) as Record<string, unknown>;
   if ((res.status === 401 && !(method === 'POST' && url === '/api/session')) || (res.status === 403 && json.mustChangePassword)) signedOut();
   if (res.status === 403 && json.stepUp && !retried) {
-    stepping ||= stepUp(json).finally(() => { stepping = null; });
+    if (!stepping) {
+      const current: Promise<boolean> = Promise.resolve()
+        .then(() => stepUp(json))
+        .catch(() => false)
+        .finally(() => { if (stepping === current) stepping = null; });
+      stepping = current;
+    }
     if (await stepping) return fetchWithAuth(method, url, body, true);
   }
   throw new ApiError(typeof json.error === 'string' ? json.error : `HTTP ${res.status}`, res.status, json);
@@ -193,4 +199,88 @@ export function lsGet<T>(key: string, def: T): T {
  */
 export function lsSet(key: string, value: unknown) {
   try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* storage blocked */ }
+}
+
+export interface InitialEmailLink {
+  kind: 'verify' | 'reset' | 'invite';
+  token: string;
+}
+
+export interface InitialHashState {
+  link: InitialEmailLink | null;
+  ssoNotice: { ok: boolean; text: string } | null;
+  approvalNotice: boolean;
+}
+
+export interface InitialHashEnv {
+  location: Pick<Location, 'hash' | 'pathname' | 'search'>;
+  history: Pick<History, 'replaceState'>;
+  storage?: Pick<Storage, 'setItem'>;
+  approvalKey?: string;
+}
+
+const SSO_ERROR_ALLOWLIST: readonly [RegExp, string][] = [
+  [/expired or was already used/i, 'This sign-in link has expired or was already used. Please try signing in again.'],
+  [/another browser or tab/i, 'This sign-in was started in another browser or tab. Please try again in the same window.'],
+  [/already linked to another user/i, 'This work account is already linked to another DoorKing user.'],
+  [/invitation was already used/i, 'This invitation was already used. Please sign in instead.'],
+  [/no account (?:linked|for)/i, 'No DoorKing account is linked to this work account. Ask a gate admin to invite you or link it in User Settings.'],
+  [/domain|allowed|isn't verified|not verified/i, 'This email domain or unverified work account is not permitted to sign in here.'],
+  [/resident portal/i, 'Single sign-on is not available for Resident Portal accounts.'],
+  [/fresh sign-in|hours old|auth_time/i, 'Your work account requires a fresh sign-in. Sign out of your provider and try again.'],
+  [/sign in again, then link/i, 'Please sign in again, then link your work account from User Settings.'],
+  [/unknown sign-in provider/i, 'Unknown sign-in provider.'],
+  [/didn't sign you in|couldn't be checked/i, 'The single sign-on provider did not complete sign-in. Please try again.'],
+];
+
+export const SSO_GENERIC_ERROR = 'Single sign-on could not be completed. Please try again.';
+
+export function mapSsoError(raw: string): string {
+  let decoded = raw;
+  try { decoded = decodeURIComponent(raw); } catch { /* fall back to generic */ }
+  const trimmed = decoded.trim();
+  if (!trimmed) return SSO_GENERIC_ERROR;
+  for (const [pattern, safeMessage] of SSO_ERROR_ALLOWLIST) {
+    if (pattern.test(trimmed)) return safeMessage;
+  }
+  return SSO_GENERIC_ERROR;
+}
+
+/**
+ * Parses and immediately scrubs one-time hash parameters (`#verify=`, `#reset=`, `#invite=`, `#approve=`, `#sso=`,
+ * `#sso-error=`) so tokens never linger in the URL bar or browser history.
+ */
+export function consumeInitialHash(env: InitialHashEnv): InitialHashState {
+  const { location, history, storage, approvalKey = 'dk-approve' } = env;
+  const hash = location.hash;
+  let link: InitialEmailLink | null = null;
+  let ssoNotice: { ok: boolean; text: string } | null = null;
+  let approvalNotice = false;
+  let shouldScrub = false;
+
+  const linkMatch = /^#(verify|reset|invite)=([A-Za-z0-9_-]+)$/.exec(hash);
+  if (linkMatch) {
+    link = { kind: linkMatch[1] as InitialEmailLink['kind'], token: linkMatch[2] };
+    shouldScrub = true;
+  } else {
+    const approveMatch = /^#approve=([A-Za-z0-9-]{8,12})$/.exec(hash);
+    if (approveMatch) {
+      try { storage?.setItem(approvalKey, approveMatch[1]); } catch { /* storage blocked */ }
+      approvalNotice = true;
+      shouldScrub = true;
+    } else {
+      const ssoMatch = /^#sso(-error)?=(.*)$/.exec(hash);
+      if (ssoMatch) {
+        ssoNotice = ssoMatch[1]
+          ? { ok: false, text: mapSsoError(ssoMatch[2]) }
+          : { ok: true, text: 'The sign-in was linked to your account.' };
+        shouldScrub = true;
+      }
+    }
+  }
+
+  if (shouldScrub) {
+    history.replaceState(null, '', location.pathname + location.search);
+  }
+  return { link, ssoNotice, approvalNotice };
 }

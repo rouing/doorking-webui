@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Alert, Box, IconButton, Tab, Tabs } from '@mui/material';
 import CloseIcon from '@mui/icons-material/Close';
 import DownloadOutlinedIcon from '@mui/icons-material/DownloadOutlined';
@@ -29,6 +29,7 @@ import { Audit } from './panes/Audit.tsx';
 import { History } from './panes/History.tsx';
 import { Schedules } from './panes/Schedules.tsx';
 import { ApbPage } from './settings/ApbPage.tsx';
+import { GateSettingsPage } from './settings/GateSettingsEditor.tsx';
 import { FacilityPage, HolidaysPage } from './settings/ListPages.tsx';
 import { ElevatorPage, HoldOpenPage, RelayElevatorPage, SecurityPage } from './settings/SchedulePages.tsx';
 import { DisplayPage, RelaysPage } from './settings/RelaysDisplay.tsx';
@@ -36,7 +37,7 @@ import { SystemSettings } from './settings/SystemSettings.tsx';
 import { Transactions } from './panes/Transactions.tsx';
 import type { SignedIn } from './App.tsx';
 
-const EDIT_PAGES: NavKey[] = ['display', 'relays', 'holdOpen', 'holidays', 'security', 'facility', 'elevator', 'relayElevator', 'apb', 'schedules'];
+const EDIT_PAGES: NavKey[] = ['display', 'relays', 'holdOpen', 'holidays', 'security', 'facility', 'elevator', 'relayElevator', 'apb', 'gateSettings', 'schedules'];
 const ADMIN_ONLY_PAGES: NavKey[] = ['schedules'];
 const MAX_NAV_HISTORY = 25;
 
@@ -59,7 +60,7 @@ interface GateAppProps {
 
 /**
  * The open gate: sidebar navigation and gate connection, and the page for the chosen item. On phones the sidebar is a
- * bottom tab bar (Residents, Vendors, Transactions, Gate: the connection sheet, More: the hub with every other page). Back
+ * bottom tab bar (Residents, Vendors, Activity, Gate: the connection sheet, More: the hub with every other page). Back
  * closes the sheet or dock, then steps back through previously visited pages, then returns to the gate list. Read-only users see
  * every page but can't change anything (they can pull and use the cameras).
  *
@@ -77,7 +78,8 @@ export function GateApp({ session, gate, onChange, onOpenPortal }: GateAppProps)
   const [highlight, setHighlight] = useState<string | null>(null);
   const [viewing, setViewing] = useState<TransactionRow | null>(null);
   const loadSnaps = useRef<() => void>(() => {});
-  const { data, residents, prefs, cameras, loadError, loadData, loadOlder } = useGateData(gapi, () => loadSnaps.current());
+  const afterLoad = useCallback(() => loadSnaps.current(), []);
+  const { data, residents, prefs, cameras, loadError, loadData, loadOlder } = useGateData(gapi, afterLoad);
   const snaps = useSnapshots(gate.phoneNumber, gapi, cameras);
   loadSnaps.current = snaps.load;
   const [dock, setDock] = useState<DockState>('closed');
@@ -93,9 +95,9 @@ export function GateApp({ session, gate, onChange, onOpenPortal }: GateAppProps)
   const [txExportOpen, setTxExportOpen] = useState(false);
   const [liveCamSignal, setLiveCamSignal] = useState(0);
   const [quickJump, setQuickJump] = useState(false); // global Cmd/Ctrl+K search dialog
-  const [actionInfo, setActionInfo] = useState(''); // the outcome of Reset to gate / Send to gate (sidebar or Gate sheet)
+  const [actionInfo, setActionInfo] = useState(''); // the outcome of Reset to Gate / Send to gate (sidebar or Gate sheet)
   const [draft, setDraft] = useState<DraftActions | null>(null);
-  const [pageKey, setPageKey] = useState(0); // bumped to reload the open page (its settings) after Reset to gate
+  const [pageKey, setPageKey] = useState(0); // bumped to reload the open page (its settings) after Reset to Gate
   const [error, setError] = useState('');
   const [dialog, confirm] = useConfirm();
   /** When a pull or send finishes, the data reloads and its page shows. */
@@ -118,7 +120,8 @@ export function GateApp({ session, gate, onChange, onOpenPortal }: GateAppProps)
   async function pull(what: 'residents' | 'transactions') {
     setMoreHub(false);
     setGateSheet(false);
-    if (!await confirm({ title: `Pull ${what} from the gate?`, body: PULL_WARNING[what] || undefined, action: `Pull ${what}` })) return;
+    const whatLabel = what === 'transactions' ? 'activity' : what;
+    if (!await confirm({ title: `Pull ${whatLabel} from the gate?`, body: PULL_WARNING[what] || undefined, action: `Pull ${whatLabel}` })) return;
     try { await gapi('POST', '/pull', { what }); jobStarted(); } catch (err) { setError(errorText(err)); }
   }
 
@@ -237,6 +240,7 @@ export function GateApp({ session, gate, onChange, onOpenPortal }: GateAppProps)
     elevator: () => <ElevatorPage gapi={gapi} />,
     relayElevator: () => <RelayElevatorPage gapi={gapi} prefs={prefs} />,
     apb: () => <ApbPage gapi={gapi} relayLabels={prefs.relayLabels || {}} relays={relays} />,
+    gateSettings: () => <GateSettingsPage gapi={gapi} onReload={loadData} />,
   };
   const page = <Fragment key={pageKey}>{pageShown(nav, features.elevators) ? pages[nav]() : directory('residents')}</Fragment>;
   /**
@@ -376,7 +380,6 @@ export function GateApp({ session, gate, onChange, onOpenPortal }: GateAppProps)
             gate={gate}
             user={session.user}
             onGo={go}
-            onOpenSearch={() => setQuickJump(true)}
             onAllGates={allGates}
             onOpenPortal={hasPortalUnit ? onOpenPortal : undefined}
           />
@@ -410,9 +413,11 @@ export function GateApp({ session, gate, onChange, onOpenPortal }: GateAppProps)
             onReset={afterReset} onJobStarted={jobStarted} onNotify={setActionInfo} />
         </>
       )}
-      <QuickJump open={quickJump} onOpenChange={setQuickJump} residents={residents?.rows ?? []}
-        transactions={data?.transactions?.rows ?? []} elevators={features.elevators} onGoPage={go}
-        onOpenResident={openResident} onOpenTransaction={(tx) => { go('transactions'); if (cameras && tx.camera) setViewing(tx); }} />
+      {!phone && (
+        <QuickJump open={quickJump} onOpenChange={setQuickJump} residents={residents?.rows ?? []}
+          transactions={data?.transactions?.rows ?? []} elevators={features.elevators} onGoPage={go}
+          onOpenResident={openResident} onOpenTransaction={(tx) => { go('transactions'); if (cameras && tx.camera) setViewing(tx); }} />
+      )}
       <JobDock job={job} state={dock} onState={setDock} />
       <SnapViewer transaction={viewing} snaps={snaps} onClose={() => setViewing(null)} />
       {cameras && <LiveView phone={gate.phoneNumber} settings={cameras} hideFloatingToggle={phone} openSignal={liveCamSignal} />}

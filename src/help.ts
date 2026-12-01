@@ -12,7 +12,7 @@ export const HELP: Record<string, string> = {
 
   /** Working copy */
   approvalCode: 'Adding a passkey here when your passkey is on another device: on that device, open User Settings → Passkeys, click Approve another device and type its code here (or scan its QR code with this device\'s camera). The code works once, for 10 minutes.',
-  workingCopy: 'Your changes are kept on this computer (the working copy) until you click Send to gate. Each pull from the gate updates it, with your unsent changes kept on top; something changed both at the gate and here is listed to decide (Keep mine or Take the gate\'s). Reset to gate throws away every change you have not sent.',
+  workingCopy: 'Your changes are kept on this computer (the working copy) until you click Send to gate. Each pull from the gate updates it, with your unsent changes kept on top; something changed both at the gate and here is listed to decide (Keep Mine or Keep Gate\'s). Reset to Gate throws away every change you have not sent.',
 
   /** Gate configuration */
   siteName: 'A name for this gate, shown in the gate list. DKS Cloud also receives it with each connection.',

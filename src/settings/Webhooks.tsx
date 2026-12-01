@@ -3,7 +3,7 @@
  *
  * System Settings card for managing per-gate outbound webhooks, testing delivery, and viewing recent delivery results.
  */
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   Alert,
   Box,
@@ -54,17 +54,23 @@ export function WebhooksCard({ gapi }: WebhooksCardProps) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [dialog, confirm] = useConfirm();
+  const reqId = useRef(0);
 
   const load = useCallback(async () => {
+    const id = ++reqId.current;
     try {
       const reply = await gapi<{ webhooks: WebhookInfo[]; deliveries: WebhookDelivery[]; availableEvents: WebhookEvent[] }>('GET', '/webhooks');
+      if (reqId.current !== id) return;
       setWebhooks(reply.webhooks);
       setDeliveries(reply.deliveries);
       setAvailable(reply.availableEvents);
       setError('');
-    } catch (err) { setError(errorText(err)); }
+    } catch (err) { if (reqId.current === id) setError(errorText(err)); }
   }, [gapi]);
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    void load();
+    return () => { reqId.current++; };
+  }, [load]);
 
   const toggleEvent = (event: WebhookEvent) => {
     setEvents((cur) => (cur.includes(event) ? cur.filter((e) => e !== event) : [...cur, event]));

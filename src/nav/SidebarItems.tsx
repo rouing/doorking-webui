@@ -152,7 +152,7 @@ function GateConnection({ job, progressShown, gapi, readOnly, isAdmin, workingCo
           color="error"
           onClick={() => { onNotify(''); actions.reset(); }}
         >
-          Reset to gate
+          Reset to Gate
         </Button>
       )}
       {showPulls && (
@@ -161,7 +161,7 @@ function GateConnection({ job, progressShown, gapi, readOnly, isAdmin, workingCo
             Pull residents
           </Button>
           <Button fullWidth size="small" variant="outlined" onClick={() => onPull('transactions')}>
-            Pull transactions
+            Pull activity
           </Button>
         </>
       )}
@@ -224,7 +224,7 @@ export function SidebarItems({ gate, user, page, elevators, job, progressShown, 
           color="inherit"
           startIcon={<SearchIcon fontSize="small" />}
           onClick={onOpenSearch}
-          title="Quick search across residents, cards, entry codes, transactions and pages"
+          title="Quick search across residents, cards, entry codes, activity and pages"
           sx={{ justifyContent: 'flex-start', borderColor: 'divider', color: 'text.secondary' }}
         >
           Search…
@@ -301,7 +301,7 @@ export function SidebarItems({ gate, user, page, elevators, job, progressShown, 
             color={page === 'user' ? 'primary' : 'inherit'}
             onClick={() => onGo('user')}
           >
-            User settings
+            User Settings
           </Button>
           <Button size="small" variant="outlined" color="inherit" onClick={onSignOut}>Sign out</Button>
         </Stack>

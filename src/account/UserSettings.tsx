@@ -9,7 +9,9 @@ import {
   TextField, Typography,
 } from '@mui/material';
 import LogoutIcon from '@mui/icons-material/Logout';
+import type { BiometricKeyInfo } from '../types.ts';
 import { api, errorText } from '../api.ts';
+import { useConfirm } from '../Confirm.tsx';
 import {
   isWebDiagnosticsEnabled, isWebFirebaseConfigured, sendWebTestDiagnostic, setWebDiagnosticsEnabled,
 } from '../firebase.ts';
@@ -65,6 +67,10 @@ export function UserSettings({ session, onSaved, resident = false, onSignOut }: 
   const [aiError, setAiError] = useState('');
   const [aiBusyId, setAiBusyId] = useState('');
   const [aiClients, setAiClients] = useState<AiClientInfo[]>([]);
+  const [biometricKeys, setBiometricKeys] = useState<BiometricKeyInfo[]>([]);
+  const [biometricError, setBiometricError] = useState('');
+  const [biometricBusyId, setBiometricBusyId] = useState('');
+  const [dialog, confirm] = useConfirm();
   const [portalRelays, setPortalRelays] = useState<PortalRelayGroup[]>([]);
   const [hiddenRelays, setHiddenRelays] = useState<Record<string, number[]>>({});
   const [emailFeedback, setEmailFeedback] = useState<{ severity: 'success' | 'error' | 'warning'; text: string } | null>(null);
@@ -81,6 +87,7 @@ export function UserSettings({ session, onSaved, resident = false, onSignOut }: 
     let alive = true;
     setRelayError('');
     setAiError('');
+    setBiometricError('');
     void api<{
       hiddenRelays?: Record<string, number[]>;
       portalRelays?: PortalRelayGroup[];
@@ -96,8 +103,33 @@ export function UserSettings({ session, onSaved, resident = false, onSignOut }: 
     }, (err) => {
       if (alive) setAiError(`Could not load connected AI clients: ${errorText(err)}`);
     });
+    void api<{ keys?: BiometricKeyInfo[] }>('GET', '/api/me/biometric-keys').then((reply) => {
+      if (alive) setBiometricKeys(reply.keys || []);
+    }, (err) => {
+      if (alive) setBiometricError(`Could not load fingerprint step-up keys: ${errorText(err)}`);
+    });
     return () => { alive = false; };
   }, [session.user]);
+
+  const revokeBiometricKey = async (key: BiometricKeyInfo) => {
+    const label = key.label.trim() || 'Android device';
+    if (!await confirm({
+      title: `Revoke "${label}"?`,
+      action: 'Revoke',
+      color: 'red',
+      body: 'This removes the hardware-backed fingerprint step-up key from your account. That device will need to re-register before using fingerprint step-up again.',
+    })) return;
+    setBiometricBusyId(key.id);
+    setBiometricError('');
+    try {
+      const reply = await api<{ keys?: BiometricKeyInfo[] }>('DELETE', `/api/me/biometric-keys/${encodeURIComponent(key.id)}`);
+      setBiometricKeys(reply.keys || []);
+    } catch (err) {
+      setBiometricError(`Could not revoke: ${errorText(err)}`);
+    } finally {
+      setBiometricBusyId('');
+    }
+  };
 
   const revokeAiClient = async (id: string) => {
     setAiBusyId(id);
@@ -248,6 +280,7 @@ export function UserSettings({ session, onSaved, resident = false, onSignOut }: 
 
   return (
     <Stack spacing={2.5}>
+      {dialog}
       <Stack spacing={0.5}>
         <Typography variant="h5" component="h1">{resident ? 'Account' : 'User Settings'}</Typography>
         <Typography variant="body2" color="text.secondary">
@@ -426,6 +459,58 @@ export function UserSettings({ session, onSaved, resident = false, onSignOut }: 
       <PushNotificationsCard />
       {!resident && <SingleSignOn session={session} />}
       <Passkeys askPassword={session.hasPassword} stepUpMinutes={session.stepUpMinutes} />
+
+      <Card>
+        <CardContent>
+          <Stack spacing={1.5}>
+            <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
+              <Typography variant="h6" component="h2">Fingerprint step-up keys</Typography>
+              {biometricKeys.length > 0 && <Chip size="small" color="primary" label={`${biometricKeys.length}`} />}
+            </Stack>
+            <Typography variant="body2" color="text.secondary">
+              Hardware-backed Android signing keys used for fingerprint step-up confirmations and passkey approvals. Revoking a key removes it from your account.
+            </Typography>
+            {biometricError && <Alert severity="error" role="alert">{biometricError}</Alert>}
+            {biometricKeys.length === 0 ? (
+              <Typography variant="body2" color="text.secondary">No fingerprint step-up keys registered.</Typography>
+            ) : (
+              <Stack spacing={1}>
+                {biometricKeys.map((key) => (
+                  <Stack
+                    key={key.id}
+                    direction={{ xs: 'column', sm: 'row' }}
+                    spacing={1.25}
+                    sx={{
+                      p: 1.5,
+                      borderRadius: '12px',
+                      bgcolor: 'var(--md-surface-lowest)',
+                      alignItems: { sm: 'center' },
+                      justifyContent: 'space-between',
+                    }}
+                  >
+                    <Stack spacing={0.25} sx={{ minWidth: 0 }}>
+                      <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>{key.label.trim() || 'Android device'}</Typography>
+                      <Typography variant="caption" color="text.secondary">
+                        Added {fmtTime(key.createdAt)} · Last used {key.lastUsedAt ? fmtTime(key.lastUsedAt) : 'never'}
+                      </Typography>
+                    </Stack>
+                    <Button
+                      size="small"
+                      variant="outlined"
+                      color="error"
+                      disabled={biometricBusyId !== ''}
+                      onClick={() => { void revokeBiometricKey(key); }}
+                      sx={{ alignSelf: { xs: 'flex-start', sm: 'center' }, flexShrink: 0 }}
+                    >
+                      {biometricBusyId === key.id ? 'Revoking…' : 'Revoke'}
+                    </Button>
+                  </Stack>
+                ))}
+              </Stack>
+            )}
+          </Stack>
+        </CardContent>
+      </Card>
 
       <Card>
         <CardContent>

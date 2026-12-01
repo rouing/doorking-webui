@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type PointerEvent } from 'react';
 import {
   Alert,
   AppBar,
@@ -24,9 +24,11 @@ import Brightness6OutlinedIcon from '@mui/icons-material/Brightness6Outlined';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import FenceOutlinedIcon from '@mui/icons-material/FenceOutlined';
 import LogoutOutlinedIcon from '@mui/icons-material/LogoutOutlined';
+import MeetingRoomOutlinedIcon from '@mui/icons-material/MeetingRoomOutlined';
 import PersonOutlinedIcon from '@mui/icons-material/PersonOutlined';
 import type { GateInfo, Job } from './types.ts';
 import { api, errorText } from './api.ts';
+import { useBackLayer } from './back.ts';
 import { startWebTrace } from './firebase.ts';
 import { useConfirm } from './Confirm.tsx';
 import { roleColor, roleLabel } from './format.ts';
@@ -183,6 +185,9 @@ function AddGate({ session, onAdded }: AddGateProps) {
   );
 }
 
+const LONG_PRESS_MS = 450;
+const LONG_PRESS_MOVE_TOLERANCE = 10;
+
 interface GatesProps {
   session: SignedIn;
   autoOpen?: boolean;
@@ -203,10 +208,24 @@ export function Gates({ session, autoOpen = false, onChange }: GatesProps) {
   const [error, setError] = useState('');
   const [settings, setSettings] = useState(false);
   const [addSheetOpen, setAddSheetOpen] = useState(false);
+  const [selectedGatePhone, setSelectedGatePhone] = useState<string | null>(null);
+  const longPressTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const longPressStart = useRef<{ x: number; y: number } | null>(null);
+  const longPressTriggered = useRef(false);
+  const cancelLongPress = () => {
+    clearTimeout(longPressTimer.current);
+    longPressTimer.current = undefined;
+    longPressStart.current = null;
+  };
+  useEffect(() => () => clearTimeout(longPressTimer.current), []);
+  useEffect(() => { if (settings || addSheetOpen) setSelectedGatePhone(null); }, [settings, addSheetOpen]);
+  const phone = usePhone();
+  useBackLayer(settings, () => setSettings(false));
+  useBackLayer(addSheetOpen, () => setAddSheetOpen(false));
+  useBackLayer(phone && selectedGatePhone !== null, () => setSelectedGatePhone(null));
   const autoOpened = useRef(false);
   const loadReqId = useRef(0);
   const [dialog, confirm] = useConfirm();
-  const phone = usePhone();
 
   const load = () => {
     const id = ++loadReqId.current;
@@ -268,6 +287,7 @@ export function Gates({ session, autoOpen = false, onChange }: GatesProps) {
   const leave = async (gate: GateInfo) => {
     if (!await confirm({ title: `Leave ${gateLabel(gate)}?`, action: 'Leave', color: 'red',
       body: 'You will no longer see this gate. Its data stays for its other users. A gate admin can add you again.' })) return;
+    setSelectedGatePhone(null);
     await run(() => api('DELETE', `/api/gates/${encodeURIComponent(gate.phoneNumber)}`));
     load();
   };
@@ -275,9 +295,34 @@ export function Gates({ session, autoOpen = false, onChange }: GatesProps) {
   const signOut = () => run(async () => { await api('DELETE', '/api/session'); onChange(); });
   const toggleTheme = () => run(async () => { await api('PUT', '/api/me', { dark: !session.dark }); onChange(); });
 
+  const startGateLongPress = (gate: GateInfo) => (event: PointerEvent<HTMLButtonElement>) => {
+    if (gate.role === 'resident') return;
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    longPressTriggered.current = false;
+    longPressStart.current = { x: event.clientX, y: event.clientY };
+    clearTimeout(longPressTimer.current);
+    longPressTimer.current = setTimeout(() => {
+      longPressTriggered.current = true;
+      setSelectedGatePhone(gate.phoneNumber);
+      if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+        try { navigator.vibrate(15); } catch { /* ignore unsupported haptics */ }
+      }
+    }, LONG_PRESS_MS);
+  };
+
+  const moveGateLongPress = (event: PointerEvent<HTMLButtonElement>) => {
+    if (!longPressStart.current) return;
+    if (Math.hypot(event.clientX - longPressStart.current.x, event.clientY - longPressStart.current.y) > LONG_PRESS_MOVE_TOLERANCE) {
+      cancelLongPress();
+    }
+  };
+
   if (phone) {
     return (
-      <Box sx={{ minHeight: '100dvh', bgcolor: 'var(--md-surface)' }}>
+      <Box
+        onClick={() => { if (selectedGatePhone !== null) setSelectedGatePhone(null); }}
+        sx={{ minHeight: '100dvh', bgcolor: 'var(--md-surface)' }}
+      >
         {dialog}
         <AppBar
           position="sticky"
@@ -301,7 +346,7 @@ export function Gates({ session, autoOpen = false, onChange }: GatesProps) {
             </Box>
             {!settings && (
               <>
-                <IconButton aria-label="User settings" onClick={() => setSettings(true)} sx={{ color: 'text.primary' }}>
+                <IconButton aria-label="User Settings" onClick={() => setSettings(true)} sx={{ color: 'text.primary' }}>
                   <PersonOutlinedIcon />
                 </IconButton>
                 <IconButton aria-label="Toggle dark mode" onClick={toggleTheme} sx={{ color: 'text.primary' }}>
@@ -331,31 +376,90 @@ export function Gates({ session, autoOpen = false, onChange }: GatesProps) {
                   </Typography>
                 </Paper>
               )}
-              {(gates || []).map((gate) => (
-                <Paper
-                  key={gate.phoneNumber}
-                  elevation={0}
-                  sx={{ borderRadius: '12px', bgcolor: 'var(--md-surface-low)', overflow: 'hidden' }}
-                >
-                  <ButtonBase
-                    type="button"
-                    onClick={() => open(gate)}
-                    sx={{ width: '100%', textAlign: 'left', p: 2, display: 'flex', alignItems: 'center', gap: 1.5 }}
-                  >
-                    <FenceOutlinedIcon sx={{ color: 'primary.main', flexShrink: 0 }} />
-                    <Stack spacing={0.75} sx={{ flex: 1, minWidth: 0 }}>
-                      <Typography sx={{ fontSize: '1rem', fontWeight: 500, lineHeight: 1.35 }} noWrap>
-                        {gateLabel(gate)}
-                      </Typography>
-                      <Stack direction="row" sx={{ gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
-                        <Chip size="small" label={fmtPhone(gate.phoneNumber)} sx={{ height: 26, fontSize: '0.75rem', fontWeight: 500 }} />
-                        <Chip size="small" color={roleColor(gate.role)} label={roleLabel(gate.role)} sx={{ height: 26, fontSize: '0.75rem', fontWeight: 500 }} />
-                      </Stack>
-                    </Stack>
-                    <ChevronRightIcon sx={{ color: 'text.secondary', flexShrink: 0 }} />
-                  </ButtonBase>
-                </Paper>
-              ))}
+              {(gates || []).map((gate) => {
+                const isSelected = selectedGatePhone === gate.phoneNumber && gate.role !== 'resident';
+                return (
+                  <Stack key={gate.phoneNumber} direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+                    <Paper
+                      elevation={0}
+                      sx={{
+                        flex: 1,
+                        minWidth: 0,
+                        borderRadius: '12px',
+                        bgcolor: isSelected ? 'var(--md-secondary-container)' : 'var(--md-surface-low)',
+                        outline: isSelected ? '1.5px solid' : 'none',
+                        outlineColor: 'primary.main',
+                        overflow: 'hidden',
+                        transition: 'background-color 150ms ease',
+                      }}
+                    >
+                      <ButtonBase
+                        type="button"
+                        onPointerDown={startGateLongPress(gate)}
+                        onPointerMove={moveGateLongPress}
+                        onPointerUp={cancelLongPress}
+                        onPointerCancel={cancelLongPress}
+                        onPointerLeave={cancelLongPress}
+                        onContextMenu={(event) => { if (gate.role !== 'resident') event.preventDefault(); }}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          if (longPressTriggered.current) {
+                            longPressTriggered.current = false;
+                            return;
+                          }
+                          if (selectedGatePhone !== null) {
+                            setSelectedGatePhone(null);
+                            return;
+                          }
+                          open(gate);
+                        }}
+                        sx={{
+                          width: '100%',
+                          textAlign: 'left',
+                          p: 2,
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 1.5,
+                          userSelect: 'none',
+                          WebkitTouchCallout: 'none',
+                        }}
+                      >
+                        <FenceOutlinedIcon sx={{ color: 'primary.main', flexShrink: 0 }} />
+                        <Stack spacing={0.75} sx={{ flex: 1, minWidth: 0 }}>
+                          <Typography sx={{ fontSize: '1rem', fontWeight: 500, lineHeight: 1.35 }} noWrap>
+                            {gateLabel(gate)}
+                          </Typography>
+                          <Stack direction="row" sx={{ gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
+                            <Chip size="small" label={fmtPhone(gate.phoneNumber)} sx={{ height: 26, fontSize: '0.75rem', fontWeight: 500 }} />
+                            <Chip size="small" color={roleColor(gate.role)} label={roleLabel(gate.role)} sx={{ height: 26, fontSize: '0.75rem', fontWeight: 500 }} />
+                          </Stack>
+                        </Stack>
+                        <ChevronRightIcon sx={{ color: 'text.secondary', flexShrink: 0 }} />
+                      </ButtonBase>
+                    </Paper>
+                    {isSelected && (
+                      <IconButton
+                        aria-label={`Leave ${gateLabel(gate)}`}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          void leave(gate);
+                        }}
+                        sx={{
+                          width: 48,
+                          height: 48,
+                          borderRadius: '12px',
+                          flexShrink: 0,
+                          bgcolor: 'var(--md-error-container)',
+                          color: 'var(--md-on-error-container)',
+                          '&:hover': { bgcolor: 'var(--md-error-container)', filter: 'brightness(0.95)' },
+                        }}
+                      >
+                        <MeetingRoomOutlinedIcon />
+                      </IconButton>
+                    )}
+                  </Stack>
+                );
+              })}
             </Stack>
           )}
         </Box>
@@ -422,12 +526,12 @@ export function Gates({ session, autoOpen = false, onChange }: GatesProps) {
         bgcolor: { xs: 'transparent', sm: 'var(--md-surface-high)' },
       }}>
         <Stack direction="row" spacing={1.5} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap', mb: 3 }}>
-          <Typography variant="h5" component="h1">{settings ? 'User Settings' : 'Your gates'}</Typography>
+          <Typography variant="h5" component="h1">{settings ? 'User Settings' : 'Your Gates'}</Typography>
           <Typography variant="body2" color="text.secondary">{session.user}</Typography>
           <Box sx={{ flexGrow: 1 }} />
           <Link href="/help" target="_blank" rel="noopener" variant="body2">Help</Link>
           <Button variant="outlined" color="inherit" size="small" onClick={() => setSettings(!settings)}>
-            {settings ? 'Back to gates' : 'User settings'}
+            {settings ? 'Back to gates' : 'User Settings'}
           </Button>
           <Button variant="outlined" color="inherit" size="small" onClick={signOut}>Sign out</Button>
         </Stack>

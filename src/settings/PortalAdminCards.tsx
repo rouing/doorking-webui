@@ -26,11 +26,13 @@ import {
   Typography,
 } from '@mui/material';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
-import type { GatePrefs, LoginAuditEntry, ResidentPortalPrefs } from '../types.ts';
+import type { GatePrefs, LoginAuditEntry, ResidentPortalPrefs, ResidentRequest, SuspiciousReport } from '../types.ts';
 import { DEFAULT_RESIDENT_PORTAL_PREFS } from '../lib/shared.ts';
-import { errorText, type GateApi } from '../api.ts';
+import { errorText, useIsAdmin, useReadOnly, type GateApi } from '../api.ts';
 import { fmtTime, openableRelaysOf, relayLabel } from '../format.ts';
+import { usePhone } from '../phone.ts';
 import { Field } from '../panes/fields.tsx';
+import { ResidentRequestsSection, SuspiciousReportsSection } from '../panes/AuditSections.tsx';
 
 interface ResidentPortalSettingsCardProps {
   prefs: GatePrefs;
@@ -39,6 +41,7 @@ interface ResidentPortalSettingsCardProps {
 }
 
 export function ResidentPortalSettingsCard({ prefs, gapi, onSaved }: ResidentPortalSettingsCardProps) {
+  const portalJson = JSON.stringify(prefs.residentPortal || {});
   const initial: ResidentPortalPrefs = { ...DEFAULT_RESIDENT_PORTAL_PREFS, ...(prefs.residentPortal || {}) };
   const [cfg, setCfg] = useState<ResidentPortalPrefs>(initial);
   const [pulseText, setPulseText] = useState(String(initial.pulseSeconds));
@@ -46,7 +49,17 @@ export function ResidentPortalSettingsCard({ prefs, gapi, onSaved }: ResidentPor
   const [busy, setBusy] = useState(false);
   const [info, setInfo] = useState('');
   const [error, setError] = useState('');
+  const prevPortalJson = useRef(portalJson);
   const openableRelays = openableRelaysOf(prefs);
+
+  useEffect(() => {
+    if (prevPortalJson.current === portalJson) return;
+    prevPortalJson.current = portalJson;
+    const next: ResidentPortalPrefs = { ...DEFAULT_RESIDENT_PORTAL_PREFS, ...(prefs.residentPortal || {}) };
+    setCfg(next);
+    setPulseText(String(next.pulseSeconds));
+    setRerollsText(String(next.maxRerollsPerDay));
+  }, [portalJson, prefs.residentPortal]);
 
   const parsedPulse = pulseText.trim() === '' ? NaN : Number(pulseText);
   const pulseInvalid = cfg.enabled && cfg.buzzEnabled && (!Number.isInteger(parsedPulse) || parsedPulse < 2 || parsedPulse > 15);
@@ -209,6 +222,127 @@ export function ResidentPortalSettingsCard({ prefs, gapi, onSaved }: ResidentPor
         </Stack>
       </CardContent>
     </Card>
+  );
+}
+
+export interface PortalReviewsSectionProps {
+  gapi: GateApi;
+  onReload?: () => Promise<void> | void;
+}
+
+/**
+ * Admin review cards for Suspicious Activity Reports and Pending Resident Requests, mounted lazily inside
+ * System Settings → Security & Resident Portal so they only fetch when the accordion expands.
+ *
+ * @param props - Component props.
+ * @returns Rendered React element.
+ */
+export function PortalReviewsSection({ gapi, onReload }: PortalReviewsSectionProps) {
+  const [reports, setReports] = useState<SuspiciousReport[]>([]);
+  const [requests, setRequests] = useState<ResidentRequest[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [actionBusy, setActionBusy] = useState(false);
+  const actionBusyRef = useRef(false);
+  const [error, setError] = useState('');
+  const [partialWarning, setPartialWarning] = useState('');
+  const reqId = useRef(0);
+  const isAdmin = useIsAdmin();
+  const readOnly = useReadOnly();
+  const phone = usePhone();
+
+  const load = useCallback(async () => {
+    const id = ++reqId.current;
+    setLoading(true);
+    setError('');
+    setPartialWarning('');
+    try {
+      const [repsRes, reqsRes] = await Promise.allSettled([
+        gapi<{ reports: SuspiciousReport[] }>('GET', '/suspicious-reports'),
+        gapi<{ requests: ResidentRequest[] }>('GET', '/resident-requests'),
+      ]);
+      if (reqId.current !== id) return;
+      const warnings: string[] = [];
+      if (repsRes.status === 'fulfilled') setReports(repsRes.value.reports);
+      else warnings.push(`Suspicious reports unavailable: ${errorText(repsRes.reason)}`);
+      if (reqsRes.status === 'fulfilled') setRequests(reqsRes.value.requests);
+      else warnings.push(`Resident requests unavailable: ${errorText(reqsRes.reason)}`);
+      if (warnings.length === 2) setError(warnings.join(' · '));
+      else if (warnings.length === 1) setPartialWarning(warnings[0]);
+    } catch (err) {
+      if (reqId.current !== id) return;
+      setError(errorText(err));
+    } finally {
+      if (reqId.current === id) setLoading(false);
+    }
+  }, [gapi]);
+
+  useEffect(() => {
+    void load();
+    return () => { reqId.current++; };
+  }, [load]);
+
+  const resolveReport = async (id: number) => {
+    if (actionBusyRef.current) return;
+    actionBusyRef.current = true;
+    setActionBusy(true);
+    setError('');
+    try {
+      await gapi('POST', `/suspicious-reports/${id}/resolve`, {});
+      await load();
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      actionBusyRef.current = false;
+      setActionBusy(false);
+    }
+  };
+
+  const reviewRequest = async (id: number, decision: 'approved' | 'rejected') => {
+    if (actionBusyRef.current) return;
+    actionBusyRef.current = true;
+    setActionBusy(true);
+    setError('');
+    try {
+      await gapi('POST', `/resident-requests/${id}/review`, { decision, apply: decision === 'approved' });
+      await load();
+      if (decision === 'approved') await onReload?.();
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      actionBusyRef.current = false;
+      setActionBusy(false);
+    }
+  };
+
+  return (
+    <Stack spacing={2}>
+      <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', justifyContent: 'flex-end' }}>
+        {loading && <CircularProgress size={16} />}
+        <Button size="small" variant="outlined" color="inherit" disabled={loading || actionBusy} onClick={load}>
+          Refresh reports &amp; requests
+        </Button>
+      </Stack>
+      {error && <Alert severity="error">{error}</Alert>}
+      {partialWarning && <Alert severity="warning">{partialWarning}</Alert>}
+      <Box component="fieldset" disabled={actionBusy} sx={{ border: 0, m: 0, p: 0, minWidth: 0, opacity: actionBusy ? 0.6 : 1 }}>
+        <Stack spacing={2}>
+          <SuspiciousReportsSection
+            reports={reports}
+            isAdmin={isAdmin}
+            phone={phone}
+            showEmpty
+            onResolve={resolveReport}
+          />
+          <ResidentRequestsSection
+            requests={requests}
+            readOnly={readOnly || !isAdmin}
+            phone={phone}
+            showEmpty
+            onReview={reviewRequest}
+          />
+        </Stack>
+      </Box>
+    </Stack>
   );
 }
 

@@ -3,7 +3,7 @@
  *
  * Who can reach the gate (admins): its DKS login and master code, gate users and API keys.
  */
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Accordion,
   AccordionDetails,
@@ -14,6 +14,12 @@ import {
   Card,
   CardContent,
   Chip,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  Divider,
+  IconButton,
   Link,
   Paper,
   Stack,
@@ -23,20 +29,44 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
+import { alpha } from '@mui/material/styles';
+import CloseIcon from '@mui/icons-material/Close';
+import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import type { ApiKeyInfo, GateLogin, GateRole, GateUser } from '../types.ts';
-import { ApiError, errorText, type GateApi } from '../api.ts';
-import { fmtIntlPhone, fmtTime, roleColor, roleLabel } from '../format.ts';
+import { ApiError, errorText, useIsAdmin, type GateApi } from '../api.ts';
+import { useBackLayer } from '../back.ts';
+import { fmtDate, fmtIntlPhone, fmtTime, roleColor, roleLabel } from '../format.ts';
 import { Choice, Field } from '../panes/fields.tsx';
 import { useConfirm } from '../Confirm.tsx';
 import { HelpTip } from '../HelpTip.tsx';
 
-const ROLE_SENTENCE: Record<GateRole, string> = {
-  readonly: 'read only',
-  editor: 'an editor',
-  admin: 'an admin',
-  resident: 'a resident',
-};
+function mfaCounts(user: GateUser) {
+  const passkeys = user.passkeyCount || 0;
+  const biometric = user.biometricKeyCount || 0;
+  const total = passkeys + biometric;
+  const parts: string[] = [];
+  if (passkeys > 0) parts.push(`${passkeys} passkey${passkeys === 1 ? '' : 's'}`);
+  if (biometric > 0) parts.push(`${biometric} biometric key${biometric === 1 ? '' : 's'}`);
+  return {
+    passkeys,
+    biometric,
+    total,
+    summary: `${passkeys} passkey${passkeys === 1 ? '' : 's'}, ${biometric} biometric key${biometric === 1 ? '' : 's'}`,
+    detail: parts.join(', ') || 'None',
+  };
+}
+
+function userEmailDisplay(user: GateUser): string {
+  if (user.email && user.pendingEmail && user.pendingEmail !== user.email) {
+    return `${user.email} (pending: ${user.pendingEmail})`;
+  }
+  if (user.email) return user.email;
+  if (user.pendingEmail) return `${user.pendingEmail} (unconfirmed)`;
+  return '';
+}
+
+const SIMPLE_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 interface GateLoginCardProps {
   gapi: GateApi;
@@ -55,15 +85,30 @@ interface GateLoginCardProps {
 export function GateLoginCard({ gapi, onJobStarted }: GateLoginCardProps) {
   const [login, setLogin] = useState<GateLogin | null>(null);
   const [form, setForm] = useState({ dksUser: '', dksPassword: '', masterCode: '' });
+  const [busy, setBusy] = useState(false);
   const [info, setInfo] = useState('');
   const [error, setError] = useState('');
-  const load = () => gapi<GateLogin>('GET', '/login').then((reply) => {
-    setLogin(reply);
-    setForm({ dksUser: reply.dksUser, dksPassword: '', masterCode: '' });
-    setError('');
-  }, (err) => setError(errorText(err)));
-  useEffect(() => { load(); }, [gapi]);
+  const reqId = useRef(0);
+  const load = useCallback(async () => {
+    const id = ++reqId.current;
+    try {
+      const reply = await gapi<GateLogin>('GET', '/login');
+      if (reqId.current === id) {
+        setLogin(reply);
+        setForm({ dksUser: reply.dksUser, dksPassword: '', masterCode: '' });
+        setError('');
+      }
+    } catch (err) {
+      if (reqId.current === id) setError(errorText(err));
+    }
+  }, [gapi]);
+  useEffect(() => {
+    void load();
+    return () => { reqId.current++; };
+  }, [load]);
   const save = async () => {
+    if (busy) return;
+    setBusy(true);
     setError('');
     setInfo('Checking with DKS Cloud…');
     try {
@@ -75,6 +120,8 @@ export function GateLoginCard({ gapi, onJobStarted }: GateLoginCardProps) {
     } catch (err) {
       setInfo('');
       setError(`Not saved: ${errorText(err)}`);
+    } finally {
+      setBusy(false);
     }
   };
   return (
@@ -93,7 +140,7 @@ export function GateLoginCard({ gapi, onJobStarted }: GateLoginCardProps) {
             value={form.dksUser}
             autoComplete="off"
             slotProps={{ htmlInput: { 'aria-label': 'DKS user' } }}
-            onChange={(event) => setForm({ ...form, dksUser: event.target.value })}
+            onChange={(event) => setForm((prev) => ({ ...prev, dksUser: event.target.value }))}
           />
         </Field>
         <Field label="DKS password">
@@ -104,7 +151,7 @@ export function GateLoginCard({ gapi, onJobStarted }: GateLoginCardProps) {
             autoComplete="new-password"
             placeholder={login && login.dksPasswordSet ? 'saved (leave empty to keep)' : ''}
             slotProps={{ htmlInput: { 'aria-label': 'DKS password' } }}
-            onChange={(event) => setForm({ ...form, dksPassword: event.target.value })}
+            onChange={(event) => setForm((prev) => ({ ...prev, dksPassword: event.target.value }))}
           />
         </Field>
         <Field label="Master code" help="gateMasterCode">
@@ -115,12 +162,12 @@ export function GateLoginCard({ gapi, onJobStarted }: GateLoginCardProps) {
             autoComplete="off"
             placeholder="saved (leave empty to keep)"
             slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 4, 'aria-label': 'Master code' } }}
-            onChange={(event) => setForm({ ...form, masterCode: event.target.value })}
+            onChange={(event) => setForm((prev) => ({ ...prev, masterCode: event.target.value }))}
           />
         </Field>
       </Box>
       <Stack direction="row" spacing={2} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-        <Button variant="contained" onClick={save}>Save gate login</Button>
+        <Button variant="contained" disabled={busy} onClick={save}>Save gate login</Button>
         {info && <Typography variant="body2" color="text.secondary">{info}</Typography>}
       </Stack>
       {error && <Alert severity="error">{error}</Alert>}
@@ -132,13 +179,15 @@ interface RoleSelectProps {
   value: GateRole;
   onChange: (role: GateRole) => void;
   ariaLabel?: string;
+  disabled?: boolean;
 }
 
-function RoleSelect({ value, onChange, ariaLabel }: RoleSelectProps) {
+function RoleSelect({ value, onChange, ariaLabel, disabled }: RoleSelectProps) {
   return (
     <Choice
       value={value}
       ariaLabel={ariaLabel}
+      disabled={disabled}
       onChange={(next) => onChange(next as GateRole)}
       options={[['readonly', 'Read only'], ['editor', 'Editor'], ['admin', 'Admin']]}
     />
@@ -147,11 +196,468 @@ function RoleSelect({ value, onChange, ariaLabel }: RoleSelectProps) {
 
 const USERS_PAGE = 10;
 
+interface EditGateUserDialogProps {
+  user: GateUser | null;
+  me: string;
+  emailEnabled: boolean;
+  gapi: GateApi;
+  onClose: () => void;
+  onUsersUpdated: (users: GateUser[]) => void;
+  onRemoved: (user: GateUser, reply: { users: GateUser[]; portalDeactivated?: boolean; userDeleted?: boolean }) => void;
+  onReload?: () => Promise<void> | void;
+  onSessionChange: () => void;
+}
+
+/**
+ * Admin-only Edit User dialog for staff and resident portal users. Supports editing role (or upgrading a resident
+ * to staff), email, and phone, plus security actions (force password reset, delete MFA, resend invite) and removing
+ * gate/portal access. Username is read-only.
+ */
+function EditGateUserDialog({
+  user, me, emailEnabled, gapi, onClose, onUsersUpdated, onRemoved, onReload, onSessionChange,
+}: EditGateUserDialogProps) {
+  const [role, setRole] = useState<GateRole>('readonly');
+  const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('');
+  const [tempPassword, setTempPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [feedback, setFeedback] = useState('');
+  const [warning, setWarning] = useState('');
+  const [error, setError] = useState('');
+  const [dialog, confirm] = useConfirm();
+
+  const username = user?.username ?? '';
+  const userRole = user?.role ?? 'readonly';
+  const userEmail = user?.email ?? '';
+  const userPendingEmail = user?.pendingEmail ?? '';
+  const userPhone = user?.phone ?? '';
+
+  useEffect(() => {
+    setTempPassword('');
+    setFeedback('');
+    setWarning('');
+    setError('');
+  }, [username]);
+
+  useEffect(() => {
+    if (!username) return;
+    setRole(userRole);
+    setEmail(userPendingEmail || userEmail);
+    setPhone(fmtIntlPhone(userPhone));
+  }, [username, userRole, userEmail, userPendingEmail, userPhone]);
+
+  useBackLayer(user !== null, () => { if (!busy) onClose(); });
+
+  const initialEmail = (userPendingEmail || userEmail).trim();
+  const initialPhone = fmtIntlPhone(userPhone).trim();
+  const trimmedEmail = email.trim();
+  const trimmedPhone = phone.trim();
+
+  const emailInvalid = trimmedEmail !== '' && !SIMPLE_EMAIL_RE.test(trimmedEmail);
+  const patchBody: { role?: 'admin' | 'editor' | 'readonly'; email?: string; phone?: string } = {};
+  if (user) {
+    if (role !== user.role && role !== 'resident') patchBody.role = role;
+    if (trimmedEmail !== initialEmail) patchBody.email = trimmedEmail;
+    if (trimmedPhone !== initialPhone) patchBody.phone = trimmedPhone;
+  }
+  const hasChanges = Object.keys(patchBody).length > 0;
+
+  const triggerReload = async () => {
+    try { await Promise.resolve(onReload?.()); }
+    catch { /* ignore secondary reload errors after a successful mutation */ }
+  };
+
+  const saveChanges = async () => {
+    if (!user || busy || !hasChanges) return;
+    if (emailInvalid) {
+      setError('Enter a valid email address.');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    setFeedback('');
+    setWarning('');
+    try {
+      const reply = await gapi<{ users: GateUser[]; warning?: string }>(
+        'PUT',
+        `/users/${encodeURIComponent(user.username)}`,
+        patchBody,
+      );
+      onUsersUpdated(reply.users);
+      if (user.username === me) onSessionChange();
+      await triggerReload();
+      setFeedback('Changes saved.');
+      if (reply.warning) setWarning(reply.warning);
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const forcePasswordReset = async () => {
+    if (!user || busy) return;
+    const password = tempPassword.trim();
+    const ok = await confirm({
+      title: `Force password reset for ${user.username}?`,
+      action: 'Force password reset',
+      color: 'red',
+      body: password
+        ? 'This sets the temporary password, signs out active sessions, and requires them to choose a new password at their next sign-in.'
+        : `This signs out active sessions and requires a password reset at their next sign-in${emailEnabled ? ' (and emails a reset link if an email address is configured)' : ''}.`,
+    });
+    if (!ok) return;
+    setBusy(true);
+    setError('');
+    setFeedback('');
+    setWarning('');
+    try {
+      const reply = await gapi<{ users: GateUser[]; resetEmailSent: boolean; sessionsRevoked: number; warning?: string }>(
+        'POST',
+        `/users/${encodeURIComponent(user.username)}/force-password-reset`,
+        password ? { password } : {},
+      );
+      onUsersUpdated(reply.users);
+      setTempPassword('');
+      if (user.username === me) onSessionChange();
+      const parts = [
+        password
+          ? 'Temporary password set; password reset required on next sign-in.'
+          : 'Password reset required on next sign-in.',
+      ];
+      if (reply.resetEmailSent) parts.push('Reset link emailed.');
+      if (reply.sessionsRevoked > 0) {
+        parts.push(`${reply.sessionsRevoked} active session${reply.sessionsRevoked === 1 ? '' : 's'} revoked.`);
+      }
+      setFeedback(parts.join(' '));
+      if (reply.warning) setWarning(reply.warning);
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const deleteMfa = async () => {
+    if (!user || busy) return;
+    const mfa = mfaCounts(user);
+    if (mfa.total === 0) return;
+    const ok = await confirm({
+      title: `Delete all MFA keys for ${user.username}?`,
+      action: 'Delete MFA',
+      color: 'red',
+      body: `This permanently removes ${mfa.detail} from ${user.username}'s account. They will need to enroll passkeys or biometric keys again.`,
+    });
+    if (!ok) return;
+    setBusy(true);
+    setError('');
+    setFeedback('');
+    setWarning('');
+    try {
+      const reply = await gapi<{ users: GateUser[]; passkeysRemoved: number; biometricKeysRemoved: number }>(
+        'DELETE',
+        `/users/${encodeURIComponent(user.username)}/mfa`,
+      );
+      onUsersUpdated(reply.users);
+      if (user.username === me) onSessionChange();
+      setFeedback(
+        `Removed ${reply.passkeysRemoved} passkey${reply.passkeysRemoved === 1 ? '' : 's'} and `
+        + `${reply.biometricKeysRemoved} biometric key${reply.biometricKeysRemoved === 1 ? '' : 's'}.`,
+      );
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const resendInvite = async () => {
+    if (!user || busy) return;
+    setBusy(true);
+    setError('');
+    setFeedback('');
+    setWarning('');
+    try {
+      const reply = await gapi<{ users: GateUser[] }>(
+        'POST',
+        `/users/${encodeURIComponent(user.username)}/invite`,
+        {},
+      );
+      onUsersUpdated(reply.users);
+      setFeedback(`Invitation sent again to ${user.pendingEmail || user.email || user.username}.`);
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const removeUser = async () => {
+    if (!user || busy || user.username === me) return;
+    const isPortalUser = user.role === 'resident' || Boolean(user.portalUnits && user.portalUnits.length > 0);
+    const ok = await confirm({
+      title: isPortalUser ? `Remove portal user ${user.username}?` : `Remove ${user.username} from this gate?`,
+      action: isPortalUser ? 'Remove portal user' : 'Remove user',
+      color: 'red',
+      body: isPortalUser
+        ? 'This disables resident portal access for their unit(s) and removes the portal user account. The resident directory entry will not be deleted.'
+        : 'They will no longer see this gate. Their account stays (it may have other gates).',
+    });
+    if (!ok) return;
+    setBusy(true);
+    setError('');
+    setFeedback('');
+    setWarning('');
+    try {
+      const reply = await gapi<{ users: GateUser[]; portalDeactivated?: boolean; userDeleted?: boolean }>(
+        'DELETE',
+        `/users/${encodeURIComponent(user.username)}`,
+      );
+      onRemoved(user, reply);
+      await triggerReload();
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const mfa = user ? mfaCounts(user) : null;
+  const isPortalUser = Boolean(user && (user.role === 'resident' || (user.portalUnits && user.portalUnits.length > 0)));
+  const roleOptions: readonly [string, string][] = user?.role === 'resident'
+    ? [['resident', 'Resident (Portal)'], ['readonly', 'Read only'], ['editor', 'Editor'], ['admin', 'Admin']]
+    : [['readonly', 'Read only'], ['editor', 'Editor'], ['admin', 'Admin']];
+
+  return (
+    <>
+      {dialog}
+      <Dialog
+        open={user !== null}
+        onClose={() => { if (!busy) onClose(); }}
+        maxWidth="sm"
+        fullWidth
+      >
+        {user && mfa && (
+          <>
+            <DialogTitle sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, pb: 1 }}>
+              <Stack direction="row" spacing={1} sx={{ alignItems: 'center', minWidth: 0, flexWrap: 'wrap' }}>
+                <Typography variant="h6" component="span" sx={{ fontWeight: 600 }}>
+                  {user.username}
+                </Typography>
+                {user.username === me && <Chip size="small" label="you" />}
+              </Stack>
+              <IconButton size="small" aria-label="Close" disabled={busy} onClick={onClose}>
+                <CloseIcon fontSize="small" />
+              </IconButton>
+            </DialogTitle>
+            <DialogContent dividers>
+              <Stack spacing={2.5}>
+                <Stack direction="row" spacing={0.75} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+                  <Chip
+                    size="small"
+                    color={roleColor(user.role)}
+                    label={user.role === 'resident' ? 'Resident (Portal)' : roleLabel(user.role)}
+                  />
+                  {user.invited && <Chip size="small" label="Invited" color="warning" />}
+                  {user.ssoProviders && user.ssoProviders.length > 0 && (
+                    <Tooltip title={`Linked SSO: ${user.ssoProviders.join(', ')}`}>
+                      <Chip size="small" label="SSO" color="primary" />
+                    </Tooltip>
+                  )}
+                  <Chip
+                    size="small"
+                    color={mfa.total > 0 ? 'info' : 'default'}
+                    label={`MFA: ${mfa.summary}`}
+                  />
+                  <Tooltip title={user.lastSignIn ? fmtTime(user.lastSignIn) : 'Has never signed in'}>
+                    <Chip
+                      size="small"
+                      label={`Last sign-in: ${user.lastSignIn ? fmtDate(user.lastSignIn) : 'Never'}`}
+                    />
+                  </Tooltip>
+                  {user.portalUnits && user.portalUnits.length > 0 && (
+                    <Chip
+                      size="small"
+                      color="success"
+                      variant="outlined"
+                      label={`Portal units: ${user.portalUnits.join(', ')}`}
+                    />
+                  )}
+                </Stack>
+
+                <Stack spacing={1.5}>
+                  <Field label="Role">
+                    <Choice
+                      value={role}
+                      ariaLabel={`Role for ${user.username}`}
+                      disabled={busy}
+                      onChange={(next) => setRole(next as GateRole)}
+                      options={roleOptions}
+                    />
+                    {user.role === 'resident' && role !== 'resident' && (
+                      <Typography variant="caption" color="text.secondary">
+                        Upgrading grants staff access to this gate.
+                      </Typography>
+                    )}
+                  </Field>
+
+                  <Field label="Email">
+                    <TextField
+                      size="small"
+                      type="email"
+                      fullWidth
+                      value={email}
+                      disabled={busy}
+                      error={emailInvalid}
+                      helperText={
+                        emailInvalid
+                          ? 'Enter a valid email address.'
+                          : user.email && user.pendingEmail && user.pendingEmail !== user.email
+                            ? `Confirmed: ${user.email} · Pending: ${user.pendingEmail}`
+                            : !user.email && user.pendingEmail
+                              ? 'Unconfirmed email address'
+                              : undefined
+                      }
+                      placeholder="name@example.com"
+                      slotProps={{ htmlInput: { 'aria-label': 'Email address' } }}
+                      onChange={(event) => setEmail(event.target.value)}
+                    />
+                  </Field>
+
+                  <Field label="Phone number">
+                    <TextField
+                      size="small"
+                      type="tel"
+                      fullWidth
+                      value={phone}
+                      disabled={busy}
+                      placeholder="(214) 555-0100 or +44 20 7946 0958"
+                      slotProps={{ htmlInput: { inputMode: 'tel', 'aria-label': 'Phone number' } }}
+                      onChange={(event) => setPhone(event.target.value)}
+                    />
+                  </Field>
+
+                  <Stack direction="row" spacing={1.5} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+                    <Button
+                      variant="contained"
+                      disabled={busy || !hasChanges || emailInvalid}
+                      onClick={saveChanges}
+                    >
+                      Save changes
+                    </Button>
+                  </Stack>
+                </Stack>
+
+                {feedback && <Alert severity="success">{feedback}</Alert>}
+                {warning && <Alert severity="warning">{warning}</Alert>}
+                {error && <Alert severity="error">{error}</Alert>}
+
+                <Divider />
+
+                <Paper elevation={0} sx={{ p: 2, borderRadius: 2, bgcolor: 'var(--md-surface-low)' }}>
+                  <Stack spacing={1.5}>
+                    <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>Account security</Typography>
+                    <Field label="Temporary password (optional)">
+                      <TextField
+                        size="small"
+                        type="password"
+                        fullWidth
+                        autoComplete="new-password"
+                        placeholder="Leave blank to require reset on next sign-in"
+                        value={tempPassword}
+                        disabled={busy}
+                        slotProps={{ htmlInput: { 'aria-label': 'Temporary password' } }}
+                        onChange={(event) => setTempPassword(event.target.value)}
+                      />
+                    </Field>
+                    <Typography variant="caption" color="text.secondary">
+                      Leave blank to require a reset on next sign-in{emailEnabled ? ' and email a reset link if an email address is configured' : ''}.
+                    </Typography>
+                    <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
+                      <Button
+                        size="small"
+                        variant="outlined"
+                        color="warning"
+                        disabled={busy}
+                        onClick={forcePasswordReset}
+                      >
+                        Force password reset
+                      </Button>
+                      <Button
+                        size="small"
+                        variant="outlined"
+                        color="error"
+                        disabled={busy || mfa.total === 0}
+                        onClick={deleteMfa}
+                      >
+                        {mfa.total === 0
+                          ? 'Delete MFA (0 keys)'
+                          : `Delete MFA (${mfa.passkeys} passkey${mfa.passkeys === 1 ? '' : 's'}, ${mfa.biometric} biometric)`}
+                      </Button>
+                      {user.invited && emailEnabled && (
+                        <Button
+                          size="small"
+                          variant="outlined"
+                          disabled={busy}
+                          onClick={resendInvite}
+                        >
+                          Resend invite email
+                        </Button>
+                      )}
+                    </Stack>
+                  </Stack>
+                </Paper>
+
+                {user.username !== me && (
+                  <Paper
+                    elevation={0}
+                    sx={(theme) => ({
+                      p: 2,
+                      borderRadius: 2,
+                      bgcolor: alpha(theme.palette.error.main, 0.08),
+                    })}
+                  >
+                    <Stack spacing={1}>
+                      <Typography variant="subtitle2" color="error" sx={{ fontWeight: 600 }}>
+                        {isPortalUser ? 'Remove portal user' : 'Remove user'}
+                      </Typography>
+                      <Typography variant="caption" color="text.secondary">
+                        {isPortalUser
+                          ? 'Disables resident portal access for their unit(s) and removes the portal user account. The resident directory entry is kept.'
+                          : 'Removes this user\'s access to this gate. Their account stays if they have access to other gates.'}
+                      </Typography>
+                      <Box>
+                        <Button
+                          size="small"
+                          variant="contained"
+                          color="error"
+                          disabled={busy}
+                          onClick={removeUser}
+                        >
+                          {isPortalUser ? 'Remove portal user' : 'Remove user'}
+                        </Button>
+                      </Box>
+                    </Stack>
+                  </Paper>
+                )}
+              </Stack>
+            </DialogContent>
+            <DialogActions sx={{ px: 3, py: 1.5 }}>
+              <Button color="inherit" disabled={busy} onClick={onClose}>Close</Button>
+            </DialogActions>
+          </>
+        )}
+      </Dialog>
+    </>
+  );
+}
+
 interface GateUsersCardProps {
   gapi: GateApi;
   me: string;
   emailEnabled: boolean;
   refreshKey?: number;
+  onReload?: () => Promise<void> | void;
   onSessionChange: () => void;
 }
 
@@ -162,49 +668,86 @@ interface GateUsersCardProps {
  * @param props - Component props.
  * @returns Rendered React element.
  */
-export function GateUsersCard({ gapi, me, emailEnabled, refreshKey = 0, onSessionChange }: GateUsersCardProps) {
+export function GateUsersCard({ gapi, me, emailEnabled, refreshKey = 0, onReload, onSessionChange }: GateUsersCardProps) {
+  const isAdmin = useIsAdmin();
+  const [expanded, setExpanded] = useState(false);
+  const [loaded, setLoaded] = useState(false);
   const [users, setUsers] = useState<GateUser[]>([]);
   const [filter, setFilter] = useState<'all' | 'staff' | 'resident'>('all');
   const [shown, setShown] = useState(USERS_PAGE);
+  const [editingUsername, setEditingUsername] = useState<string | null>(null);
   const [info, setInfo] = useState('');
   const [error, setError] = useState('');
-  const [dialog, confirm] = useConfirm();
-  const load = () => gapi<{ users: GateUser[] }>('GET', '/users').then((reply) => { setUsers(reply.users); setError(''); }, (err) => setError(errorText(err)));
-  useEffect(() => { load(); }, [gapi, refreshKey]);
+  const reqId = useRef(0);
+  const load = useCallback(async () => {
+    const id = ++reqId.current;
+    try {
+      const reply = await gapi<{ users: GateUser[] }>('GET', '/users');
+      if (reqId.current === id) {
+        setUsers(reply.users);
+        setLoaded(true);
+        setError('');
+      }
+    } catch (err) {
+      if (reqId.current === id) setError(errorText(err));
+    }
+  }, [gapi]);
+  useEffect(() => {
+    reqId.current++;
+    setLoaded(false);
+    setUsers([]);
+    setEditingUsername(null);
+  }, [gapi]);
+  useEffect(() => {
+    void load();
+    return () => { reqId.current++; };
+  }, [refreshKey, load]);
   useEffect(() => { setShown(USERS_PAGE); }, [filter]);
-  const run = async (fn: () => Promise<{ users: GateUser[] }>, done: string) => {
-    setError('');
-    try { setUsers((await fn()).users); setInfo(done); return true; } catch (err) { setInfo(''); setError(errorText(err)); return false; }
-  };
-  const changeRole = async (user: GateUser, role: GateRole) => {
-    const ok = await run(() => gapi('PUT', `/users/${encodeURIComponent(user.username)}`, { role }),
-      `${user.username} is now ${ROLE_SENTENCE[role] ?? role}.`);
-    if (ok && user.username === me) onSessionChange();
-  };
-  const remove = async (user: GateUser) => {
-    if (!await confirm({ title: `Remove ${user.username} from this gate?`, action: 'Remove', color: 'red',
-      body: 'They will no longer see this gate. Their account stays (it may have other gates).' })) return;
-    const ok = await run(() => gapi('DELETE', `/users/${encodeURIComponent(user.username)}`), `${user.username} removed.`);
-    if (ok && user.username === me) onSessionChange();
-  };
-  const resendInvite = (user: GateUser) => run(() => gapi('POST', `/users/${encodeURIComponent(user.username)}/invite`, {}),
-    `Invitation sent again to ${user.pendingEmail}.`);
 
+  const editingUser = editingUsername ? users.find((u) => u.username === editingUsername) || null : null;
   const staffCount = users.filter((u) => u.role !== 'resident').length;
   const residentCount = users.length - staffCount;
   const filtered = users.filter((u) => (filter === 'all' ? true : filter === 'resident' ? u.role === 'resident' : u.role !== 'resident'));
   const visible = filtered.slice(0, shown);
 
   return (
-    <Accordion variant="outlined" disableGutters>
-      {dialog}
+    <Accordion
+      variant="outlined"
+      disableGutters
+      expanded={expanded}
+      onChange={(_, open) => setExpanded(open)}
+      slotProps={{ transition: { unmountOnExit: true } }}
+    >
+      {isAdmin && (
+        <EditGateUserDialog
+          user={editingUser}
+          me={me}
+          emailEnabled={emailEnabled}
+          gapi={gapi}
+          onClose={() => setEditingUsername(null)}
+          onUsersUpdated={(nextUsers) => { setUsers(nextUsers); setLoaded(true); setError(''); }}
+          onRemoved={(removedUser, reply) => {
+            setUsers(reply.users);
+            setLoaded(true);
+            setEditingUsername(null);
+            setError('');
+            setInfo(
+              reply.portalDeactivated
+                ? `${removedUser.username} removed and resident portal access disabled.`
+                : `${removedUser.username} removed.`,
+            );
+          }}
+          onReload={onReload}
+          onSessionChange={onSessionChange}
+        />
+      )}
       <AccordionSummary expandIcon={<ExpandMoreIcon />}>
         <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap', pr: 1 }}>
           <Typography variant="h6" component="h2" sx={{ display: 'flex', alignItems: 'center' }}>
             Gate users<HelpTip of="gateRole" />
           </Typography>
-          <Chip size="small" label={`${staffCount} staff`} color="primary" />
-          {residentCount > 0 && <Chip size="small" label={`${residentCount} resident${residentCount === 1 ? '' : 's'}`} color="success" />}
+          {loaded && <Chip size="small" label={`${staffCount} staff`} color="primary" />}
+          {loaded && residentCount > 0 && <Chip size="small" label={`${residentCount} resident${residentCount === 1 ? '' : 's'}`} color="success" />}
         </Stack>
       </AccordionSummary>
       <AccordionDetails sx={{ pt: 0 }}>
@@ -225,60 +768,75 @@ export function GateUsersCard({ gapi, me, emailEnabled, refreshKey = 0, onSessio
               <ToggleButton value="resident">Residents ({residentCount})</ToggleButton>
             </ToggleButtonGroup>
           </Stack>
-          <Stack spacing={1}>
-            {visible.map((user) => (
-              <Paper key={user.username} elevation={0} sx={{ p: 1.5, borderRadius: 2, bgcolor: 'action.hover' }}>
-                <Stack spacing={1}>
-                  <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
-                    <Stack direction="row" spacing={0.75} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-                      <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>{user.username}</Typography>
-                      {user.username === me && <Chip size="small" label="you" />}
-                      {user.ssoProviders && user.ssoProviders.length > 0 && (
-                        <Tooltip title={`Linked SSO: ${user.ssoProviders.join(', ')}`}>
-                          <Chip size="small" label="SSO" color="primary" />
-                        </Tooltip>
-                      )}
-                      {user.invited && <Chip size="small" label="invited" color="warning" />}
-                      {user.role === 'resident' && (
-                        <Tooltip title="Resident Portal access — manage on the Residents page, or grant staff access via Add / Share account">
-                          <Chip size="small" color="success" label="Resident" />
-                        </Tooltip>
-                      )}
-                    </Stack>
-                    {user.role !== 'resident' && (
-                      <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-                        <RoleSelect
-                          value={user.role}
-                          ariaLabel={`Role for ${user.username}`}
-                          onChange={(role) => changeRole(user, role)}
-                        />
-                        <Button size="small" variant="outlined" color="error" onClick={() => remove(user)}>Remove</Button>
+          {loaded && !filtered.length ? (
+            <Typography variant="body2" color="text.secondary">No gate users in this view.</Typography>
+          ) : (
+            <Stack spacing={1}>
+              {visible.map((user) => {
+                const mfa = mfaCounts(user);
+                const emailText = userEmailDisplay(user);
+                return (
+                  <Paper key={user.username} elevation={0} sx={{ p: 1.5, borderRadius: 2, bgcolor: 'action.hover' }}>
+                    <Stack spacing={1}>
+                      <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
+                        <Stack direction="row" spacing={0.75} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap', minWidth: 0 }}>
+                          <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>{user.username}</Typography>
+                          {user.username === me && <Chip size="small" label="you" />}
+                          <Chip size="small" color={roleColor(user.role)} label={roleLabel(user.role)} />
+                          {user.ssoProviders && user.ssoProviders.length > 0 && (
+                            <Tooltip title={`Linked SSO: ${user.ssoProviders.join(', ')}`}>
+                              <Chip size="small" label="SSO" color="primary" />
+                            </Tooltip>
+                          )}
+                          {user.invited && <Chip size="small" label="Invited" color="warning" />}
+                          {mfa.total > 0 && (
+                            <Tooltip title={`MFA: ${mfa.summary}`}>
+                              <Chip size="small" color="info" label={`MFA (${mfa.total})`} />
+                            </Tooltip>
+                          )}
+                          {user.portalUnits && user.portalUnits.map((unit) => (
+                            <Chip key={unit} size="small" variant="outlined" color="success" label={`Unit ${unit}`} />
+                          ))}
+                        </Stack>
+                        {isAdmin && (
+                          <Tooltip title={`Edit ${user.username}`}>
+                            <IconButton
+                              size="small"
+                              aria-label={`Edit ${user.username}`}
+                              sx={{ flexShrink: 0 }}
+                              onClick={() => setEditingUsername(user.username)}
+                            >
+                              <EditOutlinedIcon fontSize="small" />
+                            </IconButton>
+                          </Tooltip>
+                        )}
                       </Stack>
-                    )}
-                  </Stack>
-                  <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-                    {(user.email || user.pendingEmail) && (
-                      <Typography variant="caption" color="text.secondary">
-                        {user.email || `${user.pendingEmail} (unconfirmed)`}
-                      </Typography>
-                    )}
-                    {user.phone && (
-                      <Link href={`tel:${user.phone}`} variant="caption">{fmtIntlPhone(user.phone)}</Link>
-                    )}
-                    <Typography variant="caption" color="text.secondary">
-                      Added by {user.grantedBy} · Last sign-in {user.lastSignIn ? fmtTime(user.lastSignIn) : 'never'}
-                    </Typography>
-                    {user.invited && emailEnabled && (
-                      <Button size="small" variant="outlined" onClick={() => resendInvite(user)}>Send invite again</Button>
-                    )}
-                    {user.role === 'resident' && (
-                      <Typography variant="caption" color="text.secondary">Managed in Residents</Typography>
-                    )}
-                  </Stack>
-                </Stack>
-              </Paper>
-            ))}
-          </Stack>
+                      <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+                        {emailText && (
+                          <Typography variant="caption" color="text.secondary">{emailText}</Typography>
+                        )}
+                        {user.phone && (
+                          <Link href={`tel:${user.phone}`} variant="caption">{fmtIntlPhone(user.phone)}</Link>
+                        )}
+                        <Typography
+                          variant="caption"
+                          color="text.secondary"
+                          title={user.lastSignIn ? fmtTime(user.lastSignIn) : undefined}
+                        >
+                          Last sign-in: {user.lastSignIn ? fmtDate(user.lastSignIn) : 'Never'}
+                        </Typography>
+                        {user.grantedBy && (
+                          <Typography variant="caption" color="text.secondary">
+                            Added by {user.grantedBy}
+                          </Typography>
+                        )}
+                      </Stack>
+                    </Stack>
+                  </Paper>
+                );
+              })}
+            </Stack>
+          )}
           {filtered.length > shown && (
             <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center' }}>
               <Button size="small" variant="outlined" onClick={() => setShown((n) => n + USERS_PAGE)}>
@@ -318,8 +876,11 @@ export function AddGateUserCard({ gapi, emailEnabled, onChanged }: AddGateUserCa
   const [share, setShare] = useState({ username: '', role: 'readonly' as GateRole });
   const [shareInfo, setShareInfo] = useState('');
   const [shareError, setShareError] = useState('');
+  const [busy, setBusy] = useState(false);
 
   const shareWith = async (username: string, role: GateRole, setOk: (text: string) => void, setErr: (text: string) => void) => {
+    if (busy) return false;
+    setBusy(true);
     setErr('');
     try {
       await gapi('POST', '/share', { username, role });
@@ -330,10 +891,14 @@ export function AddGateUserCard({ gapi, emailEnabled, onChanged }: AddGateUserCa
       setOk('');
       setErr(errorText(err));
       return false;
+    } finally {
+      setBusy(false);
     }
   };
 
   const createUser = async () => {
+    if (busy) return;
+    setBusy(true);
     setExists('');
     setCreateError('');
     try {
@@ -348,6 +913,8 @@ export function AddGateUserCard({ gapi, emailEnabled, onChanged }: AddGateUserCa
       setCreateError(errorText(err));
       if (err instanceof ApiError && err.body.exists) setExists(create.username.trim().toLowerCase());
       if (err instanceof ApiError && Array.isArray(err.body.users)) onChanged();
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -393,9 +960,9 @@ export function AddGateUserCard({ gapi, emailEnabled, onChanged }: AddGateUserCa
               </Field>
             </Box>
             <Stack direction="row" spacing={2} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-              <Button variant="contained" onClick={createUser}>Create account</Button>
+              <Button variant="contained" disabled={busy} onClick={createUser}>Create account</Button>
               {exists && (
-                <Button variant="outlined" onClick={async () => { if (await shareWith(exists, create.role, setCreateInfo, setCreateError)) setExists(''); }}>
+                <Button variant="outlined" disabled={busy} onClick={async () => { if (await shareWith(exists, create.role, setCreateInfo, setCreateError)) setExists(''); }}>
                   Share this gate with {exists} instead
                 </Button>
               )}
@@ -419,7 +986,7 @@ export function AddGateUserCard({ gapi, emailEnabled, onChanged }: AddGateUserCa
               <Field label="Role">
                 <RoleSelect value={share.role} ariaLabel="Shared account role" onChange={(role) => setShare({ ...share, role })} />
               </Field>
-              <Button variant="contained" onClick={async () => { if (await shareWith(share.username, share.role, setShareInfo, setShareError)) setShare({ username: '', role: 'readonly' }); }}>
+              <Button variant="contained" disabled={busy} onClick={async () => { if (await shareWith(share.username, share.role, setShareInfo, setShareError)) setShare({ username: '', role: 'readonly' }); }}>
                 Share
               </Button>
               {shareInfo && <Typography variant="body2" color="text.secondary">{shareInfo}</Typography>}
@@ -461,12 +1028,27 @@ export function ApiKeysCard({ phone, gapi }: ApiKeysCardProps) {
   const [keys, setKeys] = useState<ApiKeyInfo[]>([]);
   const [form, setForm] = useState({ name: '', role: 'readonly' as GateRole, expiresDays: '0', scopePreset: 'full' });
   const [created, setCreated] = useState<{ key: string; name: string } | null>(null);
+  const [busy, setBusy] = useState(false);
   const [info, setInfo] = useState('');
   const [error, setError] = useState('');
   const [dialog, confirm] = useConfirm();
-  const load = () => gapi<{ apiKeys: ApiKeyInfo[] }>('GET', '/api-keys').then((reply) => { setKeys(reply.apiKeys); setError(''); }, (err) => setError(errorText(err)));
-  useEffect(() => { load(); }, [gapi]);
+  const reqId = useRef(0);
+  const load = useCallback(async () => {
+    const id = ++reqId.current;
+    try {
+      const reply = await gapi<{ apiKeys: ApiKeyInfo[] }>('GET', '/api-keys');
+      if (reqId.current === id) { setKeys(reply.apiKeys); setError(''); }
+    } catch (err) {
+      if (reqId.current === id) setError(errorText(err));
+    }
+  }, [gapi]);
+  useEffect(() => {
+    void load();
+    return () => { reqId.current++; };
+  }, [load]);
   const create = async () => {
+    if (busy) return;
+    setBusy(true);
     setError('');
     try {
       const preset = SCOPE_PRESETS[form.scopePreset] || SCOPE_PRESETS.full;
@@ -480,11 +1062,15 @@ export function ApiKeysCard({ phone, gapi }: ApiKeysCardProps) {
     } catch (err) {
       setInfo('');
       setError(errorText(err));
+    } finally {
+      setBusy(false);
     }
   };
   const revoke = async (apiKey: ApiKeyInfo) => {
+    if (busy) return;
     if (!await confirm({ title: `Revoke the API key "${apiKey.name}"?`, action: 'Revoke', color: 'red',
       body: 'Anything using it stops working at once. This can\'t be undone; create a new key if needed.' })) return;
+    setBusy(true);
     setError('');
     try {
       setKeys((await gapi<{ apiKeys: ApiKeyInfo[] }>('DELETE', `/api-keys/${encodeURIComponent(apiKey.id)}`)).apiKeys);
@@ -492,6 +1078,8 @@ export function ApiKeysCard({ phone, gapi }: ApiKeysCardProps) {
     } catch (err) {
       setInfo('');
       setError(errorText(err));
+    } finally {
+      setBusy(false);
     }
   };
   const copy = async () => {
@@ -564,7 +1152,7 @@ export function ApiKeysCard({ phone, gapi }: ApiKeysCardProps) {
                           <Chip size="small" label={apiKey.lastUsedAt ? `Used ${fmtTime(apiKey.lastUsedAt)}` : 'Unused'} />
                         </Stack>
                       </Stack>
-                      <Button size="small" variant="contained" color="error" sx={{ flexShrink: 0 }} onClick={() => revoke(apiKey)}>
+                      <Button size="small" variant="contained" color="error" disabled={busy} sx={{ flexShrink: 0 }} onClick={() => revoke(apiKey)}>
                         Revoke
                       </Button>
                     </Stack>
@@ -606,7 +1194,7 @@ export function ApiKeysCard({ phone, gapi }: ApiKeysCardProps) {
                 options={[['0', 'Never'], ['30', 'In 30 days'], ['90', 'In 90 days'], ['365', 'In 1 year']]}
               />
             </Field>
-            <Button variant="contained" onClick={create}>Create API key</Button>
+            <Button variant="contained" disabled={busy} onClick={create}>Create API key</Button>
             {info && <Typography variant="body2" color="text.secondary">{info}</Typography>}
           </Stack>
           {error && <Alert severity="error">{error}</Alert>}

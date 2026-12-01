@@ -26,7 +26,7 @@ import type { HistoryEvent, HistoryReply, PullArchiveEntry, SendChange } from '.
 import { errorText, useIsAdmin, useReadOnly, type GateApi } from '../api.ts';
 import { useBackLayer } from '../back.ts';
 import { useConfirm } from '../Confirm.tsx';
-import { fmtDate, fmtTime, roleColor, roleLabel } from '../format.ts';
+import { fmtTime } from '../format.ts';
 import { usePhone } from '../phone.ts';
 import { LoginAuditCard } from '../settings/PortalAdminCards.tsx';
 import { ChangesDiffTable } from './ChangesDiffTable.tsx';
@@ -44,7 +44,7 @@ interface HistoryProps {
 }
 
 /**
- * The gate's users, events (newest first), and archived pulls rendered as compact pill-driven bubble cards.
+ * The gate's events (newest first) and archived pulls rendered as compact pill-driven bubble cards.
  * Events with change details expand inline on click; Revert sits on the right and undoes in the working copy only.
  *
  * @param props - Component props.
@@ -134,7 +134,6 @@ export function History({ gapi, onReverted }: HistoryProps) {
     } catch (err) { setError(errorText(err)); }
   }
 
-  const users = history?.users || [];
   const events = history?.events || [];
   const visibleEvents = events.slice(0, shown);
 
@@ -150,40 +149,6 @@ export function History({ gapi, onReverted }: HistoryProps) {
       )}
       {error && <Alert severity="error">{error}</Alert>}
       {archiveWarning && <Alert severity="warning">{archiveWarning}</Alert>}
-
-      <Accordion disableGutters elevation={0} sx={{ border: 'none', borderRadius: '16px !important', bgcolor: 'var(--md-surface-high)' }}>
-        <AccordionSummary expandIcon={<ExpandMoreIcon />}>
-          <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap', pr: 1 }}>
-            <Typography variant="subtitle1" component="h2" sx={{ fontWeight: 500 }}>Gate users ({users.length})</Typography>
-          </Stack>
-        </AccordionSummary>
-        <AccordionDetails sx={{ pt: 0 }}>
-          {!users.length ? (
-            <Typography variant="body2" color="text.secondary">No gate users.</Typography>
-          ) : (
-            <Stack spacing={1}>
-              {users.map((user) => (
-                <Paper key={user.username} elevation={0} sx={{ p: 1.5, borderRadius: '12px', bgcolor: 'var(--md-surface-lowest)' }}>
-                  <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
-                    <Stack direction="row" spacing={0.75} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-                      <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>{user.username}</Typography>
-                      <Chip
-                        size="small"
-                        label={roleLabel(user.role)}
-                        color={roleColor(user.role)}
-                        sx={{ height: 26 }}
-                      />
-                    </Stack>
-                    <Typography variant="caption" color="text.secondary">
-                      {user.lastSignIn ? fmtDate(user.lastSignIn) : 'Never'}
-                    </Typography>
-                  </Stack>
-                </Paper>
-              ))}
-            </Stack>
-          )}
-        </AccordionDetails>
-      </Accordion>
 
       {pulls.length > 0 && (
         <Accordion disableGutters elevation={0} sx={{ border: 'none', borderRadius: '16px !important', bgcolor: 'var(--md-surface-high)' }}>

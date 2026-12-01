@@ -42,7 +42,7 @@ interface ResidentFormProps {
   devices: DeviceRange[];
   features: GateFeatures;
   gapi: GateApi;
-  onDone: () => Promise<void>;
+  onDone: (warning?: string) => Promise<void>;
   onAdminPhoneSaved?: () => Promise<void>;
   onCancel?: () => void;
 }
@@ -120,13 +120,13 @@ export function ResidentForm({
     }
   };
 
-  const run = async (busyText: string, fn: () => Promise<unknown>) => {
+  const run = async (busyText: string, fn: () => Promise<string | void>) => {
     setBusy(true);
     setError('');
     setInfo(busyText);
     try {
-      await fn();
-      await onDone();
+      const warning = await fn();
+      await onDone(typeof warning === 'string' ? warning : undefined);
     } catch (err) {
       setInfo('');
       setError(errorText(err));
@@ -183,7 +183,11 @@ export function ResidentForm({
     if (!name.trim()) { setInfo(''); setError('A name is required.'); return; }
     run('Creating…', async () => {
       await gapi('POST', '/residents', { ...body, directoryCode: code, vendor });
-      await saveNote(code);
+      try {
+        await saveNote(code);
+      } catch (err) {
+        return `${vendor ? 'Vendor' : 'Resident'} ${code} was created, but the note could not be saved: ${errorText(err)}`;
+      }
     });
   }
 

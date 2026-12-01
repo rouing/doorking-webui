@@ -65,7 +65,7 @@ export function LiveView({ phone, settings, hideFloatingToggle = false, openSign
     return () => window.removeEventListener('keydown', onKey);
   }, [dock]);
 
-  // While connecting, watch for the first picture; while streaming, pause after PAUSE_MS.
+  // While connecting, watch for the first picture; while streaming, pause after PAUSE_MS or when backgrounded.
   useEffect(() => {
     if (dock !== 'open' || status.kind === 'stopped') return undefined;
     const watch = setInterval(() => {
@@ -76,7 +76,17 @@ export function LiveView({ phone, settings, hideFloatingToggle = false, openSign
       }
     }, 300);
     const pause = setTimeout(() => setStatus({ kind: 'stopped', text: 'Live view paused after 10 minutes.', retry: true }), PAUSE_MS);
-    return () => { clearInterval(watch); clearTimeout(pause); };
+    const onVisibility = () => {
+      if (document.visibilityState !== 'visible') {
+        setStatus({ kind: 'stopped', text: 'Live view paused in background.', retry: true });
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      clearInterval(watch);
+      clearTimeout(pause);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
   }, [dock, attempt, status.kind === 'stopped']);
 
   const start = () => { setStatus({ kind: 'connecting' }); setAttempt(Date.now()); };

@@ -117,6 +117,13 @@ export function DeviceAssociation({ prefs, gapi, onSaved }: DeviceAssociationPro
     .map((row, i) => ({ id: i + 1, name: row.name, from: row.from, to: row.to })));
   const [info, setInfo] = useState('');
   const [error, setError] = useState('');
+  const propKey = JSON.stringify(prefs.deviceAssociation ?? DEFAULT_DEVICE_ASSOCIATION);
+  const lastPropKey = useRef(propKey);
+  useEffect(() => {
+    if (lastPropKey.current === propKey) return;
+    lastPropKey.current = propKey;
+    setRows(toRows(prefs.deviceAssociation ?? DEFAULT_DEVICE_ASSOCIATION));
+  }, [propKey, prefs.deviceAssociation]);
   const set = (i: number, key: keyof DeviceRange, value: string) => setRows((prev) => prev.map((row, j) => (j === i ? { ...row, [key]: value } : row)));
   const addRow = () => {
     setRows((prev) => (prev.length >= MAX_DEVICE_ASSOCIATIONS

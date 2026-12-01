@@ -54,13 +54,20 @@ export function usePortalData({
   const [loadingActivity, setLoadingActivity] = useState(false);
   const [requests, setRequests] = useState<ResidentRequest[]>([]);
   const [loadingRequests, setLoadingRequests] = useState(false);
+  const meReqId = useRef(0);
+  const activityReqId = useRef(0);
 
   const loadMe = useCallback(async () => {
+    const reqId = ++meReqId.current;
     setLoadingMe((prev) => prev || !meRef.current);
     const trace = startWebTrace('screen_refresh');
     trace?.putAttribute('screen', 'resident_portal');
     try {
       const reply = await api<PortalMeReply>('GET', portalUrl(gatePhone, `/me${codeQuery}`));
+      if (meReqId.current !== reqId) {
+        trace?.putAttribute('result', 'superseded');
+        return;
+      }
       setMe(reply);
       lsSet(cacheKey, sanitizeForOfflineCache(reply));
       setOffline(false);
@@ -68,6 +75,10 @@ export function usePortalData({
       onError('');
       trace?.putAttribute('result', 'success');
     } catch (err) {
+      if (meReqId.current !== reqId) {
+        trace?.putAttribute('result', 'superseded');
+        return;
+      }
       trace?.putAttribute('result', 'error');
       const cached = lsGet<PortalMeReply | null>(cacheKey, null);
       if (!(err instanceof ApiError) && (meRef.current || cached)) {
@@ -82,7 +93,7 @@ export function usePortalData({
       }
     } finally {
       trace?.stop();
-      setLoadingMe(false);
+      if (meReqId.current === reqId) setLoadingMe(false);
     }
   }, [gatePhone, cacheKey, codeQuery, onSelectCode, onError]);
 
@@ -126,21 +137,30 @@ export function usePortalData({
   loadStatusRef.current = loadStatus;
 
   const loadActivity = useCallback(async () => {
+    const reqId = ++activityReqId.current;
     setLoadingActivity(true);
     const trace = startWebTrace('screen_refresh');
     trace?.putAttribute('screen', 'portal_activity');
     try {
       const act = await api<PortalActivityReply>('GET', portalUrl(gatePhone, `/activity${codeQuery}`));
+      if (activityReqId.current !== reqId) {
+        trace?.putAttribute('result', 'superseded');
+        return;
+      }
       setActivity(act);
       setOffline(false);
       trace?.putAttribute('result', 'success');
       trace?.putMetric('row_count', act.rows.length);
     } catch (err) {
+      if (activityReqId.current !== reqId) {
+        trace?.putAttribute('result', 'superseded');
+        return;
+      }
       trace?.putAttribute('result', 'error');
       handlePortalError(err);
     } finally {
       trace?.stop();
-      setLoadingActivity(false);
+      if (activityReqId.current === reqId) setLoadingActivity(false);
     }
   }, [gatePhone, codeQuery, handlePortalError]);
 
@@ -164,7 +184,10 @@ export function usePortalData({
   }, [gatePhone, handlePortalError]);
 
   useEffect(() => {
-    if (selectedCode && meRef.current?.unit.directoryCode === selectedCode) return;
+    if (selectedCode && meRef.current?.unit.directoryCode === selectedCode) {
+      meReqId.current++;
+      return;
+    }
     void loadMe();
   }, [loadMe, selectedCode]);
 

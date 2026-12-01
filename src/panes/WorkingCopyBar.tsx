@@ -17,7 +17,7 @@ interface ConflictListProps {
 }
 
 /**
- * Items changed differently at the gate and in the working copy, each with Keep mine / Take the gate's (admins).
+ * Items changed differently at the gate and in the working copy, each with Keep Mine / Keep Gate's (admins).
  * Sending waits until every one is decided.
  *
  * @param props - Component props.
@@ -52,10 +52,10 @@ export function ConflictList({ conflicts, gapi, onDecided }: ConflictListProps) 
               <strong>{conflict.label}</strong>: at the gate {conflict.gate}; yours {conflict.mine}
             </Typography>
             {!readOnly && (
-              <Button size="small" variant="outlined" onClick={() => decide(conflict, 'mine')}>Keep mine</Button>
+              <Button size="small" variant="outlined" onClick={() => decide(conflict, 'mine')}>Keep Mine</Button>
             )}
             {!readOnly && (
-              <Button size="small" variant="outlined" color="inherit" onClick={() => decide(conflict, 'gate')}>Take the gate&apos;s</Button>
+              <Button size="small" variant="outlined" color="inherit" onClick={() => decide(conflict, 'gate')}>Keep Gate&apos;s</Button>
             )}
           </Stack>
         ))}
@@ -114,7 +114,7 @@ export function useWorkingCopyActions({ gapi, onReload, onJobStarted, notify, on
   const [dialog, confirm] = useConfirm();
   async function reset() {
     if (!await confirm({
-      title: 'Reset to gate?', action: 'Reset', color: 'red',
+      title: 'Reset to Gate?', action: 'Reset', color: 'red',
       body: 'Throw away every change not sent to the gate (on every page), so the working copy matches what the gate holds (as of the last pull)?',
     })) return;
     notify('Resetting…');

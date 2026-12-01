@@ -1,15 +1,16 @@
 /** The gate's pages, in sidebar order. */
 export const NAV = [
-  { key: 'residents', label: 'Residents' }, { key: 'vendors', label: 'Vendors' }, { key: 'transactions', label: 'Transactions' },
+  { key: 'residents', label: 'Residents' }, { key: 'vendors', label: 'Vendors' }, { key: 'transactions', label: 'Activity' },
   { key: 'audit', label: 'Insights' },
   { section: 'System' },
   { key: 'display', label: 'Display' }, { key: 'relays', label: 'Live Relays' }, { key: 'holdOpen', label: 'Hold Open' },
   { key: 'holidays', label: 'Holidays' }, { key: 'security', label: 'Security Levels' }, { key: 'facility', label: 'Facility Codes' },
   { key: 'elevator', label: 'Elevator Reference' }, { key: 'relayElevator', label: 'Relay / Elevator' }, { key: 'apb', label: 'Anti-Pass Back' },
+  { key: 'gateSettings', label: 'Gate Settings' },
 ] as const;
 /** Pinned at the bottom of the sidebar, above Gate connection. */
 export const PINNED_NAV = [
-  { key: 'history', label: 'History' }, { key: 'schedules', label: 'Scheduled Transfers' }, { key: 'prefs', label: 'System Settings' },
+  { key: 'history', label: 'History' }, { key: 'schedules', label: 'Schedules' }, { key: 'prefs', label: 'System Settings' },
 ] as const;
 export type NavKey = Extract<(typeof NAV)[number], { key: string }>['key'] | (typeof PINNED_NAV)[number]['key'] | 'user';
 
@@ -23,6 +24,7 @@ export const BOARD_SETTING_TABS: readonly { key: NavKey; label: string }[] = [
   { key: 'apb', label: 'Anti-Pass Back' },
   { key: 'elevator', label: 'Elevators' },
   { key: 'relayElevator', label: 'Relay / Elev.' },
+  { key: 'gateSettings', label: 'Gate Settings' },
 ];
 
 export const isBoardSettingPage = (key: NavKey): boolean => BOARD_SETTING_TABS.some((t) => t.key === key);
@@ -31,7 +33,7 @@ export const PAGE_TITLES: Record<NavKey, string> = {
   residents: 'Residents',
   vendors: 'Vendors',
   transactions: 'Activity',
-  audit: 'Access Insights',
+  audit: 'Insights',
   display: 'Board Settings',
   relays: 'Live Relays',
   holdOpen: 'Board Settings',
@@ -41,8 +43,9 @@ export const PAGE_TITLES: Record<NavKey, string> = {
   elevator: 'Board Settings',
   relayElevator: 'Board Settings',
   apb: 'Board Settings',
+  gateSettings: 'Board Settings',
   history: 'History',
-  schedules: 'Scheduled Transfers',
+  schedules: 'Schedules',
   prefs: 'System Settings',
   user: 'User Settings',
 };

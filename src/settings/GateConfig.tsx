@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Alert,
   Box,
@@ -109,6 +109,16 @@ export function GateConfig({ prefs, defaults, list, gapi, gate = {}, onSaved }: 
   const [trackerInfo, setTrackerInfo] = useState('');
   const [trackerError, setTrackerError] = useState('');
   const [dialog, confirm] = useConfirm();
+
+  useEffect(() => {
+    setCfg(Object.fromEntries(GATE_CONFIG_KEYS.map((key) => [key, (prefs.gateConfig && prefs.gateConfig[key]) || defaults[key] || ''])));
+    setFeatures(featuresOf(prefs));
+    setTracker(trackerOf(prefs).enabled);
+  }, [prefs, defaults]);
+
+  useEffect(() => {
+    setDigits(String(list ? list.dirDigits : 3));
+  }, [list?.dirDigits]);
   const areaCodes = list ? list.areaCodes : [];
   const from = list ? list.dirDigits : 3;
   const saved = (key: keyof Config) => (prefs.gateConfig && prefs.gateConfig[key]) || defaults[key] || '';

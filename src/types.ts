@@ -2,20 +2,110 @@
  * @module types
  *
  * REST API contract types for DoorKing Web UI.
- * Re-exports OpenAPI-generated schema types (`api-schema.d.ts`, generated via `npm run gen:types`) alongside
- * session, account, resident portal, and webhook shapes. Zero imports from `api/`.
+ * Covers session, account, gate directory/settings, resident portal, camera, and webhook shapes.
+ * Zero imports from `api/`.
  */
-import type { SsoProviderInfo } from './generated/models/index.ts';
-export type {
-  LoginAuditEntry,
-  PasskeyInfo,
-  PortalStatusReply,
-  PushSubscriptionInfo,
-  ResidentRequest,
-  SsoIdentityInfo,
-  SsoProviderInfo,
-  SuspiciousReport,
-} from './generated/models/index.ts';
+
+export interface LoginAuditEntry {
+  id: number;
+  username?: string | null;
+  identifier: string;
+  role?: string | null;
+  method: string;
+  outcome: string;
+  reason?: string | null;
+  ip: string;
+  userAgent: string;
+  createdAt: string;
+}
+
+export interface PasskeyInfo {
+  id: string;
+  name: string;
+  site: string;
+  synced: boolean;
+  createdAt: string;
+  lastUsedAt?: string | null;
+}
+
+export interface BiometricKeyInfo {
+  id: string;
+  label: string;
+  createdAt: string;
+  lastUsedAt: string | null;
+}
+
+export interface PortalStatusReply {
+  available: boolean;
+  busyReason?: string;
+  percent?: number | null;
+  phase?: string;
+  cooldownSeconds: number;
+}
+
+export interface PushSubscriptionInfo {
+  id: string;
+  label: string;
+  createdAt: string;
+  lastUsedAt?: string | null;
+}
+
+export type ResidentRequestKind = 'phone' | 'hidden' | 'cardIssue' | 'other';
+export type ResidentRequestPayload = { [key: string]: unknown };
+export type ResidentRequestStatus = 'pending' | 'approved' | 'rejected';
+
+export interface ResidentRequest {
+  id: number;
+  phone: string;
+  directoryCode: string;
+  residentName?: string;
+  username: string;
+  kind: ResidentRequestKind;
+  payload: ResidentRequestPayload;
+  note: string;
+  status: ResidentRequestStatus;
+  createdAt: string;
+  reviewedBy?: string | null;
+  reviewedAt?: string | null;
+  reviewNote?: string | null;
+}
+
+export interface SsoIdentityInfo {
+  provider: string;
+  providerName: string;
+  subject: string;
+  email: string;
+  linkedAt: string;
+  lastUsedAt?: string | null;
+}
+
+export interface SsoProviderInfo {
+  id: string;
+  name: string;
+  googleClientId?: string;
+  hostedDomain?: string;
+}
+
+export type SuspiciousReportStatus = 'open' | 'resolved';
+export type SuspiciousReportTxSource = 'gate' | 'portal';
+
+export interface SuspiciousReport {
+  id: number;
+  phone: string;
+  directoryCode: string;
+  residentName?: string;
+  username: string;
+  txSource: SuspiciousReportTxSource;
+  txKey: string;
+  txTs: string;
+  txSummary: string;
+  note: string;
+  status: SuspiciousReportStatus;
+  createdAt: string;
+  reviewedBy?: string | null;
+  reviewedAt?: string | null;
+  reviewNote?: string | null;
+}
 
 export interface GateConfig {
   siteName: string;
@@ -149,6 +239,9 @@ export interface GateInfo { phoneNumber: string; siteName: string; addedAt: stri
 export interface GateUser {
   username: string; email: string; pendingEmail: string; phone: string; invited: boolean; role: GateRole; grantedBy: string; grantedAt: string; lastSignIn: string | null;
   ssoProviders?: string[];
+  passkeyCount?: number;
+  biometricKeyCount?: number;
+  portalUnits?: string[];
 }
 
 export type ApiKeyScope =

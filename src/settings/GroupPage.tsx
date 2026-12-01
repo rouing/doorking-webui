@@ -312,9 +312,11 @@ export function GroupPage({ title, intro, settings, group, buttons, headerRight,
   const unsaved = Object.keys(settings.edits).length;
   const pending = fields.filter((setting) => setting.value !== setting.gate).length;
   const save = async () => {
+    if (settings.saving) return;
     setSaveError('');
     try {
       const result = await settings.save();
+      if (!result) return;
       setSaved(`Saved to working copy. Changed block(s): ${result.changedBlocks.join(', ') || 'none'}`);
     } catch (err) {
       setSaved('');
@@ -322,12 +324,12 @@ export function GroupPage({ title, intro, settings, group, buttons, headerRight,
     }
   };
   const discard = () => { settings.discard(); setSaved(''); setSaveError(''); };
-  useDraftActions({ unsaved, save, discard });
+  useDraftActions({ unsaved, blocked: settings.saving ? 'Saving…' : undefined, save, discard });
   const canClear = Boolean(clearValue && fields.some((setting) => {
     const v = clearValue(setting);
     return v !== undefined && settings.current(setting) !== v;
   }));
-  const info = !settings.reply ? '' : saved && !unsaved ? saved
+  const info = !settings.reply ? '' : settings.saving ? 'Saving…' : saved && !unsaved ? saved
     : [unsaved ? `${unsaved} unsaved change(s)` : '', pending ? `${pending} saved, not sent` : ''].filter(Boolean).join(' · ');
   return (
     <Stack spacing={phone ? 1.25 : 2}>
@@ -359,7 +361,7 @@ export function GroupPage({ title, intro, settings, group, buttons, headerRight,
               size="small"
               variant="contained"
               color="error"
-              disabled={!canClear}
+              disabled={!canClear || settings.saving}
               sx={{ flexShrink: 0, minHeight: 36, px: 2, borderRadius: '999px' }}
               onClick={() => {
                 for (const setting of fields) { const v = clearValue(setting); if (v !== undefined) settings.edit(setting, v); }

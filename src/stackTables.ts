@@ -70,7 +70,8 @@ export function stackTablesOnPhones(): void {
     queued = true;
     requestAnimationFrame(run);
   };
-  new MutationObserver((records) => {
+  const observer = new MutationObserver((records) => {
+    if (!phoneQuery.matches) { changed.clear(); return; }
     for (const record of records) {
       const target = record.target instanceof Element ? record.target : record.target.parentElement;
       const table = target?.closest('table');
@@ -82,7 +83,18 @@ export function stackTablesOnPhones(): void {
       }
     }
     if (changed.size) queue();
-  }).observe(document.body, { childList: true, subtree: true });
-  phoneQuery.addEventListener('change', () => { all = true; queue(); });
-  queue();
+  });
+  const sync = () => {
+    if (phoneQuery.matches) {
+      observer.observe(document.body, { childList: true, subtree: true });
+      all = true;
+      queue();
+    } else {
+      observer.disconnect();
+      changed.clear();
+      all = true;
+    }
+  };
+  phoneQuery.addEventListener('change', sync);
+  sync();
 }

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Alert,
   Box,
@@ -49,16 +49,35 @@ interface CameraFormProps {
  * @param props.onSaved - On saved.
  * @returns Rendered React element.
  */
+const formFromSettings = (saved: CameraSettings | null) => ({
+  serial: saved?.serial || '',
+  username: saved?.username || '',
+  password: '',
+  clockOffset: String(saved?.clockOffset ?? 0),
+  mode: saved?.mode || 'snapshots',
+  frames: String(saved?.frames ?? 3),
+  framesAfter: String(saved?.framesAfter ?? 0),
+  clipTries: String(saved?.clipTries ?? 2),
+  events: saved?.events || 'access',
+  backfillHours: String(saved?.backfillHours ?? 24),
+  keepDays: String(saved?.keepDays ?? 0),
+  enabled: saved ? saved.enabled !== false : true,
+});
+
+const channelsSignature = (list: { channel: string; name: string; relays: number[] }[]) =>
+  JSON.stringify(list.map((c) => [c.channel, c.name, c.relays]));
+
 export function CameraForm({ settings, prefs, phone, gapi, onSaved }: CameraFormProps) {
-  const saved = settings;
   const openableRelays = openableRelaysOf(prefs);
-  const nextRowId = useRef((saved?.channels?.length || 0) + 1);
-  const [form, setForm] = useState(() => ({
-    serial: saved?.serial || '', username: saved?.username || '', password: '', clockOffset: String(saved?.clockOffset ?? 0), mode: saved?.mode || 'snapshots',
-    frames: String(saved?.frames ?? 3), framesAfter: String(saved?.framesAfter ?? 0), clipTries: String(saved?.clipTries ?? 2), events: saved?.events || 'access',
-    backfillHours: String(saved?.backfillHours ?? 24), keepDays: String(saved?.keepDays ?? 0), enabled: saved ? saved.enabled !== false : true,
+  const nextRowId = useRef((settings?.channels?.length || 0) + 1);
+  const mapChannels = (saved: CameraSettings | null) => (saved?.channels || []).map((channel) => ({
+    id: nextRowId.current++,
+    channel: String(channel.channel),
+    name: channel.name || '',
+    relays: normalizeRelays(channel.relays),
   }));
-  const [channels, setChannels] = useState(() => (saved?.channels || []).map((channel, i) => ({
+  const [form, setForm] = useState(() => formFromSettings(settings));
+  const [channels, setChannels] = useState(() => (settings?.channels || []).map((channel, i) => ({
     id: i + 1,
     channel: String(channel.channel),
     name: channel.name || '',
@@ -69,7 +88,36 @@ export function CameraForm({ settings, prefs, phone, gapi, onSaved }: CameraForm
   const [live, setLive] = useState<{ frames: LiveFrame[]; stamp: number } | null>(null);
   const [testing, setTesting] = useState(false);
   const [dialog, confirm] = useConfirm();
-  const set = (key: keyof typeof form, value: string | boolean) => setForm({ ...form, [key]: value });
+  const prevSettings = useRef<CameraSettings | null>(settings);
+  const settingsJson = JSON.stringify(settings);
+  const prevSettingsJson = useRef(settingsJson);
+
+  useEffect(() => {
+    if (prevSettingsJson.current === settingsJson) return;
+    prevSettingsJson.current = settingsJson;
+    const prevForm = formFromSettings(prevSettings.current);
+    const nextForm = formFromSettings(settings);
+    const prevChannelsSig = channelsSignature((prevSettings.current?.channels || []).map((c) => ({
+      channel: String(c.channel),
+      name: c.name || '',
+      relays: normalizeRelays(c.relays),
+    })));
+    prevSettings.current = settings;
+    setForm((cur) => {
+      const merged = { ...cur };
+      for (const key of Object.keys(nextForm) as (keyof typeof nextForm)[]) {
+        if (key === 'password') continue;
+        if (cur[key] === prevForm[key]) {
+          (merged as Record<string, string | boolean>)[key] = nextForm[key];
+        }
+      }
+      return merged;
+    });
+    setChannels((cur) => (channelsSignature(cur) === prevChannelsSig ? mapChannels(settings) : cur));
+  }, [settingsJson, settings]);
+
+  const set = (key: keyof typeof form, value: string | boolean) =>
+    setForm((prev) => ({ ...prev, [key]: value }));
   const video = form.mode === 'video';
 
   const addChannel = () => {
@@ -143,6 +191,8 @@ export function CameraForm({ settings, prefs, phone, gapi, onSaved }: CameraForm
   const remove = () => run(async () => {
     if (!await confirm({ title: 'Remove the camera settings for this gate?', body: 'Saved snapshots are kept.', action: 'Remove', color: 'red' })) return;
     await gapi('DELETE', '/cameras');
+    setForm(formFromSettings(null));
+    setChannels([]);
     setLive(null);
     setInfo('Removed.');
     await onSaved();

@@ -461,7 +461,7 @@ export function GateSheet({
                   '&:hover': { bgcolor: 'var(--md-error-container)', filter: 'brightness(0.95)', boxShadow: 'none' },
                 }}
               >
-                Reset to gate
+                Reset to Gate
               </Button>
               <Divider />
             </>
@@ -485,7 +485,7 @@ export function GateSheet({
             onClick={() => onPull('transactions')}
             sx={tonalBtnSx}
           >
-            Pull transactions
+            Pull activity
           </Button>
           <Button
             variant="contained"

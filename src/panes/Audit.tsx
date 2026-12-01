@@ -28,11 +28,11 @@ import {
   Tabs,
   Typography,
 } from '@mui/material';
-import type { AccessAuditReply, ResidentRequest, ResidentRow, SuspiciousReport, TransactionRow } from '../types.ts';
-import { errorText, useIsAdmin, useReadOnly, type GateApi } from '../api.ts';
+import type { AccessAuditReply, ResidentRow, TransactionRow, UnknownCardActivity } from '../types.ts';
+import { errorText, type GateApi } from '../api.ts';
 import { fmtDate, fmtTime } from '../format.ts';
 import { usePhone } from '../phone.ts';
-import { HourlyActivityChart, ResidentRequestsSection, SuspiciousReportsSection } from './AuditSections.tsx';
+import { HourlyActivityChart } from './AuditSections.tsx';
 
 interface AuditProps {
   gapi: GateApi;
@@ -59,36 +59,19 @@ export function Audit({ gapi, residents, transactions, onOpenResident, onOpenSna
   const [days, setDays] = useState('90');
   const [tab, setTab] = useState<AuditTab>('dormant');
   const [audit, setAudit] = useState<AccessAuditReply | null>(null);
-  const [reports, setReports] = useState<SuspiciousReport[]>([]);
-  const [requests, setRequests] = useState<ResidentRequest[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [partialWarning, setPartialWarning] = useState('');
   const reqId = useRef(0);
-  const isAdmin = useIsAdmin();
-  const readOnly = useReadOnly();
   const phone = usePhone();
 
   const load = useCallback(async () => {
     const id = ++reqId.current;
     setLoading(true);
     setError('');
-    setPartialWarning('');
     try {
-      const [auditRes, repsRes, reqsRes] = await Promise.allSettled([
-        gapi<AccessAuditReply>('GET', `/audit?days=${days}`),
-        gapi<{ reports: SuspiciousReport[] }>('GET', '/suspicious-reports'),
-        gapi<{ requests: ResidentRequest[] }>('GET', '/resident-requests'),
-      ]);
+      const reply = await gapi<AccessAuditReply>('GET', `/audit?days=${days}`);
       if (reqId.current !== id) return;
-      if (auditRes.status === 'rejected') throw auditRes.reason;
-      setAudit(auditRes.value);
-      const warnings: string[] = [];
-      if (repsRes.status === 'fulfilled') setReports(repsRes.value.reports);
-      else warnings.push(`Suspicious reports unavailable: ${errorText(repsRes.reason)}`);
-      if (reqsRes.status === 'fulfilled') setRequests(reqsRes.value.requests);
-      else warnings.push(`Resident requests unavailable: ${errorText(reqsRes.reason)}`);
-      if (warnings.length) setPartialWarning(warnings.join(' · '));
+      setAudit(reply);
     } catch (err) {
       if (reqId.current !== id) return;
       setError(errorText(err));
@@ -98,42 +81,55 @@ export function Audit({ gapi, residents, transactions, onOpenResident, onOpenSna
   }, [gapi, days]);
   useEffect(() => { load(); }, [load]);
 
-  const resolveReport = async (id: number) => {
-    setError('');
-    try {
-      await gapi('POST', `/suspicious-reports/${id}/resolve`, {});
-      await load();
-    } catch (err) { setError(errorText(err)); }
-  };
-
-  const reviewRequest = async (id: number, decision: 'approved' | 'rejected') => {
-    setError('');
-    try {
-      await gapi('POST', `/resident-requests/${id}/review`, { decision, apply: decision === 'approved' });
-      await load();
-    } catch (err) { setError(errorText(err)); }
-  };
-
   const byCode = useMemo(() => new Map(residents.map((res) => [res.directoryCode, res])), [residents]);
   const openByCode = (code: string) => { const found = byCode.get(code); if (found) onOpenResident(found); };
-  const openMinuteSnap = (minute: string, cardNumber: string) => {
-    const match = transactions.find((tx) => tx.minute === minute && tx.number === cardNumber)
-      || transactions.find((tx) => tx.minute === minute);
-    if (match) onOpenSnap(match);
+  const openMinuteSnap = (card: UnknownCardActivity) => {
+    const match = transactions.find((tx) => tx.minute === card.lastMinute && tx.number === card.cardNumber)
+      || transactions.find((tx) => tx.minute === card.lastMinute);
+    if (match) {
+      onOpenSnap(match);
+      return;
+    }
+    const parsedTs = Date.parse(card.lastSeen);
+    const ts = Number.isFinite(parsedTs) ? parsedTs : 0;
+    const d = ts ? new Date(ts) : null;
+    const minuteMatch = /^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})$/.exec(card.lastMinute);
+    const date = d
+      ? `${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}/${String(d.getFullYear()).slice(-2)}`
+      : minuteMatch ? `${minuteMatch[2]}/${minuteMatch[3]}/${minuteMatch[1].slice(-2)}` : '';
+    const time = d
+      ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      : minuteMatch ? `${minuteMatch[4]}:${minuteMatch[5]}` : '';
+    onOpenSnap({
+      ts,
+      minute: card.lastMinute,
+      date,
+      time,
+      eventType: `Card #${card.cardNumber}`,
+      number: card.cardNumber,
+      lookup: 'card',
+      name: '',
+      access: '',
+      relay: '',
+      apb: '',
+      directoryCode: '',
+      camera: true,
+      raw: '',
+    });
   };
 
   const dormantCards = audit?.dormantCards ?? [];
   const dormantCodes = audit?.dormantCodes ?? [];
 
   if (phone) {
-    const mobileTabs: readonly { key: Exclude<AuditTab, 'traffic'>; label: string }[] = [
+    const mobileTabs: readonly { key: AuditTab; label: string }[] = [
       { key: 'dormant', label: `Dormant Residents (${audit?.dormant.length ?? 0})` },
       { key: 'dormantCards', label: `Dormant Cards (${dormantCards.length})` },
       { key: 'dormantCodes', label: `Dormant Codes (${dormantCodes.length})` },
       { key: 'unknown', label: `Unknown (${audit?.unknownCards.length ?? 0})` },
       { key: 'codes', label: `Codes (${audit?.entryCodes.length ?? 0})` },
+      { key: 'traffic', label: 'Daily Volume' },
     ];
-    const activeMobileTab = tab === 'traffic' ? 'dormant' : tab;
 
     return (
       <Stack spacing={1.5}>
@@ -164,20 +160,16 @@ export function Audit({ gapi, residents, transactions, onOpenResident, onOpenSna
         </Stack>
 
         {error && <Alert severity="error">{error}</Alert>}
-        {partialWarning && <Alert severity="warning">{partialWarning}</Alert>}
-
-        <SuspiciousReportsSection reports={reports} isAdmin={isAdmin} phone onOpenByCode={openByCode} onResolve={resolveReport} />
-        <ResidentRequestsSection requests={requests} readOnly={readOnly} phone onOpenByCode={openByCode} onReview={reviewRequest} />
 
         {audit && (
           <>
             {/* 2x2 borderless tonal KPI tiles matching Android InsightsScreen */}
             <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 1 }}>
               {[
-                ['Total Events', String(audit.traffic.totalEvents)],
-                ['Admits', String(audit.traffic.admits)],
-                ['Denies', String(audit.traffic.denies)],
-                ['Open Cycles', String(audit.traffic.openCycles)],
+                ['Total Events', audit.traffic.totalEvents.toLocaleString()],
+                ['Admits', audit.traffic.admits.toLocaleString()],
+                ['Denies', audit.traffic.denies.toLocaleString()],
+                ['Open Cycles', audit.traffic.openCycles.toLocaleString()],
               ].map(([label, val]) => (
                 <Paper key={label} elevation={0} sx={{ p: 2, borderRadius: '12px', bgcolor: 'var(--md-surface-low)' }}>
                   <Typography variant="caption" color="text.secondary">{label}</Typography>
@@ -202,7 +194,7 @@ export function Audit({ gapi, residents, transactions, onOpenResident, onOpenSna
               }}
             >
               {mobileTabs.map((t) => {
-                const selected = activeMobileTab === t.key;
+                const selected = tab === t.key;
                 return (
                   <ButtonBase
                     key={t.key}
@@ -227,7 +219,7 @@ export function Audit({ gapi, residents, transactions, onOpenResident, onOpenSna
               })}
             </Box>
 
-            {activeMobileTab === 'dormant' && (
+            {tab === 'dormant' && (
               <Stack spacing={1.25}>
                 {audit.dormant.length === 0 ? (
                   <Paper elevation={0} sx={{ p: 2, borderRadius: '12px', bgcolor: 'var(--md-surface-low)' }}>
@@ -256,7 +248,7 @@ export function Audit({ gapi, residents, transactions, onOpenResident, onOpenSna
               </Stack>
             )}
 
-            {activeMobileTab === 'dormantCards' && (
+            {tab === 'dormantCards' && (
               <Stack spacing={1.25}>
                 {dormantCards.length === 0 ? (
                   <Paper elevation={0} sx={{ p: 2, borderRadius: '12px', bgcolor: 'var(--md-surface-low)' }}>
@@ -290,7 +282,7 @@ export function Audit({ gapi, residents, transactions, onOpenResident, onOpenSna
               </Stack>
             )}
 
-            {activeMobileTab === 'dormantCodes' && (
+            {tab === 'dormantCodes' && (
               <Stack spacing={1.25}>
                 {dormantCodes.length === 0 ? (
                   <Paper elevation={0} sx={{ p: 2, borderRadius: '12px', bgcolor: 'var(--md-surface-low)' }}>
@@ -321,7 +313,7 @@ export function Audit({ gapi, residents, transactions, onOpenResident, onOpenSna
               </Stack>
             )}
 
-            {activeMobileTab === 'unknown' && (
+            {tab === 'unknown' && (
               <Stack spacing={1.25}>
                 {audit.unknownCards.length === 0 ? (
                   <Paper elevation={0} sx={{ p: 2, borderRadius: '12px', bgcolor: 'var(--md-surface-low)' }}>
@@ -339,7 +331,7 @@ export function Audit({ gapi, residents, transactions, onOpenResident, onOpenSna
                         {card.denies > 0 && <Chip size="small" color="error" label={`${card.denies} deny`} sx={{ height: 26 }} />}
                         {card.lastSeen && <Chip size="small" label={`Last ${fmtDate(card.lastSeen)}`} sx={{ height: 26 }} />}
                         {card.hasSnapshot && (
-                          <Button size="small" variant="outlined" onClick={() => openMinuteSnap(card.lastMinute, card.cardNumber)}>Snapshot</Button>
+                          <Button size="small" variant="outlined" onClick={() => openMinuteSnap(card)}>Snapshot</Button>
                         )}
                       </Stack>
                     </Stack>
@@ -348,7 +340,7 @@ export function Audit({ gapi, residents, transactions, onOpenResident, onOpenSna
               </Stack>
             )}
 
-            {activeMobileTab === 'codes' && (
+            {tab === 'codes' && (
               <Stack spacing={1.25}>
                 {audit.entryCodes.length === 0 ? (
                   <Paper elevation={0} sx={{ p: 2, borderRadius: '12px', bgcolor: 'var(--md-surface-low)' }}>
@@ -377,6 +369,26 @@ export function Audit({ gapi, residents, transactions, onOpenResident, onOpenSna
                 ))}
               </Stack>
             )}
+
+            {tab === 'traffic' && (
+              <Stack spacing={1.25}>
+                {audit.traffic.byDay.length === 0 ? (
+                  <Paper elevation={0} sx={{ p: 2, borderRadius: '12px', bgcolor: 'var(--md-surface-low)' }}>
+                    <Typography variant="body2">No daily volume recorded in the last 30 days.</Typography>
+                  </Paper>
+                ) : [...audit.traffic.byDay].reverse().map((day) => (
+                  <Paper key={day.date} elevation={0} sx={{ p: 1.75, borderRadius: '12px', bgcolor: 'var(--md-surface-low)' }}>
+                    <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
+                      <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>{day.date}</Typography>
+                      <Stack direction="row" sx={{ gap: '6px', flexWrap: 'wrap' }}>
+                        <Chip size="small" color="success" label={`${day.admits} admit${day.admits === 1 ? '' : 's'}`} sx={{ height: 26 }} />
+                        <Chip size="small" color={day.denies > 0 ? 'error' : 'default'} label={`${day.denies} ${day.denies === 1 ? 'deny' : 'denies'}`} sx={{ height: 26 }} />
+                      </Stack>
+                    </Stack>
+                  </Paper>
+                ))}
+              </Stack>
+            )}
           </>
         )}
       </Stack>
@@ -385,9 +397,7 @@ export function Audit({ gapi, residents, transactions, onOpenResident, onOpenSna
 
   return (
     <Stack spacing={2}>
-      <Typography variant="h5">Access Insights</Typography>
-      <SuspiciousReportsSection reports={reports} isAdmin={isAdmin} phone={false} onOpenByCode={openByCode} onResolve={resolveReport} />
-      <ResidentRequestsSection requests={requests} readOnly={readOnly} phone={false} onOpenByCode={openByCode} onReview={reviewRequest} />
+      <Typography variant="h5">Insights</Typography>
       <Stack direction="row" spacing={1.5} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
         <Select
           size="small"
@@ -399,47 +409,44 @@ export function Audit({ gapi, residents, transactions, onOpenResident, onOpenSna
             <MenuItem key={val} value={val}>{label}</MenuItem>
           ))}
         </Select>
-        <Button variant="outlined" color="inherit" onClick={load}>Refresh</Button>
+        <Button variant="outlined" color="inherit" disabled={loading} onClick={load}>Refresh</Button>
         {loading && <Typography variant="body2" color="text.secondary">Loading…</Typography>}
       </Stack>
       {error && <Alert severity="error">{error}</Alert>}
-      {partialWarning && <Alert severity="warning">{partialWarning}</Alert>}
 
       {audit && (
         <>
           <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', sm: 'repeat(4, minmax(0, 1fr))' }, gap: 2 }}>
             <Card>
               <CardContent>
-                <Typography variant="caption" color="text.secondary">Dormant residents</Typography>
-                <Typography variant="h4">{audit.dormant.length}</Typography>
-                <Typography variant="caption" color="text.secondary">Unused in {audit.days}d</Typography>
+                <Typography variant="caption" color="text.secondary">Total Events</Typography>
+                <Typography variant="h4">{audit.traffic.totalEvents.toLocaleString()}</Typography>
+                <Typography variant="caption" color="text.secondary">Last {audit.days} days</Typography>
               </CardContent>
             </Card>
             <Card>
               <CardContent>
-                <Typography variant="caption" color="text.secondary">Unknown cards</Typography>
-                <Typography variant="h4" color={audit.unknownCards.length ? 'warning.main' : undefined}>
-                  {audit.unknownCards.length}
+                <Typography variant="caption" color="text.secondary">Admits</Typography>
+                <Typography variant="h4" color={audit.traffic.admits ? 'success.main' : undefined}>
+                  {audit.traffic.admits.toLocaleString()}
                 </Typography>
-                <Typography variant="caption" color="text.secondary">Unassigned in working copy</Typography>
+                <Typography variant="caption" color="text.secondary">Last {audit.days} days</Typography>
               </CardContent>
             </Card>
             <Card>
               <CardContent>
-                <Typography variant="caption" color="text.secondary">Flagged entry codes</Typography>
-                <Typography variant="h4" color={audit.entryCodes.some((code) => code.flagged) ? 'error.main' : undefined}>
-                  {audit.entryCodes.filter((code) => code.flagged).length}
+                <Typography variant="caption" color="text.secondary">Denies</Typography>
+                <Typography variant="h4" color={audit.traffic.denies ? 'error.main' : undefined}>
+                  {audit.traffic.denies.toLocaleString()}
                 </Typography>
-                <Typography variant="caption" color="text.secondary">High-frequency / off-hours</Typography>
+                <Typography variant="caption" color="text.secondary">Last {audit.days} days</Typography>
               </CardContent>
             </Card>
             <Card>
               <CardContent>
-                <Typography variant="caption" color="text.secondary">Gate open cycles</Typography>
+                <Typography variant="caption" color="text.secondary">Open Cycles</Typography>
                 <Typography variant="h4">{audit.traffic.openCycles.toLocaleString()}</Typography>
-                <Typography variant="caption" color="text.secondary">
-                  {audit.traffic.admits} admits · {audit.traffic.denies} denies
-                </Typography>
+                <Typography variant="caption" color="text.secondary">Last {audit.days} days</Typography>
               </CardContent>
             </Card>
           </Box>
@@ -453,7 +460,7 @@ export function Audit({ gapi, residents, transactions, onOpenResident, onOpenSna
               <Tab value="dormantCodes" label={`Dormant Codes (${dormantCodes.length})`} />
               <Tab value="unknown" label={`Unknown cards (${audit.unknownCards.length})`} />
               <Tab value="codes" label={`Entry codes (${audit.entryCodes.length})`} />
-              <Tab value="traffic" label="Traffic" />
+              <Tab value="traffic" label="Daily Volume" />
             </Tabs>
           </Box>
 
@@ -619,7 +626,7 @@ export function Audit({ gapi, residents, transactions, onOpenResident, onOpenSna
                               <TableCell>{fmtTime(card.lastSeen)}</TableCell>
                               <TableCell>
                                 {card.hasSnapshot
-                                  ? <Button size="small" variant="outlined" onClick={() => openMinuteSnap(card.lastMinute, card.cardNumber)}>View snapshot</Button>
+                                  ? <Button size="small" variant="outlined" onClick={() => openMinuteSnap(card)}>View snapshot</Button>
                                   : <Typography variant="caption" color="text.secondary">—</Typography>}
                               </TableCell>
                             </TableRow>
@@ -688,7 +695,7 @@ export function Audit({ gapi, residents, transactions, onOpenResident, onOpenSna
           {tab === 'traffic' && (
             <Card>
               <CardContent>
-                <Typography variant="h6" gutterBottom>Recent daily volume (last 30 days)</Typography>
+                <Typography variant="h6" gutterBottom>Daily Volume (last 30 days)</Typography>
                 {audit.traffic.byDay.length === 0 ? (
                   <Typography variant="body2" color="text.secondary">No daily volume recorded in this period.</Typography>
                 ) : (

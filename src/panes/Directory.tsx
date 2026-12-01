@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import {
   Alert,
   Box,
@@ -29,6 +29,7 @@ import {
 } from '@mui/material';
 import { alpha } from '@mui/material/styles';
 import AddIcon from '@mui/icons-material/Add';
+import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import CloseIcon from '@mui/icons-material/Close';
 import ContentCopyOutlinedIcon from '@mui/icons-material/ContentCopyOutlined';
 import CreditCardOutlinedIcon from '@mui/icons-material/CreditCardOutlined';
@@ -38,6 +39,7 @@ import ExpandLessIcon from '@mui/icons-material/ExpandLess';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import KeyOutlinedIcon from '@mui/icons-material/KeyOutlined';
 import PictureAsPdfOutlinedIcon from '@mui/icons-material/PictureAsPdfOutlined';
+import RadioButtonUncheckedIcon from '@mui/icons-material/RadioButtonUnchecked';
 import SensorsOutlinedIcon from '@mui/icons-material/SensorsOutlined';
 import { MobileFilterChip, MobileSearchBar } from './MobilePrimitives.tsx';
 import type { DeviceRange, EntryChange, GateFeatures, ResidentRow, ResidentsReply, TransactionRow } from '../types.ts';
@@ -135,6 +137,7 @@ export function Directory({ kind, gatePhone, adminPhone, account, list, tx, devi
   const [bulkLevel, setBulkLevel] = useState('1');
   const [bulkBusy, setBulkBusy] = useState(false);
   const [bulkError, setBulkError] = useState('');
+  const [formWarning, setFormWarning] = useState('');
   const [dialog, confirm] = useConfirm();
   /**
    * Back closes an open add or edit form, after asking (its typing would be lost).
@@ -146,6 +149,52 @@ export function Directory({ kind, gatePhone, adminPhone, account, list, tx, devi
   useBackLayer(editing || Boolean(editingTarget), () => { setEditing(false); setEditingTarget(null); }, leaveForm);
   const readOnly = useReadOnly();
   const phone = usePhone(); // phones: no Export CSV
+  const longPressRef = useRef<{
+    timer: number | null;
+    startX: number;
+    startY: number;
+    triggered: boolean;
+    code: string | null;
+  }>({ timer: null, startX: 0, startY: 0, triggered: false, code: null });
+
+  const clearLongPress = () => {
+    if (longPressRef.current.timer !== null) {
+      window.clearTimeout(longPressRef.current.timer);
+      longPressRef.current.timer = null;
+    }
+  };
+  useEffect(() => () => clearLongPress(), []);
+
+  const handleCardPointerDown = (event: ReactPointerEvent<HTMLElement>, code: string) => {
+    if (!phone || readOnly || !event.isPrimary || event.button !== 0) return;
+    clearLongPress();
+    longPressRef.current = {
+      timer: window.setTimeout(() => {
+        longPressRef.current.timer = null;
+        longPressRef.current.triggered = true;
+        setOpen(null);
+        setSelected((cur) => {
+          const next = new Set(cur);
+          if (cur.size === 0) next.add(code);
+          else if (next.has(code)) next.delete(code);
+          else next.add(code);
+          return next;
+        });
+        navigator.vibrate?.(15);
+      }, 450),
+      startX: event.clientX,
+      startY: event.clientY,
+      triggered: false,
+      code,
+    };
+  };
+
+  const handleCardPointerMove = (event: ReactPointerEvent<HTMLElement>) => {
+    if (longPressRef.current.timer === null) return;
+    const dx = event.clientX - longPressRef.current.startX;
+    const dy = event.clientY - longPressRef.current.startY;
+    if (Math.hypot(dx, dy) > 10) clearLongPress();
+  };
 
   useEffect(() => {
     setOpen(highlight);
@@ -155,6 +204,19 @@ export function Directory({ kind, gatePhone, adminPhone, account, list, tx, devi
     setFilter('');
     requestAnimationFrame(() => document.querySelector(`[data-code="${highlight}"]`)?.scrollIntoView({ block: 'center' }));
   }, [highlight]);
+
+  useEffect(() => {
+    const valid = new Set(
+      (list?.rows ?? [])
+        .filter((resident) => (resident.type === 'Vendor') === (kind === 'vendors') && !isEmptySlot(resident))
+        .map((resident) => resident.directoryCode),
+    );
+    setSelected((cur) => {
+      if (cur.size === 0) return cur;
+      const next = new Set([...cur].filter((code) => valid.has(code)));
+      return next.size === cur.size ? cur : next;
+    });
+  }, [list, kind]);
 
   const rows = useMemo(() => {
     let out = (list ? list.rows : []).filter((resident) => (resident.type === 'Vendor') === (kind === 'vendors') && !isEmptySlot(resident));
@@ -275,7 +337,7 @@ export function Directory({ kind, gatePhone, adminPhone, account, list, tx, devi
               devices={devices}
               features={features}
               gapi={gapi}
-              onDone={async () => { setAdding(false); await onReload(); }}
+              onDone={async (warning) => { setAdding(false); if (warning) setFormWarning(warning); await onReload(); }}
               onAdminPhoneSaved={onReload}
               onCancel={() => setAdding(false)}
             />
@@ -322,7 +384,7 @@ export function Directory({ kind, gatePhone, adminPhone, account, list, tx, devi
       ) : (
         <Stack direction="row" spacing={1.5} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
           {!readOnly && (
-            <Button variant="contained" onClick={() => setAdding(!adding)} disabled={!list}>
+            <Button variant="contained" onClick={() => { setFormWarning(''); setAdding(!adding); }} disabled={!list}>
               {vendor ? 'Add vendor' : 'Add resident'}
             </Button>
           )}
@@ -352,7 +414,56 @@ export function Directory({ kind, gatePhone, adminPhone, account, list, tx, devi
           </Typography>
         </Stack>
       )}
-      {!readOnly && selected.size > 0 && (
+      {!readOnly && selected.size > 0 && (phone ? (
+        <Paper
+          elevation={0}
+          sx={{
+            position: 'sticky',
+            top: 8,
+            zIndex: 10,
+            p: 1.5,
+            borderRadius: '16px',
+            bgcolor: 'var(--md-primary-container)',
+            color: 'var(--md-on-primary-container)',
+          }}
+        >
+          <Stack spacing={1}>
+            <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
+              <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>
+                {selected.size} selected
+              </Typography>
+              <Button
+                size="small"
+                variant="text"
+                color="inherit"
+                disabled={bulkBusy}
+                onClick={() => setSelected(new Set())}
+              >
+                Cancel
+              </Button>
+            </Stack>
+            <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+              <TextField
+                size="small"
+                type="number"
+                slotProps={{ htmlInput: { min: 0, max: 30, 'aria-label': 'Bulk security level' } }}
+                sx={{
+                  width: '7ch',
+                  '& .MuiOutlinedInput-root': { bgcolor: 'var(--md-surface-lowest)', borderRadius: '10px' },
+                }}
+                value={bulkLevel}
+                onChange={(event) => setBulkLevel(event.target.value)}
+              />
+              <Button size="small" variant="contained" disabled={bulkBusy} onClick={() => runBulk('setSecurityLevel')}>
+                Set level
+              </Button>
+              <Button size="small" variant="contained" color="error" disabled={bulkBusy} onClick={() => runBulk('delete')}>
+                Delete
+              </Button>
+            </Stack>
+          </Stack>
+        </Paper>
+      ) : (
         <Alert severity="info">
           <Stack spacing={1}>
             <Stack direction="row" spacing={1.5} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
@@ -374,13 +485,16 @@ export function Directory({ kind, gatePhone, adminPhone, account, list, tx, devi
             </Stack>
           </Stack>
         </Alert>
-      )}
+      ))}
       {bulkError && <Alert severity="error" onClose={() => setBulkError('')}>{bulkError}</Alert>}
+      {formWarning && <Alert severity="warning" onClose={() => setFormWarning('')}>{formWarning}</Alert>}
       {phone ? (
         <>
           <Stack spacing={1.25}>
             {visibleRows.map((resident) => {
-              const isOpen = open === resident.directoryCode;
+              const selectionMode = !readOnly && selected.size > 0;
+              const isSelected = !readOnly && selected.has(resident.directoryCode);
+              const isOpen = !selectionMode && open === resident.directoryCode;
               const phoneText = !vendor ? phoneFull(resident) : '';
               const hasDup = dupCell(resident, 'directoryCode') || dupCell(resident, 'entryCode') || dupCell(resident, 'cards');
               return (
@@ -388,24 +502,56 @@ export function Directory({ kind, gatePhone, adminPhone, account, list, tx, devi
                   key={resident.directoryCode}
                   elevation={0}
                   data-code={resident.directoryCode}
+                  data-selected={isSelected || undefined}
                   sx={{
                     p: 2,
                     borderRadius: '12px',
-                    bgcolor: resident.directoryCode === highlight
+                    bgcolor: isSelected || resident.directoryCode === highlight
                       ? (theme) => alpha(theme.palette.primary.main, 0.14)
                       : hasDup
                         ? (theme) => alpha(theme.palette.error.main, 0.1)
                         : 'var(--md-surface-low)',
+                    outline: isSelected ? '2px solid' : undefined,
+                    outlineColor: isSelected ? 'primary.main' : undefined,
+                    outlineOffset: isSelected ? '-2px' : undefined,
                     color: resident.hidden && !vendor ? 'text.secondary' : undefined,
                   }}
                 >
                   <Stack spacing={1}>
                     <Box
-                      onClick={() => { setOpen(isOpen ? null : resident.directoryCode); }}
-                      sx={{ cursor: 'pointer' }}
+                      onPointerDown={(event) => handleCardPointerDown(event, resident.directoryCode)}
+                      onPointerMove={handleCardPointerMove}
+                      onPointerUp={clearLongPress}
+                      onPointerCancel={clearLongPress}
+                      onPointerLeave={clearLongPress}
+                      onContextMenu={(event) => { if (!readOnly) event.preventDefault(); }}
+                      onClick={() => {
+                        if (longPressRef.current.triggered && longPressRef.current.code === resident.directoryCode) {
+                          longPressRef.current.triggered = false;
+                          return;
+                        }
+                        if (selectionMode) {
+                          toggleSelected(resident.directoryCode);
+                          return;
+                        }
+                        setOpen(isOpen ? null : resident.directoryCode);
+                      }}
+                      sx={{
+                        cursor: 'pointer',
+                        userSelect: !readOnly ? 'none' : undefined,
+                        WebkitUserSelect: !readOnly ? 'none' : undefined,
+                        WebkitTouchCallout: !readOnly ? 'none' : undefined,
+                      }}
                     >
                       <Stack spacing={1}>
                         <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+                          {selectionMode && (
+                            isSelected ? (
+                              <CheckCircleIcon sx={{ fontSize: 22, color: 'primary.main', flexShrink: 0 }} />
+                            ) : (
+                              <RadioButtonUncheckedIcon sx={{ fontSize: 22, color: 'text.disabled', flexShrink: 0 }} />
+                            )
+                          )}
                           <Typography
                             sx={{
                               fontSize: '1rem',
@@ -426,10 +572,12 @@ export function Directory({ kind, gatePhone, adminPhone, account, list, tx, devi
                             label={vendor ? `#${resident.directoryCode}` : `Unit ${resident.directoryCode}`}
                             sx={{ height: 26, fontSize: '0.75rem', fontWeight: 500 }}
                           />
-                          {isOpen ? (
-                            <ExpandLessIcon sx={{ fontSize: 22, color: 'text.secondary', flexShrink: 0 }} />
-                          ) : (
-                            <ExpandMoreIcon sx={{ fontSize: 22, color: 'text.secondary', flexShrink: 0 }} />
+                          {!selectionMode && (
+                            isOpen ? (
+                              <ExpandLessIcon sx={{ fontSize: 22, color: 'text.secondary', flexShrink: 0 }} />
+                            ) : (
+                              <ExpandMoreIcon sx={{ fontSize: 22, color: 'text.secondary', flexShrink: 0 }} />
+                            )
                           )}
                         </Stack>
                         <Stack direction="row" sx={{ gap: '6px', alignItems: 'center', flexWrap: 'wrap' }}>
@@ -596,10 +744,10 @@ export function Directory({ kind, gatePhone, adminPhone, account, list, tx, devi
           </Stack>
 
           {/* Material 3 Extended FAB matching Android "+ Add resident" / "+ Add vendor" (primaryContainer) */}
-          {!readOnly && list && (
+          {!readOnly && list && selected.size === 0 && (
             <Fab
               variant="extended"
-              onClick={() => { setEditingTarget(null); setAdding(true); }}
+              onClick={() => { setFormWarning(''); setEditingTarget(null); setAdding(true); }}
               sx={{
                 position: 'fixed',
                 right: 'calc(env(safe-area-inset-right) + 16px)',
@@ -663,7 +811,7 @@ export function Directory({ kind, gatePhone, adminPhone, account, list, tx, devi
                   devices={devices}
                   features={features}
                   gapi={gapi}
-                  onDone={async () => { setAdding(false); setEditingTarget(null); await onReload(); }}
+                  onDone={async (warning) => { setAdding(false); setEditingTarget(null); if (warning) setFormWarning(warning); await onReload(); }}
                   onAdminPhoneSaved={onReload}
                   onCancel={() => { setAdding(false); setEditingTarget(null); }}
                 />

@@ -19,11 +19,10 @@ import { useConfirm } from '../Confirm.tsx';
 import { HelpTip } from '../HelpTip.tsx';
 import { CameraForm } from './CameraForm.tsx';
 import { GateConfig } from './GateConfig.tsx';
-import { GateSettingsEditor } from './GateSettingsEditor.tsx';
 import { DeviceAssociation } from './LocalPrefs.tsx';
 import { useGateSettings } from './useGateSettings.ts';
 import { AddGateUserCard, ApiKeysCard, GateLoginCard, GateUsersCard } from './GateAccess.tsx';
-import { ResidentPortalSettingsCard } from './PortalAdminCards.tsx';
+import { PortalReviewsSection, ResidentPortalSettingsCard } from './PortalAdminCards.tsx';
 import { WebhooksCard } from './Webhooks.tsx';
 
 interface DeleteGateDataProps {
@@ -73,14 +72,14 @@ function DeleteGateData({ phone, gapi, onDeleted }: DeleteGateDataProps) {
       <CardContent>
         <Stack spacing={2}>
           <Typography variant="h6" component="h2" color="error" sx={{ display: 'flex', alignItems: 'center' }}>
-            Delete stored gate data<HelpTip of="deleteGateData" />
+            Delete all gate data<HelpTip of="deleteGateData" />
           </Typography>
           <Typography variant="body2" color="text.secondary">
             Removes everything this app has stored about this gate, for <strong>every account</strong> on this computer, and takes it off
             every gate list. Use it when the gate is no longer managed here. Nothing on the gate changes; to manage it again, add it and pull.
           </Typography>
           <Stack direction="row" spacing={2} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-            <Button variant="contained" color="error" onClick={remove}>Delete all data for this gate…</Button>
+            <Button variant="contained" color="error" onClick={remove}>Delete all gate data</Button>
             {info && <Typography variant="body2" color="text.secondary">{info}</Typography>}
           </Stack>
           {error && <Alert severity="error">{error}</Alert>}
@@ -182,7 +181,7 @@ function SettingsSection({
   title, help, defaultExpanded = false, children,
 }: { title: string; help?: string; defaultExpanded?: boolean; children: ReactNode }) {
   return (
-    <Accordion variant="outlined" defaultExpanded={defaultExpanded} disableGutters>
+    <Accordion variant="outlined" defaultExpanded={defaultExpanded} disableGutters slotProps={{ transition: { unmountOnExit: true } }}>
       <AccordionSummary expandIcon={<ExpandMoreIcon />}>
         <Typography variant="subtitle1" component="h2" sx={{ fontWeight: 600, display: 'flex', alignItems: 'center' }}>
           {title}{help && <HelpTip of={help} />}
@@ -210,9 +209,9 @@ interface SystemSettingsProps {
 }
 
 /**
- * System Settings: gate login and users (admins), gate configuration, gate settings (working copy), working copy
+ * System Settings: gate login and users (admins), gate configuration, working copy
  * files, device association, cameras and deleting the gate's stored data. Relay names are on the
- * Relays page; dark mode is in User Settings. Read-only users see the gate's configuration and settings, disabled.
+ * Relays page; Gate Settings are on the Gate Settings page; dark mode is in User Settings. Read-only users see the gate's configuration, disabled.
  *
  * @param props - Component props.
  * @param props.phone - Gate system phone number (digits or formatted).
@@ -235,19 +234,9 @@ export function SystemSettings({ phone, gapi, prefs, defaults, list, cameras, us
   const [usersRefresh, setUsersRefresh] = useState(0);
   const reloadAll = async () => { await onReload(); await settings.load(); };
   const shared = (
-    <>
-      <GateConfig key={`${JSON.stringify(prefs.gateConfig)}-${list?.dirDigits}`} prefs={prefs} defaults={defaults} list={list} gapi={gapi}
-        gate={{ memory: settings.field('systemMemory')?.gate, chips: settings.field('memoryChips')?.gate }}
-        onSaved={async () => { onSessionChange(); await reloadAll(); }} />
-      <Card>
-        <CardContent>
-          <Stack spacing={2}>
-            <Typography variant="h6" component="h2">Gate settings</Typography>
-            <GateSettingsEditor settings={settings} view="prefs" gapi={gapi} onReload={onReload} />
-          </Stack>
-        </CardContent>
-      </Card>
-    </>
+    <GateConfig prefs={prefs} defaults={defaults} list={list} gapi={gapi}
+      gate={{ memory: settings.field('systemMemory')?.gate, chips: settings.field('memoryChips')?.gate }}
+      onSaved={async () => { onSessionChange(); await reloadAll(); }} />
   );
   if (readOnly) {
     return (
@@ -256,7 +245,7 @@ export function SystemSettings({ phone, gapi, prefs, defaults, list, cameras, us
         <fieldset disabled className="readonly-page">
           <Stack spacing={3}>
             {shared}
-            <DeviceAssociation key={JSON.stringify(prefs.deviceAssociation)} prefs={prefs} gapi={gapi} onSaved={onReload} />
+            <DeviceAssociation prefs={prefs} gapi={gapi} onSaved={onReload} />
           </Stack>
         </fieldset>
       </Stack>
@@ -267,7 +256,7 @@ export function SystemSettings({ phone, gapi, prefs, defaults, list, cameras, us
       <Stack spacing={3}>
         <Typography variant="h5" component="h1">System Settings</Typography>
         {shared}
-        <DeviceAssociation key={JSON.stringify(prefs.deviceAssociation)} prefs={prefs} gapi={gapi} onSaved={onReload} />
+        <DeviceAssociation prefs={prefs} gapi={gapi} onSaved={onReload} />
       </Stack>
     );
   }
@@ -277,26 +266,27 @@ export function SystemSettings({ phone, gapi, prefs, defaults, list, cameras, us
       <SettingsSection title="Gate login" help="dksLogin" defaultExpanded>
         <GateLoginCard gapi={gapi} onJobStarted={onJobStarted} />
       </SettingsSection>
-      <GateUsersCard gapi={gapi} me={user} emailEnabled={emailEnabled} refreshKey={usersRefresh} onSessionChange={onSessionChange} />
+      <GateUsersCard gapi={gapi} me={user} emailEnabled={emailEnabled} refreshKey={usersRefresh} onReload={onReload} onSessionChange={onSessionChange} />
       <SettingsSection title="Create or share a gate account">
         <AddGateUserCard gapi={gapi} emailEnabled={emailEnabled} onChanged={() => setUsersRefresh((n) => n + 1)} />
       </SettingsSection>
       <SettingsSection title="Security & Resident Portal">
         <StrongAdminPolicyCard prefs={prefs} gapi={gapi} onSaved={onReload} />
-        <ResidentPortalSettingsCard key={JSON.stringify(prefs.residentPortal)} prefs={prefs} gapi={gapi}
+        <ResidentPortalSettingsCard prefs={prefs} gapi={gapi}
           onSaved={async () => { await onReload(); onSessionChange(); }} />
+        <PortalReviewsSection gapi={gapi} onReload={onReload} />
       </SettingsSection>
       <SettingsSection title="Integrations (API keys & Webhooks)">
         <ApiKeysCard phone={phone} gapi={gapi} />
         <WebhooksCard gapi={gapi} />
       </SettingsSection>
-      <SettingsSection title="Gate configuration & board settings">
+      <SettingsSection title="Gate configuration">
         {shared}
         <WorkingCopyFiles phone={phone} available={Boolean(settings.reply)} />
-        <DeviceAssociation key={JSON.stringify(prefs.deviceAssociation)} prefs={prefs} gapi={gapi} onSaved={onReload} />
+        <DeviceAssociation prefs={prefs} gapi={gapi} onSaved={onReload} />
       </SettingsSection>
       <SettingsSection title="Cameras">
-        <CameraForm key={JSON.stringify(cameras)} settings={cameras} prefs={prefs} phone={phone} gapi={gapi} onSaved={onReload} />
+        <CameraForm settings={cameras} prefs={prefs} phone={phone} gapi={gapi} onSaved={onReload} />
       </SettingsSection>
       <SettingsSection title="Danger zone">
         <DeleteGateData phone={phone} gapi={gapi} onDeleted={onSessionChange} />

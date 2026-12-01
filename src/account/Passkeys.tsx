@@ -16,6 +16,7 @@ import { api, errorText, onStepUp } from '../api.ts';
 import { useBackLayer } from '../back.ts';
 import { useConfirm } from '../Confirm.tsx';
 import { fmtTime } from '../format.ts';
+import { usePhone } from '../phone.ts';
 import { Field } from '../panes/fields.tsx';
 import { ApproveDevice, APPROVAL_KEY } from './ApproveDevice.tsx';
 import { formatCountdown, usePushApproval } from './usePushApproval.ts';
@@ -108,17 +109,31 @@ export async function savePasskeyAfterSignIn(): Promise<void> {
  * @returns Rendered React element.
  */
 export function StepUpDialog() {
-  const [ask, setAsk] = useState<{ hasPasskey: boolean; resolve: (ok: boolean) => void } | null>(null);
+  const [ask, setAsk] = useState<{ hasPasskey: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ severity: 'info' | 'error'; text: string } | null>(null);
+  const pendingResolve = useRef<((ok: boolean) => void) | null>(null);
   useEffect(() => {
     onStepUp((reply) => new Promise<boolean>((resolve) => {
+      pendingResolve.current?.(false);
+      pendingResolve.current = resolve;
       setFeedback(null);
-      setAsk({ hasPasskey: reply.hasPasskey === true, resolve });
+      setAsk({ hasPasskey: reply.hasPasskey === true });
     }));
-    return () => onStepUp(async () => false);
+    return () => {
+      onStepUp(async () => false);
+      const resolve = pendingResolve.current;
+      pendingResolve.current = null;
+      resolve?.(false);
+    };
   }, []);
-  const close = (ok: boolean) => { ask?.resolve(ok); setAsk(null); setBusy(false); };
+  const close = (ok: boolean) => {
+    const resolve = pendingResolve.current;
+    pendingResolve.current = null;
+    resolve?.(ok);
+    setAsk(null);
+    setBusy(false);
+  };
   useBackLayer(ask !== null, () => close(false));
   async function confirmIt() {
     setBusy(true);
@@ -179,7 +194,9 @@ export function Passkeys({ askPassword, stepUpMinutes }: PasskeysProps) {
   const [pushApprovalAvailable, setPushApprovalAvailable] = useState(false);
   const [name, setName] = useState('');
   const [password, setPassword] = useState('');
-  const [approval, setApproval] = useState(() => sessionStorage.getItem(APPROVAL_KEY) || ''); // a code from another device
+  const [approval, setApproval] = useState(() => {
+    try { return sessionStorage.getItem(APPROVAL_KEY) || ''; } catch { return ''; }
+  }); // a code from another device
   const [feedback, setFeedback] = useState<{ severity: 'info' | 'success' | 'error'; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [renaming, setRenaming] = useState<PasskeyInfo | null>(null);
@@ -187,6 +204,7 @@ export function Passkeys({ askPassword, stepUpMinutes }: PasskeysProps) {
   const [renamingBusy, setRenamingBusy] = useState(false);
   const [renameError, setRenameError] = useState('');
   const [dialog, confirm] = useConfirm();
+  const phone = usePhone();
 
   const nameRef = useRef(name);
   nameRef.current = name;
@@ -207,7 +225,7 @@ export function Passkeys({ askPassword, stepUpMinutes }: PasskeysProps) {
     setRenaming(null);
     setRenameError('');
   };
-  useBackLayer(renaming !== null, closeRename);
+  useBackLayer(!phone && renaming !== null, closeRename);
 
   async function registerPasskey(approvalOverride?: string) {
     const code = (approvalOverride ?? approval).trim();
@@ -224,7 +242,7 @@ export function Passkeys({ askPassword, stepUpMinutes }: PasskeysProps) {
       show(await api<PasskeysReply>('POST', '/api/me/passkeys', { name: nameRef.current.trim(), response }));
       setName('');
       setApproval('');
-      sessionStorage.removeItem(APPROVAL_KEY);
+      try { sessionStorage.removeItem(APPROVAL_KEY); } catch { /* storage blocked */ }
       setFeedback({ severity: 'success', text: 'Passkey added. You can now use "Sign in with a passkey".' });
     } catch (err) {
       setFeedback({ severity: 'error', text: passkeyError(err) });
@@ -321,7 +339,7 @@ export function Passkeys({ askPassword, stepUpMinutes }: PasskeysProps) {
                       </Typography>
                     </Box>
                     <Stack direction="row" spacing={1} sx={{ flexShrink: 0 }}>
-                      <Button size="small" variant="outlined" onClick={() => openRename(passkey)}>Rename</Button>
+                      {!phone && <Button size="small" variant="outlined" onClick={() => openRename(passkey)}>Rename</Button>}
                       <Button size="small" variant="text" color="error" onClick={() => remove(passkey)}>Remove</Button>
                     </Stack>
                   </Stack>
@@ -432,34 +450,36 @@ export function Passkeys({ askPassword, stepUpMinutes }: PasskeysProps) {
         </Stack>
       </CardContent>
 
-      <Dialog open={renaming !== null} onClose={closeRename} maxWidth="xs" fullWidth>
-        <form onSubmit={submitRename} autoComplete="off">
-          <DialogTitle>Rename passkey</DialogTitle>
-          <DialogContent>
-            <DialogContentText sx={{ mb: 2 }}>
-              Choose a new name for <strong>{renaming?.name}</strong>.
-            </DialogContentText>
-            <TextField
-              autoFocus
-              fullWidth
-              size="small"
-              label="Passkey name"
-              value={renameValue}
-              slotProps={{ htmlInput: { maxLength: 40 } }}
-              onChange={(event) => setRenameValue(event.target.value)}
-            />
-            {renameError && <Alert severity="error" role="alert" sx={{ mt: 2 }}>{renameError}</Alert>}
-          </DialogContent>
-          <DialogActions sx={{ px: 3, pb: 2 }}>
-            <Button color="inherit" onClick={closeRename} disabled={renamingBusy}>Cancel</Button>
-            <Button type="submit" variant="contained"
-              disabled={renamingBusy || !renameValue.trim() || renameValue.trim() === renaming?.name}
-              startIcon={renamingBusy ? <CircularProgress size={16} color="inherit" /> : undefined}>
-              Save
-            </Button>
-          </DialogActions>
-        </form>
-      </Dialog>
+      {!phone && (
+        <Dialog open={renaming !== null} onClose={closeRename} maxWidth="xs" fullWidth>
+          <form onSubmit={submitRename} autoComplete="off">
+            <DialogTitle>Rename passkey</DialogTitle>
+            <DialogContent>
+              <DialogContentText sx={{ mb: 2 }}>
+                Choose a new name for <strong>{renaming?.name}</strong>.
+              </DialogContentText>
+              <TextField
+                autoFocus
+                fullWidth
+                size="small"
+                label="Passkey name"
+                value={renameValue}
+                slotProps={{ htmlInput: { maxLength: 40 } }}
+                onChange={(event) => setRenameValue(event.target.value)}
+              />
+              {renameError && <Alert severity="error" role="alert" sx={{ mt: 2 }}>{renameError}</Alert>}
+            </DialogContent>
+            <DialogActions sx={{ px: 3, pb: 2 }}>
+              <Button color="inherit" onClick={closeRename} disabled={renamingBusy}>Cancel</Button>
+              <Button type="submit" variant="contained"
+                disabled={renamingBusy || !renameValue.trim() || renameValue.trim() === renaming?.name}
+                startIcon={renamingBusy ? <CircularProgress size={16} color="inherit" /> : undefined}>
+                Save
+              </Button>
+            </DialogActions>
+          </form>
+        </Dialog>
+      )}
     </Card>
   );
 }

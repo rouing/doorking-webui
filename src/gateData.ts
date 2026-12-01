@@ -26,8 +26,10 @@ export function useGateData(gapi: GateApi, afterLoad: () => void) {
   const [loadError, setLoadError] = useState('');
   const after = useRef(afterLoad);
   after.current = afterLoad;
+  const loadReqId = useRef(0);
 
   const loadData = useCallback(async () => {
+    const reqId = ++loadReqId.current;
     const trace = startWebTrace('screen_refresh');
     trace?.putAttribute('screen', 'staff_gate');
     const failures: string[] = [];
@@ -39,6 +41,10 @@ export function useGateData(gapi: GateApi, afterLoad: () => void) {
     try {
       const [dataReply, residentsReply, prefsReply, camerasReply] = await Promise.all([get<DataReply | null>('/data', null),
         get<ResidentsReply | null>('/residents', null), get<GatePrefs>('/prefs', {}), get<{ settings: CameraSettings | null } | null>('/cameras', null)]);
+      if (loadReqId.current !== reqId) {
+        trace?.putAttribute('result', 'superseded');
+        return;
+      }
       if (dataReply !== undefined) setData(dataReply);
       if (residentsReply !== undefined) setResidents(residentsReply && residentsReply.rows ? residentsReply : null);
       if (prefsReply !== undefined) setPrefs(prefsReply);
@@ -64,8 +70,17 @@ export function useGateData(gapi: GateApi, afterLoad: () => void) {
     trace?.putAttribute('screen', 'transactions_older');
     try {
       const reply = await gapi<DataReply>('GET', `/data?before=${next}`);
-      setData((cur) => (cur?.transactions && reply.transactions
-        ? { ...cur, transactions: { ...cur.transactions, rows: [...cur.transactions.rows, ...reply.transactions.rows], next: reply.transactions.next } } : cur));
+      setData((cur) => {
+        if (!cur?.transactions || !reply.transactions || cur.transactions.next !== next) return cur;
+        return {
+          ...cur,
+          transactions: {
+            ...cur.transactions,
+            rows: [...cur.transactions.rows, ...reply.transactions.rows],
+            next: reply.transactions.next,
+          },
+        };
+      });
       trace?.putAttribute('result', 'success');
       trace?.putMetric('row_count', reply.transactions?.rows?.length ?? 0);
     } catch (err) {

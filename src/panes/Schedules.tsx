@@ -53,6 +53,8 @@ export function Schedules({ gapi, video }: SchedulesProps) {
   const [time, setTime] = useState('02:00');
   const [actions, setActions] = useState<ScheduleAction[]>(['transactions']);
   const [enabled, setEnabled] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [actionBusy, setActionBusy] = useState(false);
   const [formInfo, setFormInfo] = useState('');
   const [formError, setFormError] = useState('');
   const [dialog, confirm] = useConfirm();
@@ -82,11 +84,13 @@ export function Schedules({ gapi, video }: SchedulesProps) {
   const toggle = <T,>(items: T[], item: T, on: boolean) => (on ? [...items.filter((other) => other !== item), item] : items.filter((other) => other !== item));
 
   async function save() {
+    if (saving) return;
     const body = { days: [...days].sort((a, b) => a - b), time, actions: SCHEDULE_ACTIONS.filter((action) => actions.includes(action)), enabled };
     if (body.actions.includes('send') && !await confirm({
       title: 'Save this schedule?', action: 'Save',
       body: 'This schedule sends the working copy to the gate without asking.',
     })) return;
+    setSaving(true);
     setFormError('');
     setFormInfo('Saving…');
     try {
@@ -97,29 +101,37 @@ export function Schedules({ gapi, video }: SchedulesProps) {
     } catch (err) {
       setFormInfo('');
       setFormError(`Save failed: ${errorText(err)}`);
+    } finally {
+      setSaving(false);
     }
   }
 
   const act = async (fn: () => Promise<unknown>) => {
+    if (actionBusy) return;
+    setActionBusy(true);
     setError('');
     try { await fn(); } catch (err) { setError(errorText(err)); }
+    finally { setActionBusy(false); }
   };
   const runNow = (schedule: Schedule) => act(async () => {
     await gapi('POST', `/schedules/${encodeURIComponent(schedule.id)}/run`, {});
     await load();
     setInfo('Queued. Progress shows under Gate connection.');
   });
-  const remove = (schedule: Schedule) => act(async () => {
+  const remove = async (schedule: Schedule) => {
+    if (actionBusy) return;
     if (!await confirm({ title: 'Delete this schedule?', action: 'Delete', color: 'red' })) return;
-    await gapi('DELETE', `/schedules/${encodeURIComponent(schedule.id)}`);
-    if (editing === schedule.id) fill(null);
-    await load();
-  });
+    await act(async () => {
+      await gapi('DELETE', `/schedules/${encodeURIComponent(schedule.id)}`);
+      if (editing === schedule.id) fill(null);
+      await load();
+    });
+  };
 
   return (
     <Stack spacing={2}>
       {dialog}
-      <Typography variant="h5">Scheduled Transfers</Typography>
+      <Typography variant="h5">Schedules</Typography>
       <Typography variant="body2" color="text.secondary">
         The server runs these at the set days and time (the server&apos;s local time), even when no one is signed in. They use the
         gate&apos;s DKS login (System Settings → Gate login). A time missed while the server was stopped runs once when it starts. Send to gate runs
@@ -163,8 +175,8 @@ export function Schedules({ gapi, video }: SchedulesProps) {
             </Stack>
             {formError && <Alert severity="error">{formError}</Alert>}
             <Stack direction="row" spacing={1.5} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-              <Button variant="contained" onClick={save}>Save schedule</Button>
-              {editing && <Button variant="outlined" color="inherit" onClick={() => fill(null)}>Cancel edit</Button>}
+              <Button variant="contained" disabled={saving} onClick={save}>Save schedule</Button>
+              {editing && <Button variant="outlined" color="inherit" disabled={saving} onClick={() => fill(null)}>Cancel edit</Button>}
               {formInfo && <Typography variant="body2" color="text.secondary">{formInfo}</Typography>}
             </Stack>
           </Stack>
@@ -209,9 +221,9 @@ export function Schedules({ gapi, video }: SchedulesProps) {
                       <TableCell>{result}</TableCell>
                       <TableCell>
                         <Stack direction="row" spacing={1}>
-                          <Button size="small" variant="outlined" color="inherit" onClick={() => fill(schedule)}>Edit</Button>
-                          <Button size="small" variant="outlined" color="inherit" onClick={() => runNow(schedule)}>Run now</Button>
-                          <Button size="small" variant="outlined" color="error" onClick={() => remove(schedule)}>Delete</Button>
+                          <Button size="small" variant="outlined" color="inherit" disabled={saving} onClick={() => fill(schedule)}>Edit</Button>
+                          <Button size="small" variant="outlined" color="inherit" disabled={actionBusy} onClick={() => runNow(schedule)}>Run now</Button>
+                          <Button size="small" variant="outlined" color="error" disabled={actionBusy} onClick={() => remove(schedule)}>Delete</Button>
                         </Stack>
                       </TableCell>
                     </TableRow>

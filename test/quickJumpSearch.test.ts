@@ -19,4 +19,7 @@ test('searchGate ranks exact card/entry/directory code matches above names and p
   const pageHits = searchGate('holidays', { residents, transactions, elevators: true });
   assert.strictEqual(pageHits[0].kind, 'page');
   if (pageHits[0].kind === 'page') assert.strictEqual(pageHits[0].page, 'holidays');
+  const gateSettingsHits = searchGate('gate settings', { residents, transactions, elevators: true });
+  assert.strictEqual(gateSettingsHits[0].kind, 'page');
+  if (gateSettingsHits[0].kind === 'page') assert.strictEqual(gateSettingsHits[0].page, 'gateSettings');
 });

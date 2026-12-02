@@ -11,7 +11,7 @@ import {
 import { fmtDate, fmtIntlPhone, formatPhoneDigits, hidePortalHoldNoise, jobLabel, phoneFull } from '../src/format.ts';
 import { extractJobPayload, openVisibilitySse, parsePortalStatus } from '../src/gateData.ts';
 import { channelsForTransaction, snapFiles, transactionRelays } from '../src/camera/snapshots.ts';
-import { channelsForRelays, fmtPhone, generateSafeEntryCode, isWeakEntryCode, parseNanpPhone } from '../src/lib/shared.ts';
+import { channelsForRelays, fmtPhone, generateSafeEntryCode, isWeakEntryCode, parseNanpPhone, resolveAlertPrefs } from '../src/lib/shared.ts';
 import type { CameraChannel, CameraSettings, ResidentRow, SnapshotMinute, TransactionRow } from '../src/types.ts';
 
 function sampleResident(overrides: Partial<ResidentRow> = {}): ResidentRow {
@@ -888,4 +888,43 @@ test('channelsForTransaction and snapFiles only return files for cameras mapped 
   // Null settings returns [] for channelsForTransaction and still returns saved files if no settings.
   assert.deepEqual(channelsForTransaction(null, { relays: [0], relay: 'Relay 0' }), []);
   assert.deepEqual(channelsForTransaction(settings, null).map((c) => c.channel), [1, 2]);
+});
+
+test('resolveAlertPrefs defaults adminAudit off and inherits notifyAlerts for the other 5 categories', () => {
+  assert.deepEqual(resolveAlertPrefs(undefined, true), {
+    gateFailures: { email: true, push: true },
+    suspiciousReports: { email: true, push: true },
+    residentRequests: { email: true, push: true },
+    residentChanges: { email: true, push: true },
+    repeatedDenied: { email: true, push: true },
+    adminAudit: { email: false, push: false },
+  });
+
+  assert.deepEqual(resolveAlertPrefs(null, false), {
+    gateFailures: { email: false, push: false },
+    suspiciousReports: { email: false, push: false },
+    residentRequests: { email: false, push: false },
+    residentChanges: { email: false, push: false },
+    repeatedDenied: { email: false, push: false },
+    adminAudit: { email: false, push: false },
+  });
+
+  assert.deepEqual(
+    resolveAlertPrefs(
+      {
+        gateFailures: { email: false, push: true },
+        adminAudit: { email: true },
+        repeatedDenied: { push: false },
+      },
+      true,
+    ),
+    {
+      gateFailures: { email: false, push: true },
+      suspiciousReports: { email: true, push: true },
+      residentRequests: { email: true, push: true },
+      residentChanges: { email: true, push: true },
+      repeatedDenied: { email: true, push: false },
+      adminAudit: { email: true, push: false },
+    },
+  );
 });

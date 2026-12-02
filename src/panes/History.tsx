@@ -9,6 +9,7 @@ import {
   Card,
   CardContent,
   Chip,
+  CircularProgress,
   Dialog,
   DialogActions,
   DialogContent,
@@ -17,12 +18,19 @@ import {
   IconButton,
   Paper,
   Stack,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
   Typography,
 } from '@mui/material';
 import { alpha } from '@mui/material/styles';
 import CloseIcon from '@mui/icons-material/Close';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
-import type { HistoryEvent, HistoryReply, PullArchiveEntry, SendChange } from '../types.ts';
+import type { AlertCategory, HistoryEvent, HistoryReply, OutboxEmailInfo, PullArchiveEntry, SendChange } from '../types.ts';
+import { ALERT_CATEGORIES } from '../lib/shared.ts';
 import { errorText, useIsAdmin, useReadOnly, type GateApi } from '../api.ts';
 import { useBackLayer } from '../back.ts';
 import { useConfirm } from '../Confirm.tsx';
@@ -35,6 +43,183 @@ export const ACTIONS: Record<string, string> = {
   change: 'Change', revert: 'Revert', pull: 'Pull', send: 'Send', relay: 'Relay', camera: 'Camera',
   access: 'Users', login: 'Gate login', apikey: 'API key', webhook: 'Webhook', note: 'Note',
 };
+
+const EMAIL_CATEGORY_LABELS = Object.fromEntries(
+  ALERT_CATEGORIES.map((c) => [c.key, c.label]),
+) as Partial<Record<AlertCategory, string>>;
+
+function emailStatusMeta(status: string): { label: string; color: 'success' | 'warning' | 'error' | 'default' } {
+  const norm = status.trim().toLowerCase();
+  if (norm === 'sent') return { label: 'Sent', color: 'success' };
+  if (norm === 'queued') return { label: 'Queued', color: 'warning' };
+  if (norm === 'retrying' || norm === 'pending') return { label: 'Retrying', color: 'warning' };
+  if (norm === 'failed') return { label: 'Failed', color: 'error' };
+  return { label: status || 'Unknown', color: 'default' };
+}
+
+function emailCategoryLabel(email: OutboxEmailInfo): string {
+  if (email.category) {
+    const mapped = EMAIL_CATEGORY_LABELS[email.category as AlertCategory];
+    if (mapped) return mapped;
+    return email.category;
+  }
+  return email.kind || 'Email';
+}
+
+function EmailDeliveryLogCard({ gapi }: { gapi: GateApi }) {
+  const phone = usePhone();
+  const [expanded, setExpanded] = useState(false);
+  const [emailEnabled, setEmailEnabled] = useState<boolean | null>(null);
+  const [emails, setEmails] = useState<OutboxEmailInfo[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const reqId = useRef(0);
+
+  const load = useCallback(async () => {
+    const id = ++reqId.current;
+    setLoading(true);
+    setError('');
+    try {
+      const reply = await gapi<{ emailEnabled: boolean; emails: OutboxEmailInfo[] }>('GET', '/emails?limit=50');
+      if (reqId.current !== id) return;
+      setEmailEnabled(reply.emailEnabled);
+      setEmails(reply.emails || []);
+    } catch (err) {
+      if (reqId.current === id) setError(errorText(err));
+    } finally {
+      if (reqId.current === id) setLoading(false);
+    }
+  }, [gapi]);
+
+  useEffect(() => {
+    reqId.current++;
+    setEmails([]);
+    setEmailEnabled(null);
+    setError('');
+  }, [gapi]);
+
+  useEffect(() => {
+    if (expanded) void load();
+  }, [expanded, load]);
+
+  return (
+    <Accordion
+      disableGutters
+      elevation={0}
+      expanded={expanded}
+      onChange={(_, open) => setExpanded(open)}
+      sx={{ border: 'none', borderRadius: '16px !important', bgcolor: 'var(--md-surface-high)' }}
+    >
+      <AccordionSummary expandIcon={<ExpandMoreIcon />}>
+        <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap', pr: 1 }}>
+          <Typography variant="subtitle1" component="h2" sx={{ fontWeight: 500 }}>
+            Email delivery log{emails.length > 0 ? ` (${emails.length})` : ''}
+          </Typography>
+        </Stack>
+      </AccordionSummary>
+      <AccordionDetails sx={{ pt: 0 }}>
+        <Stack spacing={1.5}>
+          <Stack direction="row" spacing={1.5} useFlexGap sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
+            <Typography variant="body2" color="text.secondary">
+              Recent gate alert and notification emails sent from this server (up to 50 most recent).
+            </Typography>
+            <Button size="small" variant="outlined" color="inherit" disabled={loading} onClick={() => { void load(); }}>
+              Refresh
+            </Button>
+          </Stack>
+          {error && <Alert severity="error">{error}</Alert>}
+          {loading && emailEnabled === null && emails.length === 0 ? (
+            <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center' }}>
+              <CircularProgress size={18} />
+              <Typography variant="body2" color="text.secondary">Loading email log…</Typography>
+            </Stack>
+          ) : emailEnabled === false && emails.length === 0 ? (
+            <Typography variant="body2" color="text.secondary">
+              SMTP email delivery is not configured on this server.
+            </Typography>
+          ) : emails.length === 0 ? (
+            <Typography variant="body2" color="text.secondary">
+              No gate emails recorded yet.
+            </Typography>
+          ) : phone ? (
+            <Stack spacing={1}>
+              {emails.map((entry) => {
+                const status = emailStatusMeta(entry.status);
+                const timestamp = fmtTime(entry.sentAt || entry.createdAt);
+                return (
+                  <Paper key={entry.id} elevation={0} sx={{ p: 1.5, borderRadius: '12px', bgcolor: 'var(--md-surface-lowest)' }}>
+                    <Stack spacing={0.5}>
+                      <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
+                        <Typography variant="subtitle2" sx={{ fontWeight: 600, wordBreak: 'break-all' }}>{entry.to}</Typography>
+                        <Chip size="small" color={status.color} label={status.label} />
+                      </Stack>
+                      <Typography variant="body2">{entry.subject}</Typography>
+                      <Stack direction="row" spacing={0.75} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+                        <Chip size="small" label={emailCategoryLabel(entry)} />
+                        <Typography variant="caption" color="text.secondary">{timestamp}</Typography>
+                      </Stack>
+                      {entry.error && (
+                        <Typography variant="caption" color="error.main" sx={{ wordBreak: 'break-word' }}>
+                          {entry.error}
+                        </Typography>
+                      )}
+                    </Stack>
+                  </Paper>
+                );
+              })}
+            </Stack>
+          ) : (
+            <TableContainer component={Paper} elevation={0} sx={{ borderRadius: '12px', bgcolor: 'var(--md-surface-lowest)' }}>
+              <Table size="small">
+                <TableHead>
+                  <TableRow>
+                    <TableCell>Time</TableCell>
+                    <TableCell>Recipient</TableCell>
+                    <TableCell>Category</TableCell>
+                    <TableCell>Subject</TableCell>
+                    <TableCell>Status</TableCell>
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {emails.map((entry) => {
+                    const status = emailStatusMeta(entry.status);
+                    const timestamp = fmtTime(entry.sentAt || entry.createdAt);
+                    return (
+                      <TableRow key={entry.id}>
+                        <TableCell sx={{ whiteSpace: 'nowrap' }}>
+                          <Typography variant="caption" color="text.secondary">{timestamp}</Typography>
+                        </TableCell>
+                        <TableCell sx={{ wordBreak: 'break-all' }}>
+                          <Typography variant="body2">{entry.to}</Typography>
+                        </TableCell>
+                        <TableCell>
+                          <Chip size="small" label={emailCategoryLabel(entry)} />
+                        </TableCell>
+                        <TableCell>
+                          <Typography variant="body2">{entry.subject}</Typography>
+                        </TableCell>
+                        <TableCell>
+                          <Stack spacing={0.5} sx={{ alignItems: 'flex-start' }}>
+                            <Chip size="small" color={status.color} label={status.label} />
+                            {entry.error && (
+                              <Typography variant="caption" color="error.main" sx={{ wordBreak: 'break-word', maxWidth: 260 }}>
+                                {entry.error}
+                              </Typography>
+                            )}
+                          </Stack>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+            </TableContainer>
+          )}
+        </Stack>
+      </AccordionDetails>
+    </Accordion>
+  );
+}
 
 const EVENTS_PAGE = 20;
 
@@ -189,6 +374,7 @@ export function History({ gapi, onReverted }: HistoryProps) {
       )}
 
       {isAdmin && <LoginAuditCard gapi={gapi} />}
+      {isAdmin && <EmailDeliveryLogCard gapi={gapi} />}
 
       <Card elevation={0} sx={phone ? { border: 'none', bgcolor: 'transparent', boxShadow: 'none' } : undefined}>
         <CardContent sx={phone ? { p: 0, '&:last-child': { pb: 0 } } : undefined}>

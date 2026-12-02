@@ -133,6 +133,51 @@ export interface ResidentPortalPrefs {
   requirePasskeyForBuzz: boolean;
 }
 
+export type AlertCategory =
+  | 'gateFailures'
+  | 'suspiciousReports'
+  | 'residentRequests'
+  | 'residentChanges'
+  | 'repeatedDenied'
+  | 'adminAudit';
+
+export interface AlertChannelPref {
+  email: boolean;
+  push: boolean;
+}
+
+export type AlertPrefs = Record<AlertCategory, AlertChannelPref>;
+
+export interface AlertExtraRecipient {
+  email: string;
+  label?: string;
+  categories: AlertCategory[];
+}
+
+export interface RepeatedDeniedRule {
+  enabled: boolean;
+  threshold: number;
+  windowMinutes: number;
+}
+
+export interface GateAlertSettings {
+  extraRecipients: AlertExtraRecipient[];
+  repeatedDenied: RepeatedDeniedRule;
+}
+
+export interface OutboxEmailInfo {
+  id: number;
+  to: string;
+  subject: string;
+  kind: string;
+  category?: string | null;
+  status: string;
+  attempts: number;
+  error: string | null;
+  createdAt: string;
+  sentAt: string | null;
+}
+
 export interface GatePrefs {
   relayLabels?: Partial<Record<string, string>>;
   deviceAssociation?: DeviceRange[];
@@ -142,6 +187,7 @@ export interface GatePrefs {
   adminPhone?: string;
   requireStrongAdmin?: boolean;
   residentPortal?: Partial<ResidentPortalPrefs>;
+  alerts?: GateAlertSettings;
 }
 
 export interface ResidentRow {
@@ -272,6 +318,7 @@ export type SessionReply =
     dark: boolean;
     notifyAccess: boolean;
     notifyAlerts: boolean;
+    alertPrefs?: AlertPrefs;
     emailEnabled: boolean;
     mustChangePassword: boolean;
     sso: SsoProviderInfo[];

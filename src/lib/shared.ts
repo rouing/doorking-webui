@@ -4,7 +4,18 @@
  * Browser-only UI helpers, formatting utilities, and DoorKing constants (zero backend imports).
  */
 import { AsYouType, parsePhoneNumberFromString } from 'libphonenumber-js/min';
-import type { CameraChannel, CameraSettings, DeviceRange, GateConfig, ResidentPortalPrefs, ScheduleAction } from '../types.ts';
+import type {
+  AlertCategory,
+  AlertChannelPref,
+  AlertPrefs,
+  CameraChannel,
+  CameraSettings,
+  DeviceRange,
+  GateAlertSettings,
+  GateConfig,
+  ResidentPortalPrefs,
+  ScheduleAction,
+} from '../types.ts';
 
 export const PASSWORD_MIN = 12;
 export const NOTE_MAX = 500;
@@ -25,6 +36,74 @@ export const DEFAULT_RESIDENT_PORTAL_PREFS: ResidentPortalPrefs = {
   allowRequests: true,
   requirePasskeyForBuzz: false,
 };
+
+export interface AlertCategoryMeta {
+  key: AlertCategory;
+  label: string;
+  description: string;
+}
+
+export const ALERT_CATEGORIES: readonly AlertCategoryMeta[] = [
+  {
+    key: 'gateFailures',
+    label: 'Gate & schedule failures',
+    description: 'Send failures, failed schedules, and hold auto-release failures',
+  },
+  {
+    key: 'suspiciousReports',
+    label: 'Suspicious activity reports',
+    description: 'When a resident flags an unfamiliar gate event',
+  },
+  {
+    key: 'residentRequests',
+    label: 'Resident requests',
+    description: 'When a resident submits a change request',
+  },
+  {
+    key: 'residentChanges',
+    label: 'Resident self-service changes',
+    description: 'Entry code rerolls, call-box phone updates, and directory visibility',
+  },
+  {
+    key: 'repeatedDenied',
+    label: 'Repeated denied entry codes',
+    description: 'Multiple denied keypad codes within a short window',
+  },
+  {
+    key: 'adminAudit',
+    label: 'Admin audit changes',
+    description: 'Changes sent to gate, gate settings saved, or user access updated',
+  },
+] as const;
+
+export const OPERATIONAL_ALERT_CATEGORIES: readonly AlertCategory[] = ALERT_CATEGORIES
+  .filter((cat) => cat.key !== 'adminAudit')
+  .map((cat) => cat.key);
+
+export const DEFAULT_GATE_ALERT_SETTINGS: GateAlertSettings = {
+  extraRecipients: [],
+  repeatedDenied: {
+    enabled: true,
+    threshold: 3,
+    windowMinutes: 10,
+  },
+};
+
+export function resolveAlertPrefs(
+  alertPrefs?: Partial<Record<AlertCategory, Partial<AlertChannelPref>>> | null,
+  notifyAlerts = true,
+): AlertPrefs {
+  const resolved = {} as AlertPrefs;
+  for (const { key } of ALERT_CATEGORIES) {
+    const defaultEnabled = key === 'adminAudit' ? false : Boolean(notifyAlerts);
+    const override = alertPrefs?.[key];
+    resolved[key] = {
+      email: typeof override?.email === 'boolean' ? override.email : defaultEnabled,
+      push: typeof override?.push === 'boolean' ? override.push : defaultEnabled,
+    };
+  }
+  return resolved;
+}
 
 export function deviceNameFor(rows: DeviceRange[] | null | undefined, card: number | string): string {
   const number = Number(card);

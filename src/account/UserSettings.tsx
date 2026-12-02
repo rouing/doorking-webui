@@ -3,13 +3,14 @@
  *
  * The signed-in user's own settings page.
  */
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
-  Alert, Button, Card, CardContent, Chip, CircularProgress, FormControlLabel, Stack, Switch,
+  Alert, Button, Card, CardContent, Chip, CircularProgress, Divider, FormControlLabel, Stack, Switch,
   TextField, Typography,
 } from '@mui/material';
 import LogoutIcon from '@mui/icons-material/Logout';
-import type { BiometricKeyInfo } from '../types.ts';
+import type { AlertCategory, AlertPrefs, BiometricKeyInfo } from '../types.ts';
+import { ALERT_CATEGORIES, resolveAlertPrefs } from '../lib/shared.ts';
 import { api, errorText } from '../api.ts';
 import { useConfirm } from '../Confirm.tsx';
 import {
@@ -82,6 +83,48 @@ export function UserSettings({ session, onSaved, resident = false, onSignOut }: 
   const [togglingDiagnostics, setTogglingDiagnostics] = useState(false);
   const [testingDiagnostics, setTestingDiagnostics] = useState(false);
   const [diagnosticsFeedback, setDiagnosticsFeedback] = useState<{ severity: 'success' | 'info' | 'error'; text: string } | null>(null);
+
+  const resolvedSessionAlerts = useMemo(
+    () => resolveAlertPrefs(session.alertPrefs, session.notifyAlerts),
+    [session.alertPrefs, session.notifyAlerts],
+  );
+  const [alertPrefs, setAlertPrefs] = useState<AlertPrefs>(resolvedSessionAlerts);
+  const alertPrefsRef = useRef(alertPrefs);
+  alertPrefsRef.current = alertPrefs;
+  const alertPrefsReqId = useRef(0);
+  const sessionAlertsJson = JSON.stringify(resolvedSessionAlerts);
+  const prevSessionAlertsJson = useRef(sessionAlertsJson);
+
+  useEffect(() => {
+    if (prevSessionAlertsJson.current === sessionAlertsJson) return;
+    prevSessionAlertsJson.current = sessionAlertsJson;
+    setAlertPrefs(resolvedSessionAlerts);
+  }, [sessionAlertsJson, resolvedSessionAlerts]);
+
+  const toggleAlertChannel = async (category: AlertCategory, channel: 'email' | 'push', checked: boolean) => {
+    setNotifyError('');
+    const reqId = ++alertPrefsReqId.current;
+    const prev = alertPrefsRef.current;
+    const next: AlertPrefs = {
+      ...prev,
+      [category]: {
+        ...prev[category],
+        [channel]: checked,
+      },
+    };
+    alertPrefsRef.current = next;
+    setAlertPrefs(next);
+    try {
+      await api('PUT', '/api/me', { alertPrefs: next });
+      if (alertPrefsReqId.current === reqId) onSaved();
+    } catch (err) {
+      if (alertPrefsReqId.current === reqId) {
+        alertPrefsRef.current = prev;
+        setAlertPrefs(prev);
+        setNotifyError(`Not saved: ${errorText(err)}`);
+      }
+    }
+  };
 
   useEffect(() => {
     let alive = true;
@@ -427,9 +470,10 @@ export function UserSettings({ session, onSaved, resident = false, onSignOut }: 
       <Card>
         <CardContent>
           <Stack spacing={1.5}>
-            <Typography variant="h6" component="h2">Email notifications</Typography>
+            <Typography variant="h6" component="h2">Notifications</Typography>
             <Typography variant="body2" color="text.secondary">
-              Sent to your confirmed email. Security emails (password or passkey changes, password resets) are always sent.
+              Email alerts go to your confirmed email; push alerts go to your registered devices below. Security emails
+              (password or passkey changes, password resets) are always sent.
             </Typography>
             <FormControlLabel
               control={
@@ -440,16 +484,66 @@ export function UserSettings({ session, onSaved, resident = false, onSignOut }: 
               }
               label="When I'm given access to a gate, removed from one, or my role changes"
             />
-            {!resident && (
-              <FormControlLabel
-                control={
-                  <Switch
-                    checked={session.notifyAlerts}
-                    onChange={(_, checked) => toggleSetting({ notifyAlerts: checked }, setNotifyError)}
-                  />
-                }
-                label="Gate alerts for gates I'm admin of (a send or scheduled transfer failed)"
-              />
+            {!resident && !session.isResidentOnly && (
+              <>
+                <Divider />
+                <Stack spacing={0.5}>
+                  <Typography variant="subtitle2" component="h3">Gate Alerts</Typography>
+                  <Typography variant="caption" color="text.secondary">
+                    Choose which alerts you receive by email and push for gates you administer.
+                  </Typography>
+                </Stack>
+                <Stack spacing={1}>
+                  {ALERT_CATEGORIES.map((cat) => {
+                    const pref = alertPrefs[cat.key];
+                    return (
+                      <Stack
+                        key={cat.key}
+                        direction={{ xs: 'column', sm: 'row' }}
+                        spacing={1.25}
+                        sx={{
+                          p: 1.5,
+                          borderRadius: '12px',
+                          bgcolor: 'var(--md-surface-lowest)',
+                          alignItems: { sm: 'center' },
+                          justifyContent: 'space-between',
+                        }}
+                      >
+                        <Stack spacing={0.25} sx={{ minWidth: 0, flex: 1 }}>
+                          <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>{cat.label}</Typography>
+                          <Typography variant="caption" color="text.secondary">{cat.description}</Typography>
+                        </Stack>
+                        <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', flexShrink: 0 }}>
+                          <FormControlLabel
+                            sx={{ m: 0 }}
+                            control={
+                              <Switch
+                                size="small"
+                                checked={pref.email}
+                                onChange={(_, checked) => { void toggleAlertChannel(cat.key, 'email', checked); }}
+                                slotProps={{ input: { 'aria-label': `${cat.label} email alerts` } }}
+                              />
+                            }
+                            label={<Typography variant="caption" color="text.secondary">Email</Typography>}
+                          />
+                          <FormControlLabel
+                            sx={{ m: 0 }}
+                            control={
+                              <Switch
+                                size="small"
+                                checked={pref.push}
+                                onChange={(_, checked) => { void toggleAlertChannel(cat.key, 'push', checked); }}
+                                slotProps={{ input: { 'aria-label': `${cat.label} push alerts` } }}
+                              />
+                            }
+                            label={<Typography variant="caption" color="text.secondary">Push</Typography>}
+                          />
+                        </Stack>
+                      </Stack>
+                    );
+                  })}
+                </Stack>
+              </>
             )}
             {notifyError && <Alert severity="error" role="alert">{notifyError}</Alert>}
           </Stack>

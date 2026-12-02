@@ -20,6 +20,7 @@ import { HelpTip } from '../HelpTip.tsx';
 import { usePhone } from '../phone.ts';
 import { CameraForm } from './CameraForm.tsx';
 import { GateConfig } from './GateConfig.tsx';
+import { GateAlertsCard } from './GateAlertsCard.tsx';
 import { DeviceAssociation } from './LocalPrefs.tsx';
 import { useGateSettings } from './useGateSettings.ts';
 import { AddGateUserCard, ApiKeysCard, GateLoginCard, GateUsersCard } from './GateAccess.tsx';
@@ -277,6 +278,9 @@ export function SystemSettings({ phone, gapi, prefs, defaults, list, cameras, us
         <ResidentPortalSettingsCard prefs={prefs} gapi={gapi}
           onSaved={async () => { await onReload(); onSessionChange(); }} />
         <PortalReviewsSection gapi={gapi} onReload={onReload} />
+      </SettingsSection>
+      <SettingsSection title="Email & Gate Alerts">
+        <GateAlertsCard prefs={prefs} gapi={gapi} emailEnabled={emailEnabled} onSaved={onReload} />
       </SettingsSection>
       <SettingsSection title="Integrations (API keys & Webhooks)">
         <ApiKeysCard phone={phone} gapi={gapi} />

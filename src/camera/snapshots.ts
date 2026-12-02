@@ -7,11 +7,11 @@
  * minute's start) with its first frame in ch<N>.jpg.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { CameraSettings, SnapshotMinute, SnapshotRun, SnapshotsReply } from '../types.ts';
+import type { CameraChannel, CameraSettings, SnapshotMinute, SnapshotRun, SnapshotsReply, TransactionRow } from '../types.ts';
 import { errorText, gateUrl, type GateApi } from '../api.ts';
 import { startWebTrace } from '../firebase.ts';
 import { fmtTime } from '../format.ts';
-import { frameJobs, posterFile } from '../lib/shared.ts';
+import { channelsForRelays, frameJobs, posterFile } from '../lib/shared.ts';
 
 /**
  * Is video.
@@ -46,12 +46,42 @@ export function shiftedTime(minute: string, file: string, shift: number) {
     .toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' });
 }
 
-export function snapFiles(settings: CameraSettings | null, snapshot: SnapshotMinute): string[] {
+export function transactionRelays(transaction?: Pick<TransactionRow, 'relays' | 'relay'> | null): Set<number | null> {
+  if (Array.isArray(transaction?.relays)) {
+    return new Set<number | null>(transaction.relays.length ? transaction.relays : [null]);
+  }
+  const found = new Set<number | null>();
+  const label = transaction?.relay || '';
+  for (const match of label.matchAll(/\b(?:Relay|Tracker)\s+(\d+(?:\s*(?:&|,|\+|and)\s*\d+)*)/gi)) {
+    for (const digits of match[1].match(/\d+/g) || []) found.add(Number(digits));
+  }
+  return found;
+}
+
+export function channelsForTransaction(
+  settings: CameraSettings | null,
+  transaction?: Pick<TransactionRow, 'relays' | 'relay'> | null,
+): CameraChannel[] {
+  if (!settings) return [];
+  if (!transaction) return settings.channels;
+  return channelsForRelays(settings.channels, transactionRelays(transaction));
+}
+
+export function snapFiles(
+  settings: CameraSettings | null,
+  snapshot: SnapshotMinute,
+  transaction?: Pick<TransactionRow, 'relays' | 'relay'> | null,
+): string[] {
   const video = Boolean(settings && settings.mode === 'video');
   const videoPosters = new Set(snapshot.files.filter(isVideo).map(posterFile));
+  const channels = channelsForTransaction(settings, transaction);
   let saved = snapshot.files.filter((file) => !videoPosters.has(file));
+  if (settings && transaction && settings.channels.some((ch) => ch.relays?.length)) {
+    const allowed = new Set(channels.map((ch) => ch.channel));
+    saved = saved.filter((file) => allowed.has(fileChannel(file)));
+  }
   if (video && saved.some(isVideo)) saved = saved.filter(isVideo);
-  let want = settings ? frameJobs(settings).map((job) => job.file) : [];
+  let want = settings ? frameJobs(settings, channels).map((job) => job.file) : [];
   if (saved.length && !saved.some((file) => isVideo(file) === video)) want = [];
   return [...new Set([...want, ...saved])].sort();
 }

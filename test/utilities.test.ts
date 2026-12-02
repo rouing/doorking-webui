@@ -10,8 +10,9 @@ import {
 } from '../src/firebase.ts';
 import { fmtDate, fmtIntlPhone, formatPhoneDigits, hidePortalHoldNoise, jobLabel, phoneFull } from '../src/format.ts';
 import { extractJobPayload, openVisibilitySse, parsePortalStatus } from '../src/gateData.ts';
-import { fmtPhone, generateSafeEntryCode, isWeakEntryCode, parseNanpPhone } from '../src/lib/shared.ts';
-import type { ResidentRow, TransactionRow } from '../src/types.ts';
+import { channelsForTransaction, snapFiles, transactionRelays } from '../src/camera/snapshots.ts';
+import { channelsForRelays, fmtPhone, generateSafeEntryCode, isWeakEntryCode, parseNanpPhone } from '../src/lib/shared.ts';
+import type { CameraChannel, CameraSettings, ResidentRow, SnapshotMinute, TransactionRow } from '../src/types.ts';
 
 function sampleResident(overrides: Partial<ResidentRow> = {}): ResidentRow {
   return {
@@ -764,4 +765,127 @@ test('createWebTraceManager drops buffered/in-flight traces on opt-out, unavaila
   manager.start('trace_six')?.stop();
   manager.attach(fakePerf, fakeTraceFn);
   assert.deepEqual(recorded, ['trace_six']);
+});
+
+function sampleCameraSettings(channels: CameraChannel[], mode: 'video' | 'snapshots' = 'video'): CameraSettings {
+  return {
+    enabled: true,
+    serial: 'NVR-1',
+    username: 'admin',
+    channels,
+    clockOffset: 0,
+    mode,
+    frames: 3,
+    framesAfter: 0,
+    clipTries: 2,
+    events: 'access',
+    backfillHours: 24,
+    savedBy: 'admin',
+    savedAt: '2026-12-01T00:00:00Z',
+  };
+}
+
+function sampleSnapshotMinute(files: string[]): SnapshotMinute {
+  return {
+    status: 'done',
+    files,
+    error: null,
+    attempts: 1,
+    videoAttempts: 1,
+    at: '2026-12-01T00:00:00Z',
+    shifts: {},
+    short: {},
+  };
+}
+
+test('channelsForRelays filters channels by relay mapping and handles denied/unmapped fallbacks', () => {
+  const mapped: CameraChannel[] = [
+    { channel: 1, name: 'Main Gate', relays: [0] },
+    { channel: 2, name: 'Side Gate', relays: [1] },
+  ];
+  assert.deepEqual(channelsForRelays(mapped, new Set([0])).map((c) => c.channel), [1]);
+  assert.deepEqual(channelsForRelays(mapped, new Set([1])).map((c) => c.channel), [2]);
+  assert.deepEqual(channelsForRelays(mapped, new Set([2])).map((c) => c.channel), []);
+  assert.deepEqual(channelsForRelays(mapped, new Set([0, 1])).map((c) => c.channel), [1, 2]);
+  assert.deepEqual(channelsForRelays(mapped, new Set()).map((c) => c.channel), [1, 2]);
+
+  // Denied event (null) matches relay 0 camera + unmapped cameras, excluding relay 1-only camera.
+  const withUnmapped: CameraChannel[] = [
+    ...mapped,
+    { channel: 3, name: 'Overview' },
+  ];
+  assert.deepEqual(channelsForRelays(withUnmapped, new Set([null])).map((c) => c.channel), [1, 3]);
+
+  // Denied event falls back to all channels if no channel is unmapped or mapped to relay 0.
+  const noRelayZero: CameraChannel[] = [
+    { channel: 2, name: 'Side Gate', relays: [1] },
+    { channel: 4, name: 'Back Gate', relays: [2] },
+  ];
+  assert.deepEqual(channelsForRelays(noRelayZero, new Set([null])).map((c) => c.channel), [2, 4]);
+
+  // Unmapped cameras (no relays on any channel) return all channels.
+  const allUnmapped: CameraChannel[] = [
+    { channel: 1, name: 'Cam 1' },
+    { channel: 2, name: 'Cam 2' },
+  ];
+  assert.deepEqual(channelsForRelays(allUnmapped, new Set([2])).map((c) => c.channel), [1, 2]);
+});
+
+test('transactionRelays prefers numeric relays array and falls back to explicit Relay/Tracker labels', () => {
+  assert.deepEqual([...transactionRelays({ relays: [0], relay: 'Entry' })], [0]);
+  assert.deepEqual([...transactionRelays({ relays: [1, 2], relay: 'Custom' })], [1, 2]);
+  assert.deepEqual([...transactionRelays({ relays: [], relay: '' })], [null]);
+
+  // Fallback when relays array is absent.
+  assert.deepEqual([...transactionRelays({ relay: 'Relay 0' })], [0]);
+  assert.deepEqual([...transactionRelays({ relay: 'Relay 1 & 2' })], [1, 2]);
+  assert.deepEqual([...transactionRelays({ relay: 'Tracker 3' })], [3]);
+  assert.deepEqual([...transactionRelays({ relay: 'Entry' })], []);
+  assert.deepEqual([...transactionRelays({ relay: 'Gate 2' })], []);
+  assert.deepEqual([...transactionRelays(null)], []);
+});
+
+test('channelsForTransaction and snapFiles only return files for cameras mapped to the transaction relay', () => {
+  const settings = sampleCameraSettings([
+    { channel: 1, name: 'Main', relays: [0] },
+    { channel: 2, name: 'Side', relays: [1] },
+  ]);
+  const snapshot = sampleSnapshotMinute(['ch1.mp4', 'ch1.jpg', 'ch2.mp4', 'ch2.jpg']);
+
+  // Relay 0 tx -> only ch1.mp4 (no ch2.mp4 ?/empty card).
+  assert.deepEqual(channelsForTransaction(settings, { relays: [0], relay: 'Relay 0' }).map((c) => c.channel), [1]);
+  assert.deepEqual(snapFiles(settings, sampleSnapshotMinute(['ch1.mp4', 'ch1.jpg']), { relays: [0], relay: 'Relay 0' }), ['ch1.mp4']);
+  assert.deepEqual(snapFiles(settings, snapshot, { relays: [0], relay: 'Relay 0' }), ['ch1.mp4']);
+
+  // Relay 1 tx -> only ch2.mp4 even if ch1.mp4 also exists in the same minute.
+  assert.deepEqual(channelsForTransaction(settings, { relays: [1], relay: 'Relay 1' }).map((c) => c.channel), [2]);
+  assert.deepEqual(snapFiles(settings, snapshot, { relays: [1], relay: 'Relay 1' }), ['ch2.mp4']);
+
+  // Relay 2 tx -> [] (no camera attached).
+  assert.deepEqual(channelsForTransaction(settings, { relays: [2], relay: 'Relay 2' }), []);
+  assert.deepEqual(snapFiles(settings, snapshot, { relays: [2], relay: 'Relay 2' }), []);
+
+  // Denied event (relays: []) -> Relay 0 camera + unmapped camera, excludes Relay 1-only camera.
+  const mixedSettings = sampleCameraSettings([
+    { channel: 1, name: 'Main', relays: [0] },
+    { channel: 2, name: 'Side', relays: [1] },
+    { channel: 3, name: 'Overview' },
+  ]);
+  assert.deepEqual(channelsForTransaction(mixedSettings, { relays: [], relay: '' }).map((c) => c.channel), [1, 3]);
+  assert.deepEqual(
+    snapFiles(mixedSettings, sampleSnapshotMinute(['ch1.mp4', 'ch1.jpg', 'ch2.mp4', 'ch2.jpg']), { relays: [], relay: '' }),
+    ['ch1.mp4', 'ch3.mp4'],
+  );
+
+  // Unmapped cameras (no relays on any channel) -> returns all channels.
+  const unmappedSettings = sampleCameraSettings([
+    { channel: 1, name: 'Cam 1' },
+    { channel: 2, name: 'Cam 2' },
+  ]);
+  assert.deepEqual(channelsForTransaction(unmappedSettings, { relays: [2], relay: 'Relay 2' }).map((c) => c.channel), [1, 2]);
+  assert.deepEqual(snapFiles(unmappedSettings, snapshot, { relays: [2], relay: 'Relay 2' }), ['ch1.mp4', 'ch2.mp4']);
+
+  // Null settings returns [] for channelsForTransaction and still returns saved files if no settings.
+  assert.deepEqual(channelsForTransaction(null, { relays: [0], relay: 'Relay 0' }), []);
+  assert.deepEqual(channelsForTransaction(settings, null).map((c) => c.channel), [1, 2]);
 });

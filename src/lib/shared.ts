@@ -4,7 +4,7 @@
  * Browser-only UI helpers, formatting utilities, and DoorKing constants (zero backend imports).
  */
 import { AsYouType, parsePhoneNumberFromString } from 'libphonenumber-js/min';
-import type { CameraSettings, DeviceRange, GateConfig, ResidentPortalPrefs, ScheduleAction } from '../types.ts';
+import type { CameraChannel, CameraSettings, DeviceRange, GateConfig, ResidentPortalPrefs, ScheduleAction } from '../types.ts';
 
 export const PASSWORD_MIN = 12;
 export const NOTE_MAX = 500;
@@ -212,9 +212,25 @@ export const frameOffsets = (count: number): number[] => Array.from({ length: co
 export const posterFile = (file: string): string => String(file).replace(/\.mp4$/, '.jpg');
 export const NO_FOOTAGE_EVENTS = ['RS232', 'Modem-to-Modem', 'Modem', 'Hold Begin', 'Hold End', 'APB Re-Sync', 'APB Counter'];
 
-export const frameJobs = (cfg: Pick<CameraSettings, 'mode' | 'channels' | 'frames' | 'framesAfter'>): FrameJob[] => (cfg.mode === 'video'
-  ? cfg.channels.map(({ channel }) => ({ channel, off: 0, file: `ch${channel}.mp4`, video: true }))
-  : cfg.channels.flatMap(({ channel }) => [
+export function channelsForRelays(channels: CameraChannel[], relays: Set<number | null>): CameraChannel[] {
+  if (relays.size === 0 || channels.every((ch) => !ch.relays?.length)) return channels;
+  const hasNull = relays.has(null);
+  const matched = channels.filter((ch) => {
+    if (!ch.relays?.length) return true;
+    if (ch.relays.some((r) => relays.has(r))) return true;
+    if (hasNull && ch.relays.includes(0)) return true;
+    return false;
+  });
+  if (!matched.length && hasNull) return channels;
+  return matched;
+}
+
+export const frameJobs = (
+  cfg: Pick<CameraSettings, 'mode' | 'channels' | 'frames' | 'framesAfter'>,
+  channelSubset: CameraChannel[] = cfg.channels,
+): FrameJob[] => (cfg.mode === 'video'
+  ? channelSubset.map(({ channel }) => ({ channel, off: 0, file: `ch${channel}.mp4`, video: true }))
+  : channelSubset.flatMap(({ channel }) => [
     ...frameOffsets(cfg.frames).map((second) => ({ channel, off: second, file: `ch${channel}-${pad(second)}.jpg` })),
     ...frameOffsets(cfg.framesAfter || 0).map((second) => ({ channel, off: 60 + second, file: `ch${channel}-a${pad(second)}.jpg` })),
   ]));

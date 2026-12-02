@@ -177,6 +177,7 @@ export interface TransactionRow {
   name: string;
   access: string;
   relay: string;
+  relays?: number[];
   apb: string;
   directoryCode: string;
   camera: boolean;

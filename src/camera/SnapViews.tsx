@@ -18,7 +18,7 @@ import RefreshIcon from '@mui/icons-material/Refresh';
 import type { TransactionRow } from '../types.ts';
 import { useBackLayer } from '../back.ts';
 import { startWebTrace, type WebTraceHandle } from '../firebase.ts';
-import { fileChannel, frameCaption, isVideo, posterOf, shiftedTime, snapFiles, type Snaps } from './snapshots.ts';
+import { channelsForTransaction, fileChannel, frameCaption, isVideo, posterOf, shiftedTime, snapFiles, type Snaps } from './snapshots.ts';
 
 interface SnapTileProps {
   transaction: TransactionRow;
@@ -229,6 +229,13 @@ export function SnapCell({ transaction, snaps, onOpen }: SnapCellProps) {
       </Typography>
     );
   }
+  if (snaps.settings && channelsForTransaction(snaps.settings, transaction).length === 0) {
+    return (
+      <Typography variant="caption" color="text.secondary" title="No camera assigned to this gate relay">
+        —
+      </Typography>
+    );
+  }
   const snapshot = snaps.snapshots[transaction.minute];
   const bar = snaps.byMinute[transaction.minute] ? <SnapBar minute={transaction.minute} snaps={snaps} /> : null;
   const getButton = (title: string) => (
@@ -255,9 +262,16 @@ export function SnapCell({ transaction, snaps, onOpen }: SnapCellProps) {
     return bar || getButton(`Get the camera ${snaps.noun} for this minute only`);
   }
   const firsts = new Map<number, string>(); // channel -> its first saved frame, or its first frame when none is saved
-  for (const file of snapFiles(snaps.settings, snapshot)) {
+  for (const file of snapFiles(snaps.settings, snapshot, transaction)) {
     const channel = fileChannel(file);
     if (!firsts.has(channel) || (!snapshot.files.includes(firsts.get(channel)!) && snapshot.files.includes(file))) firsts.set(channel, file);
+  }
+  if (firsts.size === 0 && !bar) {
+    return (
+      <Typography variant="caption" color="text.secondary">
+        —
+      </Typography>
+    );
   }
   return (
     <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
@@ -287,7 +301,7 @@ interface SnapViewerProps {
 export function SnapViewer({ transaction, snaps, onClose }: SnapViewerProps) {
   const snapshot = transaction && snaps.snapshots[transaction.minute];
   const byChannel = new Map<number, string[]>();
-  if (snapshot) for (const file of snapFiles(snaps.settings, snapshot)) byChannel.set(fileChannel(file), [...(byChannel.get(fileChannel(file)) || []), file]);
+  if (snapshot) for (const file of snapFiles(snaps.settings, snapshot, transaction)) byChannel.set(fileChannel(file), [...(byChannel.get(fileChannel(file)) || []), file]);
   const isOpen = Boolean(transaction && snapshot);
   useBackLayer(isOpen, onClose);
   return (

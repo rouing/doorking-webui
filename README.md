@@ -1,18 +1,21 @@
 <div align="center">
   <img src="docs/icon.png" alt="DoorKing Gate Manager" width="96" />
   <h1>DoorKing Gate Manager — Web UI</h1>
-  <p>Standalone React 19, Material UI (MUI 9), and Vite 8 Progressive Web App (PWA) for managing DoorKing telephone-entry gates and the Resident Self-Service Portal through <a href="https://github.com/rouing/doorking-api"><code>doorking-api</code></a>.</p>
+  <p><em>Standalone React 19, Material UI (MUI 9), and Vite 8 Progressive Web App (PWA) for managing DoorKing telephone-entry gates and the Resident Self-Service Portal through <a href="https://github.com/rouing/doorking-api"><code>doorking-api</code></a>.</em></p>
   <p>
     <a href="https://github.com/rouing/doorking-webui/actions/workflows/docker.yml"><img src="https://img.shields.io/github/actions/workflow/status/rouing/doorking-webui/docker.yml?branch=main&style=flat-square&logo=githubactions&logoColor=white&label=GHCR%20build" alt="GHCR Build" /></a>
     <a href="https://github.com/rouing/doorking-webui/tags"><img src="https://img.shields.io/github/v/tag/rouing/doorking-webui?style=flat-square&label=version&color=0078D4" alt="Version" /></a>
     <a href="https://github.com/rouing/doorking-webui"><img src="https://img.shields.io/github/languages/top/rouing/doorking-webui?style=flat-square&logo=typescript&logoColor=white&color=3178C6" alt="Top Language" /></a>
-    <a href="LICENSE"><img src="https://img.shields.io/github/license/rouing/doorking-webui?style=flat-square&color=blue" alt="License" /></a>
+    <a href="https://github.com/rouing/doorking-webui/commits/main"><img src="https://img.shields.io/github/last-commit/rouing/doorking-webui?style=flat-square&color=555555" alt="Last Commit" /></a>
+    <a href="LICENSE"><img src="https://img.shields.io/github/license/rouing/doorking-webui?style=flat-square&color=blue" alt="License: MIT" /></a>
   </p>
   <p>
+    <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/Node.js-%3E%3D24-339933?style=flat-square&logo=nodedotjs&logoColor=white" alt="Node.js >= 24" /></a>
     <a href="https://react.dev/"><img src="https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react&logoColor=black" alt="React 19" /></a>
     <a href="https://mui.com/"><img src="https://img.shields.io/badge/MUI-9-007FFF?style=flat-square&logo=mui&logoColor=white" alt="MUI 9" /></a>
     <a href="https://vite.dev/"><img src="https://img.shields.io/badge/Vite-8-646CFF?style=flat-square&logo=vite&logoColor=white" alt="Vite 8" /></a>
     <a href="https://web.dev/explore/progressive-web-apps"><img src="https://img.shields.io/badge/PWA-Installable-5A0FC8?style=flat-square&logo=pwa&logoColor=white" alt="PWA Installable" /></a>
+    <img src="https://img.shields.io/badge/Arch-ARM64%20%C2%B7%20x64-0078D4?style=flat-square" alt="Arch ARM64 · x64" />
   </p>
 </div>
 

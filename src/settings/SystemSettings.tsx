@@ -23,6 +23,7 @@ import { CameraForm } from './CameraForm.tsx';
 import { GateConfig } from './GateConfig.tsx';
 import { GateAlertsCard } from './GateAlertsCard.tsx';
 import { GateCustomDomainCard } from './GateCustomDomainCard.tsx';
+import { GateEmailCard } from './GateEmailCard.tsx';
 import { GateSsoCard } from './GateSsoCard.tsx';
 import { DeviceAssociation } from './LocalPrefs.tsx';
 import { useGateSettings } from './useGateSettings.ts';
@@ -377,6 +378,12 @@ export function SystemSettings({ gate, phone, gapi, prefs, defaults, list, camer
         />
       </SettingsSection>
       <SettingsSection title="Email & Gate Alerts">
+        <GateEmailCard
+          gapi={gapi}
+          gate={gate}
+          siteName={gate.siteName}
+          onChanged={async () => { await onReload(); onSessionChange(); }}
+        />
         <GateAlertsCard prefs={prefs} gapi={gapi} emailEnabled={emailEnabled} onSaved={onReload} />
       </SettingsSection>
       <SettingsSection title="Integrations (API keys & Webhooks)">

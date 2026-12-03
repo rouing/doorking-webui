@@ -164,6 +164,38 @@ export interface GateDomainVerifyReply extends GateDomainReply {
   error?: string;
 }
 
+export type GateEmailMode = 'default' | 'smtp';
+export type GateSmtpSecurity = 'smtps' | 'starttls' | 'auto';
+
+export interface GateSmtpPublicInfo {
+  host: string;
+  port: number;
+  security: GateSmtpSecurity;
+  username: string;
+  hasPassword: boolean;
+  fromAddress: string;
+}
+
+export interface GateEmailSettingsInfo {
+  mode: GateEmailMode;
+  fromName: string;
+  replyTo: string;
+  smtp: GateSmtpPublicInfo | null;
+  testedAt: string | null;
+  updatedBy: string;
+  updatedAt: string | null;
+  platformEmailEnabled: boolean;
+  platformFromAddress: string;
+}
+
+export interface GateEmailTestResult {
+  ok: boolean;
+  mode: GateEmailMode;
+  sentTo?: string;
+  testedAt?: string;
+  error?: string;
+}
+
 export type SuspiciousReportStatus = 'open' | 'resolved';
 export type SuspiciousReportTxSource = 'gate' | 'portal';
 

@@ -731,9 +731,9 @@ function ProviderEditorDialog({
               }
               label={
                 <Box>
-                  <Typography variant="body2" sx={{ fontWeight: 500 }}>Show button on login screen</Typography>
+                  <Typography variant="body2" sx={{ fontWeight: 500 }}>Show button on branded ?gate= link</Typography>
                   <Typography variant="caption" color="text.secondary">
-                    Off (recommended): button stays hidden until a staff member enters their email (email-first reveal).
+                    Shows button on this gate&apos;s branded ?gate= URL. Verified custom domains always show this gate&apos;s SSO; the generic hub always uses email-first discovery.
                   </Typography>
                 </Box>
               }

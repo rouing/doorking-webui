@@ -42,7 +42,6 @@ import type {
   GateSsoProvider,
   GateSsoTestReply,
   GateUser,
-  GlobalSsoSummary,
   SsoMappedRole,
 } from '../types.ts';
 import { errorText, useIsAdmin, type GateApi } from '../api.ts';
@@ -59,6 +58,7 @@ import {
   MAX_SSO_AGE_HOURS,
   parseDomainList,
   providerToDraft,
+  resolveProviderRedirectUris,
   SSO_PRESETS,
   validateProviderDraft,
   type GateSsoProviderDraft,
@@ -118,6 +118,89 @@ function CopyUriChip({ uri, label = 'Redirect URI' }: CopyUriChipProps) {
             }}
           />
         </Tooltip>
+      </Stack>
+      {copyError && <Typography variant="caption" color="error">{copyError}</Typography>}
+    </Stack>
+  );
+}
+
+interface RedirectUrisDisplayProps {
+  provider: Pick<GateSsoProvider, 'redirectUri' | 'redirectUris'>;
+}
+
+function RedirectUrisDisplay({ provider }: RedirectUrisDisplayProps) {
+  const uris = resolveProviderRedirectUris(provider);
+  const [copiedUri, setCopiedUri] = useState('');
+  const [copyError, setCopyError] = useState('');
+  const timerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+
+  useEffect(() => () => { clearTimeout(timerRef.current); }, []);
+
+  if (uris.length === 0) return null;
+  if (uris.length === 1) return <CopyUriChip uri={uris[0]} />;
+
+  const copy = async (uri: string) => {
+    try {
+      await navigator.clipboard.writeText(uri);
+      setCopyError('');
+      setCopiedUri(uri);
+      clearTimeout(timerRef.current);
+      timerRef.current = setTimeout(() => setCopiedUri(''), 2000);
+    } catch {
+      setCopyError('Copy failed — select and copy the Redirect URI manually.');
+    }
+  };
+
+  return (
+    <Stack spacing={0.75}>
+      <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600 }}>
+        Redirect URIs (register all {uris.length} in your identity provider):
+      </Typography>
+      <Stack spacing={0.75}>
+        {uris.map((uri) => {
+          const isCopied = copiedUri === uri;
+          return (
+            <Paper
+              key={uri}
+              elevation={0}
+              sx={{
+                px: 1.25,
+                py: 0.75,
+                borderRadius: 1.5,
+                bgcolor: 'var(--md-surface-lowest)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 1,
+              }}
+            >
+              <Typography
+                variant="caption"
+                component="code"
+                sx={{
+                  fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+                  fontSize: '0.75rem',
+                  wordBreak: 'break-all',
+                  flex: 1,
+                  minWidth: 0,
+                }}
+              >
+                {uri}
+              </Typography>
+              <Button
+                size="small"
+                variant="outlined"
+                color={isCopied ? 'success' : 'primary'}
+                startIcon={isCopied ? <CheckIcon fontSize="small" /> : <ContentCopyOutlinedIcon fontSize="small" />}
+                aria-label={`Copy redirect URI ${uri}`}
+                sx={{ flexShrink: 0, py: 0.25, px: 1.25, minWidth: 'auto' }}
+                onClick={() => void copy(uri)}
+              >
+                {isCopied ? 'Copied' : 'Copy'}
+              </Button>
+            </Paper>
+          );
+        })}
       </Stack>
       {copyError && <Typography variant="caption" color="error">{copyError}</Typography>}
     </Stack>
@@ -316,9 +399,11 @@ function ProviderEditorDialog({
             <Alert severity="success">
               <Stack spacing={1}>
                 <Typography variant="body2" sx={{ fontWeight: 500 }}>
-                  Provider saved. Copy this Redirect URI into your identity provider&apos;s OAuth app settings, then run Test discovery.
+                  {resolveProviderRedirectUris(createdProvider).length > 1
+                    ? 'Provider saved. Copy every Redirect URI below into your identity provider\'s OAuth app settings, then run Test discovery.'
+                    : 'Provider saved. Copy this Redirect URI into your identity provider\'s OAuth app settings, then run Test discovery.'}
                 </Typography>
-                <CopyUriChip uri={createdProvider.redirectUri} />
+                <RedirectUrisDisplay provider={createdProvider} />
                 <Stack direction="row" spacing={1}>
                   <Button
                     size="small"
@@ -338,7 +423,7 @@ function ProviderEditorDialog({
 
           {activeProvider && !createdProvider && (
             <Paper elevation={0} sx={{ p: 1.5, borderRadius: 2, bgcolor: 'action.hover' }}>
-              <CopyUriChip uri={activeProvider.redirectUri} />
+              <RedirectUrisDisplay provider={activeProvider} />
             </Paper>
           )}
 
@@ -805,7 +890,6 @@ function ApplyAllSsoDialog({ provider, gapi, onClose, onApplied }: ApplyAllSsoDi
 export interface GateSsoCardProps {
   gapi: GateApi;
   providers: GateSsoProvider[];
-  globalProviders: GlobalSsoSummary[];
   callbackBaseUrl: string;
   loading: boolean;
   loadError: string;
@@ -819,7 +903,6 @@ export interface GateSsoCardProps {
 export function GateSsoCard({
   gapi,
   providers,
-  globalProviders,
   callbackBaseUrl,
   loading,
   loadError,
@@ -1007,7 +1090,7 @@ export function GateSsoCard({
                         </Typography>
                       )}
 
-                      <CopyUriChip uri={provider.redirectUri} />
+                      <RedirectUrisDisplay provider={provider} />
 
                       <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap', pt: 0.25 }}>
                         <Button
@@ -1044,44 +1127,6 @@ export function GateSsoCard({
                 );
               })}
             </Stack>
-          )}
-
-          {globalProviders.length > 0 && (
-            <>
-              <Divider />
-              <Stack spacing={1.25}>
-                <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-                  <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>Global server providers</Typography>
-                  <Chip size="small" variant="outlined" label="Server config" />
-                </Stack>
-                <Typography variant="caption" color="text.secondary">
-                  Configured at the server level (read-only here).
-                </Typography>
-                <Stack spacing={1}>
-                  {globalProviders.map((gp) => (
-                    <Paper key={gp.id} elevation={0} sx={{ p: 1.5, borderRadius: 2, bgcolor: 'action.hover' }}>
-                      <Stack spacing={0.75}>
-                        <Stack direction="row" spacing={0.75} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-                          <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>{gp.name}</Typography>
-                          <Chip size="small" variant="outlined" label="Server config" />
-                          <Tooltip title={gp.issuer}>
-                            <Chip size="small" variant="outlined" label={extractIssuerHost(gp.issuer)} />
-                          </Tooltip>
-                        </Stack>
-                        {gp.allowedDomains.length > 0 && (
-                          <Stack direction="row" spacing={0.5} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-                            <Typography variant="caption" color="text.secondary">Allowed domains:</Typography>
-                            {gp.allowedDomains.map((domain) => (
-                              <Chip key={domain} size="small" variant="outlined" label={domain} />
-                            ))}
-                          </Stack>
-                        )}
-                      </Stack>
-                    </Paper>
-                  ))}
-                </Stack>
-              </Stack>
-            </>
           )}
         </Stack>
       </CardContent>

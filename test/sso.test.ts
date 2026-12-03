@@ -12,6 +12,7 @@ import {
   parseStrongAcrs,
   providerToDraft,
   resolveLoginSsoState,
+  resolveProviderRedirectUris,
   roleMapToRows,
   rowsToRoleMap,
   SSO_PRESETS,
@@ -111,6 +112,40 @@ test('resolveLoginSsoState handles optional reveal, required SSO password hiding
     secondaryProviders: [GLOBAL_GOOGLE],
     hidePassword: false,
   });
+});
+
+test('resolveProviderRedirectUris returns single URI or deduplicated multi-URI list preserving order', () => {
+  assert.deepEqual(
+    resolveProviderRedirectUris({ redirectUri: 'https://hub.example.com/api/sso/p1/callback' }),
+    ['https://hub.example.com/api/sso/p1/callback'],
+  );
+
+  assert.deepEqual(
+    resolveProviderRedirectUris({
+      redirectUri: 'https://gate.community.org/api/sso/p1/callback',
+      redirectUris: [
+        'https://gate.community.org/api/sso/p1/callback',
+        'https://hub.example.com/api/sso/p1/callback',
+        'https://hub.example.com/api/sso/p1/callback',
+        '   ',
+      ],
+    }),
+    [
+      'https://gate.community.org/api/sso/p1/callback',
+      'https://hub.example.com/api/sso/p1/callback',
+    ],
+  );
+
+  assert.deepEqual(
+    resolveProviderRedirectUris({
+      redirectUri: 'https://gate.community.org/api/sso/p1/callback',
+      redirectUris: ['https://hub.example.com/api/sso/p1/callback'],
+    }),
+    [
+      'https://gate.community.org/api/sso/p1/callback',
+      'https://hub.example.com/api/sso/p1/callback',
+    ],
+  );
 });
 
 test('SSO presets apply defaults cleanly and validateIssuerUrl enforces HTTPS and Entra tenant rules', () => {

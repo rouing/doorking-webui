@@ -104,6 +104,7 @@ export interface GateSsoProvider {
   clientId: string;
   hasClientSecret: boolean;
   redirectUri: string;
+  redirectUris?: string[];
   allowedDomains: string[];
   autoCreate: boolean;
   roleMap: GateSsoRoleMap;
@@ -119,16 +120,8 @@ export interface GateSsoProvider {
   updatedAt: string;
 }
 
-export interface GlobalSsoSummary {
-  id: string;
-  name: string;
-  issuer: string;
-  allowedDomains: string[];
-}
-
 export interface GateSsoListReply {
   providers: GateSsoProvider[];
-  globalProviders: GlobalSsoSummary[];
   callbackBaseUrl: string;
 }
 
@@ -140,6 +133,34 @@ export interface GateSsoTestReply {
   tokenEndpoint?: string;
   jwksCount?: number;
   testedAt?: string;
+  error?: string;
+}
+
+export interface GateDomainRecord {
+  domain: string;
+  status: 'pending' | 'verified';
+  recordType: 'cname' | 'a' | null;
+  verifiedAt: string | null;
+  lastCheckedAt: string | null;
+  lastError: string | null;
+}
+
+export interface GateDomainExpected {
+  cnameTarget: string;
+  aTargets: string[];
+  txtName: string | null;
+  txtValue: string | null;
+  requireTxt: boolean;
+}
+
+export interface GateDomainReply {
+  enabled: boolean;
+  domain: GateDomainRecord | null;
+  expected: GateDomainExpected;
+}
+
+export interface GateDomainVerifyReply extends GateDomainReply {
+  ok: boolean;
   error?: string;
 }
 

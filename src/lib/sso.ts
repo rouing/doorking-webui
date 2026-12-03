@@ -65,7 +65,7 @@ const PLACEHOLDER_RE = /<[^>]+>/;
 export const MAX_SSO_AGE_HOURS = 720;
 
 export interface LoginSsoState {
-  /** Merged deduplicated list of global/visible + dynamically discovered providers. */
+  /** Merged deduplicated list of visible (`showOnLogin`) + dynamically discovered providers. */
   providers: SsoProviderSummary[];
   /** Providers promoted to primary contained buttons when `hidePassword` is true. */
   primaryProviders: SsoProviderSummary[];
@@ -76,7 +76,7 @@ export interface LoginSsoState {
 }
 
 /**
- * Merges session-level (`showOnLogin` / global) SSO providers with dynamically discovered
+ * Merges session-level (`showOnLogin`) SSO providers with dynamically discovered
  * `/api/auth/lookup` providers, deduplicating by `id` while preserving order.
  */
 export function mergeSsoProviders(
@@ -96,7 +96,7 @@ export function mergeSsoProviders(
 }
 
 /**
- * Resolves the Login screen's SSO presentation state from global `session.sso` and
+ * Resolves the Login screen's SSO presentation state from `session.sso` and
  * `/api/auth/lookup` discovery results.
  */
 export function resolveLoginSsoState(
@@ -122,6 +122,27 @@ export function resolveLoginSsoState(
     secondaryProviders: providers.filter((p) => !primaryIds.has(p.id)),
     hidePassword: true,
   };
+}
+
+/**
+ * Returns the ordered, deduplicated list of OAuth callback URIs to register for a gate SSO provider.
+ * Always includes `redirectUri` first when present, followed by any additional entries in `redirectUris`.
+ */
+export function resolveProviderRedirectUris(
+  provider: Pick<GateSsoProvider, 'redirectUri' | 'redirectUris'>,
+): string[] {
+  const candidates = provider.redirectUris && provider.redirectUris.length > 0
+    ? [provider.redirectUri, ...provider.redirectUris]
+    : [provider.redirectUri];
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const raw of candidates) {
+    const uri = raw?.trim();
+    if (!uri || seen.has(uri)) continue;
+    seen.add(uri);
+    result.push(uri);
+  }
+  return result;
 }
 
 /** Extracts hostname (and non-default port if present) from an issuer URL for compact display. */

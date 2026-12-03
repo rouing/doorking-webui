@@ -13,7 +13,7 @@ import {
   Typography,
 } from '@mui/material';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
-import type { CameraSettings, GateConfig as Config, GateInfo, GatePrefs, GateSsoListReply, GateSsoProvider, GlobalSsoSummary, ResidentsReply } from '../types.ts';
+import type { CameraSettings, GateConfig as Config, GateDomainReply, GateInfo, GatePrefs, GateSsoListReply, GateSsoProvider, ResidentsReply } from '../types.ts';
 import { errorText, gateUrl, useIsAdmin, useReadOnly, type GateApi } from '../api.ts';
 import { useConfirm } from '../Confirm.tsx';
 import { HelpTip } from '../HelpTip.tsx';
@@ -22,6 +22,7 @@ import { BrandingCard } from './BrandingCard.tsx';
 import { CameraForm } from './CameraForm.tsx';
 import { GateConfig } from './GateConfig.tsx';
 import { GateAlertsCard } from './GateAlertsCard.tsx';
+import { GateCustomDomainCard } from './GateCustomDomainCard.tsx';
 import { GateSsoCard } from './GateSsoCard.tsx';
 import { DeviceAssociation } from './LocalPrefs.tsx';
 import { useGateSettings } from './useGateSettings.ts';
@@ -239,11 +240,14 @@ export function SystemSettings({ gate, phone, gapi, prefs, defaults, list, camer
   const isPhone = usePhone();
   const [usersRefresh, setUsersRefresh] = useState(0);
   const [ssoProviders, setSsoProviders] = useState<GateSsoProvider[]>([]);
-  const [ssoGlobalProviders, setSsoGlobalProviders] = useState<GlobalSsoSummary[]>([]);
   const [ssoCallbackBaseUrl, setSsoCallbackBaseUrl] = useState('');
   const [ssoLoading, setSsoLoading] = useState(false);
   const [ssoError, setSsoError] = useState('');
   const ssoReqId = useRef(0);
+  const [domainReply, setDomainReply] = useState<GateDomainReply | null>(null);
+  const [domainLoading, setDomainLoading] = useState(false);
+  const [domainError, setDomainError] = useState('');
+  const domainReqId = useRef(0);
 
   const loadSso = useCallback(async () => {
     if (!isAdmin) return;
@@ -253,7 +257,6 @@ export function SystemSettings({ gate, phone, gapi, prefs, defaults, list, camer
       const reply = await gapi<GateSsoListReply>('GET', '/sso');
       if (ssoReqId.current !== id) return;
       setSsoProviders(reply.providers ?? []);
-      setSsoGlobalProviders(reply.globalProviders ?? []);
       setSsoCallbackBaseUrl(reply.callbackBaseUrl ?? '');
       setSsoError('');
     } catch (err) {
@@ -263,15 +266,38 @@ export function SystemSettings({ gate, phone, gapi, prefs, defaults, list, camer
     }
   }, [gapi, isAdmin]);
 
+  const loadDomain = useCallback(async () => {
+    if (!isAdmin) return;
+    const id = ++domainReqId.current;
+    setDomainLoading(true);
+    try {
+      const reply = await gapi<GateDomainReply>('GET', '/domain');
+      if (domainReqId.current !== id) return;
+      setDomainReply(reply);
+      setDomainError('');
+    } catch (err) {
+      if (domainReqId.current === id) setDomainError(errorText(err));
+    } finally {
+      if (domainReqId.current === id) setDomainLoading(false);
+    }
+  }, [gapi, isAdmin]);
+
   useEffect(() => {
     ssoReqId.current++;
     setSsoProviders([]);
-    setSsoGlobalProviders([]);
     setSsoCallbackBaseUrl('');
     setSsoError('');
     if (isAdmin) void loadSso();
     return () => { ssoReqId.current++; };
   }, [gapi, isAdmin, loadSso]);
+
+  useEffect(() => {
+    domainReqId.current++;
+    setDomainReply(null);
+    setDomainError('');
+    if (isAdmin) void loadDomain();
+    return () => { domainReqId.current++; };
+  }, [gapi, isAdmin, loadDomain]);
 
   const reloadAll = async () => { await onReload(); await settings.load(); };
   const shared = (
@@ -329,7 +355,6 @@ export function SystemSettings({ gate, phone, gapi, prefs, defaults, list, camer
         <GateSsoCard
           gapi={gapi}
           providers={ssoProviders}
-          globalProviders={ssoGlobalProviders}
           callbackBaseUrl={ssoCallbackBaseUrl}
           loading={ssoLoading}
           loadError={ssoError}
@@ -339,6 +364,17 @@ export function SystemSettings({ gate, phone, gapi, prefs, defaults, list, camer
       </SettingsSection>
       <SettingsSection title="Branding">
         <BrandingCard gate={gate} gapi={gapi} onSaved={async () => { onSessionChange(); await onReload(); }} />
+      </SettingsSection>
+      <SettingsSection title="Custom Domain">
+        <GateCustomDomainCard
+          gapi={gapi}
+          domainReply={domainReply}
+          loading={domainLoading}
+          loadError={domainError}
+          onReloadDomain={loadDomain}
+          onDomainUpdated={(next) => { setDomainReply(next); setDomainError(''); }}
+          onReloadSso={loadSso}
+        />
       </SettingsSection>
       <SettingsSection title="Email & Gate Alerts">
         <GateAlertsCard prefs={prefs} gapi={gapi} emailEnabled={emailEnabled} onSaved={onReload} />

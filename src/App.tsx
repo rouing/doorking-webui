@@ -18,6 +18,9 @@ import { GateApp } from './GateApp.tsx';
 import { ResidentPortal } from './portal/ResidentPortal.tsx';
 import { clearPortalCache } from './portal/usePortalData.ts';
 import { UpdateNotice } from './UpdateNotice.tsx';
+import { OpenAppPage } from './OpenAppPage.tsx';
+import { isOpenAppPath } from './openAppLinks.ts';
+import { buildSessionUrl } from './lib/branding.ts';
 
 export type SignedIn = Extract<SessionReply, { loggedIn: true }>;
 
@@ -41,12 +44,52 @@ function readInitialHashOnce(): InitialHashState {
   return consumedInitialHash;
 }
 
+function defaultDarkMode(): boolean {
+  const saved = lsGet<boolean | null>('dk-theme', null);
+  if (typeof saved === 'boolean') return saved;
+  return typeof window !== 'undefined'
+    && typeof window.matchMedia === 'function'
+    && window.matchMedia('(prefers-color-scheme: dark)').matches;
+}
+
+function useSyncThemeColor(dark: boolean, paperColor: string) {
+  // The phone's status bar and the page background follow the page's light or dark mode (index.html has the
+  // system-based colours until now).
+  useEffect(() => {
+    document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
+    document.querySelectorAll('meta[name="theme-color"]').forEach((meta, i) => {
+      if (i) { meta.remove(); return; }
+      meta.removeAttribute('media');
+      meta.setAttribute('content', paperColor);
+    });
+  }, [dark, paperColor]);
+}
+
+function OpenAppShell() {
+  const [dark, setDark] = useState(defaultDarkMode);
+  const theme = useMemo(() => createAppTheme(dark), [dark]);
+  useSyncThemeColor(dark, theme.palette.background.paper);
+  return (
+    <StyledEngineProvider enableCssLayer>
+      <ThemeProvider theme={theme}>
+        <CssBaseline />
+        <OpenAppPage onDarkChange={setDark} />
+      </ThemeProvider>
+    </StyledEngineProvider>
+  );
+}
+
 /**
  * App React component.
  *
  * @returns Rendered React element.
  */
 export function App() {
+  if (isOpenAppPath(window.location.pathname)) return <OpenAppShell />;
+  return <MainApp />;
+}
+
+function MainApp() {
   const [link, setLink] = useState<InitialEmailLink | null>(null);
   const [ssoNotice, setSsoNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const [approvalNotice, setApprovalNotice] = useState(false);
@@ -93,7 +136,7 @@ export function App() {
     trace?.putAttribute('trigger', initial ? 'initial' : 'reload');
     trace?.putAttribute('surface', detectWebSurface());
     try {
-      const reply = await api<SessionReply>('GET', '/api/session');
+      const reply = await api<SessionReply>('GET', buildSessionUrl(window.location.search));
       initialLoadDone.current = true;
       if (reply.loggedIn) lsSet('dk-theme', reply.dark);
       else clearPortalCache();
@@ -122,16 +165,7 @@ export function App() {
 
   const dark = session && session.loggedIn ? session.dark : lsGet('dk-theme', false);
   const theme = useMemo(() => createAppTheme(dark), [dark]);
-  // The phone's status bar and the page background follow the page's light or dark mode (index.html has the
-  // system-based colours until now).
-  useEffect(() => {
-    document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
-    document.querySelectorAll('meta[name="theme-color"]').forEach((meta, i) => {
-      if (i) { meta.remove(); return; }
-      meta.removeAttribute('media');
-      meta.setAttribute('content', theme.palette.background.paper);
-    });
-  }, [dark, theme.palette.background.paper]);
+  useSyncThemeColor(dark, theme.palette.background.paper);
 
   const linkDone = () => {
     window.history.replaceState(null, '', window.location.pathname + window.location.search);
@@ -155,7 +189,9 @@ export function App() {
     }
     if (!session) return <Box sx={{ display: 'flex', justifyContent: 'center', p: 8 }}><CircularProgress /></Box>;
     if (!session.loggedIn) {
-      return session.setup ? <FirstSetup onDone={reload} /> : <Login onSignedIn={reload} emailEnabled={session.emailEnabled} sso={session.sso} />;
+      return session.setup
+        ? <FirstSetup onDone={reload} />
+        : <Login onSignedIn={reload} emailEnabled={session.emailEnabled} sso={session.sso} branding={session.branding ?? null} />;
     }
     if (session.mustChangePassword) return <ForcedPasswordChange user={session.user} onDone={reload} />;
     if (!session.gate) return <Gates session={session} autoOpen={!choseGateList} onChange={() => { setChoseGateList(false); setPortalMode(false); reload(); }} />;

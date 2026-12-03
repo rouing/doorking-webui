@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   Accordion,
   AccordionDetails,
@@ -13,14 +13,16 @@ import {
   Typography,
 } from '@mui/material';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
-import type { CameraSettings, GateConfig as Config, GatePrefs, ResidentsReply } from '../types.ts';
+import type { CameraSettings, GateConfig as Config, GateInfo, GatePrefs, GateSsoListReply, GateSsoProvider, GlobalSsoSummary, ResidentsReply } from '../types.ts';
 import { errorText, gateUrl, useIsAdmin, useReadOnly, type GateApi } from '../api.ts';
 import { useConfirm } from '../Confirm.tsx';
 import { HelpTip } from '../HelpTip.tsx';
 import { usePhone } from '../phone.ts';
+import { BrandingCard } from './BrandingCard.tsx';
 import { CameraForm } from './CameraForm.tsx';
 import { GateConfig } from './GateConfig.tsx';
 import { GateAlertsCard } from './GateAlertsCard.tsx';
+import { GateSsoCard } from './GateSsoCard.tsx';
 import { DeviceAssociation } from './LocalPrefs.tsx';
 import { useGateSettings } from './useGateSettings.ts';
 import { AddGateUserCard, ApiKeysCard, GateLoginCard, GateUsersCard } from './GateAccess.tsx';
@@ -197,6 +199,7 @@ function SettingsSection({
 }
 
 interface SystemSettingsProps {
+  gate: GateInfo;
   phone: string;
   gapi: GateApi;
   prefs: GatePrefs;
@@ -229,12 +232,47 @@ interface SystemSettingsProps {
  * @param props.onJobStarted - On job started.
  * @returns Rendered React element.
  */
-export function SystemSettings({ phone, gapi, prefs, defaults, list, cameras, user, emailEnabled, onReload, onSessionChange, onJobStarted }: SystemSettingsProps) {
+export function SystemSettings({ gate, phone, gapi, prefs, defaults, list, cameras, user, emailEnabled, onReload, onSessionChange, onJobStarted }: SystemSettingsProps) {
   const settings = useGateSettings(gapi);
   const readOnly = useReadOnly();
   const isAdmin = useIsAdmin();
   const isPhone = usePhone();
   const [usersRefresh, setUsersRefresh] = useState(0);
+  const [ssoProviders, setSsoProviders] = useState<GateSsoProvider[]>([]);
+  const [ssoGlobalProviders, setSsoGlobalProviders] = useState<GlobalSsoSummary[]>([]);
+  const [ssoCallbackBaseUrl, setSsoCallbackBaseUrl] = useState('');
+  const [ssoLoading, setSsoLoading] = useState(false);
+  const [ssoError, setSsoError] = useState('');
+  const ssoReqId = useRef(0);
+
+  const loadSso = useCallback(async () => {
+    if (!isAdmin) return;
+    const id = ++ssoReqId.current;
+    setSsoLoading(true);
+    try {
+      const reply = await gapi<GateSsoListReply>('GET', '/sso');
+      if (ssoReqId.current !== id) return;
+      setSsoProviders(reply.providers ?? []);
+      setSsoGlobalProviders(reply.globalProviders ?? []);
+      setSsoCallbackBaseUrl(reply.callbackBaseUrl ?? '');
+      setSsoError('');
+    } catch (err) {
+      if (ssoReqId.current === id) setSsoError(errorText(err));
+    } finally {
+      if (ssoReqId.current === id) setSsoLoading(false);
+    }
+  }, [gapi, isAdmin]);
+
+  useEffect(() => {
+    ssoReqId.current++;
+    setSsoProviders([]);
+    setSsoGlobalProviders([]);
+    setSsoCallbackBaseUrl('');
+    setSsoError('');
+    if (isAdmin) void loadSso();
+    return () => { ssoReqId.current++; };
+  }, [gapi, isAdmin, loadSso]);
+
   const reloadAll = async () => { await onReload(); await settings.load(); };
   const shared = (
     <GateConfig prefs={prefs} defaults={defaults} list={list} gapi={gapi}
@@ -269,7 +307,15 @@ export function SystemSettings({ phone, gapi, prefs, defaults, list, cameras, us
       <SettingsSection title="Gate login" help="dksLogin" defaultExpanded>
         <GateLoginCard gapi={gapi} onJobStarted={onJobStarted} />
       </SettingsSection>
-      <GateUsersCard gapi={gapi} me={user} emailEnabled={emailEnabled} refreshKey={usersRefresh} onReload={onReload} onSessionChange={onSessionChange} />
+      <GateUsersCard
+        gapi={gapi}
+        me={user}
+        emailEnabled={emailEnabled}
+        ssoProviders={ssoProviders}
+        refreshKey={usersRefresh}
+        onReload={onReload}
+        onSessionChange={onSessionChange}
+      />
       <SettingsSection title="Create or share a gate account">
         <AddGateUserCard gapi={gapi} emailEnabled={emailEnabled} onChanged={() => setUsersRefresh((n) => n + 1)} />
       </SettingsSection>
@@ -278,6 +324,21 @@ export function SystemSettings({ phone, gapi, prefs, defaults, list, cameras, us
         <ResidentPortalSettingsCard prefs={prefs} gapi={gapi}
           onSaved={async () => { await onReload(); onSessionChange(); }} />
         <PortalReviewsSection gapi={gapi} onReload={onReload} />
+      </SettingsSection>
+      <SettingsSection title="Single Sign-On">
+        <GateSsoCard
+          gapi={gapi}
+          providers={ssoProviders}
+          globalProviders={ssoGlobalProviders}
+          callbackBaseUrl={ssoCallbackBaseUrl}
+          loading={ssoLoading}
+          loadError={ssoError}
+          onReloadSso={loadSso}
+          onUsersChanged={() => setUsersRefresh((n) => n + 1)}
+        />
+      </SettingsSection>
+      <SettingsSection title="Branding">
+        <BrandingCard gate={gate} gapi={gapi} onSaved={async () => { onSessionChange(); await onReload(); }} />
       </SettingsSection>
       <SettingsSection title="Email & Gate Alerts">
         <GateAlertsCard prefs={prefs} gapi={gapi} emailEnabled={emailEnabled} onSaved={onReload} />

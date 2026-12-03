@@ -121,7 +121,7 @@ export function PhoneMorePage({
               <Divider component="li" />
               <MoreRow
                 title="System Settings"
-                subtitle="DKS login, Users, Portal, Cameras, API keys, Webhooks"
+                subtitle="DKS login, Users, Branding, Portal, Cameras, API keys, Webhooks"
                 icon={<SettingsOutlinedIcon />}
                 onClick={() => onGo('prefs')}
               />

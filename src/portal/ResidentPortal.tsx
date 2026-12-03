@@ -18,6 +18,8 @@ import { detectWebSurface, logWebEvent, startWebTrace } from '../firebase.ts';
 import { downloadBlob } from '../csv.ts';
 import { useBackLayer } from '../back.ts';
 import { useConfirm } from '../Confirm.tsx';
+import { GateBrandHeader } from '../components/GateBrandHeader.tsx';
+import { resolvePortalBranding } from '../lib/branding.ts';
 import { UserSettings } from '../account/UserSettings.tsx';
 import type { SignedIn } from '../App.tsx';
 import { PortalActivityTab } from './PortalActivityTab.tsx';
@@ -297,15 +299,24 @@ export function ResidentPortal({ session, gate, onChange, onSessionReload, onBac
     onChange();
   };
 
+  const brand = resolvePortalBranding(data.me, gate);
+
   return (
     <Box sx={{ minHeight: '100dvh', pb: 'calc(76px + env(safe-area-inset-bottom))', bgcolor: 'background.default' }}>
       {dialog}
       <AppBar position="sticky" color="default" elevation={0} sx={{ borderBottom: 1, borderColor: 'divider' }}>
         <Toolbar sx={{ gap: 1, justifyContent: 'space-between' }}>
-          <Box sx={{ minWidth: 0 }}>
-            <Typography variant="subtitle1" noWrap sx={{ fontWeight: 700 }}>
-              {data.me?.gate.siteName || gate.siteName || `Gate ${gate.phoneNumber}`}
-            </Typography>
+          <Box sx={{ minWidth: 0, flex: 1 }}>
+            <GateBrandHeader
+              siteName={brand.siteName}
+              logoUrl={brand.logoUrl}
+              logoMode={brand.logoMode}
+              maxHeight={28}
+              maxWidth={brand.logoMode === 'replace_name' ? 140 : 80}
+              titleVariant="subtitle1"
+              noWrap
+              titleSx={{ fontWeight: 700 }}
+            />
             {data.me && (
               <Typography variant="caption" color="text.secondary" noWrap sx={{ display: 'block' }}>
                 Unit #{data.me.unit.directoryCode}{data.me.unit.name ? ` · ${data.me.unit.name}` : ''}

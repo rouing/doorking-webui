@@ -1,11 +1,14 @@
-import { useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   Alert, Button, Checkbox, Container, Divider, FormControlLabel, Link, Paper, Stack, TextField, Typography,
 } from '@mui/material';
 import { browserSupportsWebAuthn, sendSignal, startAuthentication, type AuthenticationResponseJSON } from '@simplewebauthn/browser';
-import type { SsoProviderInfo } from './types.ts';
+import type { AuthLookupReply, GateBranding, SsoProviderInfo, SsoProviderSummary } from './types.ts';
 import { api, ApiError, errorText, lsGet, lsSet } from './api.ts';
+import { GateBrandHeader } from './components/GateBrandHeader.tsx';
 import { detectWebSurface, logWebEvent, startWebTrace } from './firebase.ts';
+import { normalizeLookupIdentifier, resolveEffectiveBranding, shouldLookupIdentifier } from './lib/branding.ts';
+import { resolveLoginSsoState } from './lib/sso.ts';
 import { passkeyError, savePasskeyAfterSignIn } from './account/Passkeys.tsx';
 import { usePasskeyAutofill, type PasskeyOptions } from './account/passkeyAutofill.ts';
 import { ForgotPassword } from './account/SignInPages.tsx';
@@ -15,6 +18,7 @@ interface LoginProps {
   onSignedIn: () => void;
   emailEnabled: boolean;
   sso: SsoProviderInfo[];
+  branding?: GateBranding | null;
 }
 
 /**
@@ -33,13 +37,118 @@ function isPasskeyCancelled(err: unknown): boolean {
   return name === 'NotAllowedError' || name === 'AbortError';
 }
 
-export function Login({ onSignedIn, emailEnabled, sso }: LoginProps) {
+export function Login({ onSignedIn, emailEnabled, sso, branding = null }: LoginProps) {
   const [forgot, setForgot] = useState(false);
   const [remember, setRemember] = useState(() => lsGet('dk-remember-user', false));
   const [user, setUser] = useState(() => (remember ? lsGet('dk-user', '') : ''));
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [lookupBranding, setLookupBranding] = useState<GateBranding | null>(null);
+  const [lookupProviders, setLookupProviders] = useState<SsoProviderSummary[]>([]);
+  const [lookupSsoRequired, setLookupSsoRequired] = useState(false);
+  const lastLookupRef = useRef('');
+  const lookupAbortRef = useRef<AbortController | null>(null);
+  const lookupSeqRef = useRef(0);
+  const lookupTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+
+  const clearLookupState = useCallback(() => {
+    setLookupBranding(null);
+    setLookupProviders([]);
+    setLookupSsoRequired(false);
+  }, []);
+
+  const cancelLookup = useCallback(() => {
+    clearTimeout(lookupTimerRef.current);
+    lookupAbortRef.current?.abort();
+    lookupAbortRef.current = null;
+  }, []);
+
+  const runLookup = useCallback(async (rawIdentifier: string) => {
+    if (!shouldLookupIdentifier(rawIdentifier)) {
+      cancelLookup();
+      lookupSeqRef.current++;
+      lastLookupRef.current = '';
+      clearLookupState();
+      return;
+    }
+    const normalized = normalizeLookupIdentifier(rawIdentifier);
+    if (normalized === lastLookupRef.current) return;
+
+    cancelLookup();
+    const controller = new AbortController();
+    lookupAbortRef.current = controller;
+    const seq = ++lookupSeqRef.current;
+    lastLookupRef.current = normalized;
+
+    try {
+      const res = await fetch('/api/auth/lookup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier: normalized }),
+        signal: controller.signal,
+      });
+      if (!res.ok) {
+        if (lastLookupRef.current === normalized) lastLookupRef.current = '';
+        if (lookupSeqRef.current === seq && !controller.signal.aborted) clearLookupState();
+        return;
+      }
+      const reply = await res.json().catch(() => null) as AuthLookupReply | null;
+      if (lookupSeqRef.current !== seq || controller.signal.aborted) return;
+      setLookupBranding(reply?.branding ?? null);
+      setLookupProviders(Array.isArray(reply?.providers) ? reply.providers : []);
+      setLookupSsoRequired(reply?.ssoRequired === true);
+    } catch {
+      if (lastLookupRef.current === normalized) lastLookupRef.current = '';
+      if (lookupSeqRef.current === seq && !controller.signal.aborted) clearLookupState();
+    } finally {
+      if (lookupAbortRef.current === controller) lookupAbortRef.current = null;
+    }
+  }, [cancelLookup, clearLookupState]);
+
+  useEffect(() => {
+    if (forgot) {
+      cancelLookup();
+      return undefined;
+    }
+    if (!shouldLookupIdentifier(user)) {
+      cancelLookup();
+      lookupSeqRef.current++;
+      lastLookupRef.current = '';
+      clearLookupState();
+      return undefined;
+    }
+    const normalized = normalizeLookupIdentifier(user);
+    if (normalized !== lastLookupRef.current) {
+      setLookupProviders([]);
+      setLookupSsoRequired(false);
+    }
+    clearTimeout(lookupTimerRef.current);
+    lookupTimerRef.current = setTimeout(() => {
+      void runLookup(user);
+    }, 450);
+    return () => {
+      clearTimeout(lookupTimerRef.current);
+    };
+  }, [user, forgot, cancelLookup, clearLookupState, runLookup]);
+
+  useEffect(() => () => { cancelLookup(); }, [cancelLookup]);
+
+  const effectiveBranding = resolveEffectiveBranding(branding, lookupBranding, shouldLookupIdentifier(user));
+  const ssoState = resolveLoginSsoState(sso, lookupProviders, lookupSsoRequired);
+
+  const launchSso = (provider: SsoProviderSummary) => {
+    setError('');
+    lsSet('dk-remember-user', remember);
+    lsSet('dk-user', remember ? user : '');
+    const trace = startWebTrace('auth_sign_in');
+    trace?.putAttribute('method', 'sso');
+    trace?.putAttribute('surface', detectWebSurface());
+    startSso('/api/sso/start', { provider: provider.id }).then(
+      () => { trace?.putAttribute('result', 'redirect'); trace?.stop(); },
+      (err) => { trace?.putAttribute('result', 'error'); trace?.stop(); setError(errorText(err)); },
+    );
+  };
 
   /**
    * Signs in with the browser's passkey answer. A passkey the server doesn't know (removed here) is reported to the
@@ -110,6 +219,12 @@ export function Login({ onSignedIn, emailEnabled, sso }: LoginProps) {
 
   async function submit(event: FormEvent) {
     event.preventDefault();
+    if (ssoState.hidePassword) {
+      if (ssoState.primaryProviders.length === 1) {
+        launchSso(ssoState.primaryProviders[0]);
+      }
+      return;
+    }
     setBusy(true);
     setError('');
     const surface = detectWebSurface();
@@ -153,10 +268,27 @@ export function Login({ onSignedIn, emailEnabled, sso }: LoginProps) {
         ) : (
           <form onSubmit={submit} autoComplete="off">
             <Stack spacing={2}>
-              <Typography variant="h5" component="h1">DoorKing Gate Portal</Typography>
+              {effectiveBranding ? (
+                <Stack spacing={0.5} sx={{ alignItems: 'flex-start', transition: 'opacity 180ms ease' }}>
+                  <GateBrandHeader
+                    siteName={effectiveBranding.siteName}
+                    logoUrl={effectiveBranding.logoUrl}
+                    logoMode={effectiveBranding.logoMode}
+                    maxHeight={48}
+                    maxWidth={220}
+                    titleVariant="h5"
+                    titleComponent="h1"
+                  />
+                  <Typography variant="caption" color="text.secondary">
+                    DoorKing Gate Portal
+                  </Typography>
+                </Stack>
+              ) : (
+                <Typography variant="h5" component="h1">DoorKing Gate Portal</Typography>
+              )}
               <Typography variant="body2" color="text.secondary">
                 <strong>Residents:</strong> sign in with your email and password (or passkey).{' '}
-                <strong>Administrators &amp; staff:</strong> sign in with your account{sso.length > 0 ? ' or work sign-in below' : ''}.{' '}
+                <strong>Administrators &amp; staff:</strong> sign in with your account{ssoState.providers.length > 0 ? ' or work sign-in below' : ''}.{' '}
                 <Link href="/help" target="_blank" rel="noopener">User guide</Link>
               </Typography>
               <TextField
@@ -164,58 +296,75 @@ export function Login({ onSignedIn, emailEnabled, sso }: LoginProps) {
                 value={user}
                 placeholder="you@example.com"
                 onChange={(event) => setUser(event.target.value)}
+                onBlur={() => {
+                  clearTimeout(lookupTimerRef.current);
+                  void runLookup(user);
+                }}
                 required
                 fullWidth
                 autoComplete="username webauthn"
               />
-              <TextField
-                label="Password"
-                type="password"
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-                required
-                fullWidth
-                autoComplete="current-password"
-              />
+              {!ssoState.hidePassword && (
+                <TextField
+                  label="Password"
+                  type="password"
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                  required
+                  fullWidth
+                  autoComplete="current-password"
+                />
+              )}
               <FormControlLabel
                 control={<Checkbox size="small" checked={remember} onChange={(event) => setRemember(event.target.checked)} />}
                 label={<Typography variant="body2">Remember email / username</Typography>}
                 sx={{ mt: '-8px !important' }}
               />
-              <Button type="submit" variant="contained" fullWidth loading={busy}>Sign in</Button>
+              {ssoState.hidePassword ? (
+                <Stack spacing={1.5} sx={{ transition: 'opacity 180ms ease' }}>
+                  <Typography variant="body2" color="text.secondary">
+                    Your organization requires single sign-on for this account.
+                  </Typography>
+                  {ssoState.primaryProviders.map((provider) => (
+                    <Button
+                      key={provider.id}
+                      type="button"
+                      variant="contained"
+                      fullWidth
+                      disabled={busy}
+                      onClick={() => launchSso(provider)}
+                    >
+                      Sign in with {provider.name}
+                    </Button>
+                  ))}
+                </Stack>
+              ) : (
+                <Button type="submit" variant="contained" fullWidth loading={busy}>Sign in</Button>
+              )}
               {browserSupportsWebAuthn() && (
                 <Button type="button" variant="outlined" fullWidth disabled={busy} onClick={withPasskey}>
                   Sign in with a passkey
                 </Button>
               )}
-              {sso.length > 0 && (
-                <>
+              {ssoState.secondaryProviders.length > 0 && (
+                <Stack spacing={1.5} sx={{ transition: 'opacity 180ms ease' }}>
                   <Divider sx={{ my: 0.5 }} />
                   <Typography variant="caption" color="text.secondary">Staff &amp; administrators only</Typography>
-                  {sso.map((provider) => (
+                  {ssoState.secondaryProviders.map((provider) => (
                     <Button
                       key={provider.id}
                       type="button"
                       variant="outlined"
                       fullWidth
                       disabled={busy}
-                      onClick={() => {
-                        setError('');
-                        const trace = startWebTrace('auth_sign_in');
-                        trace?.putAttribute('method', 'sso');
-                        trace?.putAttribute('surface', detectWebSurface());
-                        startSso('/api/sso/start', { provider: provider.id }).then(
-                          () => { trace?.putAttribute('result', 'redirect'); trace?.stop(); },
-                          (err) => { trace?.putAttribute('result', 'error'); trace?.stop(); setError(errorText(err)); },
-                        );
-                      }}
+                      onClick={() => launchSso(provider)}
                     >
                       Sign in with {provider.name}
                     </Button>
                   ))}
-                </>
+                </Stack>
               )}
-              {emailEnabled && (
+              {emailEnabled && !ssoState.hidePassword && (
                 <Link href="#" variant="body2" onClick={(event) => { event.preventDefault(); setForgot(true); }}>
                   Forgot your password?
                 </Link>

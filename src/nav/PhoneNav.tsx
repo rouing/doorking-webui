@@ -39,8 +39,9 @@ import TuneOutlinedIcon from '@mui/icons-material/TuneOutlined';
 import UploadOutlinedIcon from '@mui/icons-material/UploadOutlined';
 import WorkIcon from '@mui/icons-material/Work';
 import WorkOutlinedIcon from '@mui/icons-material/WorkOutlined';
-import type { Job } from '../types.ts';
+import type { Job, LogoMode } from '../types.ts';
 import type { DraftActions, GateApi } from '../api.ts';
+import { GateBrandHeader } from '../components/GateBrandHeader.tsx';
 import { JOB_COLORS, jobLabel } from '../JobDock.tsx';
 import { useGateActions, type WorkingCopyState } from '../panes/WorkingCopyBar.tsx';
 
@@ -57,6 +58,8 @@ const WORKING_COPY_CHIP_COLOR: Record<WorkingCopyState['color'], 'default' | 'er
 
 interface PhoneTopBarProps {
   gateName: string;
+  logoUrl?: string | null;
+  logoMode?: LogoMode;
   pageTitle?: string;
   onBack?: () => void;
   workingCopy: WorkingCopyState;
@@ -73,6 +76,8 @@ interface PhoneTopBarProps {
  */
 export function PhoneTopBar({
   gateName,
+  logoUrl,
+  logoMode,
   pageTitle,
   onBack,
   workingCopy,
@@ -127,18 +132,36 @@ export function PhoneTopBar({
             borderRadius: 1,
           }}
         >
-          <Typography
-            noWrap
-            sx={{
-              fontSize: '1.375rem',
-              lineHeight: 1.25,
-              fontWeight: 500,
-              letterSpacing: 0,
-              width: '100%',
-            }}
-          >
-            {title}
-          </Typography>
+          {pageTitle ? (
+            <Typography
+              noWrap
+              sx={{
+                fontSize: '1.375rem',
+                lineHeight: 1.25,
+                fontWeight: 500,
+                letterSpacing: 0,
+                width: '100%',
+              }}
+            >
+              {pageTitle}
+            </Typography>
+          ) : (
+            <GateBrandHeader
+              siteName={gateName}
+              logoUrl={logoUrl}
+              logoMode={logoMode}
+              maxHeight={logoMode === 'replace_name' ? 32 : 28}
+              maxWidth={logoMode === 'replace_name' ? 160 : 88}
+              noWrap
+              titleSx={{
+                fontSize: '1.375rem',
+                lineHeight: 1.25,
+                fontWeight: 500,
+                letterSpacing: 0,
+              }}
+              sx={{ width: '100%' }}
+            />
+          )}
           <Typography
             noWrap
             sx={{

@@ -33,10 +33,11 @@ import { alpha } from '@mui/material/styles';
 import CloseIcon from '@mui/icons-material/Close';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
-import type { ApiKeyInfo, GateLogin, GateRole, GateUser } from '../types.ts';
+import type { ApiKeyInfo, GateLogin, GateRole, GateSsoProvider, GateUser, SsoMode } from '../types.ts';
 import { ApiError, errorText, useIsAdmin, type GateApi } from '../api.ts';
 import { useBackLayer } from '../back.ts';
 import { fmtDate, fmtIntlPhone, fmtTime, roleColor, roleLabel } from '../format.ts';
+import { buildUserSsoPatch, ssoModeBadgeLabel } from '../lib/sso.ts';
 import { Choice, Field } from '../panes/fields.tsx';
 import { useConfirm } from '../Confirm.tsx';
 import { HelpTip } from '../HelpTip.tsx';
@@ -196,10 +197,17 @@ function RoleSelect({ value, onChange, ariaLabel, disabled }: RoleSelectProps) {
 
 const USERS_PAGE = 10;
 
+const SSO_MODE_OPTIONS: readonly (readonly [SsoMode, string])[] = [
+  ['off', 'Off'],
+  ['optional', 'Optional'],
+  ['required', 'Required'],
+];
+
 interface EditGateUserDialogProps {
   user: GateUser | null;
   me: string;
   emailEnabled: boolean;
+  ssoProviders: GateSsoProvider[];
   gapi: GateApi;
   onClose: () => void;
   onUsersUpdated: (users: GateUser[]) => void;
@@ -210,15 +218,17 @@ interface EditGateUserDialogProps {
 
 /**
  * Admin-only Edit User dialog for staff and resident portal users. Supports editing role (or upgrading a resident
- * to staff), email, and phone, plus security actions (force password reset, delete MFA, resend invite) and removing
- * gate/portal access. Username is read-only.
+ * to staff), email, phone, and staff SSO assignment, plus security actions (force password reset, delete MFA,
+ * resend invite) and removing gate/portal access. Username is read-only.
  */
 function EditGateUserDialog({
-  user, me, emailEnabled, gapi, onClose, onUsersUpdated, onRemoved, onReload, onSessionChange,
+  user, me, emailEnabled, ssoProviders, gapi, onClose, onUsersUpdated, onRemoved, onReload, onSessionChange,
 }: EditGateUserDialogProps) {
   const [role, setRole] = useState<GateRole>('readonly');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
+  const [ssoMode, setSsoMode] = useState<SsoMode>('off');
+  const [ssoProviderId, setSsoProviderId] = useState('');
   const [tempPassword, setTempPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState('');
@@ -231,6 +241,8 @@ function EditGateUserDialog({
   const userEmail = user?.email ?? '';
   const userPendingEmail = user?.pendingEmail ?? '';
   const userPhone = user?.phone ?? '';
+  const userSsoMode: SsoMode = userRole === 'resident' ? 'off' : (user?.ssoMode ?? 'off');
+  const userSsoProviderId = userRole === 'resident' ? '' : (user?.ssoProviderId ?? '');
 
   useEffect(() => {
     setTempPassword('');
@@ -244,7 +256,9 @@ function EditGateUserDialog({
     setRole(userRole);
     setEmail(userPendingEmail || userEmail);
     setPhone(fmtIntlPhone(userPhone));
-  }, [username, userRole, userEmail, userPendingEmail, userPhone]);
+    setSsoMode(userSsoMode);
+    setSsoProviderId(userSsoProviderId);
+  }, [username, userRole, userEmail, userPendingEmail, userPhone, userSsoMode, userSsoProviderId]);
 
   useBackLayer(user !== null, () => { if (!busy) onClose(); });
 
@@ -254,12 +268,29 @@ function EditGateUserDialog({
   const trimmedPhone = phone.trim();
 
   const hasPortalUnits = Boolean(user?.portalUnits && user.portalUnits.length > 0);
+  const enabledSsoProviders = ssoProviders.filter((p) => p.enabled);
+  const showSsoControls = ssoProviders.length > 0 && role !== 'resident';
+  const ssoProviderOptions: (readonly [string, string])[] = enabledSsoProviders.map((p) => [p.id, p.name] as const);
+  if (ssoProviderId && !ssoProviderOptions.some(([id]) => id === ssoProviderId)) {
+    const matched = ssoProviders.find((p) => p.id === ssoProviderId);
+    if (matched) ssoProviderOptions.push([matched.id, `${matched.name} (disabled)`]);
+  }
   const emailInvalid = trimmedEmail !== '' && !SIMPLE_EMAIL_RE.test(trimmedEmail);
-  const patchBody: { role?: GateRole; email?: string; phone?: string } = {};
+  const ssoInvalid = showSsoControls && ssoMode !== 'off' && !ssoProviderId;
+  const patchBody: {
+    role?: GateRole;
+    email?: string;
+    phone?: string;
+    ssoMode?: SsoMode;
+    ssoProviderId?: string | null;
+  } = {};
   if (user) {
     if (role !== user.role && (role !== 'resident' || hasPortalUnits)) patchBody.role = role;
     if (trimmedEmail !== initialEmail) patchBody.email = trimmedEmail;
     if (trimmedPhone !== initialPhone) patchBody.phone = trimmedPhone;
+    const ssoPatch = buildUserSsoPatch(user, role, ssoMode, ssoProviderId, ssoProviders.length > 0);
+    if (ssoPatch.ssoMode !== undefined) patchBody.ssoMode = ssoPatch.ssoMode;
+    if (ssoPatch.ssoProviderId !== undefined) patchBody.ssoProviderId = ssoPatch.ssoProviderId;
   }
   const hasChanges = Object.keys(patchBody).length > 0;
 
@@ -272,6 +303,10 @@ function EditGateUserDialog({
     if (!user || busy || !hasChanges) return;
     if (emailInvalid) {
       setError('Enter a valid email address.');
+      return;
+    }
+    if (ssoInvalid) {
+      setError('Select an enabled SSO provider.');
       return;
     }
     setBusy(true);
@@ -465,6 +500,14 @@ function EditGateUserDialog({
                       <Chip size="small" label="SSO" color="primary" />
                     </Tooltip>
                   )}
+                  {ssoProviders.length > 0 && user.role !== 'resident' && ssoModeBadgeLabel(user.ssoMode) && (
+                    <Chip
+                      size="small"
+                      color="primary"
+                      variant={user.ssoMode === 'required' ? 'filled' : 'outlined'}
+                      label={ssoModeBadgeLabel(user.ssoMode)}
+                    />
+                  )}
                   <Chip
                     size="small"
                     color={mfa.total > 0 ? 'info' : 'default'}
@@ -492,7 +535,14 @@ function EditGateUserDialog({
                       value={role}
                       ariaLabel={`Role for ${user.username}`}
                       disabled={busy}
-                      onChange={(next) => setRole(next as GateRole)}
+                      onChange={(next) => {
+                        const nextRole = next as GateRole;
+                        setRole(nextRole);
+                        if (nextRole === 'resident') {
+                          setSsoMode('off');
+                          setSsoProviderId('');
+                        }
+                      }}
                       options={roleOptions}
                     />
                     {hasPortalUnits && (
@@ -543,10 +593,55 @@ function EditGateUserDialog({
                     />
                   </Field>
 
+                  {showSsoControls && (
+                    <>
+                      <Field label="Single Sign-On">
+                        <Choice
+                          value={ssoMode}
+                          ariaLabel={`Single Sign-On mode for ${user.username}`}
+                          disabled={busy}
+                          options={SSO_MODE_OPTIONS}
+                          onChange={(next) => {
+                            const nextMode = next as SsoMode;
+                            setSsoMode(nextMode);
+                            if (nextMode === 'off') {
+                              setSsoProviderId('');
+                            } else if (!ssoProviderId && enabledSsoProviders.length > 0) {
+                              setSsoProviderId(enabledSsoProviders[0].id);
+                            }
+                          }}
+                        />
+                        {ssoMode === 'required' && (
+                          <Typography variant="caption" color="text.secondary">
+                            Password sign-in will be disabled for this account on this gate (SSO or passkey required).
+                          </Typography>
+                        )}
+                      </Field>
+
+                      {ssoMode !== 'off' && (
+                        <Field label="SSO provider">
+                          {ssoProviderOptions.length > 0 ? (
+                            <Choice
+                              value={ssoProviderId}
+                              ariaLabel={`SSO provider for ${user.username}`}
+                              disabled={busy}
+                              options={ssoProviderId ? ssoProviderOptions : [['', 'Select a provider…'], ...ssoProviderOptions]}
+                              onChange={(next) => setSsoProviderId(next)}
+                            />
+                          ) : (
+                            <Typography variant="caption" color="error">
+                              Enable a gate SSO provider in Single Sign-On settings first.
+                            </Typography>
+                          )}
+                        </Field>
+                      )}
+                    </>
+                  )}
+
                   <Stack direction="row" spacing={1.5} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
                     <Button
                       variant="contained"
-                      disabled={busy || !hasChanges || emailInvalid}
+                      disabled={busy || !hasChanges || emailInvalid || ssoInvalid}
                       onClick={saveChanges}
                     >
                       Save changes
@@ -662,6 +757,7 @@ interface GateUsersCardProps {
   gapi: GateApi;
   me: string;
   emailEnabled: boolean;
+  ssoProviders?: GateSsoProvider[];
   refreshKey?: number;
   onReload?: () => Promise<void> | void;
   onSessionChange: () => void;
@@ -674,7 +770,7 @@ interface GateUsersCardProps {
  * @param props - Component props.
  * @returns Rendered React element.
  */
-export function GateUsersCard({ gapi, me, emailEnabled, refreshKey = 0, onReload, onSessionChange }: GateUsersCardProps) {
+export function GateUsersCard({ gapi, me, emailEnabled, ssoProviders = [], refreshKey = 0, onReload, onSessionChange }: GateUsersCardProps) {
   const isAdmin = useIsAdmin();
   const [expanded, setExpanded] = useState(false);
   const [loaded, setLoaded] = useState(false);
@@ -723,6 +819,7 @@ export function GateUsersCard({ gapi, me, emailEnabled, refreshKey = 0, onReload
           user={editingUser}
           me={me}
           emailEnabled={emailEnabled}
+          ssoProviders={ssoProviders}
           gapi={gapi}
           onClose={() => setEditingUsername(null)}
           onUsersUpdated={(nextUsers) => { setUsers(nextUsers); setLoaded(true); setError(''); }}
@@ -782,6 +879,12 @@ export function GateUsersCard({ gapi, me, emailEnabled, refreshKey = 0, onReload
               {visible.map((user) => {
                 const mfa = mfaCounts(user);
                 const emailText = userEmailDisplay(user);
+                const ssoModeBadge = isAdmin && ssoProviders.length > 0 && user.role !== 'resident'
+                  ? ssoModeBadgeLabel(user.ssoMode)
+                  : null;
+                const assignedProvider = user.ssoProviderId
+                  ? ssoProviders.find((p) => p.id === user.ssoProviderId)
+                  : undefined;
                 return (
                   <Paper key={user.username} elevation={0} sx={{ p: 1.5, borderRadius: 2, bgcolor: 'action.hover' }}>
                     <Stack spacing={1}>
@@ -793,6 +896,16 @@ export function GateUsersCard({ gapi, me, emailEnabled, refreshKey = 0, onReload
                           {user.ssoProviders && user.ssoProviders.length > 0 && (
                             <Tooltip title={`Linked SSO: ${user.ssoProviders.join(', ')}`}>
                               <Chip size="small" label="SSO" color="primary" />
+                            </Tooltip>
+                          )}
+                          {ssoModeBadge && (
+                            <Tooltip title={assignedProvider ? `${ssoModeBadge} (${assignedProvider.name})` : ssoModeBadge}>
+                              <Chip
+                                size="small"
+                                color="primary"
+                                variant={user.ssoMode === 'required' ? 'filled' : 'outlined'}
+                                label={ssoModeBadge}
+                              />
                             </Tooltip>
                           )}
                           {user.invited && <Chip size="small" label="Invited" color="warning" />}

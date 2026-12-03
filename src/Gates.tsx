@@ -31,6 +31,7 @@ import { api, errorText } from './api.ts';
 import { useBackLayer } from './back.ts';
 import { startWebTrace } from './firebase.ts';
 import { useConfirm } from './Confirm.tsx';
+import { GateBrandHeader } from './components/GateBrandHeader.tsx';
 import { roleColor, roleLabel } from './format.ts';
 import { usePhone } from './phone.ts';
 import { fmtPhone } from './lib/shared.ts';
@@ -424,11 +425,17 @@ export function Gates({ session, autoOpen = false, onChange }: GatesProps) {
                           WebkitTouchCallout: 'none',
                         }}
                       >
-                        <FenceOutlinedIcon sx={{ color: 'primary.main', flexShrink: 0 }} />
                         <Stack spacing={0.75} sx={{ flex: 1, minWidth: 0 }}>
-                          <Typography sx={{ fontSize: '1rem', fontWeight: 500, lineHeight: 1.35 }} noWrap>
-                            {gateLabel(gate)}
-                          </Typography>
+                          <GateBrandHeader
+                            siteName={gateLabel(gate)}
+                            logoUrl={gate.logoUrl}
+                            logoMode={gate.logoMode}
+                            maxHeight={32}
+                            maxWidth={gate.logoMode === 'replace_name' ? 160 : 92}
+                            noWrap
+                            titleSx={{ fontSize: '1rem', fontWeight: 500, lineHeight: 1.35 }}
+                            fallback={<FenceOutlinedIcon sx={{ color: 'primary.main', flexShrink: 0 }} />}
+                          />
                           <Stack direction="row" sx={{ gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
                             <Chip size="small" label={fmtPhone(gate.phoneNumber)} sx={{ height: 26, fontSize: '0.75rem', fontWeight: 500 }} />
                             <Chip size="small" color={roleColor(gate.role)} label={roleLabel(gate.role)} sx={{ height: 26, fontSize: '0.75rem', fontWeight: 500 }} />
@@ -549,10 +556,18 @@ export function Gates({ session, autoOpen = false, onChange }: GatesProps) {
                       onClick={() => open(gate)}
                       sx={{ width: '100%', textAlign: 'left', p: 2, display: 'flex', alignItems: 'center', gap: 1.5 }}
                     >
-                      <FenceOutlinedIcon sx={{ color: 'primary.main', flexShrink: 0 }} />
                       <Box sx={{ flex: 1, minWidth: 0 }}>
-                        <Typography variant="subtitle1" sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{gateLabel(gate)}</Typography>
-                        <Typography variant="body2" color="text.secondary">{fmtPhone(gate.phoneNumber)}</Typography>
+                        <GateBrandHeader
+                          siteName={gateLabel(gate)}
+                          logoUrl={gate.logoUrl}
+                          logoMode={gate.logoMode}
+                          maxHeight={32}
+                          maxWidth={160}
+                          titleVariant="subtitle1"
+                          titleSx={{ fontWeight: 600, overflowWrap: 'anywhere' }}
+                          fallback={<FenceOutlinedIcon sx={{ color: 'primary.main', flexShrink: 0 }} />}
+                        />
+                        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25 }}>{fmtPhone(gate.phoneNumber)}</Typography>
                       </Box>
                       <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexShrink: 0 }}>
                         <Chip size="small" label={roleLabel(gate.role)} color={roleColor(gate.role)} />

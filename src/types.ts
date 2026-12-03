@@ -86,6 +86,63 @@ export interface SsoProviderInfo {
   hostedDomain?: string;
 }
 
+export type SsoProviderSummary = SsoProviderInfo;
+
+export type SsoMode = 'off' | 'optional' | 'required';
+
+export type SsoMappedRole = 'admin' | 'editor' | 'readonly';
+
+export interface GateSsoRoleMap {
+  claim?: string;
+  map: Record<string, SsoMappedRole>;
+}
+
+export interface GateSsoProvider {
+  id: string;
+  name: string;
+  issuer: string;
+  clientId: string;
+  hasClientSecret: boolean;
+  redirectUri: string;
+  allowedDomains: string[];
+  autoCreate: boolean;
+  roleMap: GateSsoRoleMap;
+  strongAcrs: string[];
+  maxAgeHours: number;
+  passwords: boolean;
+  defaultForNew: boolean;
+  showOnLogin: boolean;
+  nativeGoogle: boolean;
+  enabled: boolean;
+  testedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface GlobalSsoSummary {
+  id: string;
+  name: string;
+  issuer: string;
+  allowedDomains: string[];
+}
+
+export interface GateSsoListReply {
+  providers: GateSsoProvider[];
+  globalProviders: GlobalSsoSummary[];
+  callbackBaseUrl: string;
+}
+
+export interface GateSsoTestReply {
+  ok: boolean;
+  issuerMatch?: boolean;
+  issuer?: string;
+  authorizationEndpoint?: string;
+  tokenEndpoint?: string;
+  jwksCount?: number;
+  testedAt?: string;
+  error?: string;
+}
+
 export type SuspiciousReportStatus = 'open' | 'resolved';
 export type SuspiciousReportTxSource = 'gate' | 'portal';
 
@@ -280,12 +337,44 @@ export interface SendPreview {
   changes?: SendChange[];
 }
 
+export type LogoMode = 'with_name' | 'replace_name';
+
+export interface GateBranding {
+  siteName: string;
+  logoUrl: string;
+  logoMode: LogoMode;
+  slug: string | null;
+}
+
+export interface AuthLookupReply {
+  branding: GateBranding | null;
+  providers?: SsoProviderSummary[];
+  ssoRequired?: boolean;
+}
+
+export interface GateLogoReply {
+  ok: true;
+  logoUrl: string;
+  logoMode: LogoMode;
+  logoSlug: string | null;
+}
+
 export type GateRole = 'admin' | 'editor' | 'readonly' | 'resident';
-export interface GateInfo { phoneNumber: string; siteName: string; addedAt: string; role: GateRole }
+export interface GateInfo {
+  phoneNumber: string;
+  siteName: string;
+  addedAt: string;
+  role: GateRole;
+  logoUrl?: string | null;
+  logoMode?: LogoMode;
+  logoSlug?: string | null;
+}
 
 export interface GateUser {
   username: string; email: string; pendingEmail: string; phone: string; invited: boolean; role: GateRole; grantedBy: string; grantedAt: string; lastSignIn: string | null;
   ssoProviders?: string[];
+  ssoProviderId?: string | null;
+  ssoMode?: SsoMode;
   passkeyCount?: number;
   biometricKeyCount?: number;
   portalUnits?: string[];
@@ -307,8 +396,15 @@ export interface ApiKeyInfo {
 
 export interface GateLogin { dksUser: string; dksPasswordSet: boolean }
 
+export interface AppDownloadLinks {
+  androidPlayUrl: string;
+  androidDownloadUrl: string;
+  windowsStoreUrl: string;
+  windowsDownloadUrl: string;
+}
+
 export type SessionReply =
-  | { loggedIn: false; setup?: boolean; emailEnabled: boolean; sso: SsoProviderInfo[] }
+  | { loggedIn: false; setup?: boolean; emailEnabled: boolean; sso: SsoProviderInfo[]; apps?: AppDownloadLinks; branding?: GateBranding | null }
   | {
     loggedIn: true;
     user: string;
@@ -322,6 +418,8 @@ export type SessionReply =
     emailEnabled: boolean;
     mustChangePassword: boolean;
     sso: SsoProviderInfo[];
+    apps?: AppDownloadLinks;
+    branding?: GateBranding | null;
     hasPassword: boolean;
     passwordAllowed: boolean;
     hasPasskey: boolean;
@@ -547,7 +645,16 @@ export interface WebhookInfo {
 }
 
 export interface PortalMeReply {
-  gate: { phoneNumber: string; siteName: string; adminPhone: string; grantAccessDigit: string };
+  gate: {
+    phoneNumber: string;
+    siteName: string;
+    adminPhone: string;
+    grantAccessDigit: string;
+    logoUrl?: string | null;
+    logoMode?: LogoMode;
+  };
+  logoUrl?: string | null;
+  logoMode?: LogoMode;
   units: { directoryCode: string; name: string }[];
   unit: {
     directoryCode: string;

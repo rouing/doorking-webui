@@ -1,10 +1,11 @@
 import { useRef, useState, type MouseEvent } from 'react';
-import { Button, Divider, ListItemIcon, ListItemText, Menu, MenuItem, Typography } from '@mui/material';
+import { Box, Button, Divider, ListItemIcon, Menu, MenuItem, Typography } from '@mui/material';
 import CheckIcon from '@mui/icons-material/Check';
 import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown';
 import type { GateInfo } from '../types.ts';
 import { api, errorText } from '../api.ts';
 import { useBackLayer } from '../back.ts';
+import { GateBrandHeader } from '../components/GateBrandHeader.tsx';
 import { roleLabel } from '../format.ts';
 import { gateLabel } from '../Gates.tsx';
 
@@ -62,9 +63,16 @@ export function GateSwitcher({ gate, onSwitch, onAllGates }: GateSwitcherProps) 
           lineHeight: 1.3,
         }}
       >
-        <Typography component="span" variant="subtitle2" sx={{ fontWeight: 700, overflowWrap: 'anywhere', textAlign: 'left' }}>
-          {gateLabel(gate)}
-        </Typography>
+        <GateBrandHeader
+          siteName={gateLabel(gate)}
+          logoUrl={gate.logoUrl}
+          logoMode={gate.logoMode}
+          maxHeight={28}
+          maxWidth={gate.logoMode === 'replace_name' ? 148 : 68}
+          titleVariant="subtitle2"
+          titleComponent="span"
+          titleSx={{ fontWeight: 700, overflowWrap: 'anywhere', textAlign: 'left' }}
+        />
       </Button>
       <Menu
         anchorEl={anchorEl}
@@ -88,7 +96,17 @@ export function GateSwitcher({ gate, onSwitch, onAllGates }: GateSwitcherProps) 
             <ListItemIcon sx={{ minWidth: 28 }}>
               {other.phoneNumber === gate.phoneNumber && <CheckIcon fontSize="small" aria-label="Open now" />}
             </ListItemIcon>
-            <ListItemText primary={gateLabel(other)} slotProps={{ primary: { noWrap: true, variant: 'body2' } }} />
+            <Box sx={{ flex: 1, minWidth: 0 }}>
+              <GateBrandHeader
+                siteName={gateLabel(other)}
+                logoUrl={other.logoUrl}
+                logoMode={other.logoMode}
+                maxHeight={24}
+                maxWidth={other.logoMode === 'replace_name' ? 140 : 48}
+                titleVariant="body2"
+                noWrap
+              />
+            </Box>
             {other.role !== 'admin' && (
               <Typography variant="caption" color="text.secondary" sx={{ ml: 1.5, flexShrink: 0 }}>
                 {roleLabel(other.role)}

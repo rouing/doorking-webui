@@ -232,7 +232,7 @@ export function GateApp({ session, gate, onChange, onOpenPortal }: GateAppProps)
       onOpenResident={openResident} onOpenSnap={setViewing} />,
     history: () => <History gapi={gapi} onReverted={loadData} />,
     schedules: () => <Schedules gapi={gapi} video={snaps.video} />,
-    prefs: () => <SystemSettings phone={gate.phoneNumber} gapi={gapi} prefs={prefs} defaults={session.defaults} list={residents}
+    prefs: () => <SystemSettings gate={gate} phone={gate.phoneNumber} gapi={gapi} prefs={prefs} defaults={session.defaults} list={residents}
       cameras={cameras} user={session.user} emailEnabled={session.emailEnabled} onReload={loadData} onSessionChange={onChange} onJobStarted={jobStarted} />,
     user: () => <UserSettings session={session} onSaved={onChange} onSignOut={phone ? signOut : undefined} />,
     relays: () => <RelaysPage gapi={gapi} prefs={prefs} onReload={loadData} />,
@@ -272,6 +272,8 @@ export function GateApp({ session, gate, onChange, onOpenPortal }: GateAppProps)
       {phone && (
         <PhoneTopBar
           gateName={gateLabel(gate)}
+          logoUrl={gate.logoUrl}
+          logoMode={gate.logoMode}
           pageTitle={isPhoneSubPage ? PAGE_TITLES[nav] : undefined}
           onBack={isPhoneSubPage ? goBack : undefined}
           workingCopy={workingCopy}

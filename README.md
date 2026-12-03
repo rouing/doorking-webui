@@ -1,26 +1,95 @@
-# DoorKing Gate Manager — Web UI
+<div align="center">
+  <img src="docs/icon.png" alt="DoorKing Gate Manager" width="96" />
+  <h1>DoorKing Gate Manager — Web UI</h1>
+  <p>Standalone React 19, Material UI (MUI 9), and Vite 8 Progressive Web App (PWA) for managing DoorKing telephone-entry gates and the Resident Self-Service Portal through <a href="https://github.com/rouing/doorking-api"><code>doorking-api</code></a>.</p>
+  <p>
+    <a href="https://github.com/rouing/doorking-webui/actions/workflows/docker.yml"><img src="https://img.shields.io/github/actions/workflow/status/rouing/doorking-webui/docker.yml?branch=main&style=flat-square&logo=githubactions&logoColor=white&label=GHCR%20build" alt="GHCR Build" /></a>
+    <a href="https://github.com/rouing/doorking-webui/tags"><img src="https://img.shields.io/github/v/tag/rouing/doorking-webui?style=flat-square&label=version&color=0078D4" alt="Version" /></a>
+    <a href="https://github.com/rouing/doorking-webui"><img src="https://img.shields.io/github/languages/top/rouing/doorking-webui?style=flat-square" alt="Top Language" /></a>
+    <a href="LICENSE"><img src="https://img.shields.io/github/license/rouing/doorking-webui?style=flat-square&color=blue" alt="License" /></a>
+  </p>
+  <p>
+    <a href="https://react.dev/"><img src="https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react&logoColor=black" alt="React 19" /></a>
+    <a href="https://mui.com/"><img src="https://img.shields.io/badge/MUI-9-007FFF?style=flat-square&logo=mui&logoColor=white" alt="MUI 9" /></a>
+    <a href="https://vite.dev/"><img src="https://img.shields.io/badge/Vite-8-646CFF?style=flat-square&logo=vite&logoColor=white" alt="Vite 8" /></a>
+    <a href="https://web.dev/explore/progressive-web-apps"><img src="https://img.shields.io/badge/PWA-Installable-5A0FC8?style=flat-square&logo=pwa&logoColor=white" alt="PWA Installable" /></a>
+  </p>
+</div>
 
-Standalone React 19 + Material UI (MUI 9) + Vite 8 Progressive Web App (PWA) for managing DoorKing telephone-entry gates through [`doorking-api`](https://github.com/rouing/doorking-api).
+---
+
+## Overview
+
+`doorking-webui` is the browser and mobile PWA frontend for the DoorKing Gate Manager stack. It gives property managers, HOA boards, and security staff a workspace for directory management, live relay control, camera verification, access insights, and board configuration, while providing residents a self-service portal to open gates, view activity clips, and manage their entry credentials.
+
+---
 
 ## Features
 
-- **Material 3 Expressive UI** — responsive desktop and mobile PWA layout with light/dark theme support, history-based mobile Back navigation (`back.ts` returning to the last page/tab visited across Staff and Resident views plus clean Resident/Staff portal switching), `Cmd/Ctrl+K` QuickJump search, and installable Service Worker (`vite-plugin-pwa` `injectManifest`).
-- **Resident Self-Service Portal** — Buzz Me In relay control across all openable gate relays (applying the server's `cooldownSeconds` immediately on response, with per-user **Visible gate relays** synced to Android and Android Auto), foreground Server-Sent Events live status (`GET /api/portal/gates/:phone/events`, pausing automatically when the tab is hidden with automatic exponential-backoff reconnect on `502`/`503`/server restart and graceful fallback polling), masked keypad code with daily-capped reroll, printable welcome instructions PDF (`apiBlob()` with `401` sign-out and `403` step-up handling), activity history with camera clips and `hidePortalHoldNoise` filtering, suspicious-activity reports, and self-service change requests.
-- **Full Gate Management:**
-  - **Directory** — classic desktop `<Table>` with inline expanded `RecentTransactions` vs. borderless mobile tonal cards, Extended FAB, slide-up `ResidentForm`, and collapsible `MobileRecentTransactions` pill cards; `libphonenumber-js` NANP and international E.164 phone parsing/formatting; visible-only search matching (never matching masked phone or entry code digits when hidden); duplicate detection across directory codes, entry codes, and cards; bulk edits, DoorKing CSV import/export (supporting comma-separated card numbers plus `H` hidden, `FL` floor, and `ER` elevator reference columns), and printable resident PDFs via `apiBlob()`.
-  - **Transactions & Cameras** — virtualized desktop table (`@tanstack/react-virtual`) and paged mobile `TransactionCard`s, visible-only search matching (ignoring hidden entry code numbers while still matching visible card numbers), paired `Hold Begin`/`Hold End` noise filtering around `Portal Open` events, and **Camera Channel ↔ Relay** mapping (`All relays` or specific named relays per channel).
-  - **Live Relays, Gate Sheet & Job Dock** — live relay status and timed hold-open auto-release with configured relay names, foreground Server-Sent Events live updates for `JobDock` (`GET /api/gates/:phone/events`, pausing automatically when the tab is hidden with automatic exponential-backoff reconnect on `502`/`503`/server restart and graceful fallback polling), a compact `"Running"` status pill (`jobLabel`), mobile `GateSheet` draft `Save to working copy` / `Discard unsaved` buttons hidden until Board Settings has unsaved edits, plus a log-parsed `%` progress bar (`Session Complete: Success` → `100%`) and expandable raw DKS log.
-  - **Access Insights (`Audit`)** — traffic KPIs, 24-hour activity chart, dormant credentials, unknown cards, high-frequency/off-hours entry codes, plus open Suspicious Activity reports and pending Resident Requests on both desktop and mobile.
-  - **History & Rollback** — Gate users, **Past pulls** archive (Compare/Restore), collapsible **Email delivery** log (`GET /api/gates/:phone/emails`), and **Events** audit log with inline Revert.
-  - **Board Settings & Schedules** — factory-default-aware 2-Line vs. 8-Line LCD detection, named relays throughout Schedules and Anti-Passback (**APB** hides sub-settings when `Off`, shows `Re-Sync List` only when `Re-Sync All Devices` is active, and groups scheduled re-sync controls into one card), floating US holidays, System Settings **Community Branding** (per-gate display name, URL slug `?gate=<slug>`, accent color picker, PNG/JPEG/WebP logo upload/removal, and live preview), **Custom Domain** (`GateCustomDomainCard` for binding a dedicated hostname such as `community.example.org` with CNAME/A/AAAA and `_doorking-verify` TXT DNS verification, one-click copy buttons, automatic HTTPS status, and safe removal warnings), **Single Sign-On (OIDC)** (`GateSsoCard` with Google Workspace, Microsoft Entra ID, Okta, and Custom OIDC presets, multi-domain `redirectUris` copy buttons, inline **Test Discovery**, **Apply to all staff/admins** bulk enforcement, and per-user `ssoMode` (`off` / `optional` / `required`) in **Gate Users**), **Email & Gate Alerts** (extra email recipients, repeated denied entry code threshold, admin audit alerts, and Send test alert), and outbound signed Webhooks.
-- **Modern Auth, Per-Gate Custom Domains, Branding & Connected Clients** — local accounts, WebAuthn passkeys (autofill, step-up confirmation, and **Approve with Android app** 2-digit number-match push approval with 8-character code fallback), per-gate staff/admin OIDC Single Sign-On, host-bound custom domain sign-in branding and NinjaRMM-style email-first sign-in reveal (`POST /api/auth/lookup` dynamically surfacing per-gate branding and SSO buttons as you type your email/username, plus direct `?gate=<slug>` branded sign-in URLs), one-time URL hash token scrubbing via `history.replaceState` (`#verify=`, `#reset=`, `#invite=`, `#sso=`, and allowlisted `#sso-error=` codes so tokens never linger in browser history), native `doorking://signin?server=...` and `doorking://invite?server=...` app handoff links, unified Web Push (VAPID) + Android FCM device management, per-category Email & Push alert toggles (`alertPrefs`), and **Connected AI Clients** OAuth grant inspection and revocation.
+### Material 3 Expressive Shell & PWA
+
+- **Responsive desktop and mobile layouts** with light/dark theme switching.
+- **History-aware mobile Back navigation** (`back.ts`) that returns to the previous page or tab across Staff and Resident views and handles switching between the Resident and Staff portals.
+- **QuickJump command palette** (`Cmd/Ctrl+K`) for jumping between gates, residents, and settings panes.
+- **Installable Service Worker** built with `vite-plugin-pwa` (`injectManifest`) and Workbox.
+
+### Resident Self-Service Portal
+
+- **Buzz Me In relay control** across all openable gate relays, applying the server's `cooldownSeconds` immediately on response, with per-user **Visible gate relays** preferences synced to Android and Android Auto.
+- **Live relay status** via foreground Server-Sent Events (`GET /api/portal/gates/:phone/events`), pausing automatically when the tab is hidden with exponential-backoff reconnect on `502`/`503`/server restart and fallback polling.
+- **Personal credentials & PDF welcome sheet**: masked keypad code with daily-capped reroll and printable welcome instructions PDF (`apiBlob()` with `401` sign-out and `403` step-up handling).
+- **Activity & requests**: personal gate history with camera clips, `hidePortalHoldNoise` filtering, suspicious-activity reporting, and self-service directory change requests.
+
+### Gate Administration
+
+- **Directory**:
+  - Desktop `<Table>` with inline expanded `RecentTransactions`; mobile borderless tonal cards, Extended FAB, slide-up `ResidentForm`, and collapsible `MobileRecentTransactions` pill cards.
+  - NANP and international E.164 phone parsing and formatting via `libphonenumber-js`.
+  - Visible-only search matching (never matches masked phone or entry code digits while hidden) and duplicate detection across directory codes, entry codes, and card numbers.
+  - Bulk edits, DoorKing CSV import/export (including comma-separated card numbers plus `H` hidden, `FL` floor, and `ER` elevator reference columns), and printable resident PDFs.
+- **Transactions & Cameras**:
+  - Virtualized desktop table (`@tanstack/react-virtual`) and paged mobile `TransactionCard` list.
+  - Visible-only search matching (ignores hidden entry codes while matching visible card numbers) and paired `Hold Begin`/`Hold End` noise filtering around `Portal Open` events.
+  - **Camera Channel ↔ Relay** mapping (`All relays` or specific named relays per channel).
+- **Live Relays, Gate Sheet & Job Dock**:
+  - Live relay status and timed hold-open auto-release using configured relay names.
+  - Foreground Server-Sent Events live updates for `JobDock` (`GET /api/gates/:phone/events`), a compact `"Running"` status pill (`jobLabel`), log-parsed `%` progress bar (`Session Complete: Success` → `100%`), and expandable raw DKS modem logs.
+  - Mobile `GateSheet` keeps draft `Save to working copy` / `Discard unsaved` actions hidden until Board Settings has unsaved edits.
+- **Access Insights (`Audit`)**:
+  - Traffic KPIs, 24-hour activity chart, dormant credentials, unknown cards, high-frequency/off-hours entry codes, open Suspicious Activity reports, and pending Resident Requests.
+- **History & Rollback**:
+  - Gate users, **Past pulls** archive (Compare/Restore), collapsible **Email delivery** log (`GET /api/gates/:phone/emails`), and **Events** audit log with inline Revert.
+
+### Board Settings & System Settings
+
+- **Board & Schedules**: factory-default-aware 2-Line vs. 8-Line LCD detection, named relays across Schedules and Anti-Passback (**APB** hides sub-settings when `Off`, shows `Re-Sync List` only when `Re-Sync All Devices` is active, and groups scheduled re-sync controls into a single card), and floating US holidays.
+- **Community Branding**: per-gate display name, URL slug (`?gate=<slug>`), accent color picker, PNG/JPEG/WebP logo upload/removal, and live preview.
+- **Custom Domain (`GateCustomDomainCard`)**: bind a dedicated hostname (such as `community.example.org`) with `CNAME`/`A`/`AAAA` and `_doorking-verify` `TXT` DNS verification, one-click copy buttons, automatic HTTPS status, and removal safeguards.
+- **Single Sign-On (`GateSsoCard`)**: OIDC configuration with Google Workspace, Microsoft Entra ID, Okta, and Custom OIDC presets, multi-domain `redirectUris` copy buttons, inline **Test Discovery**, **Apply to all staff/admins** bulk enforcement, and per-user `ssoMode` (`off` / `optional` / `required`) in **Gate Users**.
+- **Per-Gate Outbound Email (`GateEmailCard`)**: choose between **Platform SMTP** (sending via the server's default SMTP relay with per-gate sender display name and `Reply-To` overrides) and **Custom per-gate SMTP** (custom SMTP host, port, `STARTTLS` / `SMTPS` / `Auto` TLS security, username, encrypted password preservation across edits, custom `From` address, inline **Send test email**, and reset to platform default).
+- **Email & Gate Alerts & Webhooks**: extra alert recipients, repeated denied entry code threshold, admin audit alerts, **Send test alert**, and outbound HMAC-signed webhooks.
+
+### Authentication, SSO Discovery & Connected Clients
+
+- **Passkeys & push approval**: local accounts, WebAuthn passkeys (autofill and step-up confirmation), and **Approve with Android app** 2-digit number-match push approval with an 8-character code fallback.
+- **Email-first SSO discovery vs. custom domains**:
+  - On the generic hub domain (`hub.example.com`), SSO buttons stay hidden until the user enters an email or username tied to an SSO-enabled gate (`POST /api/auth/lookup` dynamically reveals that gate's branding and SSO action).
+  - On verified custom domains (`community.example.org`) or explicit `?gate=<slug>` sign-in links, that gate's branding and SSO sign-in button appear immediately on load.
+- **URL token hygiene**: one-time URL hash tokens (`#verify=`, `#reset=`, `#invite=`, `#sso=`, and allowlisted `#sso-error=` codes) are scrubbed immediately via `history.replaceState` so tokens never remain in browser history.
+- **Native app handoff & notifications**: `doorking://signin?server=...` and `doorking://invite?server=...` deep links, unified Web Push (VAPID) and Android FCM device management, per-category Email & Push alert toggles (`alertPrefs`), and **Connected AI Clients** OAuth 2.1 grant inspection and revocation.
+
+---
 
 ## Requirements
 
-- **Node.js:** `>= 24`
-- **Backend:** Running [`doorking-api`](https://github.com/rouing/doorking-api) instance
+- **Node.js**: `>= 24`
+- **Backend**: A running [`doorking-api`](https://github.com/rouing/doorking-api) instance
+
+---
 
 ## Installation & Development
+
+Clone the repository and install dependencies:
 
 ```bash
 git clone https://github.com/rouing/doorking-webui.git
@@ -36,7 +105,9 @@ API_ORIGIN=http://127.0.0.1:8080 npm run dev
 
 Open `http://localhost:5173`.
 
-## Production Build & Deployment
+---
+
+## Production Build & Configuration
 
 Build the static bundle to `dist/`:
 
@@ -44,12 +115,35 @@ Build the static bundle to `dist/`:
 npm run build
 ```
 
-Deploy `dist/` behind the **same origin** as `doorking-api` so `HttpOnly; SameSite=Strict` cookies, WebAuthn passkey `rpID`, and OIDC redirect URIs work without CORS configuration:
+### Optional Firebase Web Analytics & Performance Monitoring
 
-### Example Caddyfile (Same-Origin Path Routing)
+By default, builds include zero telemetry and never load the Firebase SDK. To enable anonymous, ad-free Firebase Web Analytics and Performance Monitoring, pass the following `VITE_FIREBASE_*` environment variables at build time (via `.env.local` or Docker `--build-arg`):
+
+| Variable | Required (when enabled) | Purpose |
+|---|---|---|
+| `VITE_FIREBASE_API_KEY` | Yes | Firebase Web API key |
+| `VITE_FIREBASE_PROJECT_ID` | Yes | Firebase project ID |
+| `VITE_FIREBASE_APP_ID` | Yes | Firebase web app ID |
+| `VITE_FIREBASE_AUTH_DOMAIN` | Optional | Firebase auth domain |
+| `VITE_FIREBASE_STORAGE_BUCKET` | Optional | Firebase storage bucket |
+| `VITE_FIREBASE_MESSAGING_SENDER_ID` | Optional | Firebase sender ID |
+| `VITE_FIREBASE_MEASUREMENT_ID` | Optional | Google Analytics measurement ID (`G-...`) |
+
+When configured:
+- Ad storage, ad user data, and ad personalization consent are always denied, and only allowlisted zero-PII events and trace tokens are recorded.
+- Users can opt out at any time under **Account Settings → Privacy & diagnostics** (persisted in `localStorage` under `dk:diagnosticsOptOut`).
+- When `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_PROJECT_ID`, or `VITE_FIREBASE_APP_ID` are unset, the Firebase chunks are never loaded and the diagnostics toggle is omitted from the UI.
+
+---
+
+## Deployment
+
+Deploy `dist/` behind the **same origin** as `doorking-api` so `HttpOnly; SameSite=Strict` session cookies, WebAuthn passkey `rpID` validation, and OIDC redirect URIs work without cross-origin configuration.
+
+### Same-Origin Caddyfile Example
 
 ```caddyfile
-gate.example.com {
+hub.example.com {
   @api path /api/* /.well-known/* /download /help /privacy /mcp* /authorize /token /register /revoke /oauth/*
   handle @api {
     reverse_proxy 127.0.0.1:8080
@@ -65,25 +159,54 @@ gate.example.com {
 
 ### Docker
 
-A multi-stage `Dockerfile` (Node build → Caddy static server listening on port `8080`) is included, and container images are published via GitHub Actions to GHCR:
+Prebuilt multi-arch (`linux/amd64` and `linux/arm64`) images are published to GitHub Container Registry at **`ghcr.io/rouing/doorking-webui`**. For a complete multi-container deployment with PostgreSQL 18, `doorking-api`, `doorking-mcp`, and Caddy On-Demand TLS for custom domains, see [**`rouing/doorking-docker`**](https://github.com/rouing/doorking-docker).
+
+To build and run the standalone container locally (multi-stage Node 24 build → Caddy 2 static server on port `8080`):
 
 ```bash
 docker build -t doorking-webui .
 docker run -p 8080:8080 doorking-webui
 ```
 
+---
+
 ## Typechecking & Tests
+
+Run TypeScript typechecking across application and test configs plus the Node.js test runner:
 
 ```bash
 npm run typecheck
-node --test
+npm test
 ```
+
+(Or invoke `node --test` directly.)
+
+---
 
 ## Related Repositories
 
-- [`rouing/doorking-api`](https://github.com/rouing/doorking-api) — Headless Fastify REST API, DKS Cloud worker & PostgreSQL backend
-- [`rouing/doorking-android`](https://github.com/rouing/doorking-android) — Native Android app (Jetpack Compose, Glance widget, Android Auto, FCM)
-- [`rouing/doorking-mcp`](https://github.com/rouing/doorking-mcp) — MCP server for AI assistants
+| Repository | Description |
+|---|---|
+| [`rouing/doorking-api`](https://github.com/rouing/doorking-api) | Headless Fastify REST API, DKS Cloud sync engine, Dahua P2P camera integration, and PostgreSQL backend |
+| [`rouing/doorking-webui`](https://github.com/rouing/doorking-webui) | React 19 + Material UI (MUI 9) Progressive Web App for administrators and the Resident Self-Service Portal |
+| [`rouing/doorking-mcp`](https://github.com/rouing/doorking-mcp) | Model Context Protocol (MCP) server for AI assistants (`stdio` and Streamable HTTP with OAuth 2.1) |
+| [`rouing/doorking-android`](https://github.com/rouing/doorking-android) | Native Android app (Jetpack Compose, Glance home-screen widget, Wear OS companion, Android Auto, FCM) |
+| [`rouing/doorking-win`](https://github.com/rouing/doorking-win) | Native Windows 11 desktop app (WinUI 3 / Windows App SDK) |
+| [`rouing/doorking-docker`](https://github.com/rouing/doorking-docker) | Production Docker Compose stack using prebuilt GHCR images and Caddy with On-Demand TLS |
+| [`rouing/doorking-docker-dev`](https://github.com/rouing/doorking-docker-dev) | Source-build Docker Compose stack with Git submodules and customizable `web-ui` build arguments |
+
+---
+
+## Contributing
+
+Issues and pull requests are welcome. Before opening a pull request, verify that typechecks and unit tests pass:
+
+```bash
+npm run typecheck
+npm test
+```
+
+---
 
 ## Disclaimer
 
@@ -91,4 +214,4 @@ DoorKing Gate Manager is an independent open-source project and is not affiliate
 
 ## License
 
-MIT
+Licensed under the [MIT License](LICENSE).

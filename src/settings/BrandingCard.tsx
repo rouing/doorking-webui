@@ -7,8 +7,11 @@ import {
   Card,
   CardContent,
   Divider,
+  FormControlLabel,
   IconButton,
   Paper,
+  Radio,
+  RadioGroup,
   Stack,
   Switch,
   TextField,
@@ -662,8 +665,8 @@ export function BrandingCard({
                         logoMode={logoMode}
                         surface="compact"
                         forceDark={panel.isDark}
-                        maxHeight={28}
-                        maxWidth={logoMode === 'replace_name' ? 160 : 88}
+                        maxHeight={logoMode === 'replace_name' ? 32 : 28}
+                        maxWidth={logoMode === 'replace_name' ? 180 : 88}
                         titleVariant="subtitle2"
                         noWrap
                         titleSx={{ fontWeight: 600, color: panel.fg }}
@@ -740,7 +743,7 @@ export function BrandingCard({
             <Box>
               <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>Banner</Typography>
               <Typography variant="body2" color="text.secondary">
-                Wide lockup for sign-in screens, the Open App page, and emails. Scales into headers automatically when no icon is uploaded. Resized to ≤1024×256 PNG (max 1 MB).
+                Wide lockup for sign-in screens, the Open App page, emails, and headers in &ldquo;Logo replaces gate name&rdquo; mode (or when no icon is uploaded). Resized to ≤1024×256 PNG (max 1 MB).
               </Typography>
             </Box>
             <AssetSlotControl
@@ -795,21 +798,47 @@ export function BrandingCard({
 
           <Divider />
 
-          <Stack direction="row" spacing={2} useFlexGap sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
-            <Stack spacing={0.25} sx={{ flex: '1 1 18rem' }}>
-              <Typography variant="body2" sx={{ fontWeight: 500 }}>
-                Replace gate name in header
-              </Typography>
+          <Stack spacing={0.75}>
+            <Box>
+              <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>Display mode</Typography>
               <Typography variant="body2" color="text.secondary">
-                Show only your logo in headers and sign-in screens (the gate name stays available for screen readers).
+                Choose how headers and gate lists display your logo. Banners always replace the gate name automatically.
               </Typography>
-            </Stack>
-            <Switch
-              checked={logoMode === 'replace_name'}
-              disabled={busy}
-              onChange={(_, checked) => setLogoMode(checked ? 'replace_name' : 'with_name')}
-              slotProps={{ input: { 'aria-label': 'Replace gate name in header' } }}
-            />
+            </Box>
+            <RadioGroup
+              aria-label="Display mode"
+              value={logoMode}
+              onChange={(event) => setLogoMode(event.target.value === 'replace_name' ? 'replace_name' : 'with_name')}
+            >
+              <FormControlLabel
+                value="with_name"
+                disabled={busy}
+                control={<Radio size="small" />}
+                sx={{ alignItems: 'flex-start', '& .MuiRadio-root': { pt: 0.25 } }}
+                label={
+                  <Box>
+                    <Typography variant="body2" sx={{ fontWeight: 500 }}>Icon with gate name</Typography>
+                    <Typography variant="caption" color="text.secondary">
+                      Shows your compact icon next to the gate name in headers; sign-in screens still use your banner.
+                    </Typography>
+                  </Box>
+                }
+              />
+              <FormControlLabel
+                value="replace_name"
+                disabled={busy}
+                control={<Radio size="small" />}
+                sx={{ alignItems: 'flex-start', mt: 0.75, '& .MuiRadio-root': { pt: 0.25 } }}
+                label={
+                  <Box>
+                    <Typography variant="body2" sx={{ fontWeight: 500 }}>Logo replaces gate name (uses banner in headers)</Typography>
+                    <Typography variant="caption" color="text.secondary">
+                      Shows your banner in headers and gate lists (falling back to icon) without adjacent gate name text.
+                    </Typography>
+                  </Box>
+                }
+              />
+            </RadioGroup>
           </Stack>
 
           {(directContext.customDomainUrls || !directContext.hideHubSlug) && (

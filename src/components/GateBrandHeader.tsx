@@ -63,12 +63,12 @@ export function GateBrandHeader({
 
   const baseMaxHeight = maxHeight ?? (surface === 'hero' ? 48 : 32);
   const baseMaxWidth = maxWidth ?? (surface === 'hero' ? 220 : 160);
-  const imgMaxHeight = isBanner && surface === 'hero' ? Math.max(baseMaxHeight, 52) : baseMaxHeight;
+  const imgMaxHeight = isBanner
+    ? (surface === 'hero' ? Math.max(baseMaxHeight, 56) : Math.max(baseMaxHeight, 28))
+    : baseMaxHeight;
   const imgMaxWidth = isBanner
     ? (surface === 'hero' ? Math.max(baseMaxWidth, 320) : Math.max(baseMaxWidth, 160))
     : baseMaxWidth;
-
-  const stackHeroBanner = surface === 'hero' && isBanner && showLogo && showName;
 
   const logoElement = showLogo && safeLogoUrl ? (
     <Box
@@ -77,10 +77,10 @@ export function GateBrandHeader({
         m: 0,
         display: 'inline-flex',
         alignItems: 'center',
-        justifyContent: 'center',
+        justifyContent: 'flex-start',
         flexShrink: showName && !isBanner ? 0 : 1,
         minWidth: 0,
-        maxWidth: '100%',
+        maxWidth: `min(${imgMaxWidth}px, 100%)`,
       }}
     >
       <img
@@ -90,7 +90,8 @@ export function GateBrandHeader({
         onError={() => setImgFailed(true)}
         style={{
           maxHeight: imgMaxHeight,
-          maxWidth: `min(${imgMaxWidth}px, 100%)`,
+          maxWidth: '100%',
+          minWidth: 0,
           width: 'auto',
           height: 'auto',
           objectFit: 'contain',
@@ -102,10 +103,10 @@ export function GateBrandHeader({
 
   return (
     <Stack
-      direction={stackHeroBanner ? 'column' : 'row'}
-      spacing={stackHeroBanner ? 0.75 : 1}
+      direction="row"
+      spacing={1}
       sx={[
-        { alignItems: stackHeroBanner ? 'flex-start' : 'center', minWidth: 0, maxWidth: '100%' },
+        { alignItems: 'center', minWidth: 0, maxWidth: '100%' },
         ...(Array.isArray(sx) ? sx : sx ? [sx] : []),
       ]}
     >
@@ -116,7 +117,7 @@ export function GateBrandHeader({
           component={titleComponent ?? 'span'}
           noWrap={noWrap}
           sx={[
-            { minWidth: 0, flex: noWrap && !stackHeroBanner ? 1 : undefined },
+            { minWidth: 0, flex: noWrap ? 1 : undefined },
             ...(Array.isArray(titleSx) ? titleSx : titleSx ? [titleSx] : []),
           ]}
         >

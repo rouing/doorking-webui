@@ -161,7 +161,7 @@ export function PhoneTopBar({
               logoMode={logoMode}
               surface="compact"
               maxHeight={logoMode === 'replace_name' ? 32 : 28}
-              maxWidth={logoMode === 'replace_name' ? 160 : 88}
+              maxWidth={logoMode === 'replace_name' ? 200 : 88}
               noWrap
               titleSx={{
                 fontSize: '1.375rem',

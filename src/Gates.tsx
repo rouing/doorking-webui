@@ -435,7 +435,7 @@ export function Gates({ session, autoOpen = false, onChange }: GatesProps) {
                             logoMode={gate.logoMode}
                             surface="compact"
                             maxHeight={32}
-                            maxWidth={gate.logoMode === 'replace_name' ? 160 : 92}
+                            maxWidth={gate.logoMode === 'replace_name' ? 200 : 92}
                             noWrap
                             titleSx={{ fontSize: '1rem', fontWeight: 500, lineHeight: 1.35 }}
                             fallback={<FenceOutlinedIcon sx={{ color: 'primary.main', flexShrink: 0 }} />}
@@ -570,7 +570,7 @@ export function Gates({ session, autoOpen = false, onChange }: GatesProps) {
                           logoMode={gate.logoMode}
                           surface="compact"
                           maxHeight={32}
-                          maxWidth={160}
+                          maxWidth={gate.logoMode === 'replace_name' ? 220 : 160}
                           titleVariant="subtitle1"
                           titleSx={{ fontWeight: 600, overflowWrap: 'anywhere' }}
                           fallback={<FenceOutlinedIcon sx={{ color: 'primary.main', flexShrink: 0 }} />}

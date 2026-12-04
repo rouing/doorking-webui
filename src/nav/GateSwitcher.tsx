@@ -71,11 +71,12 @@ export function GateSwitcher({ gate, onSwitch, onAllGates }: GateSwitcherProps) 
           bannerDarkUrl={gate.bannerDarkUrl}
           logoMode={gate.logoMode}
           surface="compact"
-          maxHeight={28}
-          maxWidth={gate.logoMode === 'replace_name' ? 148 : 68}
+          maxHeight={gate.logoMode === 'replace_name' ? 32 : 28}
+          maxWidth={gate.logoMode === 'replace_name' ? 160 : 68}
           titleVariant="subtitle2"
           titleComponent="span"
           titleSx={{ fontWeight: 700, overflowWrap: 'anywhere', textAlign: 'left' }}
+          sx={{ flex: 1 }}
         />
       </Button>
       <Menu
@@ -110,7 +111,7 @@ export function GateSwitcher({ gate, onSwitch, onAllGates }: GateSwitcherProps) 
                 logoMode={other.logoMode}
                 surface="compact"
                 maxHeight={24}
-                maxWidth={other.logoMode === 'replace_name' ? 140 : 48}
+                maxWidth={other.logoMode === 'replace_name' ? 160 : 48}
                 titleVariant="body2"
                 noWrap
               />

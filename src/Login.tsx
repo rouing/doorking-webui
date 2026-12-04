@@ -282,6 +282,7 @@ export function Login({ onSignedIn, emailEnabled, sso, branding = null }: LoginP
                     maxWidth={220}
                     titleVariant="h5"
                     titleComponent="h1"
+                    sx={{ width: '100%' }}
                   />
                   <Typography variant="caption" color="text.secondary">
                     DoorKing Gate Portal

@@ -401,6 +401,7 @@ export function OpenAppPage({ onDarkChange }: OpenAppPageProps) {
                   titleVariant="h5"
                   titleComponent="h1"
                   fallback={defaultIconBadge}
+                  sx={{ width: '100%' }}
                 />
                 <Typography variant="subtitle2" color="text.secondary">
                   Open DoorKing Gate Manager

@@ -130,16 +130,16 @@ test('sanitizeLogoUrl and resolveBrandDisplay handle logo modes, unsafe URLs, an
   });
 });
 
-test('resolveBrandAsset and resolveBrandDisplay resolve hero vs compact, light vs dark, and banner-only fallbacks', () => {
+test('resolveBrandAsset and resolveBrandDisplay implement Branding v2 Option A across surfaces, modes, themes, and fallbacks', () => {
   const icon = '/api/gates/5551234567/logo?slot=icon&v=1';
   const iconDark = '/api/gates/5551234567/logo?slot=icon_dark&v=1';
   const banner = '/api/gates/5551234567/logo?slot=banner&v=1';
   const bannerDark = '/api/gates/5551234567/logo?slot=banner_dark&v=1';
   const allAssets = { logoUrl: icon, logoDarkUrl: iconDark, bannerUrl: banner, bannerDarkUrl: bannerDark };
 
-  // Hero surface prefers banners, matching theme first.
-  assert.deepEqual(resolveBrandAsset({ surface: 'hero', isDark: false, ...allAssets }), { url: banner, isBanner: true });
-  assert.deepEqual(resolveBrandAsset({ surface: 'hero', isDark: true, ...allAssets }), { url: bannerDark, isBanner: true });
+  // Hero surface always prefers banners regardless of logoMode, matching theme first.
+  assert.deepEqual(resolveBrandAsset({ surface: 'hero', isDark: false, logoMode: 'with_name', ...allAssets }), { url: banner, isBanner: true });
+  assert.deepEqual(resolveBrandAsset({ surface: 'hero', isDark: true, logoMode: 'with_name', ...allAssets }), { url: bannerDark, isBanner: true });
   assert.deepEqual(resolveBrandAsset({ surface: 'hero', isDark: true, logoUrl: icon, logoDarkUrl: iconDark, bannerUrl: banner }), {
     url: banner,
     isBanner: true,
@@ -161,21 +161,102 @@ test('resolveBrandAsset and resolveBrandDisplay resolve hero vs compact, light v
     isBanner: false,
   });
 
-  // Compact surface prefers icons, falling back to banners scaled cleanly when no icon exists.
-  assert.deepEqual(resolveBrandAsset({ surface: 'compact', isDark: false, ...allAssets }), { url: icon, isBanner: false });
-  assert.deepEqual(resolveBrandAsset({ surface: 'compact', isDark: true, ...allAssets }), { url: iconDark, isBanner: false });
-  assert.deepEqual(resolveBrandAsset({ surface: 'compact', isDark: true, logoUrl: icon, bannerUrl: banner, bannerDarkUrl: bannerDark }), {
+  // Hero + banner ALWAYS hides gate name text (showName: false), even in with_name mode.
+  assert.deepEqual(resolveBrandDisplay({
+    ...allAssets,
+    surface: 'hero',
+    isDark: false,
+    logoMode: 'with_name',
+    imgFailed: false,
+  }), {
+    safeLogoUrl: banner,
+    isBanner: true,
+    showLogo: true,
+    showName: false,
+  });
+  assert.deepEqual(resolveBrandDisplay({
+    ...allAssets,
+    surface: 'hero',
+    isDark: true,
+    logoMode: 'with_name',
+    imgFailed: false,
+  }), {
+    safeLogoUrl: bannerDark,
+    isBanner: true,
+    showLogo: true,
+    showName: false,
+  });
+  // Hero with icon-only keeps gate name in with_name mode and hides it in replace_name mode.
+  assert.deepEqual(resolveBrandDisplay({
+    logoUrl: icon,
+    surface: 'hero',
+    isDark: false,
+    logoMode: 'with_name',
+    imgFailed: false,
+  }), {
+    safeLogoUrl: icon,
+    isBanner: false,
+    showLogo: true,
+    showName: true,
+  });
+  assert.deepEqual(resolveBrandDisplay({
+    logoUrl: icon,
+    surface: 'hero',
+    isDark: false,
+    logoMode: 'replace_name',
+    imgFailed: false,
+  }), {
+    safeLogoUrl: icon,
+    isBanner: false,
+    showLogo: true,
+    showName: false,
+  });
+
+  // Compact + with_name prefers icons with showName: true, falling back to banner with showName: false when icon-less.
+  assert.deepEqual(resolveBrandAsset({ surface: 'compact', isDark: false, logoMode: 'with_name', ...allAssets }), { url: icon, isBanner: false });
+  assert.deepEqual(resolveBrandAsset({ surface: 'compact', isDark: true, logoMode: 'with_name', ...allAssets }), { url: iconDark, isBanner: false });
+  assert.deepEqual(resolveBrandAsset({ surface: 'compact', isDark: true, logoMode: 'with_name', logoUrl: icon, bannerUrl: banner, bannerDarkUrl: bannerDark }), {
     url: icon,
     isBanner: false,
   });
-  // Banner-only gate falls back to banner (with isBanner: true) in compact slots.
-  assert.deepEqual(resolveBrandAsset({ surface: 'compact', isDark: false, bannerUrl: banner, bannerDarkUrl: bannerDark }), {
-    url: banner,
-    isBanner: true,
+  assert.deepEqual(resolveBrandDisplay({
+    ...allAssets,
+    surface: 'compact',
+    isDark: false,
+    logoMode: 'with_name',
+    imgFailed: false,
+  }), {
+    safeLogoUrl: icon,
+    isBanner: false,
+    showLogo: true,
+    showName: true,
   });
-  assert.deepEqual(resolveBrandAsset({ surface: 'compact', isDark: true, bannerUrl: banner, bannerDarkUrl: bannerDark }), {
-    url: bannerDark,
+  // Banner-only gate falls back to banner (isBanner: true) with showName: false in compact + with_name.
+  assert.deepEqual(resolveBrandDisplay({
+    bannerUrl: banner,
+    bannerDarkUrl: bannerDark,
+    surface: 'compact',
+    isDark: false,
+    logoMode: 'with_name',
+    imgFailed: false,
+  }), {
+    safeLogoUrl: banner,
     isBanner: true,
+    showLogo: true,
+    showName: false,
+  });
+  assert.deepEqual(resolveBrandDisplay({
+    bannerUrl: banner,
+    bannerDarkUrl: bannerDark,
+    surface: 'compact',
+    isDark: true,
+    logoMode: 'with_name',
+    imgFailed: false,
+  }), {
+    safeLogoUrl: bannerDark,
+    isBanner: true,
+    showLogo: true,
+    showName: false,
   });
   assert.deepEqual(resolveBrandAsset({ surface: 'compact', isDark: true, bannerUrl: banner }), {
     url: banner,
@@ -186,19 +267,21 @@ test('resolveBrandAsset and resolveBrandDisplay resolve hero vs compact, light v
     isBanner: false,
   });
 
-  // Unsafe URLs are ignored in favor of the next valid candidate.
-  assert.deepEqual(resolveBrandAsset({
-    surface: 'hero',
-    isDark: true,
-    bannerDarkUrl: 'javascript:alert(1)',
-    bannerUrl: banner,
-  }), { url: banner, isBanner: true });
-  assert.deepEqual(resolveBrandAsset({ surface: 'compact', isDark: false }), { url: null, isBanner: false });
-
-  // resolveBrandDisplay propagates isBanner and surface/theme selection.
+  // Compact + replace_name prefers banner (dark: [bannerDark, banner, iconDark, icon], light: [banner, icon, bannerDark, iconDark]).
   assert.deepEqual(resolveBrandDisplay({
-    bannerUrl: banner,
-    bannerDarkUrl: bannerDark,
+    ...allAssets,
+    surface: 'compact',
+    isDark: false,
+    logoMode: 'replace_name',
+    imgFailed: false,
+  }), {
+    safeLogoUrl: banner,
+    isBanner: true,
+    showLogo: true,
+    showName: false,
+  });
+  assert.deepEqual(resolveBrandDisplay({
+    ...allAssets,
     surface: 'compact',
     isDark: true,
     logoMode: 'replace_name',
@@ -208,6 +291,83 @@ test('resolveBrandAsset and resolveBrandDisplay resolve hero vs compact, light v
     isBanner: true,
     showLogo: true,
     showName: false,
+  });
+  assert.deepEqual(resolveBrandAsset({
+    surface: 'compact',
+    isDark: true,
+    logoMode: 'replace_name',
+    logoUrl: icon,
+    logoDarkUrl: iconDark,
+    bannerUrl: banner,
+  }), { url: banner, isBanner: true });
+  // Compact + replace_name falls back to icon with showName: false when no banner exists (and light prefers light icon over dark banner).
+  assert.deepEqual(resolveBrandDisplay({
+    logoUrl: icon,
+    logoDarkUrl: iconDark,
+    surface: 'compact',
+    isDark: false,
+    logoMode: 'replace_name',
+    imgFailed: false,
+  }), {
+    safeLogoUrl: icon,
+    isBanner: false,
+    showLogo: true,
+    showName: false,
+  });
+  assert.deepEqual(resolveBrandDisplay({
+    logoUrl: icon,
+    logoDarkUrl: iconDark,
+    surface: 'compact',
+    isDark: true,
+    logoMode: 'replace_name',
+    imgFailed: false,
+  }), {
+    safeLogoUrl: iconDark,
+    isBanner: false,
+    showLogo: true,
+    showName: false,
+  });
+  assert.deepEqual(resolveBrandAsset({
+    surface: 'compact',
+    isDark: false,
+    logoMode: 'replace_name',
+    logoUrl: icon,
+    bannerDarkUrl: bannerDark,
+  }), { url: icon, isBanner: false });
+
+  // Unsafe URLs are ignored in favor of the next valid candidate.
+  assert.deepEqual(resolveBrandAsset({
+    surface: 'hero',
+    isDark: true,
+    bannerDarkUrl: 'javascript:alert(1)',
+    bannerUrl: banner,
+  }), { url: banner, isBanner: true });
+  assert.deepEqual(resolveBrandAsset({ surface: 'compact', isDark: false }), { url: null, isBanner: false });
+
+  // Image load failure falls back to showing the gate name text across both hero and compact banners.
+  assert.deepEqual(resolveBrandDisplay({
+    ...allAssets,
+    surface: 'hero',
+    isDark: false,
+    logoMode: 'with_name',
+    imgFailed: true,
+  }), {
+    safeLogoUrl: banner,
+    isBanner: true,
+    showLogo: false,
+    showName: true,
+  });
+  assert.deepEqual(resolveBrandDisplay({
+    ...allAssets,
+    surface: 'compact',
+    isDark: true,
+    logoMode: 'replace_name',
+    imgFailed: true,
+  }), {
+    safeLogoUrl: bannerDark,
+    isBanner: true,
+    showLogo: false,
+    showName: true,
   });
 
   assert.equal(hasAnyBrandAsset({ logoUrl: null, bannerUrl: banner }), true);

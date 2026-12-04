@@ -315,8 +315,8 @@ export function ResidentPortal({ session, gate, onChange, onSessionReload, onBac
               bannerDarkUrl={brand.bannerDarkUrl}
               logoMode={brand.logoMode}
               surface="compact"
-              maxHeight={28}
-              maxWidth={brand.logoMode === 'replace_name' ? 140 : 80}
+              maxHeight={brand.logoMode === 'replace_name' ? 32 : 28}
+              maxWidth={brand.logoMode === 'replace_name' ? 180 : 80}
               titleVariant="subtitle1"
               noWrap
               titleSx={{ fontWeight: 700 }}

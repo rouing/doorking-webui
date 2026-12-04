@@ -23,6 +23,7 @@ export interface DirectSignInUrls {
 export interface BrandAssetInput {
   surface?: BrandSurface;
   isDark?: boolean;
+  logoMode?: LogoMode;
   logoUrl?: string | null;
   logoDarkUrl?: string | null;
   bannerUrl?: string | null;
@@ -159,7 +160,7 @@ function originHostname(origin: string): string | null {
   }
 }
 
-// Picks the best sanitized icon or banner URL for a target surface and theme, tracking whether a banner won.
+// Picks the best sanitized icon or banner URL for a target surface, logo mode, and theme, tracking whether a banner won.
 export function resolveBrandAsset(options: BrandAssetInput): ResolvedBrandAsset {
   const icon = sanitizeLogoUrl(options.logoUrl);
   const iconDark = sanitizeLogoUrl(options.logoDarkUrl);
@@ -167,8 +168,9 @@ export function resolveBrandAsset(options: BrandAssetInput): ResolvedBrandAsset 
   const bannerDark = sanitizeLogoUrl(options.bannerDarkUrl);
   const surface: BrandSurface = options.surface ?? 'compact';
   const isDark = Boolean(options.isDark);
+  const preferBanner = surface === 'hero' || options.logoMode === 'replace_name';
 
-  const candidates: readonly [string | null, boolean][] = surface === 'hero'
+  const candidates: readonly [string | null, boolean][] = preferBanner
     ? (isDark
       ? [[bannerDark, true], [banner, true], [iconDark, false], [icon, false]]
       : [[banner, true], [icon, false], [bannerDark, true], [iconDark, false]])
@@ -204,6 +206,7 @@ export function resolveBrandDisplay(options: {
   const resolved = resolveBrandAsset({
     surface: options.surface,
     isDark: options.isDark,
+    logoMode: options.logoMode,
     logoUrl: options.logoUrl,
     logoDarkUrl: options.logoDarkUrl,
     bannerUrl: options.bannerUrl,
@@ -211,7 +214,7 @@ export function resolveBrandDisplay(options: {
   });
   const safeLogoUrl = resolved.url;
   const showLogo = Boolean(safeLogoUrl) && !options.imgFailed;
-  const showName = !showLogo || options.logoMode !== 'replace_name';
+  const showName = !showLogo || (!resolved.isBanner && options.logoMode !== 'replace_name');
   return { safeLogoUrl, isBanner: resolved.isBanner, showLogo, showName };
 }
 

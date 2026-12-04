@@ -11,7 +11,7 @@ import {
 import LogoutIcon from '@mui/icons-material/Logout';
 import type { AlertCategory, AlertPrefs, BiometricKeyInfo } from '../types.ts';
 import { ALERT_CATEGORIES, resolveAlertPrefs } from '../lib/shared.ts';
-import { api, errorText } from '../api.ts';
+import { api, errorText, type SocialHashNotice } from '../api.ts';
 import { useConfirm } from '../Confirm.tsx';
 import {
   isWebDiagnosticsEnabled, isWebFirebaseConfigured, sendWebTestDiagnostic, setWebDiagnosticsEnabled,
@@ -22,6 +22,7 @@ import { Field } from '../panes/fields.tsx';
 import { Passkeys } from './Passkeys.tsx';
 import { PushNotificationsCard } from './PushNotifications.tsx';
 import { SingleSignOn } from './SingleSignOn.tsx';
+import { HiddenStaffGatesBanner, SocialAccountsCard } from './SocialSignIn.tsx';
 import { PasswordForm } from './passwords.tsx';
 
 interface AiClientInfo {
@@ -45,6 +46,8 @@ interface UserSettingsProps {
   onSaved: () => void;
   resident?: boolean;
   onSignOut?: () => void;
+  socialLinkNotice?: SocialHashNotice | null;
+  onDismissSocialLinkNotice?: () => void;
 }
 
 /**
@@ -58,7 +61,17 @@ interface UserSettingsProps {
  * @param [props.onSignOut] - Optional Sign out handler rendered at the bottom when provided.
  * @returns Rendered React element.
  */
-export function UserSettings({ session, onSaved, resident = false, onSignOut }: UserSettingsProps) {
+export function UserSettings({
+  session,
+  onSaved,
+  resident = false,
+  onSignOut,
+  socialLinkNotice = null,
+  onDismissSocialLinkNotice,
+}: UserSettingsProps) {
+  const securityLocked = Boolean(session.accountSecurityLocked);
+  const hybridSocialSession = Boolean(session.hasHiddenStaffGates);
+  const [signingOut, setSigningOut] = useState(false);
   const [email, setEmail] = useState(session.pendingEmail || session.email);
   const [emailPassword, setEmailPassword] = useState('');
   const [phone, setPhone] = useState(fmtIntlPhone(session.phone));
@@ -141,18 +154,26 @@ export function UserSettings({ session, onSaved, resident = false, onSignOut }: 
     }, (err) => {
       if (alive) setRelayError(`Could not load gate relay visibility: ${errorText(err)}`);
     });
-    void api<{ clients?: AiClientInfo[] }>('GET', '/api/me/ai-clients').then((reply) => {
-      if (alive) setAiClients(reply.clients || []);
-    }, (err) => {
-      if (alive) setAiError(`Could not load connected AI clients: ${errorText(err)}`);
-    });
-    void api<{ keys?: BiometricKeyInfo[] }>('GET', '/api/me/biometric-keys').then((reply) => {
-      if (alive) setBiometricKeys(reply.keys || []);
-    }, (err) => {
-      if (alive) setBiometricError(`Could not load fingerprint step-up keys: ${errorText(err)}`);
-    });
+    if (!hybridSocialSession) {
+      void api<{ clients?: AiClientInfo[] }>('GET', '/api/me/ai-clients').then((reply) => {
+        if (alive) setAiClients(reply.clients || []);
+      }, (err) => {
+        if (alive) setAiError(`Could not load connected AI clients: ${errorText(err)}`);
+      });
+    } else {
+      setAiClients([]);
+    }
+    if (!securityLocked) {
+      void api<{ keys?: BiometricKeyInfo[] }>('GET', '/api/me/biometric-keys').then((reply) => {
+        if (alive) setBiometricKeys(reply.keys || []);
+      }, (err) => {
+        if (alive) setBiometricError(`Could not load fingerprint step-up keys: ${errorText(err)}`);
+      });
+    } else {
+      setBiometricKeys([]);
+    }
     return () => { alive = false; };
-  }, [session.user]);
+  }, [session.user, hybridSocialSession, securityLocked]);
 
   const revokeBiometricKey = async (key: BiometricKeyInfo) => {
     const label = key.label.trim() || 'Android device';
@@ -321,6 +342,20 @@ export function UserSettings({ session, onSaved, resident = false, onSignOut }: 
     }
   };
 
+  const handleBannerSignOut = async () => {
+    if (onSignOut) {
+      onSignOut();
+      return;
+    }
+    setSigningOut(true);
+    try {
+      await api('DELETE', '/api/session').catch(() => {});
+      onSaved();
+    } finally {
+      setSigningOut(false);
+    }
+  };
+
   return (
     <Stack spacing={2.5}>
       {dialog}
@@ -330,6 +365,16 @@ export function UserSettings({ session, onSaved, resident = false, onSignOut }: 
           Settings for your account, <strong>{session.email || session.user}</strong>. They follow you to any browser you sign in from.
         </Typography>
       </Stack>
+
+      {hybridSocialSession && (
+        <HiddenStaffGatesBanner onSignOut={handleBannerSignOut} busy={signingOut} />
+      )}
+      {securityLocked && (
+        <Alert severity="info">
+          Account security settings (email, password, passkeys, and staff SSO) require signing in with your password,
+          passkey, or staff SSO.
+        </Alert>
+      )}
 
       <Card>
         <CardContent>
@@ -389,52 +434,69 @@ export function UserSettings({ session, onSaved, resident = false, onSignOut }: 
 
       <Card>
         <CardContent>
-          <form onSubmit={saveEmail} autoComplete="off">
-            <Stack spacing={2} sx={{ maxWidth: 480 }}>
+          {securityLocked ? (
+            <Stack spacing={1.5} sx={{ maxWidth: 480 }}>
               <Typography variant="h6" component="h2">Email</Typography>
-              <Typography variant="body2" color="text.secondary">
-                Used for password resets, security alerts and notifications. Each email can belong to one account only. A new address works
-                once you open the confirmation link sent to it.
-              </Typography>
-              {session.email && (
+              {session.email ? (
                 <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
                   <Typography variant="body2">Confirmed: <strong>{session.email}</strong></Typography>
                   <Chip size="small" color="success" label="confirmed" />
                 </Stack>
+              ) : (
+                <Typography variant="body2" color="text.secondary">No email address on file.</Typography>
               )}
-              {session.pendingEmail && (
-                <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-                  <Typography variant="body2">Waiting for confirmation: <strong>{session.pendingEmail}</strong></Typography>
-                  <Chip size="small" color="warning" label="check your inbox" />
-                  {session.emailEnabled && (
-                    <Button size="small" variant="outlined" onClick={resend}>Send the link again</Button>
-                  )}
-                </Stack>
-              )}
-              {!session.emailEnabled && (
-                <Alert severity="warning">This server can&apos;t send email yet, so addresses can&apos;t be confirmed for now.</Alert>
-              )}
-              <TextField type="email" size="small" fullWidth value={email} onChange={(event) => setEmail(event.target.value)}
-                slotProps={{ htmlInput: { 'aria-label': 'Email address' } }} />
-              {session.hasPassword && emailChanges && (
-                <Field label="Your current password">
-                  <TextField type="password" size="small" fullWidth value={emailPassword} autoComplete="current-password"
-                    onChange={(event) => setEmailPassword(event.target.value)} />
-                </Field>
-              )}
-              <Stack direction="row" spacing={1.5} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-                <Button type="submit" variant="contained" disabled={savingEmail}
-                  startIcon={savingEmail ? <CircularProgress size={16} color="inherit" /> : undefined}>
-                  Save email
-                </Button>
-              </Stack>
-              {emailFeedback && (
-                <Alert severity={emailFeedback.severity} role={emailFeedback.severity === 'error' ? 'alert' : undefined}>
-                  {emailFeedback.text}
-                </Alert>
-              )}
+              <Typography variant="caption" color="text.secondary">
+                Sign out and sign in with your password, passkey, or staff SSO to change your email address.
+              </Typography>
             </Stack>
-          </form>
+          ) : (
+            <form onSubmit={saveEmail} autoComplete="off">
+              <Stack spacing={2} sx={{ maxWidth: 480 }}>
+                <Typography variant="h6" component="h2">Email</Typography>
+                <Typography variant="body2" color="text.secondary">
+                  Used for password resets, security alerts and notifications. Each email can belong to one account only. A new address works
+                  once you open the confirmation link sent to it.
+                </Typography>
+                {session.email && (
+                  <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+                    <Typography variant="body2">Confirmed: <strong>{session.email}</strong></Typography>
+                    <Chip size="small" color="success" label="confirmed" />
+                  </Stack>
+                )}
+                {session.pendingEmail && (
+                  <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+                    <Typography variant="body2">Waiting for confirmation: <strong>{session.pendingEmail}</strong></Typography>
+                    <Chip size="small" color="warning" label="check your inbox" />
+                    {session.emailEnabled && (
+                      <Button size="small" variant="outlined" onClick={resend}>Send the link again</Button>
+                    )}
+                  </Stack>
+                )}
+                {!session.emailEnabled && (
+                  <Alert severity="warning">This server can&apos;t send email yet, so addresses can&apos;t be confirmed for now.</Alert>
+                )}
+                <TextField type="email" size="small" fullWidth value={email} onChange={(event) => setEmail(event.target.value)}
+                  slotProps={{ htmlInput: { 'aria-label': 'Email address' } }} />
+                {session.hasPassword && emailChanges && (
+                  <Field label="Your current password">
+                    <TextField type="password" size="small" fullWidth value={emailPassword} autoComplete="current-password"
+                      onChange={(event) => setEmailPassword(event.target.value)} />
+                  </Field>
+                )}
+                <Stack direction="row" spacing={1.5} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+                  <Button type="submit" variant="contained" disabled={savingEmail}
+                    startIcon={savingEmail ? <CircularProgress size={16} color="inherit" /> : undefined}>
+                    Save email
+                  </Button>
+                </Stack>
+                {emailFeedback && (
+                  <Alert severity={emailFeedback.severity} role={emailFeedback.severity === 'error' ? 'alert' : undefined}>
+                    {emailFeedback.text}
+                  </Alert>
+                )}
+              </Stack>
+            </form>
+          )}
         </CardContent>
       </Card>
 
@@ -484,7 +546,7 @@ export function UserSettings({ session, onSaved, resident = false, onSignOut }: 
               }
               label="When I'm given access to a gate, removed from one, or my role changes"
             />
-            {!resident && !session.isResidentOnly && (
+            {!resident && !session.isResidentOnly && !hybridSocialSession && (
               <>
                 <Divider />
                 <Stack spacing={0.5}>
@@ -550,121 +612,130 @@ export function UserSettings({ session, onSaved, resident = false, onSignOut }: 
         </CardContent>
       </Card>
 
-      <PushNotificationsCard />
-      {!resident && <SingleSignOn session={session} />}
-      <Passkeys askPassword={session.hasPassword} stepUpMinutes={session.stepUpMinutes} />
+      {!hybridSocialSession && <PushNotificationsCard />}
+      <SocialAccountsCard
+        session={session}
+        notice={socialLinkNotice}
+        onClearNotice={onDismissSocialLinkNotice}
+      />
+      {!resident && !securityLocked && <SingleSignOn session={session} />}
+      {!securityLocked && <Passkeys askPassword={session.hasPassword} stepUpMinutes={session.stepUpMinutes} />}
 
-      <Card>
-        <CardContent>
-          <Stack spacing={1.5}>
-            <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
-              <Typography variant="h6" component="h2">Fingerprint step-up keys</Typography>
-              {biometricKeys.length > 0 && <Chip size="small" color="primary" label={`${biometricKeys.length}`} />}
-            </Stack>
-            <Typography variant="body2" color="text.secondary">
-              Hardware-backed Android signing keys used for fingerprint step-up confirmations and passkey approvals. Revoking a key removes it from your account.
-            </Typography>
-            {biometricError && <Alert severity="error" role="alert">{biometricError}</Alert>}
-            {biometricKeys.length === 0 ? (
-              <Typography variant="body2" color="text.secondary">No fingerprint step-up keys registered.</Typography>
-            ) : (
-              <Stack spacing={1}>
-                {biometricKeys.map((key) => (
-                  <Stack
-                    key={key.id}
-                    direction={{ xs: 'column', sm: 'row' }}
-                    spacing={1.25}
-                    sx={{
-                      p: 1.5,
-                      borderRadius: '12px',
-                      bgcolor: 'var(--md-surface-lowest)',
-                      alignItems: { sm: 'center' },
-                      justifyContent: 'space-between',
-                    }}
-                  >
-                    <Stack spacing={0.25} sx={{ minWidth: 0 }}>
-                      <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>{key.label.trim() || 'Android device'}</Typography>
-                      <Typography variant="caption" color="text.secondary">
-                        Added {fmtTime(key.createdAt)} · Last used {key.lastUsedAt ? fmtTime(key.lastUsedAt) : 'never'}
-                      </Typography>
-                    </Stack>
-                    <Button
-                      size="small"
-                      variant="outlined"
-                      color="error"
-                      disabled={biometricBusyId !== ''}
-                      onClick={() => { void revokeBiometricKey(key); }}
-                      sx={{ alignSelf: { xs: 'flex-start', sm: 'center' }, flexShrink: 0 }}
-                    >
-                      {biometricBusyId === key.id ? 'Revoking…' : 'Revoke'}
-                    </Button>
-                  </Stack>
-                ))}
+      {!securityLocked && (
+        <Card>
+          <CardContent>
+            <Stack spacing={1.5}>
+              <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
+                <Typography variant="h6" component="h2">Fingerprint step-up keys</Typography>
+                {biometricKeys.length > 0 && <Chip size="small" color="primary" label={`${biometricKeys.length}`} />}
               </Stack>
-            )}
-          </Stack>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardContent>
-          <Stack spacing={1.5}>
-            <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
-              <Typography variant="h6" component="h2">Connected AI Clients</Typography>
-              {aiClients.length > 0 && <Chip size="small" color="primary" label={`${aiClients.length}`} />}
-            </Stack>
-            <Typography variant="body2" color="text.secondary">
-              AI assistants (such as Gemini or Claude) authorized via MCP OAuth to access your DoorKing account. Revoking immediately ends that client&apos;s access.
-            </Typography>
-            {aiError && <Alert severity="error" role="alert">{aiError}</Alert>}
-            {aiClients.length === 0 ? (
-              <Typography variant="body2" color="text.secondary">No connected AI clients.</Typography>
-            ) : (
-              <Stack spacing={1}>
-                {aiClients.map((client) => (
-                  <Stack
-                    key={client.id}
-                    direction={{ xs: 'column', sm: 'row' }}
-                    spacing={1.25}
-                    sx={{
-                      p: 1.5,
-                      borderRadius: '12px',
-                      bgcolor: 'var(--md-surface-lowest)',
-                      alignItems: { sm: 'center' },
-                      justifyContent: 'space-between',
-                    }}
-                  >
-                    <Stack spacing={0.5} sx={{ minWidth: 0 }}>
-                      <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>{client.clientName}</Typography>
-                      <Stack direction="row" spacing={0.75} useFlexGap sx={{ flexWrap: 'wrap' }}>
-                        {client.relaySummary.flatMap((g) => g.relays.map((r) => (
-                          <Chip key={`${g.phone}-${r.relay}`} size="small" color="primary" label={client.relaySummary.length > 1 ? `${g.siteName}: ${r.name}` : r.name} />
-                        )))}
-                        {client.allowActivity && <Chip size="small" label="Recent activity" />}
-                        {client.scopes.includes('doorking:stage') && <Chip size="small" color="warning" label="Staging & relays" />}
-                        {client.relaySummary.length === 0 && !client.scopes.includes('doorking:stage') && <Chip size="small" label="Read-only" />}
+              <Typography variant="body2" color="text.secondary">
+                Hardware-backed Android signing keys used for fingerprint step-up confirmations and passkey approvals. Revoking a key removes it from your account.
+              </Typography>
+              {biometricError && <Alert severity="error" role="alert">{biometricError}</Alert>}
+              {biometricKeys.length === 0 ? (
+                <Typography variant="body2" color="text.secondary">No fingerprint step-up keys registered.</Typography>
+              ) : (
+                <Stack spacing={1}>
+                  {biometricKeys.map((key) => (
+                    <Stack
+                      key={key.id}
+                      direction={{ xs: 'column', sm: 'row' }}
+                      spacing={1.25}
+                      sx={{
+                        p: 1.5,
+                        borderRadius: '12px',
+                        bgcolor: 'var(--md-surface-lowest)',
+                        alignItems: { sm: 'center' },
+                        justifyContent: 'space-between',
+                      }}
+                    >
+                      <Stack spacing={0.25} sx={{ minWidth: 0 }}>
+                        <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>{key.label.trim() || 'Android device'}</Typography>
+                        <Typography variant="caption" color="text.secondary">
+                          Added {fmtTime(key.createdAt)} · Last used {key.lastUsedAt ? fmtTime(key.lastUsedAt) : 'never'}
+                        </Typography>
                       </Stack>
-                      <Typography variant="caption" color="text.secondary">
-                        Connected {fmtTime(client.createdAt)} · Last used {fmtTime(client.lastSeen)}
-                      </Typography>
+                      <Button
+                        size="small"
+                        variant="outlined"
+                        color="error"
+                        disabled={biometricBusyId !== ''}
+                        onClick={() => { void revokeBiometricKey(key); }}
+                        sx={{ alignSelf: { xs: 'flex-start', sm: 'center' }, flexShrink: 0 }}
+                      >
+                        {biometricBusyId === key.id ? 'Revoking…' : 'Revoke'}
+                      </Button>
                     </Stack>
-                    <Button
-                      size="small"
-                      variant="outlined"
-                      color="error"
-                      disabled={aiBusyId === client.id}
-                      onClick={() => revokeAiClient(client.id)}
-                      sx={{ alignSelf: { xs: 'flex-start', sm: 'center' }, flexShrink: 0 }}
-                    >
-                      {aiBusyId === client.id ? 'Revoking…' : 'Revoke'}
-                    </Button>
-                  </Stack>
-                ))}
+                  ))}
+                </Stack>
+              )}
+            </Stack>
+          </CardContent>
+        </Card>
+      )}
+
+      {!hybridSocialSession && (
+        <Card>
+          <CardContent>
+            <Stack spacing={1.5}>
+              <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
+                <Typography variant="h6" component="h2">Connected AI Clients</Typography>
+                {aiClients.length > 0 && <Chip size="small" color="primary" label={`${aiClients.length}`} />}
               </Stack>
-            )}
-          </Stack>
-        </CardContent>
-      </Card>
+              <Typography variant="body2" color="text.secondary">
+                AI assistants (such as Gemini or Claude) authorized via MCP OAuth to access your DoorKing account. Revoking immediately ends that client&apos;s access.
+              </Typography>
+              {aiError && <Alert severity="error" role="alert">{aiError}</Alert>}
+              {aiClients.length === 0 ? (
+                <Typography variant="body2" color="text.secondary">No connected AI clients.</Typography>
+              ) : (
+                <Stack spacing={1}>
+                  {aiClients.map((client) => (
+                    <Stack
+                      key={client.id}
+                      direction={{ xs: 'column', sm: 'row' }}
+                      spacing={1.25}
+                      sx={{
+                        p: 1.5,
+                        borderRadius: '12px',
+                        bgcolor: 'var(--md-surface-lowest)',
+                        alignItems: { sm: 'center' },
+                        justifyContent: 'space-between',
+                      }}
+                    >
+                      <Stack spacing={0.5} sx={{ minWidth: 0 }}>
+                        <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>{client.clientName}</Typography>
+                        <Stack direction="row" spacing={0.75} useFlexGap sx={{ flexWrap: 'wrap' }}>
+                          {client.relaySummary.flatMap((g) => g.relays.map((r) => (
+                            <Chip key={`${g.phone}-${r.relay}`} size="small" color="primary" label={client.relaySummary.length > 1 ? `${g.siteName}: ${r.name}` : r.name} />
+                          )))}
+                          {client.allowActivity && <Chip size="small" label="Recent activity" />}
+                          {client.scopes.includes('doorking:stage') && <Chip size="small" color="warning" label="Staging & relays" />}
+                          {client.relaySummary.length === 0 && !client.scopes.includes('doorking:stage') && <Chip size="small" label="Read-only" />}
+                        </Stack>
+                        <Typography variant="caption" color="text.secondary">
+                          Connected {fmtTime(client.createdAt)} · Last used {fmtTime(client.lastSeen)}
+                        </Typography>
+                      </Stack>
+                      <Button
+                        size="small"
+                        variant="outlined"
+                        color="error"
+                        disabled={aiBusyId === client.id}
+                        onClick={() => revokeAiClient(client.id)}
+                        sx={{ alignSelf: { xs: 'flex-start', sm: 'center' }, flexShrink: 0 }}
+                      >
+                        {aiBusyId === client.id ? 'Revoking…' : 'Revoke'}
+                      </Button>
+                    </Stack>
+                  ))}
+                </Stack>
+              )}
+            </Stack>
+          </CardContent>
+        </Card>
+      )}
 
       {webFirebaseConfigured && (
         <Card>
@@ -708,30 +779,32 @@ export function UserSettings({ session, onSaved, resident = false, onSignOut }: 
         </Card>
       )}
 
-      <Card>
-        <CardContent>
-          <Stack spacing={2}>
-            <Typography variant="h6" component="h2">Password</Typography>
-            {!session.passwordAllowed ? (
-              <Typography variant="body2" color="text.secondary">
-                Password sign-in is turned off for your account: you sign in with single sign-on (or a passkey).
-              </Typography>
-            ) : !session.hasPassword ? (
-              <Typography variant="body2" color="text.secondary">
-                Your account has no password: you sign in with single sign-on (or a passkey). To set one, use &ldquo;Forgot your password?&rdquo; on the
-                sign-in page; it needs a confirmed email.
-              </Typography>
-            ) : (
-              <>
+      {!securityLocked && (
+        <Card>
+          <CardContent>
+            <Stack spacing={2}>
+              <Typography variant="h6" component="h2">Password</Typography>
+              {!session.passwordAllowed ? (
                 <Typography variant="body2" color="text.secondary">
-                  Only you can change your password. Changing it signs you out on every other browser.
+                  Password sign-in is turned off for your account: you sign in with single sign-on (or a passkey).
                 </Typography>
-                <PasswordForm submitLabel="Change password" onChanged={() => {}} />
-              </>
-            )}
-          </Stack>
-        </CardContent>
-      </Card>
+              ) : !session.hasPassword ? (
+                <Typography variant="body2" color="text.secondary">
+                  Your account has no password: you sign in with single sign-on, social login, or a passkey. To set one, use &ldquo;Forgot your password?&rdquo; on the
+                  sign-in page; it needs a confirmed email.
+                </Typography>
+              ) : (
+                <>
+                  <Typography variant="body2" color="text.secondary">
+                    Only you can change your password. Changing it signs you out on every other browser.
+                  </Typography>
+                  <PasswordForm submitLabel="Change password" onChanged={() => {}} />
+                </>
+              )}
+            </Stack>
+          </CardContent>
+        </Card>
+      )}
 
       {onSignOut && (
         <Card>

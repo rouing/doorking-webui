@@ -206,9 +206,16 @@ export interface InitialEmailLink {
   token: string;
 }
 
+export interface SocialHashNotice {
+  ok: boolean;
+  scope: 'auth' | 'link';
+  text: string;
+}
+
 export interface InitialHashState {
   link: InitialEmailLink | null;
   ssoNotice: { ok: boolean; text: string } | null;
+  socialNotice: SocialHashNotice | null;
   approvalNotice: boolean;
 }
 
@@ -246,15 +253,62 @@ export function mapSsoError(raw: string): string {
   return SSO_GENERIC_ERROR;
 }
 
+const SOCIAL_ERROR_ALLOWLIST: readonly [RegExp, string][] = [
+  [/expired|already used/i, 'This sign-in link has expired or was already used. Please try signing in again.'],
+  [/another browser or tab/i, 'This sign-in was started in another browser or tab. Please try again in the same window.'],
+  [/already linked to another user/i, 'This social account is already linked to another DoorKing user.'],
+  [/already been accepted/i, 'This invitation has already been accepted. Please sign in instead.'],
+  [/different (?:community )?gate/i, 'This invitation belongs to a different community gate.'],
+  [/resident portal invitations/i, 'Social sign-in is only available for Resident Portal invitations.'],
+  [/invitation/i, 'This invitation link is invalid, used, or expired. Ask your property manager to send a new one.'],
+  [/not enabled for this gate/i, 'Social sign-in is not enabled for this gate.'],
+  [/also manages gates as staff|belongs to a staff/i, 'This email belongs to an account that manages gates as staff. Sign in with your password, passkey, or staff SSO and link this social login in Account Settings.'],
+  [/limited to resident portal|only available for resident portal/i, 'Social sign-in is limited to Resident Portal access. Sign in with your password, passkey, or staff SSO.'],
+  [/no resident portal account linked/i, 'No Resident Portal account is linked to this social login. Accept your community invitation link or sign in with your password and link it in Account Settings.'],
+  [/sign in first to link/i, 'Sign in first to link a social account in Account Settings.'],
+  [/provider is not available|not available right now/i, 'That social sign-in provider is not available right now.'],
+  [/didn't sign you in|authorization code|didn't say who you are|could not be verified|could not start|sign-in failed/i, 'Social sign-in could not be completed. Please try again.'],
+];
+
+const SOCIAL_PROVIDER_LABELS: Record<string, string> = {
+  google: 'Google',
+  microsoft: 'Microsoft',
+  apple: 'Apple',
+  facebook: 'Facebook',
+  linkedin: 'LinkedIn',
+};
+
+export const SOCIAL_GENERIC_ERROR = 'Social sign-in could not be completed. Please try again.';
+
+export function mapSocialError(raw: string): string {
+  let decoded = raw;
+  try { decoded = decodeURIComponent(raw); } catch { /* fall back to generic */ }
+  const trimmed = decoded.trim();
+  if (!trimmed) return SOCIAL_GENERIC_ERROR;
+  for (const [pattern, safeMessage] of SOCIAL_ERROR_ALLOWLIST) {
+    if (pattern.test(trimmed)) return safeMessage;
+  }
+  return SOCIAL_GENERIC_ERROR;
+}
+
+export function formatSocialLinkedNotice(raw: string): string {
+  let decoded = raw;
+  try { decoded = decodeURIComponent(raw); } catch { return 'Social sign-in was linked to your account.'; }
+  const key = decoded.trim().toLowerCase();
+  const label = SOCIAL_PROVIDER_LABELS[key];
+  return label ? `${label} was linked to your account.` : 'Social sign-in was linked to your account.';
+}
+
 /**
  * Parses and immediately scrubs one-time hash parameters (`#verify=`, `#reset=`, `#invite=`, `#approve=`, `#sso=`,
- * `#sso-error=`) so tokens never linger in the URL bar or browser history.
+ * `#sso-error=`, `#social-error=`, `#social-link-error=`, `#social-linked=`) so tokens never linger in the URL bar or browser history.
  */
 export function consumeInitialHash(env: InitialHashEnv): InitialHashState {
   const { location, history, storage, approvalKey = 'dk-approve' } = env;
   const hash = location.hash;
   let link: InitialEmailLink | null = null;
   let ssoNotice: { ok: boolean; text: string } | null = null;
+  let socialNotice: SocialHashNotice | null = null;
   let approvalNotice = false;
   let shouldScrub = false;
 
@@ -275,6 +329,18 @@ export function consumeInitialHash(env: InitialHashEnv): InitialHashState {
           ? { ok: false, text: mapSsoError(ssoMatch[2]) }
           : { ok: true, text: 'The sign-in was linked to your account.' };
         shouldScrub = true;
+      } else {
+        const socialMatch = /^#social-(error|link-error|linked)=(.*)$/.exec(hash);
+        if (socialMatch) {
+          const kind = socialMatch[1];
+          const rawVal = socialMatch[2];
+          if (kind === 'linked') {
+            socialNotice = { ok: true, scope: 'link', text: formatSocialLinkedNotice(rawVal) };
+          } else {
+            socialNotice = { ok: false, scope: kind === 'link-error' ? 'link' : 'auth', text: mapSocialError(rawVal) };
+          }
+          shouldScrub = true;
+        }
       }
     }
   }
@@ -282,5 +348,5 @@ export function consumeInitialHash(env: InitialHashEnv): InitialHashState {
   if (shouldScrub) {
     history.replaceState(null, '', location.pathname + location.search);
   }
-  return { link, ssoNotice, approvalNotice };
+  return { link, ssoNotice, socialNotice, approvalNotice };
 }

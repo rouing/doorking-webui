@@ -210,6 +210,7 @@ interface SystemSettingsProps {
   cameras: CameraSettings | null;
   user: string;
   emailEnabled: boolean;
+  socialConfigured?: boolean;
   hubOrigin?: string | null;
   verifiedGateCount?: number;
   onReload: () => Promise<void>;
@@ -236,7 +237,7 @@ interface SystemSettingsProps {
  * @param props.onJobStarted - On job started.
  * @returns Rendered React element.
  */
-export function SystemSettings({ gate, phone, gapi, prefs, defaults, list, cameras, user, emailEnabled, hubOrigin, verifiedGateCount, onReload, onSessionChange, onJobStarted }: SystemSettingsProps) {
+export function SystemSettings({ gate, phone, gapi, prefs, defaults, list, cameras, user, emailEnabled, socialConfigured, hubOrigin, verifiedGateCount, onReload, onSessionChange, onJobStarted }: SystemSettingsProps) {
   const settings = useGateSettings(gapi);
   const readOnly = useReadOnly();
   const isAdmin = useIsAdmin();
@@ -350,7 +351,7 @@ export function SystemSettings({ gate, phone, gapi, prefs, defaults, list, camer
       </SettingsSection>
       <SettingsSection title="Security & Resident Portal">
         <StrongAdminPolicyCard prefs={prefs} gapi={gapi} onSaved={onReload} />
-        <ResidentPortalSettingsCard prefs={prefs} gapi={gapi}
+        <ResidentPortalSettingsCard prefs={prefs} gapi={gapi} socialConfigured={socialConfigured}
           onSaved={async () => { await onReload(); onSessionChange(); }} />
         <PortalReviewsSection gapi={gapi} onReload={onReload} />
       </SettingsSection>

@@ -28,7 +28,7 @@ import LogoutOutlinedIcon from '@mui/icons-material/LogoutOutlined';
 import MeetingRoomOutlinedIcon from '@mui/icons-material/MeetingRoomOutlined';
 import PersonOutlinedIcon from '@mui/icons-material/PersonOutlined';
 import type { GateInfo, Job } from './types.ts';
-import { api, errorText } from './api.ts';
+import { api, errorText, type SocialHashNotice } from './api.ts';
 import { useBackLayer } from './back.ts';
 import { startWebTrace } from './firebase.ts';
 import { useConfirm } from './Confirm.tsx';
@@ -37,6 +37,7 @@ import { resolveBrandAsset } from './lib/branding.ts';
 import { roleColor, roleLabel } from './format.ts';
 import { usePhone } from './phone.ts';
 import { fmtPhone } from './lib/shared.ts';
+import { HiddenStaffGatesBanner } from './account/SocialSignIn.tsx';
 import { UserSettings } from './account/UserSettings.tsx';
 import { Field } from './panes/fields.tsx';
 import { ConfigFields } from './settings/GateConfig.tsx';
@@ -194,6 +195,9 @@ const LONG_PRESS_MOVE_TOLERANCE = 10;
 interface GatesProps {
   session: SignedIn;
   autoOpen?: boolean;
+  initialSettings?: boolean;
+  socialLinkNotice?: SocialHashNotice | null;
+  onDismissSocialLinkNotice?: () => void;
   onChange: () => void;
 }
 
@@ -206,11 +210,18 @@ interface GatesProps {
  * @param props.onChange - Callback invoked when the value changes.
  * @returns Rendered React element.
  */
-export function Gates({ session, autoOpen = false, onChange }: GatesProps) {
+export function Gates({
+  session,
+  autoOpen = false,
+  initialSettings = false,
+  socialLinkNotice = null,
+  onDismissSocialLinkNotice,
+  onChange,
+}: GatesProps) {
   const isDark = useTheme().palette.mode === 'dark';
   const [gates, setGates] = useState<GateInfo[] | null>(null);
   const [error, setError] = useState('');
-  const [settings, setSettings] = useState(false);
+  const [settings, setSettings] = useState(initialSettings);
   const [addSheetOpen, setAddSheetOpen] = useState(false);
   const [selectedGatePhone, setSelectedGatePhone] = useState<string | null>(null);
   const longPressTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -375,9 +386,16 @@ export function Gates({ session, autoOpen = false, onChange }: GatesProps) {
 
         <Box sx={{ px: 2, pt: 1.5, pb: 'calc(env(safe-area-inset-bottom) + 96px)' }}>
           {settings ? (
-            <UserSettings session={session} onSaved={onChange} />
+            <UserSettings
+              session={session}
+              onSaved={onChange}
+              onSignOut={signOut}
+              socialLinkNotice={socialLinkNotice}
+              onDismissSocialLinkNotice={onDismissSocialLinkNotice}
+            />
           ) : (
             <Stack spacing={1.5}>
+              {session.hasHiddenStaffGates && <HiddenStaffGatesBanner onSignOut={signOut} />}
               {error && <Alert severity="error">{error}</Alert>}
               {gates && !gates.length && (
                 <Paper elevation={0} sx={{ p: 2, borderRadius: '12px', bgcolor: 'var(--md-surface-low)' }}>
@@ -559,8 +577,21 @@ export function Gates({ session, autoOpen = false, onChange }: GatesProps) {
           </Button>
           <Button variant="outlined" color="inherit" size="small" onClick={signOut}>Sign out</Button>
         </Stack>
-        {settings ? <UserSettings session={session} onSaved={onChange} /> : (
+        {settings ? (
+          <UserSettings
+            session={session}
+            onSaved={onChange}
+            onSignOut={signOut}
+            socialLinkNotice={socialLinkNotice}
+            onDismissSocialLinkNotice={onDismissSocialLinkNotice}
+          />
+        ) : (
           <>
+            {session.hasHiddenStaffGates && (
+              <Box sx={{ mb: 2 }}>
+                <HiddenStaffGatesBanner onSignOut={signOut} />
+              </Box>
+            )}
             {gates && !gates.length && (
               <Typography color="text.secondary">No gates yet. Add one below, or ask a gate admin to add you to theirs.</Typography>
             )}

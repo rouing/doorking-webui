@@ -13,13 +13,14 @@ import EditNoteIcon from '@mui/icons-material/EditNote';
 import HistoryIcon from '@mui/icons-material/History';
 import PersonIcon from '@mui/icons-material/Person';
 import type { GateInfo, ResidentRequest, TransactionRow } from '../types.ts';
-import { api, apiBlob, errorText, lsGet, lsSet } from '../api.ts';
+import { api, apiBlob, errorText, lsGet, lsSet, type SocialHashNotice } from '../api.ts';
 import { detectWebSurface, logWebEvent, startWebTrace } from '../firebase.ts';
 import { downloadBlob } from '../csv.ts';
 import { useBackLayer } from '../back.ts';
 import { useConfirm } from '../Confirm.tsx';
 import { GateBrandHeader } from '../components/GateBrandHeader.tsx';
 import { resolvePortalBranding } from '../lib/branding.ts';
+import { HiddenStaffGatesBanner } from '../account/SocialSignIn.tsx';
 import { UserSettings } from '../account/UserSettings.tsx';
 import type { SignedIn } from '../App.tsx';
 import { PortalActivityTab } from './PortalActivityTab.tsx';
@@ -30,6 +31,9 @@ import { clearPortalCache, portalUrl, usePortalData } from './usePortalData.ts';
 interface ResidentPortalProps {
   session: SignedIn;
   gate: GateInfo;
+  initialTab?: PortalTab;
+  socialLinkNotice?: SocialHashNotice | null;
+  onDismissSocialLinkNotice?: () => void;
   onChange: () => void;
   onSessionReload?: () => void;
   onBackToStaff?: () => void;
@@ -49,8 +53,17 @@ function installTipForBrowser(): string {
   return '';
 }
 
-export function ResidentPortal({ session, gate, onChange, onSessionReload, onBackToStaff }: ResidentPortalProps) {
-  const [tab, setTab] = useState<PortalTab>('gate');
+export function ResidentPortal({
+  session,
+  gate,
+  initialTab,
+  socialLinkNotice = null,
+  onDismissSocialLinkNotice,
+  onChange,
+  onSessionReload,
+  onBackToStaff,
+}: ResidentPortalProps) {
+  const [tab, setTab] = useState<PortalTab>(initialTab ?? 'gate');
   const [tabHistory, setTabHistory] = useState<PortalTab[]>([]);
   const tabRef = useRef<PortalTab>(tab);
   const tabHistoryRef = useRef<PortalTab[]>(tabHistory);
@@ -338,6 +351,9 @@ export function ResidentPortal({ session, gate, onChange, onSessionReload, onBac
 
       <Container maxWidth="sm" sx={{ py: 2 }}>
         <Stack spacing={2}>
+          {session.hasHiddenStaffGates && tab !== 'account' && (
+            <HiddenStaffGatesBanner onSignOut={signOut} />
+          )}
           {data.offline && (
             <Alert severity="warning">You&apos;re offline. Showing cached unit details (entry code hidden while offline).</Alert>
           )}
@@ -399,7 +415,14 @@ export function ResidentPortal({ session, gate, onChange, onSessionReload, onBac
           )}
 
           {tab === 'account' && (
-            <UserSettings session={session} onSaved={onSessionReload || onChange} resident onSignOut={signOut} />
+            <UserSettings
+              session={session}
+              onSaved={onSessionReload || onChange}
+              resident
+              onSignOut={signOut}
+              socialLinkNotice={socialLinkNotice}
+              onDismissSocialLinkNotice={onDismissSocialLinkNotice}
+            />
           )}
         </Stack>
       </Container>

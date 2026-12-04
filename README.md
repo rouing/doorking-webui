@@ -78,7 +78,10 @@
 - **Email-first SSO discovery vs. custom domains**:
   - On the generic hub domain (`hub.example.com`), SSO buttons stay hidden until the user enters an email or username tied to an SSO-enabled gate (`POST /api/auth/lookup` dynamically reveals that gate's branding and SSO action).
   - On verified custom domains (`community.example.org`) or explicit `?gate=<slug>` sign-in links, that gate's branding and SSO sign-in button appear immediately on load.
-- **URL token hygiene**: one-time URL hash tokens (`#verify=`, `#reset=`, `#invite=`, `#sso=`, and allowlisted `#sso-error=` codes) are scrubbed immediately via `history.replaceState` so tokens never remain in browser history.
+- **Resident Social Login & hybrid auth-class isolation**:
+  - Supports **Continue with Google / Microsoft / Apple / Facebook / LinkedIn** on the sign-in screen and Resident Portal invitation acceptance screen when configured on the server and enabled for the gate (`residentPortal.allowSocialLogin`, managed in **System Settings → Security & Resident Portal**).
+  - Manages linked social providers under **User Settings → Social sign-in** (`GET / POST / DELETE /api/me/social*`), and respects `authClass: 'social_resident'` (`accountSecurityLocked` and `hasHiddenStaffGates` banners prompting hybrid staff+resident users to sign in with their password, passkey, or staff SSO to access staff gates or security settings).
+- **URL token hygiene**: one-time URL hash tokens (`#verify=`, `#reset=`, `#invite=`, `#sso=`, `#social-linked=`, and allowlisted `#sso-error=` / `#social-error=` / `#social-link-error=` codes) are scrubbed immediately via `history.replaceState` so tokens never remain in browser history.
 - **Native app handoff & notifications**: `doorking://signin?server=...` and `doorking://invite?server=...` deep links, unified Web Push (VAPID) and Android FCM device management, per-category Email & Push alert toggles (`alertPrefs`), and **Connected AI Clients** OAuth 2.1 grant inspection and revocation.
 
 ---

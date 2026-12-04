@@ -5,7 +5,7 @@ import CloseIcon from '@mui/icons-material/Close';
 import type { SessionReply } from './types.ts';
 import {
   api, consumeInitialHash, errorText, lsGet, lsSet, onSignedOut,
-  type InitialEmailLink, type InitialHashState,
+  type InitialEmailLink, type InitialHashState, type SocialHashNotice,
 } from './api.ts';
 import { detectWebSurface, startWebTrace } from './firebase.ts';
 import { createAppTheme } from './theme.ts';
@@ -92,6 +92,7 @@ export function App() {
 function MainApp() {
   const [link, setLink] = useState<InitialEmailLink | null>(null);
   const [ssoNotice, setSsoNotice] = useState<{ ok: boolean; text: string } | null>(null);
+  const [socialNotice, setSocialNotice] = useState<SocialHashNotice | null>(null);
   const [approvalNotice, setApprovalNotice] = useState(false);
   const [session, setSession] = useState<SessionReply | null>(null);
   const [error, setError] = useState('');
@@ -127,6 +128,7 @@ function MainApp() {
     const initial = readInitialHashOnce();
     if (initial.link) setLink(initial.link);
     if (initial.ssoNotice) setSsoNotice(initial.ssoNotice);
+    if (initial.socialNotice) setSocialNotice(initial.socialNotice);
     if (initial.approvalNotice) setApprovalNotice(true);
   }, []);
 
@@ -173,8 +175,27 @@ function MainApp() {
     reload();
   };
 
+  const authSocialError = socialNotice?.scope === 'auth' && !socialNotice.ok ? socialNotice.text : '';
+  const linkSocialNotice = socialNotice?.scope === 'link' ? socialNotice : null;
+  const clearSocialNotice = () => setSocialNotice(null);
+  const showTopSocialNotice = Boolean(
+    socialNotice && session?.loggedIn && socialNotice.scope === 'auth',
+  );
+
   const renderPage = (): ReactNode => {
-    if (link) return <EmailLink kind={link.kind} sso={session ? session.sso : []} token={link.token} onDone={linkDone} />;
+    if (link) {
+      return (
+        <EmailLink
+          kind={link.kind}
+          sso={session ? session.sso : []}
+          social={session?.social ?? []}
+          socialError={authSocialError}
+          onClearSocialError={clearSocialNotice}
+          token={link.token}
+          onDone={linkDone}
+        />
+      );
+    }
     if (error && !session) {
       return (
         <Stack spacing={2} sx={{ alignItems: 'flex-start', m: { xs: 2, sm: 4 } }}>
@@ -191,16 +212,40 @@ function MainApp() {
     if (!session.loggedIn) {
       return session.setup
         ? <FirstSetup onDone={reload} />
-        : <Login onSignedIn={reload} emailEnabled={session.emailEnabled} sso={session.sso} branding={session.branding ?? null} />;
+        : (
+          <Login
+            onSignedIn={reload}
+            emailEnabled={session.emailEnabled}
+            sso={session.sso}
+            social={session.social ?? []}
+            socialError={authSocialError}
+            onClearSocialError={clearSocialNotice}
+            branding={session.branding ?? null}
+          />
+        );
     }
     if (session.mustChangePassword) return <ForcedPasswordChange user={session.user} onDone={reload} />;
-    if (!session.gate) return <Gates session={session} autoOpen={!choseGateList} onChange={() => { setChoseGateList(false); setPortalMode(false); reload(); }} />;
+    if (!session.gate) {
+      return (
+        <Gates
+          session={session}
+          autoOpen={!choseGateList && !linkSocialNotice}
+          initialSettings={Boolean(linkSocialNotice)}
+          socialLinkNotice={linkSocialNotice}
+          onDismissSocialLinkNotice={clearSocialNotice}
+          onChange={() => { setChoseGateList(false); setPortalMode(false); reload(); }}
+        />
+      );
+    }
     if (session.gate.role === 'resident' || portalMode) {
       return (
         <ResidentPortal
           key={session.gate.phoneNumber}
           session={session}
           gate={session.gate}
+          initialTab={linkSocialNotice ? 'account' : undefined}
+          socialLinkNotice={linkSocialNotice}
+          onDismissSocialLinkNotice={clearSocialNotice}
           onChange={() => { setChoseGateList(true); setPortalMode(false); reload(); }}
           onSessionReload={reload}
           onBackToStaff={session.gate.role !== 'resident' ? () => setPortalMode(false) : undefined}
@@ -212,6 +257,9 @@ function MainApp() {
         key={session.gate.phoneNumber}
         session={session}
         gate={session.gate}
+        initialNav={linkSocialNotice ? 'user' : undefined}
+        socialLinkNotice={linkSocialNotice}
+        onDismissSocialLinkNotice={clearSocialNotice}
         onChange={reload}
         onOpenPortal={() => setPortalMode(true)}
       />
@@ -233,6 +281,20 @@ function MainApp() {
           }
         >
           {ssoNotice.text}
+        </Alert>
+      )}
+      {showTopSocialNotice && socialNotice && (
+        <Alert
+          severity={socialNotice.ok ? 'success' : 'error'}
+          role="alert"
+          sx={{ m: 2 }}
+          action={
+            <IconButton size="small" color="inherit" aria-label="Dismiss" onClick={clearSocialNotice}>
+              <CloseIcon fontSize="small" />
+            </IconButton>
+          }
+        >
+          {socialNotice.text}
         </Alert>
       )}
       {approvalNotice && (

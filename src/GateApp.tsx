@@ -5,7 +5,7 @@ import DownloadOutlinedIcon from '@mui/icons-material/DownloadOutlined';
 import SwapHorizOutlinedIcon from '@mui/icons-material/SwapHorizOutlined';
 import VideocamOutlinedIcon from '@mui/icons-material/VideocamOutlined';
 import type { GateInfo, ResidentRow, TransactionRow } from './types.ts';
-import { api, DraftActionsContext, errorText, gateApi, GateRoleContext, ReadOnlyContext, WorkingCopySavedContext, type DraftActions } from './api.ts';
+import { api, DraftActionsContext, errorText, gateApi, GateRoleContext, ReadOnlyContext, WorkingCopySavedContext, type DraftActions, type SocialHashNotice } from './api.ts';
 import { useGateData, useGateJob } from './gateData.ts';
 import { useBackLayer } from './back.ts';
 import { usePhone } from './phone.ts';
@@ -55,6 +55,9 @@ const PULL_WARNING = {
 interface GateAppProps {
   session: SignedIn;
   gate: GateInfo;
+  initialNav?: NavKey;
+  socialLinkNotice?: SocialHashNotice | null;
+  onDismissSocialLinkNotice?: () => void;
   onChange: () => void;
   onOpenPortal?: () => void;
 }
@@ -71,11 +74,19 @@ interface GateAppProps {
  * @param props.onChange - Callback invoked when the value changes.
  * @returns Rendered React element.
  */
-export function GateApp({ session, gate, onChange, onOpenPortal }: GateAppProps) {
+export function GateApp({
+  session,
+  gate,
+  initialNav,
+  socialLinkNotice = null,
+  onDismissSocialLinkNotice,
+  onChange,
+  onOpenPortal,
+}: GateAppProps) {
   const gapi = useMemo(() => gateApi(gate.phoneNumber), [gate.phoneNumber]);
   const readOnly = gate.role === 'readonly';
   const isAdmin = gate.role === 'admin';
-  const [nav, setNav] = useState<NavKey>('residents');
+  const [nav, setNav] = useState<NavKey>(initialNav ?? 'residents');
   const [highlight, setHighlight] = useState<string | null>(null);
   const [viewing, setViewing] = useState<TransactionRow | null>(null);
   const loadSnaps = useRef<() => void>(() => {});
@@ -233,9 +244,18 @@ export function GateApp({ session, gate, onChange, onOpenPortal }: GateAppProps)
     history: () => <History gapi={gapi} onReverted={loadData} />,
     schedules: () => <Schedules gapi={gapi} video={snaps.video} />,
     prefs: () => <SystemSettings gate={gate} phone={gate.phoneNumber} gapi={gapi} prefs={prefs} defaults={session.defaults} list={residents}
-      cameras={cameras} user={session.user} emailEnabled={session.emailEnabled} hubOrigin={session.hubOrigin}
+      cameras={cameras} user={session.user} emailEnabled={session.emailEnabled} socialConfigured={Boolean(session.social?.length)}
+      hubOrigin={session.hubOrigin}
       verifiedGateCount={session.verifiedGateCount} onReload={loadData} onSessionChange={onChange} onJobStarted={jobStarted} />,
-    user: () => <UserSettings session={session} onSaved={onChange} onSignOut={phone ? signOut : undefined} />,
+    user: () => (
+      <UserSettings
+        session={session}
+        onSaved={onChange}
+        onSignOut={phone ? signOut : undefined}
+        socialLinkNotice={socialLinkNotice}
+        onDismissSocialLinkNotice={onDismissSocialLinkNotice}
+      />
+    ),
     relays: () => <RelaysPage gapi={gapi} prefs={prefs} onReload={loadData} />,
     relaySettings: () => <RelaySettingsPage gapi={gapi} prefs={prefs} onReload={loadData} />,
     display: () => <DisplayPage gapi={gapi} onReload={loadData} />,

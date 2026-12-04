@@ -5,12 +5,13 @@
  */
 import { useEffect, useState, type FormEvent } from 'react';
 import {
-  Alert, Button, Card, CardContent, CircularProgress, Container, Stack, TextField, Typography,
+  Alert, Button, Card, CardContent, CircularProgress, Container, Divider, Stack, TextField, Typography,
 } from '@mui/material';
-import type { SsoProviderInfo } from '../types.ts';
+import type { PublicSocialProviderInfo, SsoProviderInfo } from '../types.ts';
 import { api, errorText } from '../api.ts';
 import { Field } from '../panes/fields.tsx';
 import { startSso } from './SingleSignOn.tsx';
+import { SocialProviderButtons, startSocialAuth } from './SocialSignIn.tsx';
 import { PasswordForm, passwordProblem } from './passwords.tsx';
 import { PASSWORD_MIN } from '../lib/shared.ts';
 
@@ -26,6 +27,9 @@ interface EmailLinkProps {
   token: string;
   onDone: () => void;
   sso?: SsoProviderInfo[];
+  social?: PublicSocialProviderInfo[];
+  socialError?: string;
+  onClearSocialError?: () => void;
 }
 
 /**
@@ -40,12 +44,22 @@ interface EmailLinkProps {
  * @param [props.sso] - Per-server SSO providers.
  * @returns Rendered React element.
  */
-export function EmailLink({ kind, token, onDone, sso = [] }: EmailLinkProps) {
+export function EmailLink({
+  kind,
+  token,
+  onDone,
+  sso = [],
+  social = [],
+  socialError = '',
+  onClearSocialError,
+}: EmailLinkProps) {
   const [password, setPassword] = useState('');
   const [again, setAgain] = useState('');
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [isResident, setIsResident] = useState(false);
+  const [allowSocialLogin, setAllowSocialLogin] = useState(true);
+  const [busySocialId, setBusySocialId] = useState('');
   const [state, setState] = useState<{ ok?: string; error?: string }>({});
   const [busy, setBusy] = useState(kind !== 'reset');
   useEffect(() => {
@@ -56,12 +70,25 @@ export function EmailLink({ kind, token, onDone, sso = [] }: EmailLinkProps) {
       return;
     }
     if (kind === 'invite') {
-      api<{ username: string; email?: string; isResident?: boolean }>('POST', '/api/invite/check', { token })
-        .then((reply) => { setUsername(reply.username); setEmail(reply.email || ''); setIsResident(Boolean(reply.isResident)); },
-          (err) => setState({ error: errorText(err) }))
+      api<{ username: string; email?: string; isResident?: boolean; allowSocialLogin?: boolean }>('POST', '/api/invite/check', { token })
+        .then((reply) => {
+          setUsername(reply.username);
+          setEmail(reply.email || '');
+          setIsResident(Boolean(reply.isResident));
+          setAllowSocialLogin(reply.allowSocialLogin !== false);
+        }, (err) => setState({ error: errorText(err) }))
         .finally(() => setBusy(false));
     }
   }, [kind, token]);
+  const acceptWithSocial = (provider: PublicSocialProviderInfo) => {
+    setState({});
+    onClearSocialError?.();
+    setBusySocialId(provider.id);
+    startSocialAuth('/api/social/start', { provider: provider.id, invite: token }).catch((err) => {
+      setState({ error: errorText(err) });
+      setBusySocialId('');
+    });
+  };
   async function submit(event: FormEvent) {
     event.preventDefault();
     const problem = passwordProblem(password, again);
@@ -109,6 +136,23 @@ export function EmailLink({ kind, token, onDone, sso = [] }: EmailLinkProps) {
                     startIcon={busy ? <CircularProgress size={16} color="inherit" /> : undefined}>
                     {kind === 'invite' ? 'Save and sign in' : 'Save new password'}
                   </Button>
+                  {kind === 'invite' && isResident && allowSocialLogin && social.length > 0 && (
+                    <Stack spacing={1.25}>
+                      <Divider sx={{ my: 0.5 }} />
+                      <Stack spacing={0.25}>
+                        <Typography variant="subtitle2" component="h2">Quick setup with social login</Typography>
+                        <Typography variant="caption" color="text.secondary">
+                          Skip setting a password and activate your Resident Portal in one tap:
+                        </Typography>
+                      </Stack>
+                      <SocialProviderButtons
+                        providers={social}
+                        disabled={busy}
+                        busyProviderId={busySocialId}
+                        onSelect={acceptWithSocial}
+                      />
+                    </Stack>
+                  )}
                   {kind === 'invite' && !isResident && sso.length > 0 && (
                     <>
                       <Typography variant="body2" color="text.secondary">Or skip the password and sign in with your work account:</Typography>
@@ -129,7 +173,15 @@ export function EmailLink({ kind, token, onDone, sso = [] }: EmailLinkProps) {
                 </Stack>
               )}
               {state.ok && <Alert severity="success">{state.ok}</Alert>}
-              {state.error && <Alert severity="error" role="alert">{state.error}</Alert>}
+              {(state.error || socialError) && (
+                <Alert
+                  severity="error"
+                  role="alert"
+                  onClose={!state.error && socialError && onClearSocialError ? onClearSocialError : undefined}
+                >
+                  {state.error || socialError}
+                </Alert>
+              )}
               {(state.ok || state.error) && (
                 <Stack direction="row">
                   <Button type="button" variant="outlined" onClick={onDone}>Continue</Button>

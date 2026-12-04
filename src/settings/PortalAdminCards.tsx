@@ -37,10 +37,11 @@ import { ResidentRequestsSection, SuspiciousReportsSection } from '../panes/Audi
 interface ResidentPortalSettingsCardProps {
   prefs: GatePrefs;
   gapi: GateApi;
+  socialConfigured?: boolean;
   onSaved: () => Promise<void>;
 }
 
-export function ResidentPortalSettingsCard({ prefs, gapi, onSaved }: ResidentPortalSettingsCardProps) {
+export function ResidentPortalSettingsCard({ prefs, gapi, socialConfigured, onSaved }: ResidentPortalSettingsCardProps) {
   const portalJson = JSON.stringify(prefs.residentPortal || {});
   const initial: ResidentPortalPrefs = { ...DEFAULT_RESIDENT_PORTAL_PREFS, ...(prefs.residentPortal || {}) };
   const [cfg, setCfg] = useState<ResidentPortalPrefs>(initial);
@@ -131,7 +132,7 @@ export function ResidentPortalSettingsCard({ prefs, gapi, onSaved }: ResidentPor
             <Stack spacing={0.5} sx={{ flex: '1 1 20rem' }}>
               <Typography variant="h6" component="h2">Resident Self-Service Portal</Typography>
               <Typography variant="body2" color="text.secondary">
-                Lets enabled residents sign in by email (password or passkey, no SSO) to view their own gate access, reroll
+                Lets enabled residents sign in by email (password, passkey, or enabled social login; no staff SSO) to view their own gate access, reroll
                 their 4-digit code, inspect their own activity, report suspicious opens, and optionally buzz the gate open.
               </Typography>
             </Stack>
@@ -198,6 +199,24 @@ export function ResidentPortalSettingsCard({ prefs, gapi, onSaved }: ResidentPor
                   control={<Switch size="small" checked={cfg.allowRequests} onChange={(_, checked) => setCfg({ ...cfg, allowRequests: checked })} />}
                   label="Allow residents to submit self-service change requests"
                 />
+                <Stack spacing={0.25}>
+                  <FormControlLabel
+                    control={
+                      <Switch
+                        size="small"
+                        checked={cfg.allowSocialLogin !== false}
+                        onChange={(_, checked) => setCfg({ ...cfg, allowSocialLogin: checked })}
+                      />
+                    }
+                    label="Allow resident social sign-in"
+                  />
+                  <Typography variant="caption" color="text.secondary" sx={{ pl: 4.5 }}>
+                    Let residents sign in to this gate&apos;s Resident Portal with server-configured social providers
+                    (Google, Microsoft, Apple, Facebook, LinkedIn). Staff and admins can never access gate management
+                    via social login.
+                    {socialConfigured === false && ' No social providers are currently configured on this server.'}
+                  </Typography>
+                </Stack>
               </Stack>
               <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)' }, gap: 2, maxWidth: 420 }}>
                 <Field label="Max entry code rerolls per 24h (0 = off)">

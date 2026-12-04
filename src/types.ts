@@ -86,6 +86,35 @@ export interface SsoProviderInfo {
   hostedDomain?: string;
 }
 
+export type SessionAuthClass = 'full' | 'social_resident';
+
+export type SocialProviderKind = 'google' | 'microsoft' | 'apple' | 'facebook' | 'linkedin';
+
+export interface PublicSocialProviderInfo {
+  id: string;
+  kind: SocialProviderKind;
+  name: string;
+  googleClientId?: string;
+}
+
+export interface SocialIdentityInfo {
+  provider: string;
+  providerKind: SocialProviderKind | null;
+  providerName: string;
+  subject: string;
+  email: string;
+  linkedAt: string;
+  lastUsedAt: string | null;
+}
+
+export interface SocialAccountsReply {
+  enabled: boolean;
+  providers: PublicSocialProviderInfo[];
+  identities: SocialIdentityInfo[];
+  canLink: boolean;
+  lockReason: string | null;
+}
+
 export type SsoProviderSummary = SsoProviderInfo;
 
 export type SsoMode = 'off' | 'optional' | 'required';
@@ -243,6 +272,7 @@ export interface ResidentPortalPrefs {
   showSnapshots: boolean;
   allowRequests: boolean;
   requirePasskeyForBuzz: boolean;
+  allowSocialLogin?: boolean;
 }
 
 export type AlertCategory =
@@ -470,7 +500,15 @@ export interface AppDownloadLinks {
 }
 
 export type SessionReply =
-  | { loggedIn: false; setup?: boolean; emailEnabled: boolean; sso: SsoProviderInfo[]; apps?: AppDownloadLinks; branding?: GateBranding | null }
+  | {
+    loggedIn: false;
+    setup?: boolean;
+    emailEnabled: boolean;
+    sso: SsoProviderInfo[];
+    social?: PublicSocialProviderInfo[];
+    apps?: AppDownloadLinks;
+    branding?: GateBranding | null;
+  }
   | {
     loggedIn: true;
     user: string;
@@ -484,6 +522,10 @@ export type SessionReply =
     emailEnabled: boolean;
     mustChangePassword: boolean;
     sso: SsoProviderInfo[];
+    social?: PublicSocialProviderInfo[];
+    authClass?: SessionAuthClass;
+    accountSecurityLocked?: boolean;
+    hasHiddenStaffGates?: boolean;
     apps?: AppDownloadLinks;
     branding?: GateBranding | null;
     hasPassword: boolean;

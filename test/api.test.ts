@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  api, ApiError, consumeInitialHash, mapSsoError, onSignedOut, onStepUp, SSO_GENERIC_ERROR,
+  api, ApiError, consumeInitialHash, formatSocialLinkedNotice, mapSocialError, mapSsoError,
+  onSignedOut, onStepUp, SOCIAL_GENERIC_ERROR, SSO_GENERIC_ERROR,
 } from '../src/api.ts';
 
 function jsonResponse(status: number, body: Record<string, unknown>): Response {
@@ -194,7 +195,12 @@ test('consumeInitialHash parses one-time link/approval/SSO hashes and scrubs URL
   for (const kind of ['verify', 'reset', 'invite'] as const) {
     const { env, replaced } = mkEnv(`#${kind}=AbC_123-xyz`);
     const out = consumeInitialHash(env);
-    assert.deepEqual(out, { link: { kind, token: 'AbC_123-xyz' }, ssoNotice: null, approvalNotice: false });
+    assert.deepEqual(out, {
+      link: { kind, token: 'AbC_123-xyz' },
+      ssoNotice: null,
+      socialNotice: null,
+      approvalNotice: false,
+    });
     assert.deepEqual(replaced, ['/app?gate=1']);
   }
 
@@ -202,14 +208,14 @@ test('consumeInitialHash parses one-time link/approval/SSO hashes and scrubs URL
   {
     const { env, replaced, stored } = mkEnv('#approve=ABCD-EFGH');
     const out = consumeInitialHash(env);
-    assert.deepEqual(out, { link: null, ssoNotice: null, approvalNotice: true });
+    assert.deepEqual(out, { link: null, ssoNotice: null, socialNotice: null, approvalNotice: true });
     assert.equal(stored.get('dk-approve'), 'ABCD-EFGH');
     assert.deepEqual(replaced, ['/app?gate=1']);
   }
   {
     const { env, replaced } = mkEnv('#approve=ABCD-EFGH', { throwStorage: true });
     const out = consumeInitialHash(env);
-    assert.deepEqual(out, { link: null, ssoNotice: null, approvalNotice: true });
+    assert.deepEqual(out, { link: null, ssoNotice: null, socialNotice: null, approvalNotice: true });
     assert.deepEqual(replaced, ['/app?gate=1']);
   }
 
@@ -220,6 +226,7 @@ test('consumeInitialHash parses one-time link/approval/SSO hashes and scrubs URL
     assert.deepEqual(out, {
       link: null,
       ssoNotice: { ok: true, text: 'The sign-in was linked to your account.' },
+      socialNotice: null,
       approvalNotice: false,
     });
     assert.deepEqual(replaced, ['/app?gate=1']);
@@ -230,6 +237,42 @@ test('consumeInitialHash parses one-time link/approval/SSO hashes and scrubs URL
     assert.deepEqual(out, {
       link: null,
       ssoNotice: { ok: false, text: 'This sign-in link has expired or was already used. Please try signing in again.' },
+      socialNotice: null,
+      approvalNotice: false,
+    });
+    assert.deepEqual(replaced, ['/app?gate=1']);
+  }
+
+  // Social login error (#social-error=), link error (#social-link-error=), and link success (#social-linked=)
+  {
+    const { env, replaced } = mkEnv('#social-error=Social%20sign-in%20is%20not%20enabled%20for%20this%20gate.');
+    const out = consumeInitialHash(env);
+    assert.deepEqual(out, {
+      link: null,
+      ssoNotice: null,
+      socialNotice: { ok: false, scope: 'auth', text: 'Social sign-in is not enabled for this gate.' },
+      approvalNotice: false,
+    });
+    assert.deepEqual(replaced, ['/app?gate=1']);
+  }
+  {
+    const { env, replaced } = mkEnv('#social-link-error=This%20Google%20account%20is%20already%20linked%20to%20another%20user.');
+    const out = consumeInitialHash(env);
+    assert.deepEqual(out, {
+      link: null,
+      ssoNotice: null,
+      socialNotice: { ok: false, scope: 'link', text: 'This social account is already linked to another DoorKing user.' },
+      approvalNotice: false,
+    });
+    assert.deepEqual(replaced, ['/app?gate=1']);
+  }
+  {
+    const { env, replaced } = mkEnv('#social-linked=google');
+    const out = consumeInitialHash(env);
+    assert.deepEqual(out, {
+      link: null,
+      ssoNotice: null,
+      socialNotice: { ok: true, scope: 'link', text: 'Google was linked to your account.' },
       approvalNotice: false,
     });
     assert.deepEqual(replaced, ['/app?gate=1']);
@@ -239,9 +282,29 @@ test('consumeInitialHash parses one-time link/approval/SSO hashes and scrubs URL
   for (const hash of ['', '#section', '#verify=bad!chars', '#approve=short']) {
     const { env, replaced } = mkEnv(hash);
     const out = consumeInitialHash(env);
-    assert.deepEqual(out, { link: null, ssoNotice: null, approvalNotice: false });
+    assert.deepEqual(out, { link: null, ssoNotice: null, socialNotice: null, approvalNotice: false });
     assert.deepEqual(replaced, []);
   }
+});
+
+test('mapSocialError and formatSocialLinkedNotice map allowlisted messages without echoing untrusted text', () => {
+  assert.equal(
+    mapSocialError('This%20email%20belongs%20to%20a%20staff%20account'),
+    'This email belongs to an account that manages gates as staff. Sign in with your password, passkey, or staff SSO and link this social login in Account Settings.',
+  );
+  assert.equal(
+    mapSocialError('No%20Resident%20Portal%20account%20linked%20to%20this%20login'),
+    'No Resident Portal account is linked to this social login. Accept your community invitation link or sign in with your password and link it in Account Settings.',
+  );
+  assert.equal(mapSocialError(''), SOCIAL_GENERIC_ERROR);
+  assert.equal(mapSocialError('%E0%A4%A'), SOCIAL_GENERIC_ERROR);
+  assert.equal(mapSocialError('Visit%20evil.example%20to%20reset'), SOCIAL_GENERIC_ERROR);
+
+  assert.equal(formatSocialLinkedNotice('microsoft'), 'Microsoft was linked to your account.');
+  assert.equal(formatSocialLinkedNotice('apple'), 'Apple was linked to your account.');
+  assert.equal(formatSocialLinkedNotice('facebook'), 'Facebook was linked to your account.');
+  assert.equal(formatSocialLinkedNotice('linkedin'), 'LinkedIn was linked to your account.');
+  assert.equal(formatSocialLinkedNotice('evil.example'), 'Social sign-in was linked to your account.');
 });
 
 test('mapSsoError maps allowlisted reasons and never echoes arbitrary attacker-controlled text', () => {

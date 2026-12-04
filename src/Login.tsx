@@ -3,21 +3,29 @@ import {
   Alert, Button, Checkbox, Container, Divider, FormControlLabel, Link, Paper, Stack, TextField, Typography,
 } from '@mui/material';
 import { browserSupportsWebAuthn, sendSignal, startAuthentication, type AuthenticationResponseJSON } from '@simplewebauthn/browser';
-import type { AuthLookupReply, GateBranding, SsoProviderInfo, SsoProviderSummary } from './types.ts';
+import type {
+  AuthLookupReply, GateBranding, PublicSocialProviderInfo, SsoProviderInfo, SsoProviderSummary,
+} from './types.ts';
 import { api, ApiError, errorText, lsGet, lsSet } from './api.ts';
 import { GateBrandHeader } from './components/GateBrandHeader.tsx';
 import { detectWebSurface, logWebEvent, startWebTrace } from './firebase.ts';
-import { normalizeLookupIdentifier, resolveEffectiveBranding, shouldLookupIdentifier } from './lib/branding.ts';
+import {
+  extractGateSlugFromSearch, normalizeLookupIdentifier, resolveEffectiveBranding, shouldLookupIdentifier,
+} from './lib/branding.ts';
 import { resolveLoginSsoState } from './lib/sso.ts';
 import { passkeyError, savePasskeyAfterSignIn } from './account/Passkeys.tsx';
 import { usePasskeyAutofill, type PasskeyOptions } from './account/passkeyAutofill.ts';
 import { ForgotPassword } from './account/SignInPages.tsx';
 import { startSso } from './account/SingleSignOn.tsx';
+import { SocialProviderButtons, startSocialAuth } from './account/SocialSignIn.tsx';
 
 interface LoginProps {
   onSignedIn: () => void;
   emailEnabled: boolean;
   sso: SsoProviderInfo[];
+  social?: PublicSocialProviderInfo[];
+  socialError?: string;
+  onClearSocialError?: () => void;
   branding?: GateBranding | null;
 }
 
@@ -37,12 +45,21 @@ function isPasskeyCancelled(err: unknown): boolean {
   return name === 'NotAllowedError' || name === 'AbortError';
 }
 
-export function Login({ onSignedIn, emailEnabled, sso, branding = null }: LoginProps) {
+export function Login({
+  onSignedIn,
+  emailEnabled,
+  sso,
+  social = [],
+  socialError = '',
+  onClearSocialError,
+  branding = null,
+}: LoginProps) {
   const [forgot, setForgot] = useState(false);
   const [remember, setRemember] = useState(() => lsGet('dk-remember-user', false));
   const [user, setUser] = useState(() => (remember ? lsGet('dk-user', '') : ''));
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
+  const [busySocialId, setBusySocialId] = useState('');
   const [error, setError] = useState('');
   const [lookupBranding, setLookupBranding] = useState<GateBranding | null>(null);
   const [lookupProviders, setLookupProviders] = useState<SsoProviderSummary[]>([]);
@@ -139,6 +156,7 @@ export function Login({ onSignedIn, emailEnabled, sso, branding = null }: LoginP
 
   const launchSso = (provider: SsoProviderSummary) => {
     setError('');
+    onClearSocialError?.();
     lsSet('dk-remember-user', remember);
     lsSet('dk-user', remember ? user : '');
     const trace = startWebTrace('auth_sign_in');
@@ -147,6 +165,28 @@ export function Login({ onSignedIn, emailEnabled, sso, branding = null }: LoginP
     startSso('/api/sso/start', { provider: provider.id }).then(
       () => { trace?.putAttribute('result', 'redirect'); trace?.stop(); },
       (err) => { trace?.putAttribute('result', 'error'); trace?.stop(); setError(errorText(err)); },
+    );
+  };
+
+  const launchSocial = (provider: PublicSocialProviderInfo) => {
+    setError('');
+    onClearSocialError?.();
+    setBusySocialId(provider.id);
+    const gateSlug = extractGateSlugFromSearch(window.location.search);
+    const trace = startWebTrace('auth_sign_in');
+    trace?.putAttribute('method', 'social');
+    trace?.putAttribute('surface', detectWebSurface());
+    startSocialAuth('/api/social/start', {
+      provider: provider.id,
+      ...(gateSlug ? { gateSlug } : {}),
+    }).then(
+      () => { trace?.putAttribute('result', 'redirect'); trace?.stop(); },
+      (err) => {
+        trace?.putAttribute('result', 'error');
+        trace?.stop();
+        setError(errorText(err));
+        setBusySocialId('');
+      },
     );
   };
 
@@ -374,7 +414,32 @@ export function Login({ onSignedIn, emailEnabled, sso, branding = null }: LoginP
                   Forgot your password?
                 </Link>
               )}
-              {error && <Alert severity="error">{error}</Alert>}
+              {social.length > 0 && (
+                <Stack spacing={1.25}>
+                  <Divider sx={{ my: 0.5 }} />
+                  <Stack spacing={0.25}>
+                    <Typography variant="subtitle2" component="h2">Resident Portal Sign-In</Typography>
+                    <Typography variant="caption" color="text.secondary">
+                      For residents only &mdash; staff &amp; admins should sign in above
+                    </Typography>
+                  </Stack>
+                  <SocialProviderButtons
+                    providers={social}
+                    disabled={busy}
+                    busyProviderId={busySocialId}
+                    onSelect={launchSocial}
+                  />
+                </Stack>
+              )}
+              {(error || socialError) && (
+                <Alert
+                  severity="error"
+                  role="alert"
+                  onClose={!error && socialError && onClearSocialError ? onClearSocialError : undefined}
+                >
+                  {error || socialError}
+                </Alert>
+              )}
             </Stack>
           </form>
         )}

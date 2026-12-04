@@ -429,7 +429,11 @@ export function Gates({ session, autoOpen = false, onChange }: GatesProps) {
                           <GateBrandHeader
                             siteName={gateLabel(gate)}
                             logoUrl={gate.logoUrl}
+                            logoDarkUrl={gate.logoDarkUrl}
+                            bannerUrl={gate.bannerUrl}
+                            bannerDarkUrl={gate.bannerDarkUrl}
                             logoMode={gate.logoMode}
+                            surface="compact"
                             maxHeight={32}
                             maxWidth={gate.logoMode === 'replace_name' ? 160 : 92}
                             noWrap
@@ -560,7 +564,11 @@ export function Gates({ session, autoOpen = false, onChange }: GatesProps) {
                         <GateBrandHeader
                           siteName={gateLabel(gate)}
                           logoUrl={gate.logoUrl}
+                          logoDarkUrl={gate.logoDarkUrl}
+                          bannerUrl={gate.bannerUrl}
+                          bannerDarkUrl={gate.bannerDarkUrl}
                           logoMode={gate.logoMode}
+                          surface="compact"
                           maxHeight={32}
                           maxWidth={160}
                           titleVariant="subtitle1"

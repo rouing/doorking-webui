@@ -1,13 +1,18 @@
-// Reusable gate brand header displaying an optional custom logo with dark-mode surface and error fallback.
+// Reusable gate brand header rendering transparent icon/banner assets per surface and theme with text fallback.
 import { useEffect, useState, type ElementType, type ReactNode } from 'react';
-import { Box, Stack, Typography, type SxProps, type Theme, type TypographyProps } from '@mui/material';
+import { Box, Stack, Typography, useTheme, type SxProps, type Theme, type TypographyProps } from '@mui/material';
 import type { LogoMode } from '../types.ts';
-import { resolveBrandDisplay } from '../lib/branding.ts';
+import { resolveBrandDisplay, type BrandSurface } from '../lib/branding.ts';
 
 export interface GateBrandHeaderProps {
   siteName: string;
   logoUrl?: string | null;
+  logoDarkUrl?: string | null;
+  bannerUrl?: string | null;
+  bannerDarkUrl?: string | null;
   logoMode?: LogoMode;
+  surface?: BrandSurface;
+  forceDark?: boolean;
   maxHeight?: number;
   maxWidth?: number;
   titleVariant?: TypographyProps['variant'];
@@ -18,13 +23,18 @@ export interface GateBrandHeaderProps {
   sx?: SxProps<Theme>;
 }
 
-// Renders a gate's custom logo and/or site name with automatic fallback to text when the image fails to load.
+// Renders a gate's icon or banner and/or site name transparently on any surface with automatic text fallback.
 export function GateBrandHeader({
   siteName,
   logoUrl,
+  logoDarkUrl,
+  bannerUrl,
+  bannerDarkUrl,
   logoMode = 'with_name',
-  maxHeight = 32,
-  maxWidth = 160,
+  surface = 'compact',
+  forceDark,
+  maxHeight,
+  maxWidth,
   titleVariant = 'subtitle1',
   titleComponent,
   titleSx,
@@ -32,30 +42,46 @@ export function GateBrandHeader({
   fallback,
   sx,
 }: GateBrandHeaderProps) {
+  const theme = useTheme();
+  const isDark = forceDark ?? (theme.palette.mode === 'dark');
   const [imgFailed, setImgFailed] = useState(false);
+
+  const { safeLogoUrl, isBanner, showLogo, showName } = resolveBrandDisplay({
+    logoUrl,
+    logoDarkUrl,
+    bannerUrl,
+    bannerDarkUrl,
+    surface,
+    isDark,
+    logoMode,
+    imgFailed,
+  });
 
   useEffect(() => {
     setImgFailed(false);
-  }, [logoUrl]);
+  }, [safeLogoUrl]);
 
-  const { safeLogoUrl, showLogo, showName } = resolveBrandDisplay({ logoUrl, logoMode, imgFailed });
+  const baseMaxHeight = maxHeight ?? (surface === 'hero' ? 48 : 32);
+  const baseMaxWidth = maxWidth ?? (surface === 'hero' ? 220 : 160);
+  const imgMaxHeight = isBanner && surface === 'hero' ? Math.max(baseMaxHeight, 52) : baseMaxHeight;
+  const imgMaxWidth = isBanner
+    ? (surface === 'hero' ? Math.max(baseMaxWidth, 320) : Math.max(baseMaxWidth, 160))
+    : baseMaxWidth;
+
+  const stackHeroBanner = surface === 'hero' && isBanner && showLogo && showName;
 
   const logoElement = showLogo && safeLogoUrl ? (
     <Box
       component={!showName && titleComponent ? titleComponent : 'span'}
-      sx={(theme) => ({
+      sx={{
         m: 0,
         display: 'inline-flex',
         alignItems: 'center',
         justifyContent: 'center',
-        flexShrink: showName ? 0 : 1,
+        flexShrink: showName && !isBanner ? 0 : 1,
         minWidth: 0,
         maxWidth: '100%',
-        borderRadius: 1,
-        px: theme.palette.mode === 'dark' ? 0.75 : 0,
-        py: theme.palette.mode === 'dark' ? 0.25 : 0,
-        bgcolor: theme.palette.mode === 'dark' ? 'rgba(255, 255, 255, 0.92)' : 'transparent',
-      })}
+      }}
     >
       <img
         key={safeLogoUrl}
@@ -63,8 +89,8 @@ export function GateBrandHeader({
         alt={siteName}
         onError={() => setImgFailed(true)}
         style={{
-          maxHeight,
-          maxWidth: `min(${maxWidth}px, 100%)`,
+          maxHeight: imgMaxHeight,
+          maxWidth: `min(${imgMaxWidth}px, 100%)`,
           width: 'auto',
           height: 'auto',
           objectFit: 'contain',
@@ -76,10 +102,10 @@ export function GateBrandHeader({
 
   return (
     <Stack
-      direction="row"
-      spacing={1}
+      direction={stackHeroBanner ? 'column' : 'row'}
+      spacing={stackHeroBanner ? 0.75 : 1}
       sx={[
-        { alignItems: 'center', minWidth: 0, maxWidth: '100%' },
+        { alignItems: stackHeroBanner ? 'flex-start' : 'center', minWidth: 0, maxWidth: '100%' },
         ...(Array.isArray(sx) ? sx : sx ? [sx] : []),
       ]}
     >
@@ -90,7 +116,7 @@ export function GateBrandHeader({
           component={titleComponent ?? 'span'}
           noWrap={noWrap}
           sx={[
-            { minWidth: 0, flex: noWrap ? 1 : undefined },
+            { minWidth: 0, flex: noWrap && !stackHeroBanner ? 1 : undefined },
             ...(Array.isArray(titleSx) ? titleSx : titleSx ? [titleSx] : []),
           ]}
         >

@@ -310,7 +310,11 @@ export function ResidentPortal({ session, gate, onChange, onSessionReload, onBac
             <GateBrandHeader
               siteName={brand.siteName}
               logoUrl={brand.logoUrl}
+              logoDarkUrl={brand.logoDarkUrl}
+              bannerUrl={brand.bannerUrl}
+              bannerDarkUrl={brand.bannerDarkUrl}
               logoMode={brand.logoMode}
+              surface="compact"
               maxHeight={28}
               maxWidth={brand.logoMode === 'replace_name' ? 140 : 80}
               titleVariant="subtitle1"

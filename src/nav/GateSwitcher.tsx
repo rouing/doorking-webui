@@ -66,7 +66,11 @@ export function GateSwitcher({ gate, onSwitch, onAllGates }: GateSwitcherProps) 
         <GateBrandHeader
           siteName={gateLabel(gate)}
           logoUrl={gate.logoUrl}
+          logoDarkUrl={gate.logoDarkUrl}
+          bannerUrl={gate.bannerUrl}
+          bannerDarkUrl={gate.bannerDarkUrl}
           logoMode={gate.logoMode}
+          surface="compact"
           maxHeight={28}
           maxWidth={gate.logoMode === 'replace_name' ? 148 : 68}
           titleVariant="subtitle2"
@@ -100,7 +104,11 @@ export function GateSwitcher({ gate, onSwitch, onAllGates }: GateSwitcherProps) 
               <GateBrandHeader
                 siteName={gateLabel(other)}
                 logoUrl={other.logoUrl}
+                logoDarkUrl={other.logoDarkUrl}
+                bannerUrl={other.bannerUrl}
+                bannerDarkUrl={other.bannerDarkUrl}
                 logoMode={other.logoMode}
+                surface="compact"
                 maxHeight={24}
                 maxWidth={other.logoMode === 'replace_name' ? 140 : 48}
                 titleVariant="body2"

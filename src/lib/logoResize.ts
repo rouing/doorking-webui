@@ -1,12 +1,21 @@
-// Client-side image validation and proportional <=256x256 PNG pre-resize for gate logos.
+// Client-side image validation and proportional PNG pre-resize for gate icon and banner slots.
+import type { LogoSlot } from '../types.ts';
 
 export const ALLOWED_LOGO_MIME_TYPES = ['image/png', 'image/jpeg', 'image/webp'] as const;
 export const MAX_RAW_LOGO_BYTES = 5 * 1024 * 1024;
 export const MAX_ENCODED_LOGO_BYTES = 512 * 1024;
 export const MAX_LOGO_DIMENSION = 256;
+export const MAX_BANNER_WIDTH = 1024;
+export const MAX_BANNER_HEIGHT = 256;
+export const MAX_ENCODED_BANNER_BYTES = 1024 * 1024;
 
 const ALLOWED_MIME_SET = new Set<string>(ALLOWED_LOGO_MIME_TYPES);
 const PNG_DATA_URL_PREFIX = 'data:image/png;base64,';
+
+// Returns true when the slot uses wide banner bounds rather than square icon bounds.
+export function isBannerSlot(slot: LogoSlot): boolean {
+  return slot === 'banner' || slot === 'banner_dark';
+}
 
 export interface LogoDimensions {
   width: number;
@@ -37,18 +46,26 @@ export function validateLogoFileMeta(contentType: string, byteSize: number): str
   return null;
 }
 
-// Scales dimensions proportionally to fit within maxDim x maxDim without upscaling smaller images.
-export function fitLogoDimensions(width: number, height: number, maxDim = MAX_LOGO_DIMENSION): LogoDimensions {
+// Scales dimensions proportionally to fit within maxWidth x maxHeight without upscaling smaller images.
+export function fitLogoDimensions(
+  width: number,
+  height: number,
+  maxWidth = MAX_LOGO_DIMENSION,
+  maxHeight = maxWidth,
+): LogoDimensions {
   if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
     throw new Error('Could not read image dimensions.');
   }
-  if (width <= maxDim && height <= maxDim) {
+  if (!Number.isFinite(maxWidth) || !Number.isFinite(maxHeight) || maxWidth <= 0 || maxHeight <= 0) {
+    throw new Error('Invalid target dimensions.');
+  }
+  if (width <= maxWidth && height <= maxHeight) {
     return { width: Math.max(1, Math.round(width)), height: Math.max(1, Math.round(height)) };
   }
-  const scale = maxDim / Math.max(width, height);
+  const scale = Math.min(maxWidth / width, maxHeight / height);
   return {
-    width: Math.max(1, Math.min(maxDim, Math.round(width * scale))),
-    height: Math.max(1, Math.min(maxDim, Math.round(height * scale))),
+    width: Math.max(1, Math.min(maxWidth, Math.round(width * scale))),
+    height: Math.max(1, Math.min(maxHeight, Math.round(height * scale))),
   };
 }
 
@@ -119,14 +136,19 @@ async function decodeImageFile(file: File): Promise<DecodedImage> {
   return loadViaImageElement(file);
 }
 
-// Validates, proportionally resizes to <=256x256 PNG via canvas, and verifies <=512 KB decoded size.
-export async function prepareGateLogoUpload(file: File): Promise<PreparedLogo> {
+// Validates, proportionally resizes to slot PNG bounds via canvas, and enforces the decoded byte cap.
+export async function prepareGateLogoUpload(file: File, slot: LogoSlot = 'icon'): Promise<PreparedLogo> {
   const metaError = validateLogoFileMeta(file.type, file.size);
   if (metaError) throw new Error(metaError);
 
+  const banner = isBannerSlot(slot);
+  const maxWidth = banner ? MAX_BANNER_WIDTH : MAX_LOGO_DIMENSION;
+  const maxHeight = banner ? MAX_BANNER_HEIGHT : MAX_LOGO_DIMENSION;
+  const maxBytes = banner ? MAX_ENCODED_BANNER_BYTES : MAX_ENCODED_LOGO_BYTES;
+
   const decoded = await decodeImageFile(file);
   try {
-    const { width, height } = fitLogoDimensions(decoded.width, decoded.height, MAX_LOGO_DIMENSION);
+    const { width, height } = fitLogoDimensions(decoded.width, decoded.height, maxWidth, maxHeight);
     const canvas = document.createElement('canvas');
     canvas.width = width;
     canvas.height = height;
@@ -140,8 +162,11 @@ export async function prepareGateLogoUpload(file: File): Promise<PreparedLogo> {
 
     const previewUrl = canvas.toDataURL('image/png');
     const { base64, decodedBytes } = parsePngDataUrl(previewUrl);
-    if (decodedBytes > MAX_ENCODED_LOGO_BYTES) {
-      throw new Error('The resized PNG logo exceeds the 512 KB limit. Try a simpler image or smaller file.');
+    if (decodedBytes > maxBytes) {
+      const msg = banner
+        ? 'The resized PNG banner exceeds the 1 MB limit. Try a simpler image or smaller file.'
+        : 'The resized PNG logo exceeds the 512 KB limit. Try a simpler image or smaller file.';
+      throw new Error(msg);
     }
 
     return {

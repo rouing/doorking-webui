@@ -4,9 +4,12 @@ import {
   buildDirectSignInUrls,
   buildSessionUrl,
   extractGateSlugFromSearch,
+  hasAnyBrandAsset,
   normalizeGateSlug,
   normalizeLookupIdentifier,
+  resolveBrandAsset,
   resolveBrandDisplay,
+  resolveDirectSignInContext,
   resolveEffectiveBranding,
   resolvePortalBranding,
   sanitizeLogoUrl,
@@ -16,6 +19,10 @@ import {
 import {
   base64DecodedByteLength,
   fitLogoDimensions,
+  isBannerSlot,
+  MAX_BANNER_HEIGHT,
+  MAX_BANNER_WIDTH,
+  MAX_ENCODED_BANNER_BYTES,
   MAX_RAW_LOGO_BYTES,
   parsePngDataUrl,
   validateLogoFileMeta,
@@ -95,6 +102,7 @@ test('sanitizeLogoUrl and resolveBrandDisplay handle logo modes, unsafe URLs, an
   // with_name shows both logo and name.
   assert.deepEqual(resolveBrandDisplay({ logoUrl: SAMPLE_BRANDING_A.logoUrl, logoMode: 'with_name', imgFailed: false }), {
     safeLogoUrl: SAMPLE_BRANDING_A.logoUrl,
+    isBanner: false,
     showLogo: true,
     showName: true,
   });
@@ -102,6 +110,7 @@ test('sanitizeLogoUrl and resolveBrandDisplay handle logo modes, unsafe URLs, an
   // replace_name hides adjacent name while image is healthy.
   assert.deepEqual(resolveBrandDisplay({ logoUrl: SAMPLE_BRANDING_A.logoUrl, logoMode: 'replace_name', imgFailed: false }), {
     safeLogoUrl: SAMPLE_BRANDING_A.logoUrl,
+    isBanner: false,
     showLogo: true,
     showName: false,
   });
@@ -109,13 +118,203 @@ test('sanitizeLogoUrl and resolveBrandDisplay handle logo modes, unsafe URLs, an
   // replace_name seamlessly falls back to showing text when image fails to load or is absent.
   assert.deepEqual(resolveBrandDisplay({ logoUrl: SAMPLE_BRANDING_A.logoUrl, logoMode: 'replace_name', imgFailed: true }), {
     safeLogoUrl: SAMPLE_BRANDING_A.logoUrl,
+    isBanner: false,
     showLogo: false,
     showName: true,
   });
   assert.deepEqual(resolveBrandDisplay({ logoUrl: null, logoMode: 'replace_name', imgFailed: false }), {
     safeLogoUrl: null,
+    isBanner: false,
     showLogo: false,
     showName: true,
+  });
+});
+
+test('resolveBrandAsset and resolveBrandDisplay resolve hero vs compact, light vs dark, and banner-only fallbacks', () => {
+  const icon = '/api/gates/5551234567/logo?slot=icon&v=1';
+  const iconDark = '/api/gates/5551234567/logo?slot=icon_dark&v=1';
+  const banner = '/api/gates/5551234567/logo?slot=banner&v=1';
+  const bannerDark = '/api/gates/5551234567/logo?slot=banner_dark&v=1';
+  const allAssets = { logoUrl: icon, logoDarkUrl: iconDark, bannerUrl: banner, bannerDarkUrl: bannerDark };
+
+  // Hero surface prefers banners, matching theme first.
+  assert.deepEqual(resolveBrandAsset({ surface: 'hero', isDark: false, ...allAssets }), { url: banner, isBanner: true });
+  assert.deepEqual(resolveBrandAsset({ surface: 'hero', isDark: true, ...allAssets }), { url: bannerDark, isBanner: true });
+  assert.deepEqual(resolveBrandAsset({ surface: 'hero', isDark: true, logoUrl: icon, logoDarkUrl: iconDark, bannerUrl: banner }), {
+    url: banner,
+    isBanner: true,
+  });
+  assert.deepEqual(resolveBrandAsset({ surface: 'hero', isDark: true, logoUrl: icon, logoDarkUrl: iconDark }), {
+    url: iconDark,
+    isBanner: false,
+  });
+  assert.deepEqual(resolveBrandAsset({ surface: 'hero', isDark: true, logoUrl: icon }), {
+    url: icon,
+    isBanner: false,
+  });
+  assert.deepEqual(resolveBrandAsset({ surface: 'hero', isDark: false, bannerDarkUrl: bannerDark, logoDarkUrl: iconDark }), {
+    url: bannerDark,
+    isBanner: true,
+  });
+  assert.deepEqual(resolveBrandAsset({ surface: 'hero', isDark: false, logoDarkUrl: iconDark }), {
+    url: iconDark,
+    isBanner: false,
+  });
+
+  // Compact surface prefers icons, falling back to banners scaled cleanly when no icon exists.
+  assert.deepEqual(resolveBrandAsset({ surface: 'compact', isDark: false, ...allAssets }), { url: icon, isBanner: false });
+  assert.deepEqual(resolveBrandAsset({ surface: 'compact', isDark: true, ...allAssets }), { url: iconDark, isBanner: false });
+  assert.deepEqual(resolveBrandAsset({ surface: 'compact', isDark: true, logoUrl: icon, bannerUrl: banner, bannerDarkUrl: bannerDark }), {
+    url: icon,
+    isBanner: false,
+  });
+  // Banner-only gate falls back to banner (with isBanner: true) in compact slots.
+  assert.deepEqual(resolveBrandAsset({ surface: 'compact', isDark: false, bannerUrl: banner, bannerDarkUrl: bannerDark }), {
+    url: banner,
+    isBanner: true,
+  });
+  assert.deepEqual(resolveBrandAsset({ surface: 'compact', isDark: true, bannerUrl: banner, bannerDarkUrl: bannerDark }), {
+    url: bannerDark,
+    isBanner: true,
+  });
+  assert.deepEqual(resolveBrandAsset({ surface: 'compact', isDark: true, bannerUrl: banner }), {
+    url: banner,
+    isBanner: true,
+  });
+  assert.deepEqual(resolveBrandAsset({ surface: 'compact', isDark: false, logoDarkUrl: iconDark, bannerDarkUrl: bannerDark }), {
+    url: iconDark,
+    isBanner: false,
+  });
+
+  // Unsafe URLs are ignored in favor of the next valid candidate.
+  assert.deepEqual(resolveBrandAsset({
+    surface: 'hero',
+    isDark: true,
+    bannerDarkUrl: 'javascript:alert(1)',
+    bannerUrl: banner,
+  }), { url: banner, isBanner: true });
+  assert.deepEqual(resolveBrandAsset({ surface: 'compact', isDark: false }), { url: null, isBanner: false });
+
+  // resolveBrandDisplay propagates isBanner and surface/theme selection.
+  assert.deepEqual(resolveBrandDisplay({
+    bannerUrl: banner,
+    bannerDarkUrl: bannerDark,
+    surface: 'compact',
+    isDark: true,
+    logoMode: 'replace_name',
+    imgFailed: false,
+  }), {
+    safeLogoUrl: bannerDark,
+    isBanner: true,
+    showLogo: true,
+    showName: false,
+  });
+
+  assert.equal(hasAnyBrandAsset({ logoUrl: null, bannerUrl: banner }), true);
+  assert.equal(hasAnyBrandAsset({ logoUrl: null, logoDarkUrl: null, bannerUrl: null, bannerDarkUrl: null }), false);
+  assert.equal(hasAnyBrandAsset(null), false);
+});
+
+test('resolveDirectSignInContext handles custom domains, single-gate slug hiding, and hub-origin isolation', () => {
+  // 1. Custom domain active + single gate (count <= 1): hides hub slug completely.
+  assert.deepEqual(resolveDirectSignInContext({
+    customDomain: 'Gate.OakRidge.Example.',
+    hubOrigin: 'https://hub.example.com/',
+    currentOrigin: 'https://gate.oakridge.example',
+    verifiedGateCount: 1,
+    slug: 'oak-ridge',
+  }), {
+    verifiedDomain: 'gate.oakridge.example',
+    customDomainUrls: {
+      webUrl: 'https://gate.oakridge.example',
+      openAppUrl: 'https://gate.oakridge.example/open-app',
+    },
+    hideHubSlug: true,
+    hubBaseOrigin: 'https://hub.example.com',
+    hubSlugUrls: null,
+  });
+
+  // Also hides when verifiedGateCount is 0 or omitted alongside a verified custom domain.
+  assert.equal(resolveDirectSignInContext({
+    customDomain: 'gate.oakridge.example',
+    hubOrigin: 'https://hub.example.com',
+    currentOrigin: 'https://gate.oakridge.example',
+    slug: 'oak-ridge',
+  }).hideHubSlug, true);
+
+  // 2. Custom domain active + multi-gate server: keeps slug and builds links strictly from hubOrigin.
+  assert.deepEqual(resolveDirectSignInContext({
+    customDomain: 'gate.oakridge.example',
+    hubOrigin: 'https://hub.example.com/',
+    currentOrigin: 'https://gate.oakridge.example',
+    verifiedGateCount: 3,
+    slug: 'oak-ridge',
+  }), {
+    verifiedDomain: 'gate.oakridge.example',
+    customDomainUrls: {
+      webUrl: 'https://gate.oakridge.example',
+      openAppUrl: 'https://gate.oakridge.example/open-app',
+    },
+    hideHubSlug: false,
+    hubBaseOrigin: 'https://hub.example.com',
+    hubSlugUrls: {
+      webUrl: 'https://hub.example.com/?gate=oak-ridge',
+      openAppUrl: 'https://hub.example.com/open-app?gate=oak-ridge',
+    },
+  });
+
+  // Never falls back to currentOrigin when custom domain is active and hubOrigin is absent.
+  assert.deepEqual(resolveDirectSignInContext({
+    customDomain: 'gate.oakridge.example',
+    hubOrigin: null,
+    currentOrigin: 'https://gate.oakridge.example',
+    verifiedGateCount: 2,
+    slug: 'oak-ridge',
+  }), {
+    verifiedDomain: 'gate.oakridge.example',
+    customDomainUrls: {
+      webUrl: 'https://gate.oakridge.example',
+      openAppUrl: 'https://gate.oakridge.example/open-app',
+    },
+    hideHubSlug: false,
+    hubBaseOrigin: null,
+    hubSlugUrls: null,
+  });
+
+  // 3. No custom domain + hubOrigin provided: uses hubOrigin.
+  assert.deepEqual(resolveDirectSignInContext({
+    customDomain: null,
+    hubOrigin: 'https://hub.example.com',
+    currentOrigin: 'https://local.example.test',
+    verifiedGateCount: 1,
+    slug: 'cedar-entry',
+  }), {
+    verifiedDomain: null,
+    customDomainUrls: null,
+    hideHubSlug: false,
+    hubBaseOrigin: 'https://hub.example.com',
+    hubSlugUrls: {
+      webUrl: 'https://hub.example.com/?gate=cedar-entry',
+      openAppUrl: 'https://hub.example.com/open-app?gate=cedar-entry',
+    },
+  });
+
+  // 4. No custom domain + hubOrigin absent: falls back to currentOrigin.
+  assert.deepEqual(resolveDirectSignInContext({
+    customDomain: null,
+    hubOrigin: null,
+    currentOrigin: 'https://hub.example.com/',
+    verifiedGateCount: 1,
+    slug: 'cedar-entry',
+  }), {
+    verifiedDomain: null,
+    customDomainUrls: null,
+    hideHubSlug: false,
+    hubBaseOrigin: 'https://hub.example.com',
+    hubSlugUrls: {
+      webUrl: 'https://hub.example.com/?gate=cedar-entry',
+      openAppUrl: 'https://hub.example.com/open-app?gate=cedar-entry',
+    },
   });
 });
 
@@ -137,22 +336,34 @@ test('resolveEffectiveBranding and resolvePortalBranding prioritize lookup and m
     addedAt: '2026-12-01T00:00:00Z',
     role: 'resident',
     logoUrl: '/api/gates/5551234567/logo?v=1',
+    logoDarkUrl: '/api/gates/5551234567/logo?slot=icon_dark&v=1',
+    bannerUrl: '/api/gates/5551234567/logo?slot=banner&v=1',
+    bannerDarkUrl: '/api/gates/5551234567/logo?slot=banner_dark&v=1',
     logoMode: 'with_name',
   };
   assert.deepEqual(resolvePortalBranding(null, gate), {
     siteName: 'Cedar Entry',
     logoUrl: '/api/gates/5551234567/logo?v=1',
+    logoDarkUrl: '/api/gates/5551234567/logo?slot=icon_dark&v=1',
+    bannerUrl: '/api/gates/5551234567/logo?slot=banner&v=1',
+    bannerDarkUrl: '/api/gates/5551234567/logo?slot=banner_dark&v=1',
     logoMode: 'with_name',
   });
 
   const meTopLevel = {
     gate: { phoneNumber: '5551234567', siteName: 'Cedar Portal', adminPhone: '', grantAccessDigit: '9' },
     logoUrl: '/api/gates/5551234567/logo?v=9',
+    logoDarkUrl: '/api/gates/5551234567/logo?slot=icon_dark&v=9',
+    bannerUrl: '/api/gates/5551234567/logo?slot=banner&v=9',
+    bannerDarkUrl: '/api/gates/5551234567/logo?slot=banner_dark&v=9',
     logoMode: 'replace_name',
   } as PortalMeReply;
   assert.deepEqual(resolvePortalBranding(meTopLevel, gate), {
     siteName: 'Cedar Portal',
     logoUrl: '/api/gates/5551234567/logo?v=9',
+    logoDarkUrl: '/api/gates/5551234567/logo?slot=icon_dark&v=9',
+    bannerUrl: '/api/gates/5551234567/logo?slot=banner&v=9',
+    bannerDarkUrl: '/api/gates/5551234567/logo?slot=banner_dark&v=9',
     logoMode: 'replace_name',
   });
 
@@ -163,12 +374,16 @@ test('resolveEffectiveBranding and resolvePortalBranding prioritize lookup and m
       adminPhone: '',
       grantAccessDigit: '9',
       logoUrl: '/api/gates/5551234567/logo?v=7',
+      bannerUrl: '/api/gates/5551234567/logo?slot=banner&v=7',
       logoMode: 'replace_name',
     },
   } as PortalMeReply;
   assert.deepEqual(resolvePortalBranding(meNested, gate), {
     siteName: 'Cedar Nested',
     logoUrl: '/api/gates/5551234567/logo?v=7',
+    logoDarkUrl: '/api/gates/5551234567/logo?slot=icon_dark&v=1',
+    bannerUrl: '/api/gates/5551234567/logo?slot=banner&v=7',
+    bannerDarkUrl: '/api/gates/5551234567/logo?slot=banner_dark&v=1',
     logoMode: 'replace_name',
   });
 });
@@ -182,15 +397,31 @@ test('logoResize helpers validate MIME/size, scale proportionally without upscal
   assert.ok(validateLogoFileMeta('image/png', 0));
   assert.ok(validateLogoFileMeta('image/png', MAX_RAW_LOGO_BYTES + 1));
 
-  // Never upscales smaller images.
+  // Never upscales smaller images (square icon bounds).
   assert.deepEqual(fitLogoDimensions(120, 60), { width: 120, height: 60 });
   assert.deepEqual(fitLogoDimensions(256, 256), { width: 256, height: 256 });
-  // Proportional downscale for wide, tall, and square oversized images.
+  // Proportional downscale for wide, tall, and square oversized images (2-arg & 3-arg square compat).
   assert.deepEqual(fitLogoDimensions(1024, 256), { width: 256, height: 64 });
   assert.deepEqual(fitLogoDimensions(300, 600), { width: 128, height: 256 });
   assert.deepEqual(fitLogoDimensions(512, 512), { width: 256, height: 256 });
+  assert.deepEqual(fitLogoDimensions(512, 256, 128), { width: 128, height: 64 });
+  // Non-square banner bounds (1024x256, max 1 MB).
+  assert.equal(MAX_BANNER_WIDTH, 1024);
+  assert.equal(MAX_BANNER_HEIGHT, 256);
+  assert.equal(MAX_ENCODED_BANNER_BYTES, 1024 * 1024);
+  assert.equal(isBannerSlot('icon'), false);
+  assert.equal(isBannerSlot('icon_dark'), false);
+  assert.equal(isBannerSlot('banner'), true);
+  assert.equal(isBannerSlot('banner_dark'), true);
+  assert.deepEqual(fitLogoDimensions(600, 150, MAX_BANNER_WIDTH, MAX_BANNER_HEIGHT), { width: 600, height: 150 });
+  assert.deepEqual(fitLogoDimensions(1024, 256, MAX_BANNER_WIDTH, MAX_BANNER_HEIGHT), { width: 1024, height: 256 });
+  assert.deepEqual(fitLogoDimensions(2048, 256, MAX_BANNER_WIDTH, MAX_BANNER_HEIGHT), { width: 1024, height: 128 });
+  assert.deepEqual(fitLogoDimensions(1024, 512, MAX_BANNER_WIDTH, MAX_BANNER_HEIGHT), { width: 512, height: 256 });
+  assert.deepEqual(fitLogoDimensions(2048, 512, MAX_BANNER_WIDTH, MAX_BANNER_HEIGHT), { width: 1024, height: 256 });
   assert.throws(() => fitLogoDimensions(0, 100));
   assert.throws(() => fitLogoDimensions(100, -5));
+  assert.throws(() => fitLogoDimensions(100, 100, 0, 256));
+  assert.throws(() => fitLogoDimensions(100, 100, 1024, 0));
 
   // Base64 decoded byte lengths (0, 1, 2 padding chars).
   assert.equal(base64DecodedByteLength(''), 0);

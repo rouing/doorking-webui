@@ -1,10 +1,13 @@
-// Pure helpers for per-gate logo branding, sign-in URL slugs, and dynamic login lookup.
+// Pure helpers for per-gate icon/banner branding, sign-in URL slugs, custom-domain links, and login lookup.
 import type { GateBranding, GateInfo, LogoMode, PortalMeReply } from '../types.ts';
 
 export const GATE_SLUG_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const EMAIL_LOOKUP_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const USERNAME_LOOKUP_RE = /^[A-Za-z0-9._-]{3,64}$/;
 const SAFE_DATA_IMAGE_RE = /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
+const HOSTNAME_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
+
+export type BrandSurface = 'compact' | 'hero';
 
 export interface SlugValidationResult {
   valid: boolean;
@@ -17,10 +20,50 @@ export interface DirectSignInUrls {
   openAppUrl: string;
 }
 
+export interface BrandAssetInput {
+  surface?: BrandSurface;
+  isDark?: boolean;
+  logoUrl?: string | null;
+  logoDarkUrl?: string | null;
+  bannerUrl?: string | null;
+  bannerDarkUrl?: string | null;
+}
+
+export interface ResolvedBrandAsset {
+  url: string | null;
+  isBanner: boolean;
+}
+
 export interface BrandDisplayState {
   safeLogoUrl: string | null;
+  isBanner: boolean;
   showLogo: boolean;
   showName: boolean;
+}
+
+export interface DirectSignInContextInput {
+  customDomain?: string | null;
+  hubOrigin?: string | null;
+  currentOrigin?: string | null;
+  verifiedGateCount?: number | null;
+  slug?: string | null;
+}
+
+export interface DirectSignInContext {
+  verifiedDomain: string | null;
+  customDomainUrls: DirectSignInUrls | null;
+  hideHubSlug: boolean;
+  hubBaseOrigin: string | null;
+  hubSlugUrls: DirectSignInUrls | null;
+}
+
+export interface PortalBrandingState {
+  siteName: string;
+  logoUrl: string | null;
+  logoDarkUrl: string | null;
+  bannerUrl: string | null;
+  bannerDarkUrl: string | null;
+  logoMode: LogoMode;
 }
 
 // Normalizes a candidate gate slug to lowercase or returns null when empty/invalid.
@@ -91,16 +134,109 @@ export function sanitizeLogoUrl(raw: string | null | undefined): string | null {
   return null;
 }
 
-// Computes whether a brand header shows the logo image, the gate name text, or both.
+// Normalizes a verified custom domain hostname or returns null when absent/invalid.
+function normalizeCustomDomainHost(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim().toLowerCase().replace(/\.+$/, '');
+  if (!trimmed || trimmed.length > 253) return null;
+  return HOSTNAME_RE.test(trimmed) ? trimmed : null;
+}
+
+// Normalizes an HTTP(S) origin string without trailing slashes, returning null when invalid.
+function normalizeOrigin(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim().replace(/\/+$/, '');
+  if (!trimmed || !/^https?:\/\/[^/\s]+$/i.test(trimmed)) return null;
+  return trimmed;
+}
+
+// Extracts lowercase hostname from an HTTP(S) origin string.
+function originHostname(origin: string): string | null {
+  try {
+    return new URL(origin).hostname.toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
+// Picks the best sanitized icon or banner URL for a target surface and theme, tracking whether a banner won.
+export function resolveBrandAsset(options: BrandAssetInput): ResolvedBrandAsset {
+  const icon = sanitizeLogoUrl(options.logoUrl);
+  const iconDark = sanitizeLogoUrl(options.logoDarkUrl);
+  const banner = sanitizeLogoUrl(options.bannerUrl);
+  const bannerDark = sanitizeLogoUrl(options.bannerDarkUrl);
+  const surface: BrandSurface = options.surface ?? 'compact';
+  const isDark = Boolean(options.isDark);
+
+  const candidates: readonly [string | null, boolean][] = surface === 'hero'
+    ? (isDark
+      ? [[bannerDark, true], [banner, true], [iconDark, false], [icon, false]]
+      : [[banner, true], [icon, false], [bannerDark, true], [iconDark, false]])
+    : (isDark
+      ? [[iconDark, false], [icon, false], [bannerDark, true], [banner, true]]
+      : [[icon, false], [banner, true], [iconDark, false], [bannerDark, true]]);
+
+  for (const [url, isBanner] of candidates) {
+    if (url) return { url, isBanner };
+  }
+  return { url: null, isBanner: false };
+}
+
+// Returns true when any icon or banner asset slot contains a valid safe URL.
+export function hasAnyBrandAsset(
+  branding: Pick<GateBranding, 'logoUrl' | 'logoDarkUrl' | 'bannerUrl' | 'bannerDarkUrl'> | null | undefined,
+): boolean {
+  if (!branding) return false;
+  return Boolean(resolveBrandAsset(branding).url);
+}
+
+// Computes whether a brand header shows an image, whether it is a banner, and whether to show the gate name text.
 export function resolveBrandDisplay(options: {
   logoUrl?: string | null;
+  logoDarkUrl?: string | null;
+  bannerUrl?: string | null;
+  bannerDarkUrl?: string | null;
+  surface?: BrandSurface;
+  isDark?: boolean;
   logoMode?: LogoMode;
   imgFailed: boolean;
 }): BrandDisplayState {
-  const safeLogoUrl = sanitizeLogoUrl(options.logoUrl);
+  const resolved = resolveBrandAsset({
+    surface: options.surface,
+    isDark: options.isDark,
+    logoUrl: options.logoUrl,
+    logoDarkUrl: options.logoDarkUrl,
+    bannerUrl: options.bannerUrl,
+    bannerDarkUrl: options.bannerDarkUrl,
+  });
+  const safeLogoUrl = resolved.url;
   const showLogo = Boolean(safeLogoUrl) && !options.imgFailed;
   const showName = !showLogo || options.logoMode !== 'replace_name';
-  return { safeLogoUrl, showLogo, showName };
+  return { safeLogoUrl, isBanner: resolved.isBanner, showLogo, showName };
+}
+
+// Computes custom-domain URLs, hub-slug visibility, and hub-origin-anchored slug URLs for Branding settings.
+export function resolveDirectSignInContext(options: DirectSignInContextInput): DirectSignInContext {
+  const verifiedDomain = normalizeCustomDomainHost(options.customDomain);
+  const customDomainUrls: DirectSignInUrls | null = verifiedDomain
+    ? { webUrl: `https://${verifiedDomain}`, openAppUrl: `https://${verifiedDomain}/open-app` }
+    : null;
+  const hideHubSlug = Boolean(verifiedDomain) && (options.verifiedGateCount ?? 0) <= 1;
+
+  const normalizedHub = normalizeOrigin(options.hubOrigin);
+  const distinctHub = normalizedHub && (!verifiedDomain || originHostname(normalizedHub) !== verifiedDomain)
+    ? normalizedHub
+    : null;
+  const hubBaseOrigin = distinctHub ?? (!verifiedDomain ? normalizeOrigin(options.currentOrigin) : null);
+  const hubSlugUrls = !hideHubSlug && hubBaseOrigin ? buildDirectSignInUrls(hubBaseOrigin, options.slug) : null;
+
+  return {
+    verifiedDomain,
+    customDomainUrls,
+    hideHubSlug,
+    hubBaseOrigin,
+    hubSlugUrls,
+  };
 }
 
 // Chooses active sign-in branding: lookup result overrides session hint; clearing falls back to session hint.
@@ -117,9 +253,12 @@ export function resolveEffectiveBranding(
 export function resolvePortalBranding(
   me: PortalMeReply | null,
   gate: GateInfo,
-): { siteName: string; logoUrl: string | null; logoMode: LogoMode } {
+): PortalBrandingState {
   const siteName = me?.gate.siteName || gate.siteName || `Gate ${gate.phoneNumber}`;
   const logoUrl = me?.logoUrl ?? me?.gate.logoUrl ?? gate.logoUrl ?? null;
+  const logoDarkUrl = me?.logoDarkUrl ?? me?.gate.logoDarkUrl ?? gate.logoDarkUrl ?? null;
+  const bannerUrl = me?.bannerUrl ?? me?.gate.bannerUrl ?? gate.bannerUrl ?? null;
+  const bannerDarkUrl = me?.bannerDarkUrl ?? me?.gate.bannerDarkUrl ?? gate.bannerDarkUrl ?? null;
   const logoMode: LogoMode = me?.logoMode ?? me?.gate.logoMode ?? gate.logoMode ?? 'with_name';
-  return { siteName, logoUrl, logoMode };
+  return { siteName, logoUrl, logoDarkUrl, bannerUrl, bannerDarkUrl, logoMode };
 }

@@ -59,6 +59,9 @@ const WORKING_COPY_CHIP_COLOR: Record<WorkingCopyState['color'], 'default' | 'er
 interface PhoneTopBarProps {
   gateName: string;
   logoUrl?: string | null;
+  logoDarkUrl?: string | null;
+  bannerUrl?: string | null;
+  bannerDarkUrl?: string | null;
   logoMode?: LogoMode;
   pageTitle?: string;
   onBack?: () => void;
@@ -77,6 +80,9 @@ interface PhoneTopBarProps {
 export function PhoneTopBar({
   gateName,
   logoUrl,
+  logoDarkUrl,
+  bannerUrl,
+  bannerDarkUrl,
   logoMode,
   pageTitle,
   onBack,
@@ -149,7 +155,11 @@ export function PhoneTopBar({
             <GateBrandHeader
               siteName={gateName}
               logoUrl={logoUrl}
+              logoDarkUrl={logoDarkUrl}
+              bannerUrl={bannerUrl}
+              bannerDarkUrl={bannerDarkUrl}
               logoMode={logoMode}
+              surface="compact"
               maxHeight={logoMode === 'replace_name' ? 32 : 28}
               maxWidth={logoMode === 'replace_name' ? 160 : 88}
               noWrap

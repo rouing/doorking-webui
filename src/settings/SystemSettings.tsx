@@ -210,6 +210,8 @@ interface SystemSettingsProps {
   cameras: CameraSettings | null;
   user: string;
   emailEnabled: boolean;
+  hubOrigin?: string | null;
+  verifiedGateCount?: number;
   onReload: () => Promise<void>;
   onSessionChange: () => void;
   onJobStarted: () => void;
@@ -234,7 +236,7 @@ interface SystemSettingsProps {
  * @param props.onJobStarted - On job started.
  * @returns Rendered React element.
  */
-export function SystemSettings({ gate, phone, gapi, prefs, defaults, list, cameras, user, emailEnabled, onReload, onSessionChange, onJobStarted }: SystemSettingsProps) {
+export function SystemSettings({ gate, phone, gapi, prefs, defaults, list, cameras, user, emailEnabled, hubOrigin, verifiedGateCount, onReload, onSessionChange, onJobStarted }: SystemSettingsProps) {
   const settings = useGateSettings(gapi);
   const readOnly = useReadOnly();
   const isAdmin = useIsAdmin();
@@ -364,7 +366,14 @@ export function SystemSettings({ gate, phone, gapi, prefs, defaults, list, camer
         />
       </SettingsSection>
       <SettingsSection title="Branding">
-        <BrandingCard gate={gate} gapi={gapi} onSaved={async () => { onSessionChange(); await onReload(); }} />
+        <BrandingCard
+          gate={gate}
+          gapi={gapi}
+          customDomain={domainReply ? (domainReply.domain?.status === 'verified' ? domainReply.domain.domain : null) : (gate.customDomain ?? null)}
+          hubOrigin={domainReply?.hubOrigin ?? hubOrigin ?? null}
+          verifiedGateCount={domainReply?.verifiedGateCount ?? verifiedGateCount}
+          onSaved={async () => { onSessionChange(); await onReload(); }}
+        />
       </SettingsSection>
       <SettingsSection title="Custom Domain">
         <GateCustomDomainCard

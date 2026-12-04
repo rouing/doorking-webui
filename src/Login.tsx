@@ -273,7 +273,11 @@ export function Login({ onSignedIn, emailEnabled, sso, branding = null }: LoginP
                   <GateBrandHeader
                     siteName={effectiveBranding.siteName}
                     logoUrl={effectiveBranding.logoUrl}
+                    logoDarkUrl={effectiveBranding.logoDarkUrl}
+                    bannerUrl={effectiveBranding.bannerUrl}
+                    bannerDarkUrl={effectiveBranding.bannerDarkUrl}
                     logoMode={effectiveBranding.logoMode}
+                    surface="hero"
                     maxHeight={48}
                     maxWidth={220}
                     titleVariant="h5"

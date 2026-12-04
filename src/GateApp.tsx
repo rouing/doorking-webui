@@ -233,7 +233,8 @@ export function GateApp({ session, gate, onChange, onOpenPortal }: GateAppProps)
     history: () => <History gapi={gapi} onReverted={loadData} />,
     schedules: () => <Schedules gapi={gapi} video={snaps.video} />,
     prefs: () => <SystemSettings gate={gate} phone={gate.phoneNumber} gapi={gapi} prefs={prefs} defaults={session.defaults} list={residents}
-      cameras={cameras} user={session.user} emailEnabled={session.emailEnabled} onReload={loadData} onSessionChange={onChange} onJobStarted={jobStarted} />,
+      cameras={cameras} user={session.user} emailEnabled={session.emailEnabled} hubOrigin={session.hubOrigin}
+      verifiedGateCount={session.verifiedGateCount} onReload={loadData} onSessionChange={onChange} onJobStarted={jobStarted} />,
     user: () => <UserSettings session={session} onSaved={onChange} onSignOut={phone ? signOut : undefined} />,
     relays: () => <RelaysPage gapi={gapi} prefs={prefs} onReload={loadData} />,
     relaySettings: () => <RelaySettingsPage gapi={gapi} prefs={prefs} onReload={loadData} />,
@@ -273,6 +274,9 @@ export function GateApp({ session, gate, onChange, onOpenPortal }: GateAppProps)
         <PhoneTopBar
           gateName={gateLabel(gate)}
           logoUrl={gate.logoUrl}
+          logoDarkUrl={gate.logoDarkUrl}
+          bannerUrl={gate.bannerUrl}
+          bannerDarkUrl={gate.bannerDarkUrl}
           logoMode={gate.logoMode}
           pageTitle={isPhoneSubPage ? PAGE_TITLES[nav] : undefined}
           onBack={isPhoneSubPage ? goBack : undefined}

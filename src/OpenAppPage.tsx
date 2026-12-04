@@ -19,7 +19,7 @@ import ShopOutlinedIcon from '@mui/icons-material/ShopOutlined';
 import type { AppDownloadLinks, GateBranding, SessionReply } from './types.ts';
 import { api, lsSet } from './api.ts';
 import { GateBrandHeader } from './components/GateBrandHeader.tsx';
-import { buildSessionUrl } from './lib/branding.ts';
+import { buildSessionUrl, hasAnyBrandAsset } from './lib/branding.ts';
 import {
   buildAndroidIntentUri,
   buildDoorkingDeepLink,
@@ -386,12 +386,16 @@ export function OpenAppPage({ onDarkChange }: OpenAppPageProps) {
       >
         <Stack spacing={2.5}>
           <Stack spacing={1.25} sx={{ alignItems: 'flex-start' }}>
-            {branding?.logoUrl ? (
+            {branding && hasAnyBrandAsset(branding) ? (
               <>
                 <GateBrandHeader
                   siteName={branding.siteName}
                   logoUrl={branding.logoUrl}
+                  logoDarkUrl={branding.logoDarkUrl}
+                  bannerUrl={branding.bannerUrl}
+                  bannerDarkUrl={branding.bannerDarkUrl}
                   logoMode={branding.logoMode}
+                  surface="hero"
                   maxHeight={48}
                   maxWidth={220}
                   titleVariant="h5"

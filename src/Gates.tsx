@@ -17,6 +17,7 @@ import {
   TextField,
   Toolbar,
   Typography,
+  useTheme,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
@@ -32,6 +33,7 @@ import { useBackLayer } from './back.ts';
 import { startWebTrace } from './firebase.ts';
 import { useConfirm } from './Confirm.tsx';
 import { GateBrandHeader } from './components/GateBrandHeader.tsx';
+import { resolveBrandAsset } from './lib/branding.ts';
 import { roleColor, roleLabel } from './format.ts';
 import { usePhone } from './phone.ts';
 import { fmtPhone } from './lib/shared.ts';
@@ -205,6 +207,7 @@ interface GatesProps {
  * @returns Rendered React element.
  */
 export function Gates({ session, autoOpen = false, onChange }: GatesProps) {
+  const isDark = useTheme().palette.mode === 'dark';
   const [gates, setGates] = useState<GateInfo[] | null>(null);
   const [error, setError] = useState('');
   const [settings, setSettings] = useState(false);
@@ -284,6 +287,15 @@ export function Gates({ session, autoOpen = false, onChange }: GatesProps) {
   };
 
   const open = (gate: GateInfo) => run(() => selectGate(gate, 'manual'));
+  const isBannerCard = (gate: GateInfo) => resolveBrandAsset({
+    surface: 'compact',
+    isDark,
+    logoMode: gate.logoMode,
+    logoUrl: gate.logoUrl,
+    logoDarkUrl: gate.logoDarkUrl,
+    bannerUrl: gate.bannerUrl,
+    bannerDarkUrl: gate.bannerDarkUrl,
+  }).isBanner;
 
   const leave = async (gate: GateInfo) => {
     if (!await confirm({ title: `Leave ${gateLabel(gate)}?`, action: 'Leave', color: 'red',
@@ -379,6 +391,7 @@ export function Gates({ session, autoOpen = false, onChange }: GatesProps) {
               )}
               {(gates || []).map((gate) => {
                 const isSelected = selectedGatePhone === gate.phoneNumber && gate.role !== 'resident';
+                const isBanner = isBannerCard(gate);
                 return (
                   <Stack key={gate.phoneNumber} direction="row" spacing={1} sx={{ alignItems: 'center' }}>
                     <Paper
@@ -434,8 +447,8 @@ export function Gates({ session, autoOpen = false, onChange }: GatesProps) {
                             bannerDarkUrl={gate.bannerDarkUrl}
                             logoMode={gate.logoMode}
                             surface="compact"
-                            maxHeight={32}
-                            maxWidth={gate.logoMode === 'replace_name' ? 200 : 92}
+                            maxHeight={isBanner ? 44 : 32}
+                            maxWidth={isBanner ? 260 : 92}
                             noWrap
                             titleSx={{ fontSize: '1rem', fontWeight: 500, lineHeight: 1.35 }}
                             fallback={<FenceOutlinedIcon sx={{ color: 'primary.main', flexShrink: 0 }} />}
@@ -552,45 +565,48 @@ export function Gates({ session, autoOpen = false, onChange }: GatesProps) {
               <Typography color="text.secondary">No gates yet. Add one below, or ask a gate admin to add you to theirs.</Typography>
             )}
             <Stack spacing={1.5}>
-              {(gates || []).map((gate) => (
-                <Stack key={gate.phoneNumber} direction={{ xs: 'column', sm: 'row' }} spacing={0.75} sx={{ alignItems: { xs: 'stretch', sm: 'stretch' } }}>
-                  <Paper elevation={0} sx={{ flex: 1, minWidth: 0, borderRadius: '12px', bgcolor: 'var(--md-surface-lowest)', overflow: 'hidden' }}>
-                    <ButtonBase
-                      type="button"
-                      onClick={() => open(gate)}
-                      sx={{ width: '100%', textAlign: 'left', p: 2, display: 'flex', alignItems: 'center', gap: 1.5 }}
-                    >
-                      <Box sx={{ flex: 1, minWidth: 0 }}>
-                        <GateBrandHeader
-                          siteName={gateLabel(gate)}
-                          logoUrl={gate.logoUrl}
-                          logoDarkUrl={gate.logoDarkUrl}
-                          bannerUrl={gate.bannerUrl}
-                          bannerDarkUrl={gate.bannerDarkUrl}
-                          logoMode={gate.logoMode}
-                          surface="compact"
-                          maxHeight={32}
-                          maxWidth={gate.logoMode === 'replace_name' ? 220 : 160}
-                          titleVariant="subtitle1"
-                          titleSx={{ fontWeight: 600, overflowWrap: 'anywhere' }}
-                          fallback={<FenceOutlinedIcon sx={{ color: 'primary.main', flexShrink: 0 }} />}
-                        />
-                        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25 }}>{fmtPhone(gate.phoneNumber)}</Typography>
-                      </Box>
-                      <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexShrink: 0 }}>
-                        <Chip size="small" label={roleLabel(gate.role)} color={roleColor(gate.role)} />
-                        <ChevronRightIcon color="action" aria-hidden="true" />
-                      </Stack>
-                    </ButtonBase>
-                  </Paper>
-                  {gate.role !== 'resident' && (
-                    <Button variant="text" color="error" size="small"
-                      sx={{ alignSelf: { xs: 'flex-end', sm: 'center' }, flexShrink: 0 }} onClick={() => leave(gate)}>
-                      Leave
-                    </Button>
-                  )}
-                </Stack>
-              ))}
+              {(gates || []).map((gate) => {
+                const isBanner = isBannerCard(gate);
+                return (
+                  <Stack key={gate.phoneNumber} direction={{ xs: 'column', sm: 'row' }} spacing={0.75} sx={{ alignItems: { xs: 'stretch', sm: 'stretch' } }}>
+                    <Paper elevation={0} sx={{ flex: 1, minWidth: 0, borderRadius: '12px', bgcolor: 'var(--md-surface-lowest)', overflow: 'hidden' }}>
+                      <ButtonBase
+                        type="button"
+                        onClick={() => open(gate)}
+                        sx={{ width: '100%', textAlign: 'left', p: 2, display: 'flex', alignItems: 'center', gap: 1.5 }}
+                      >
+                        <Box sx={{ flex: 1, minWidth: 0 }}>
+                          <GateBrandHeader
+                            siteName={gateLabel(gate)}
+                            logoUrl={gate.logoUrl}
+                            logoDarkUrl={gate.logoDarkUrl}
+                            bannerUrl={gate.bannerUrl}
+                            bannerDarkUrl={gate.bannerDarkUrl}
+                            logoMode={gate.logoMode}
+                            surface="compact"
+                            maxHeight={isBanner ? 48 : 36}
+                            maxWidth={isBanner ? 320 : 180}
+                            titleVariant="subtitle1"
+                            titleSx={{ fontWeight: 600, overflowWrap: 'anywhere' }}
+                            fallback={<FenceOutlinedIcon sx={{ color: 'primary.main', flexShrink: 0 }} />}
+                          />
+                        </Box>
+                        <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexShrink: 0 }}>
+                          <Chip size="small" label={fmtPhone(gate.phoneNumber)} sx={{ fontWeight: 500 }} />
+                          <Chip size="small" label={roleLabel(gate.role)} color={roleColor(gate.role)} />
+                          <ChevronRightIcon color="action" aria-hidden="true" />
+                        </Stack>
+                      </ButtonBase>
+                    </Paper>
+                    {gate.role !== 'resident' && (
+                      <Button variant="text" color="error" size="small"
+                        sx={{ alignSelf: { xs: 'flex-end', sm: 'center' }, flexShrink: 0 }} onClick={() => leave(gate)}>
+                        Leave
+                      </Button>
+                    )}
+                  </Stack>
+                );
+              })}
             </Stack>
             {error && <Alert severity="error" sx={{ mt: 2 }}>{error}</Alert>}
             {!session.isResidentOnly && (

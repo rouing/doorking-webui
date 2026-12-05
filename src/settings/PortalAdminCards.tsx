@@ -26,8 +26,8 @@ import {
   Typography,
 } from '@mui/material';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
-import type { GatePrefs, LoginAuditEntry, ResidentPortalPrefs, ResidentRequest, SuspiciousReport } from '../types.ts';
-import { DEFAULT_RESIDENT_PORTAL_PREFS } from '../lib/shared.ts';
+import type { ConnType, GatePrefs, LoginAuditEntry, ResidentPortalPrefs, ResidentRequest, SuspiciousReport } from '../types.ts';
+import { DEFAULT_RESIDENT_PORTAL_PREFS, isClientConnType } from '../lib/shared.ts';
 import { errorText, useIsAdmin, useReadOnly, type GateApi } from '../api.ts';
 import { fmtTime, openableRelaysOf, relayLabel } from '../format.ts';
 import { usePhone } from '../phone.ts';
@@ -39,10 +39,20 @@ interface ResidentPortalSettingsCardProps {
   gapi: GateApi;
   socialConfigured?: boolean;
   liveRelays?: boolean; // the gate's connection type supports live relays (and so Buzz Me In)
+  serverInitiated?: boolean; // false for Local RS-232 gates (no unattended auto-send)
+  connType?: ConnType;
   onSaved: () => Promise<void>;
 }
 
-export function ResidentPortalSettingsCard({ prefs, gapi, socialConfigured, liveRelays = true, onSaved }: ResidentPortalSettingsCardProps) {
+export function ResidentPortalSettingsCard({
+  prefs,
+  gapi,
+  socialConfigured,
+  liveRelays = true,
+  serverInitiated = true,
+  connType,
+  onSaved,
+}: ResidentPortalSettingsCardProps) {
   const portalJson = JSON.stringify(prefs.residentPortal || {});
   const initial: ResidentPortalPrefs = { ...DEFAULT_RESIDENT_PORTAL_PREFS, ...(prefs.residentPortal || {}) };
   const [cfg, setCfg] = useState<ResidentPortalPrefs>(initial);
@@ -153,7 +163,9 @@ export function ResidentPortalSettingsCard({ prefs, gapi, socialConfigured, live
                 />
                 {!liveRelays && (
                   <Alert severity="info">
-                    Remote buzz is unavailable on IM Server Modem gates: this connection type has no live relay control, so residents see no Buzz Me In buttons.
+                    {isClientConnType(connType)
+                      ? 'Remote buzz is unavailable on Local RS-232 gates: this connection type is browser-initiated and has no server-side live relay control, so residents see no Buzz Me In buttons.'
+                      : 'Remote buzz is unavailable on IM Server Modem gates: this connection type has no live relay control, so residents see no Buzz Me In buttons.'}
                   </Alert>
                 )}
                 {cfg.buzzEnabled && (
@@ -189,14 +201,42 @@ export function ResidentPortalSettingsCard({ prefs, gapi, socialConfigured, live
                     />
                   </Stack>
                 )}
-                <FormControlLabel
-                  control={<Switch size="small" checked={cfg.autoSendReroll} onChange={(_, checked) => setCfg({ ...cfg, autoSendReroll: checked })} />}
-                  label="Auto-send to gate immediately when a resident rerolls their entry code (off = save to working copy & notify admins / wait for scheduled send)"
-                />
-                <FormControlLabel
-                  control={<Switch size="small" checked={Boolean(cfg.autoSendVisibility)} onChange={(_, checked) => setCfg({ ...cfg, autoSendVisibility: checked })} />}
-                  label="Auto-send to gate immediately when a resident hides or unhides themselves"
-                />
+                <Stack spacing={0.25}>
+                  <FormControlLabel
+                    control={
+                      <Switch
+                        size="small"
+                        disabled={!serverInitiated}
+                        checked={serverInitiated && cfg.autoSendReroll}
+                        onChange={(_, checked) => setCfg({ ...cfg, autoSendReroll: checked })}
+                      />
+                    }
+                    label="Auto-send to gate immediately when a resident rerolls their entry code (off = save to working copy & notify admins / wait for scheduled send)"
+                  />
+                  {!serverInitiated && (
+                    <Typography variant="caption" color="text.secondary" sx={{ pl: 4.5 }}>
+                      Unavailable on Local RS-232 gates — resident code rerolls stay staged in the working copy until the next Local RS-232 sync.
+                    </Typography>
+                  )}
+                </Stack>
+                <Stack spacing={0.25}>
+                  <FormControlLabel
+                    control={
+                      <Switch
+                        size="small"
+                        disabled={!serverInitiated}
+                        checked={serverInitiated && Boolean(cfg.autoSendVisibility)}
+                        onChange={(_, checked) => setCfg({ ...cfg, autoSendVisibility: checked })}
+                      />
+                    }
+                    label="Auto-send to gate immediately when a resident hides or unhides themselves"
+                  />
+                  {!serverInitiated && (
+                    <Typography variant="caption" color="text.secondary" sx={{ pl: 4.5 }}>
+                      Unavailable on Local RS-232 gates — directory visibility changes stay staged in the working copy until the next Local RS-232 sync.
+                    </Typography>
+                  )}
+                </Stack>
                 <FormControlLabel
                   control={<Switch size="small" checked={cfg.showSnapshots} onChange={(_, checked) => setCfg({ ...cfg, showSnapshots: checked })} />}
                   label="Allow residents to view camera snapshots for their own unit's activity"

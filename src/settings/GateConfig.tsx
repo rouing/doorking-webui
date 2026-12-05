@@ -32,6 +32,7 @@ interface ConfigFieldsProps {
   config: Record<string, string>;
   onChange: (cfg: Record<string, string>) => void;
   disabled?: boolean;
+  lock255AreaCodes?: boolean;
 }
 
 /**
@@ -43,33 +44,45 @@ interface ConfigFieldsProps {
  * @param props.config - Validated server configuration.
  * @param props.onChange - Callback invoked when the value changes.
  * @param props.disabled - Whether the control is disabled.
+ * @param [props.lock255AreaCodes] - Lock area codes to 255-area-code mode (required for Local RS-232).
  * @returns Rendered React element.
  */
-export function ConfigFields({ config, onChange, disabled }: ConfigFieldsProps) {
+export function ConfigFields({ config, onChange, disabled, lock255AreaCodes }: ConfigFieldsProps) {
   return (
     <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', md: 'repeat(3, 1fr)' }, gap: 2 }}>
-      {GATE_CONFIG_KEYS.map((key) => (
-        <Field key={key} label={CONFIG_LABELS[key]} help={key}>
-          {CONFIG_OPTIONS[key]
-            ? (
-              <Choice
-                value={config[key]}
-                ariaLabel={CONFIG_LABELS[key]}
-                onChange={(value) => onChange({ ...config, [key]: value })}
-                options={CONFIG_OPTIONS[key]!}
-                disabled={disabled}
-              />
-            ) : (
-              <TextField
-                size="small"
-                value={config[key]}
-                slotProps={{ htmlInput: { maxLength: 40, 'aria-label': CONFIG_LABELS[key] } }}
-                onChange={(event) => onChange({ ...config, [key]: event.target.value })}
-                disabled={disabled}
-              />
-            )}
-        </Field>
-      ))}
+      {GATE_CONFIG_KEYS.map((key) => {
+        const areaCodesLocked = key === 'areaCodes' && Boolean(lock255AreaCodes);
+        const options = areaCodesLocked ? ['255 Area Codes'] : CONFIG_OPTIONS[key];
+        return (
+          <Field key={key} label={CONFIG_LABELS[key]} help={key}>
+            {options
+              ? (
+                <>
+                  <Choice
+                    value={areaCodesLocked ? '255 Area Codes' : config[key]}
+                    ariaLabel={CONFIG_LABELS[key]}
+                    onChange={(value) => onChange({ ...config, [key]: value })}
+                    options={options}
+                    disabled={disabled || areaCodesLocked}
+                  />
+                  {areaCodesLocked && (
+                    <Typography variant="caption" color="text.secondary">
+                      Local RS-232 requires 255-area-code mode.
+                    </Typography>
+                  )}
+                </>
+              ) : (
+                <TextField
+                  size="small"
+                  value={config[key]}
+                  slotProps={{ htmlInput: { maxLength: 40, 'aria-label': CONFIG_LABELS[key] } }}
+                  onChange={(event) => onChange({ ...config, [key]: event.target.value })}
+                  disabled={disabled}
+                />
+              )}
+          </Field>
+        );
+      })}
     </Box>
   );
 }

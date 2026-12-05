@@ -11,6 +11,7 @@ import {
   Drawer,
   Fab,
   IconButton,
+  LinearProgress,
   Link,
   Paper,
   Stack,
@@ -42,9 +43,11 @@ import { UserSettings } from './account/UserSettings.tsx';
 import { Choice, Field } from './panes/fields.tsx';
 import { ConfigFields } from './settings/GateConfig.tsx';
 import {
-  addGatePayload, CONN_TYPE_HELP, CONN_TYPE_LABELS, connTypeOptions, DEFAULT_CONN_TYPE, EMPTY_GATE_LINK_FORM, GATE_CONFIG_KEYS, isDirectConnType,
-  SERIAL_BAUDS,
+  addGatePayload, CONN_TYPE_HELP, CONN_TYPE_LABELS, connTypeOptions, DEFAULT_CONN_TYPE, EMPTY_GATE_LINK_FORM, GATE_CONFIG_KEYS, isClientConnType,
+  isDirectConnType, LOCAL_SERIAL_UNSUPPORTED_NOTE, SERIAL_BAUDS,
 } from './lib/shared.ts';
+import { runWebSerialAddGate, saveWebSerialPrefs } from './serial/local-sync.ts';
+import { isWebSerialSupported, requestSerialPort, type SerialBaudRate, type SerialFlowControl } from './serial/web-serial-stream.ts';
 import type { SignedIn } from './App.tsx';
 
 /**
@@ -57,29 +60,28 @@ export const gateLabel = (gate: GateInfo) => gate.siteName || `Gate ${gate.phone
 
 interface AddGateProps {
   session: SignedIn;
-  onAdded: () => void;
+  onAdded: (openedPhoneNumber?: string) => void;
 }
 
 const EMPTY_ADD_FORM = { phoneNumber: '', masterCode: '', ...EMPTY_GATE_LINK_FORM };
 
 /**
- * Adds a gate: its phone, master code, connection (DKS login, or a direct network/serial target the server enables) and
- * gate configuration. The server checks the connection, then pulls residents with these values; the gate is added
- * (with this user as its admin) only when that pull succeeds.
- *
- * @param props - Component props.
- * @param props.session - Authenticated user or API-key session.
- * @param props.onAdded - Callback invoked after a gate is added.
- * @returns Rendered React element.
+ * Adds a gate: its phone, master code, connection (DKS login, a direct network/serial target the server enables, or
+ * Local RS-232 via Web Serial) and gate configuration. The gate is added (with this user as its admin) only when the
+ * initial residents pull succeeds.
  */
 function AddGate({ session, onAdded }: AddGateProps) {
   const [form, setForm] = useState(EMPTY_ADD_FORM);
   const [connType, setConnType] = useState<ConnType>(DEFAULT_CONN_TYPE);
+  const [flowControl, setFlowControl] = useState<SerialFlowControl>('hardware');
   const [cfg, setCfg] = useState<Record<string, string>>(() => Object.fromEntries(GATE_CONFIG_KEYS.map((key) => [key, session.defaults[key] || ''])));
   const [job, setJob] = useState<Job | null>(null);
+  const [serialLog, setSerialLog] = useState<string[]>([]);
+  const [serialProgress, setSerialProgress] = useState<number | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const serialAbortRef = useRef<AbortController | null>(null);
   const onAddedRef = useRef(onAdded);
   onAddedRef.current = onAdded;
   const set = (key: keyof typeof form, value: string) => setForm((prev) => ({ ...prev, [key]: value }));
@@ -116,8 +118,65 @@ function AddGate({ session, onAdded }: AddGateProps) {
     return () => { mounted.current = false; clearTimeout(timer.current); };
   }, []);
 
+  const transports = session.transports;
+  const direct = isDirectConnType(connType);
+  const client = isClientConnType(connType);
+  const webSerialSupported = isWebSerialSupported();
+
   async function add(event: FormEvent) {
     event.preventDefault();
+    if (busy) return;
+    if (client) {
+      if (!webSerialSupported) {
+        setError(LOCAL_SERIAL_UNSUPPORTED_NOTE);
+        return;
+      }
+      const code = form.masterCode.trim();
+      if (!/^\d{4}$/.test(code)) {
+        setError('Master code must be 4 digits.');
+        return;
+      }
+      setError('');
+      // CRITICAL: requestSerialPort() must be called inside the click/submit gesture before any await!
+      let port: SerialPort;
+      try {
+        port = await requestSerialPort();
+      } catch (err) {
+        const name = (err as { name?: string } | null)?.name;
+        if (name !== 'NotFoundError') setError(errorText(err));
+        return;
+      }
+      const baudRate: SerialBaudRate = Number(form.serialBaud) === 9600 ? 9600 : 19200;
+      const controller = new AbortController();
+      serialAbortRef.current = controller;
+      setBusy(true);
+      setSerialLog([]);
+      setSerialProgress(null);
+      try {
+        const reply = await runWebSerialAddGate({
+          port,
+          baudRate,
+          flowControl,
+          masterCode: code,
+          phoneNumber: form.phoneNumber,
+          gateConfig: { ...cfg, areaCodes: '255 Area Codes' },
+          signal: controller.signal,
+          onLog: (line) => setSerialLog((prev) => [...prev.slice(-199), line]),
+          onProgress: setSerialProgress,
+        });
+        saveWebSerialPrefs(reply.phoneNumber, { baudRate, flowControl });
+        setForm(EMPTY_ADD_FORM);
+        setConnType(DEFAULT_CONN_TYPE);
+        onAddedRef.current(reply.phoneNumber);
+      } catch (err) {
+        setError(controller.signal.aborted ? 'Gate add cancelled.' : errorText(err));
+      } finally {
+        serialAbortRef.current = null;
+        setBusy(false);
+      }
+      return;
+    }
+
     setError('');
     setBusy(true);
     try {
@@ -129,18 +188,18 @@ function AddGate({ session, onAdded }: AddGateProps) {
   }
 
   const running = job && job.state === 'running';
-  const transports = session.transports;
-  const direct = isDirectConnType(connType);
-  const phoneOptional = direct || Boolean(form.dksPhone.trim());
+  const phoneOptional = direct || client || Boolean(form.dksPhone.trim());
   const allowedPorts = transports?.allowedPorts ?? [];
   return (
     <form onSubmit={add} autoComplete="off">
       <Stack spacing={2}>
         <Typography variant="h6" component="h2">Add a gate</Typography>
         <Typography variant="body2" color="text.secondary">
-          {direct
-            ? 'Enter the gate\'s details. This server connects to the gate directly and pulls the residents; only when that works is the gate added, with you as its admin.'
-            : 'Enter the gate\'s details. The app signs in to DKS Cloud with the gate\'s DKS login and pulls the residents; only when that works is the gate added, with you as its admin.'}
+          {client
+            ? 'Connect your computer to the entry panel with a USB-to-RS-232 adapter. The browser pulls the initial board image; only when that works is the gate added, with you as its admin.'
+            : direct
+              ? 'Enter the gate\'s details. This server connects to the gate directly and pulls the residents; only when that works is the gate added, with you as its admin.'
+              : 'Enter the gate\'s details. The app signs in to DKS Cloud with the gate\'s DKS login and pulls the residents; only when that works is the gate added, with you as its admin.'}
           {' '}If the gate is already managed here, ask one of its gate admins to add you instead.
         </Typography>
         <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 2 }}>
@@ -151,7 +210,16 @@ function AddGate({ session, onAdded }: AddGateProps) {
                 ariaLabel="Connection type"
                 disabled={busy}
                 options={connTypeOptions(transports).map((type) => [type, CONN_TYPE_LABELS[type]] as const)}
-                onChange={(next) => setConnType(next as ConnType)}
+                onChange={(next) => {
+                  const nextType = next as ConnType;
+                  setConnType(nextType);
+                  if (isClientConnType(nextType)) {
+                    setCfg((prev) => ({ ...prev, areaCodes: '255 Area Codes' }));
+                  }
+                  setError('');
+                  setSerialLog([]);
+                  setSerialProgress(null);
+                }}
               />
               <Typography variant="caption" color="text.secondary">{CONN_TYPE_HELP[connType]}</Typography>
             </Field>
@@ -229,7 +297,29 @@ function AddGate({ session, onAdded }: AddGateProps) {
               </Field>
             </>
           )}
-          {!direct && (
+          {client && (
+            <>
+              <Field label="Baud rate">
+                <Choice
+                  value={form.serialBaud}
+                  ariaLabel="Baud rate"
+                  disabled={busy}
+                  options={SERIAL_BAUDS.map((baud) => [String(baud), `${baud} baud`] as const)}
+                  onChange={(next) => set('serialBaud', next)}
+                />
+              </Field>
+              <Field label="Flow control">
+                <Choice
+                  value={flowControl}
+                  ariaLabel="Flow control"
+                  disabled={busy}
+                  options={[['hardware', 'Hardware (RTS/CTS)'], ['none', 'None (3-wire cable)']] as const}
+                  onChange={(next) => setFlowControl(next as SerialFlowControl)}
+                />
+              </Field>
+            </>
+          )}
+          {!direct && !client && (
             <>
               <Field label="DKS user" help="dksLogin">
                 <TextField
@@ -265,13 +355,36 @@ function AddGate({ session, onAdded }: AddGateProps) {
             </>
           )}
         </Box>
+        {client && !webSerialSupported && (
+          <Alert severity="info">
+            Adding a Local RS-232 gate requires desktop Chrome, Edge, or Opera over HTTPS (or localhost) with a USB-to-RS-232 adapter.
+          </Alert>
+        )}
         <Typography variant="body2" sx={{ fontWeight: 500 }}>Gate configuration (must match the gate)</Typography>
-        <ConfigFields config={cfg} onChange={setCfg} disabled={busy} />
+        <ConfigFields config={cfg} onChange={setCfg} disabled={busy} lock255AreaCodes={client} />
         <Stack direction="row" spacing={2} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-          <Button type="submit" variant="contained" loading={busy}>Add gate</Button>
+          <Button type="submit" variant="contained" loading={busy} disabled={busy || (client && !webSerialSupported)}>
+            {client ? 'Select Serial Port & Pull Gate' : 'Add gate'}
+          </Button>
+          {client && busy && (
+            <Button variant="outlined" color="error" onClick={() => serialAbortRef.current?.abort()}>
+              Cancel
+            </Button>
+          )}
         </Stack>
         {error && <Alert severity="error">{error}</Alert>}
-        {job && (
+        {client && (busy || serialProgress !== null) && (
+          <LinearProgress
+            variant={serialProgress !== null ? 'determinate' : 'indeterminate'}
+            value={serialProgress ?? 0}
+            color={serialProgress === 100 ? 'success' : 'primary'}
+            sx={{ borderRadius: 1 }}
+          />
+        )}
+        {client && serialLog.length > 0 && (
+          <pre className="job-log">{serialLog.join('\n')}</pre>
+        )}
+        {!client && job && (
           <Alert severity={running ? 'info' : job.state === 'done' ? 'success' : 'error'}>
             {running ? `Checking gate ${job.phoneNumber}: ${job.log.length ? job.log[job.log.length - 1].replace(/^\S+\s+\S+\s+/, '') : 'starting…'}`
               : job.state === 'done' ? `Gate ${job.phoneNumber} added. You are its admin.`
@@ -569,7 +682,7 @@ export function Gates({
                             <Chip size="small" label={fmtPhone(gate.phoneNumber)} sx={{ height: 26, fontSize: '0.75rem', fontWeight: 500 }} />
                             <Chip size="small" color={roleColor(gate.role)} label={roleLabel(gate.role)} sx={{ height: 26, fontSize: '0.75rem', fontWeight: 500 }} />
                             {gate.connType && gate.connType !== DEFAULT_CONN_TYPE && (
-                              <Chip size="small" variant="outlined" label={CONN_TYPE_LABELS[gate.connType]} sx={{ height: 26, fontSize: '0.75rem', fontWeight: 500 }} />
+                              <Chip size="small" variant="outlined" label={CONN_TYPE_LABELS[gate.connType] ?? gate.connType} sx={{ height: 26, fontSize: '0.75rem', fontWeight: 500 }} />
                             )}
                           </Stack>
                         </Stack>
@@ -646,7 +759,20 @@ export function Gates({
             >
               <Box sx={{ width: 32, height: 4, borderRadius: 2, bgcolor: 'text.disabled', mx: 'auto', mt: 1.5, mb: 0.5, opacity: 0.4 }} />
               <Box sx={{ px: 2.5, py: 1.5 }}>
-                <AddGate session={session} onAdded={() => { setAddSheetOpen(false); load(); }} />
+                <AddGate
+                  session={session}
+                  onAdded={(openedPhoneNumber) => {
+                    setAddSheetOpen(false);
+                    if (openedPhoneNumber) {
+                      void run(async () => {
+                        await api('PUT', '/api/session/gate', { phoneNumber: openedPhoneNumber });
+                        onChange();
+                      });
+                    } else {
+                      void load();
+                    }
+                  }}
+                />
               </Box>
             </Drawer>
           </>
@@ -719,9 +845,12 @@ export function Gates({
                             fallback={<FenceOutlinedIcon sx={{ color: 'primary.main', flexShrink: 0 }} />}
                           />
                         </Box>
-                        <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexShrink: 0 }}>
+                        <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexShrink: 0, flexWrap: 'wrap' }} useFlexGap>
                           <Chip size="small" label={fmtPhone(gate.phoneNumber)} sx={{ fontWeight: 500 }} />
                           <Chip size="small" label={roleLabel(gate.role)} color={roleColor(gate.role)} />
+                          {gate.connType && gate.connType !== DEFAULT_CONN_TYPE && (
+                            <Chip size="small" variant="outlined" label={CONN_TYPE_LABELS[gate.connType] ?? gate.connType} sx={{ fontWeight: 500 }} />
+                          )}
                           <ChevronRightIcon color="action" aria-hidden="true" />
                         </Stack>
                       </ButtonBase>
@@ -740,7 +869,19 @@ export function Gates({
             {!session.isResidentOnly && (
               <>
                 <Divider sx={{ my: 3 }} />
-                <AddGate session={session} onAdded={load} />
+                <AddGate
+                  session={session}
+                  onAdded={(openedPhoneNumber) => {
+                    if (openedPhoneNumber) {
+                      void run(async () => {
+                        await api('PUT', '/api/session/gate', { phoneNumber: openedPhoneNumber });
+                        onChange();
+                      });
+                    } else {
+                      void load();
+                    }
+                  }}
+                />
               </>
             )}
           </>

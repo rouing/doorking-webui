@@ -39,12 +39,14 @@ import TuneOutlinedIcon from '@mui/icons-material/TuneOutlined';
 import UploadOutlinedIcon from '@mui/icons-material/UploadOutlined';
 import WorkIcon from '@mui/icons-material/Work';
 import WorkOutlinedIcon from '@mui/icons-material/WorkOutlined';
-import type { Job, LogoMode } from '../types.ts';
+import type { ConnType, Job, LogoMode } from '../types.ts';
 import type { DraftActions, GateApi } from '../api.ts';
 import { GateBrandHeader } from '../components/GateBrandHeader.tsx';
 import { JOB_COLORS, jobLabel } from '../JobDock.tsx';
 import { useGateActions, type WorkingCopyState } from '../panes/WorkingCopyBar.tsx';
-import { LIVE_RELAYS_UNAVAILABLE_NOTE } from '../lib/shared.ts';
+import { liveRelaysUnavailableNote, LOCAL_SERIAL_UNSUPPORTED_NOTE } from '../lib/shared.ts';
+import { isWebSerialSupported } from '../serial/web-serial-stream.ts';
+import type { WebSerialMode } from '../serial/WebSerialModal.tsx';
 
 /** The pages with a tab of their own in the bottom bar; More is highlighted for every other page. */
 export type TabPage = 'residents' | 'vendors' | 'transactions';
@@ -343,6 +345,9 @@ interface GateSheetProps {
   onJobStarted: () => void;
   onNotify: (text: string) => void;
   fullImageSync?: boolean;
+  serverInitiated?: boolean;
+  connType?: ConnType;
+  onOpenWebSerial?: (mode: WebSerialMode) => void;
 }
 
 /**
@@ -366,11 +371,19 @@ export function GateSheet({
   onJobStarted,
   onNotify,
   fullImageSync,
+  serverInitiated = true,
+  connType,
+  onOpenWebSerial,
 }: GateSheetProps) {
   const running = job?.state === 'running';
   const statusLabel = jobLabel(job);
   const actions = useGateActions({ gapi, workingCopy, hasWorkingCopy, running, onReset, onJobStarted, onNotify, fullImageSync });
   const closeThen = (action: () => void) => () => { onOpenChange(false); onNotify(''); action(); };
+  const webSerial = isWebSerialSupported();
+  const localDisabledReason = !serverInitiated
+    ? (!isAdmin ? 'Ask a gate admin to connect via Local RS-232.' : !webSerial ? LOCAL_SERIAL_UNSUPPORTED_NOTE : '')
+    : '';
+  const localBlocked = !serverInitiated && Boolean(localDisabledReason || !onOpenWebSerial);
 
   const sheetBtnSx = {
     minHeight: 40,
@@ -474,8 +487,11 @@ export function GateSheet({
                 variant="contained"
                 fullWidth
                 startIcon={<UploadOutlinedIcon sx={{ fontSize: 18 }} />}
-                disabled={!isAdmin || !actions.canSend}
-                onClick={closeThen(actions.send)}
+                disabled={!isAdmin || !actions.canSend || localBlocked}
+                onClick={closeThen(() => {
+                  if (!serverInitiated && onOpenWebSerial) onOpenWebSerial('send');
+                  else actions.send();
+                })}
                 sx={sheetBtnSx}
               >
                 Send to gate
@@ -504,12 +520,21 @@ export function GateSheet({
             </>
           )}
 
+          {localBlocked && localDisabledReason && (
+            <Typography variant="caption" color="text.secondary" sx={{ textAlign: 'center' }}>
+              {localDisabledReason}
+            </Typography>
+          )}
+
           <Button
             variant="contained"
             fullWidth
             startIcon={<PeopleIcon sx={{ fontSize: 18 }} />}
-            disabled={running}
-            onClick={() => onPull('residents')}
+            disabled={running || localBlocked}
+            onClick={() => {
+              if (!serverInitiated && onOpenWebSerial) { onOpenChange(false); onOpenWebSerial('residents'); }
+              else onPull('residents');
+            }}
             sx={tonalBtnSx}
           >
             Pull residents
@@ -518,8 +543,11 @@ export function GateSheet({
             variant="contained"
             fullWidth
             startIcon={<ListAltIcon sx={{ fontSize: 18 }} />}
-            disabled={running}
-            onClick={() => onPull('transactions')}
+            disabled={running || localBlocked}
+            onClick={() => {
+              if (!serverInitiated && onOpenWebSerial) { onOpenChange(false); onOpenWebSerial('transactions'); }
+              else onPull('transactions');
+            }}
             sx={tonalBtnSx}
           >
             Pull activity
@@ -535,7 +563,7 @@ export function GateSheet({
             Live relays
           </Button>
           {!onLiveRelays && (
-            <Typography variant="caption" color="text.secondary" sx={{ textAlign: 'center' }}>{LIVE_RELAYS_UNAVAILABLE_NOTE}</Typography>
+            <Typography variant="caption" color="text.secondary" sx={{ textAlign: 'center' }}>{liveRelaysUnavailableNote(connType)}</Typography>
           )}
           {job && job.log.length > 0 && (
             <Button

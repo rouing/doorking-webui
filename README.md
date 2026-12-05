@@ -54,9 +54,10 @@
   - Virtualized desktop table (`@tanstack/react-virtual`) and paged mobile `TransactionCard` list.
   - Visible-only search matching (ignores hidden entry codes while matching visible card numbers) and paired `Hold Begin`/`Hold End` noise filtering around `Portal Open` events.
   - **Camera Channel ↔ Relay** mapping (`All relays` or specific named relays per channel).
-- **Live Relays, Gate Sheet & Job Dock**:
+- **Live Relays, Gate Sheet, Job Dock & Web Serial Sync**:
   - Live relay status and timed hold-open auto-release using configured relay names.
   - Foreground Server-Sent Events live updates for `JobDock` (`GET /api/gates/:phone/events`), a compact `"Running"` status pill (`jobLabel`), log-parsed `%` progress bar (`Session Complete: Success` → `100%`), and expandable raw DKS modem logs.
+  - **Web Serial Sync Modal** (`WebSerialModal.tsx`) for `local_serial` gates and **on-site Local RS-232 fallback** on any existing gate: **Pull residents** (`FULLHTTP.BIN`), **Pull activity** (`rcv_out.bin`), **Send to gate** (with diff preview, progress bar, cancel, check-pull verification, and recovery hints), and interactive **Live relays** (`'K'` status read + `'M'/'P'/'R'/'T'` hold/release toggle with server history audit logging).
   - Mobile `GateSheet` keeps draft `Save to working copy` / `Discard unsaved` actions hidden until Board Settings has unsaved edits.
 - **Access Insights (`Audit`)**:
   - Traffic KPIs, 24-hour activity chart, dormant credentials, unknown cards, high-frequency/off-hours entry codes, open Suspicious Activity reports, and pending Resident Requests.
@@ -65,7 +66,12 @@
 
 ### Board Settings & System Settings
 
-- **Six Connection Types & Gate Login**: configure and switch between **DKS Cellular** (`dks_cellular`), **DKS Data over IP** (`dks_data_ip`), **DKS VoIP Voice + Data** (`dks_voip`), **IM Server Modem** (`im_server_modem`), and—when enabled on the server (`session.transports`)—direct **Network (TCP)** (`network_tcp`, host + port) and **RS-232 Direct** (`rs232`, serial device + `9600`/`19200` baud), plus dual-panel shared DKS System Phone (`dksPhone`) support and capability-aware UI (automatically disabling Live Relays and Buzz Me In on `im_server_modem` gates).
+- **Seven Connection Types & Gate Login**: configure and switch between **DKS Cellular** (`dks_cellular`), **DKS Data over IP** (`dks_data_ip`), **DKS VoIP Voice + Data** (`dks_voip`), **IM Server Modem** (`im_server_modem`), **Local RS-232 (Web Serial)** (`local_serial`), and—when enabled on the server (`session.transports`)—direct **Network (TCP)** (`network_tcp`, host + port) and **RS-232 Direct** (`rs232`, serial device + `9600`/`19200` baud), plus dual-panel shared DKS System Phone (`dksPhone`) support and capability-aware UI.
+- **Local RS-232 (Web Serial) & On-Site Fallback**:
+  - Supports standalone offline DoorKing Series-30 boards (`1833` / `1834` / `1835` / `1837` / `1838`) via `local_serial` and **on-site Local RS-232 fallback** on any existing gate for gate admins when the primary link or DKS Cloud is unavailable.
+  - **Browser & adapter support**: runs in desktop Chromium browsers (**Chrome, Edge, Opera** on Windows, macOS, Linux, and ChromeOS) over HTTPS (or `localhost`) using a standard USB-to-RS-232 adapter (FTDI, CP210x, CH340, PL2103/PL2303). Unsupported browsers (Firefox, Safari, mobile) feature-detect `'serial' in navigator` and display a desktop Chrome/Edge guidance hint.
+  - **Add Gate (`Local RS-232 (Web Serial)`)**: selects a serial port, pulls the initial `FULLHTTP.BIN` image directly over RS-232 (`19200` or `9600` baud, `Hardware (RTS/CTS)` or `None (3-wire cable)` flow control, 255-area-code mode), and registers the gate.
+  - **Gate Access & capability guards**: supports switching existing gates to and from `local_serial`, baud rate updates, and per-gate browser baud/flow-control preferences in `localStorage` (`dk.webSerial.<phone>`). When `!serverInitiated` (`local_serial`), **Schedules** restricts actions to camera `snapshots` and **Resident Portal** admin settings disable unattended `autoSendReroll` and `autoSendVisibility` toggles with an inline explanation.
 - **Board & Schedules**: factory-default-aware 2-Line vs. 8-Line LCD detection, named relays across Schedules and Anti-Passback (**APB** hides sub-settings when `Off`, shows `Re-Sync List` only when `Re-Sync All Devices` is active, and groups scheduled re-sync controls into a single card), and floating US holidays.
 - **Community Branding**: per-gate display name, URL slug (`?gate=<slug>`), accent color picker, PNG/JPEG/WebP logo upload/removal, and live preview.
 - **Custom Domain (`GateCustomDomainCard`)**: bind a dedicated hostname (such as `community.example.org`) with `CNAME`/`A`/`AAAA` and `_doorking-verify` `TXT` DNS verification, one-click copy buttons, automatic HTTPS status, and removal safeguards.
@@ -91,6 +97,7 @@
 
 - **Node.js**: `>= 24`
 - **Backend**: A running [`doorking-api`](https://github.com/rouing/doorking-api) instance
+- **Local RS-232 (Web Serial)** *(optional)*: Desktop **Chrome, Edge, or Opera** (Windows, macOS, Linux, or ChromeOS) over HTTPS or `localhost` with a USB-to-RS-232 adapter (FTDI, CP210x, CH340, or PL2103/PL2303)
 
 ---
 
@@ -163,6 +170,8 @@ hub.example.com {
   }
 }
 ```
+
+> **Reverse proxy header note:** If you set a custom `Permissions-Policy` response header on your reverse proxy, make sure it does not block `serial=(self)` so the browser Web Serial API remains available for Local RS-232 connections.
 
 ### Docker
 

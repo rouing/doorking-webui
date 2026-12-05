@@ -30,6 +30,7 @@ const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 interface SchedulesProps {
   gapi: GateApi;
   video: boolean;
+  serverInitiated?: boolean;
 }
 
 /**
@@ -38,20 +39,22 @@ interface SchedulesProps {
  * @param props - Component props.
  * @param props.gapi - Gate-scoped API fetch helper.
  * @param props.video - Clip duration in seconds (`0` for a single still frame).
+ * @param [props.serverInitiated] - False for Local RS-232 gates (disables server-initiated pulls/sends, keeps snapshots).
  * @returns Rendered React element.
  */
-export function Schedules({ gapi, video }: SchedulesProps) {
+export function Schedules({ gapi, video, serverInitiated = true }: SchedulesProps) {
   const NAMES: Record<ScheduleAction, string> = { send: 'Send to gate', residents: 'Pull residents', transactions: 'Pull transactions',
     snapshots: video ? 'Camera videos' : 'Camera snapshots' };
   const LABELS: Record<ScheduleAction, string> = { send: 'Send working copy to gate', residents: 'Pull residents',
     transactions: 'Pull transactions', snapshots: video ? 'Get camera videos' : 'Get camera snapshots' };
+  const defaultActions: ScheduleAction[] = serverInitiated ? ['transactions'] : ['snapshots'];
   const [list, setList] = useState<SchedulesReply | null>(null);
   const [info, setInfo] = useState('Loading…');
   const [error, setError] = useState('');
   const [editing, setEditing] = useState<string | null>(null); // id in the form, or null when adding
   const [days, setDays] = useState<number[]>([0, 1, 2, 3, 4, 5, 6]);
   const [time, setTime] = useState('02:00');
-  const [actions, setActions] = useState<ScheduleAction[]>(['transactions']);
+  const [actions, setActions] = useState<ScheduleAction[]>(defaultActions);
   const [enabled, setEnabled] = useState(true);
   const [saving, setSaving] = useState(false);
   const [actionBusy, setActionBusy] = useState(false);
@@ -76,16 +79,27 @@ export function Schedules({ gapi, video }: SchedulesProps) {
     setEditing(schedule ? schedule.id : null);
     setDays(schedule ? schedule.days : [0, 1, 2, 3, 4, 5, 6]);
     setTime(schedule ? schedule.time : '02:00');
-    setActions(schedule ? schedule.actions : ['transactions']);
+    const nextActions = schedule ? schedule.actions : defaultActions;
+    setActions(serverInitiated ? nextActions : nextActions.filter((a) => a === 'snapshots'));
     setEnabled(schedule ? schedule.enabled : true);
     setFormInfo('');
     setFormError('');
   };
   const toggle = <T,>(items: T[], item: T, on: boolean) => (on ? [...items.filter((other) => other !== item), item] : items.filter((other) => other !== item));
 
+  useEffect(() => {
+    if (!serverInitiated) {
+      setActions((cur) => {
+        const filtered = cur.filter((a) => a === 'snapshots');
+        return filtered.length ? filtered : ['snapshots'];
+      });
+    }
+  }, [serverInitiated]);
+
   async function save() {
     if (saving) return;
-    const body = { days: [...days].sort((a, b) => a - b), time, actions: SCHEDULE_ACTIONS.filter((action) => actions.includes(action)), enabled };
+    const allowed = serverInitiated ? actions : actions.filter((a) => a === 'snapshots');
+    const body = { days: [...days].sort((a, b) => a - b), time, actions: SCHEDULE_ACTIONS.filter((action) => allowed.includes(action)), enabled };
     if (body.actions.includes('send') && !await confirm({
       title: 'Save this schedule?', action: 'Save',
       body: 'This schedule sends the working copy to the gate without asking.',
@@ -137,6 +151,11 @@ export function Schedules({ gapi, video }: SchedulesProps) {
         gate&apos;s saved connection (System Settings → Gate connection). A time missed while the server was stopped runs once when it starts. Send to gate runs
         only when the working copy has changes, and runs before the pulls.
       </Typography>
+      {!serverInitiated && (
+        <Alert severity="info">
+          This gate uses Local RS-232 (Web Serial), so the server cannot initiate pulls or sends on a schedule. Camera snapshot/video schedules still run normally.
+        </Alert>
+      )}
       <Card>
         <CardContent>
           <Stack spacing={2}>
@@ -161,13 +180,24 @@ export function Schedules({ gapi, video }: SchedulesProps) {
                 onChange={(event) => setTime(event.target.value)}
               />
               <Typography variant="body2" sx={{ fontWeight: 500 }}>Transfers:</Typography>
-              {SCHEDULE_ACTIONS.map((action) => (
-                <FormControlLabel
-                  key={action}
-                  control={<Switch size="small" checked={actions.includes(action)} onChange={(event) => setActions(toggle(actions, action, event.target.checked))} />}
-                  label={<Typography variant="body2">{LABELS[action]}</Typography>}
-                />
-              ))}
+              {SCHEDULE_ACTIONS.map((action) => {
+                const disabled = !serverInitiated && action !== 'snapshots';
+                return (
+                  <FormControlLabel
+                    key={action}
+                    disabled={disabled}
+                    control={
+                      <Switch
+                        size="small"
+                        disabled={disabled}
+                        checked={!disabled && actions.includes(action)}
+                        onChange={(event) => setActions(toggle(actions, action, event.target.checked))}
+                      />
+                    }
+                    label={<Typography variant="body2">{LABELS[action]}</Typography>}
+                  />
+                );
+              })}
               <FormControlLabel
                 control={<Switch size="small" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} />}
                 label={<Typography variant="body2">Enabled</Typography>}

@@ -20,6 +20,7 @@ import {
   DialogTitle,
   Divider,
   IconButton,
+  LinearProgress,
   Link,
   Paper,
   Stack,
@@ -39,8 +40,10 @@ import { useBackLayer } from '../back.ts';
 import { fmtDate, fmtIntlPhone, fmtTime, roleColor, roleLabel } from '../format.ts';
 import {
   CONN_TYPE_HELP, CONN_TYPE_LABELS, connTypeOptions, DEFAULT_CONN_TYPE, DEFAULT_NET_PORT, DEFAULT_SERIAL_BAUD, EMPTY_GATE_LINK_FORM, gateLoginPayload,
-  isDirectConnType, SERIAL_BAUDS,
+  isClientConnType, isDirectConnType, LOCAL_SERIAL_UNSUPPORTED_NOTE, SERIAL_BAUDS,
 } from '../lib/shared.ts';
+import { loadWebSerialPrefs, runWebSerialLoginVerify, saveWebSerialPrefs } from '../serial/local-sync.ts';
+import { isWebSerialSupported, requestSerialPort, type SerialBaudRate, type SerialFlowControl } from '../serial/web-serial-stream.ts';
 import { buildUserSsoPatch, ssoModeBadgeLabel } from '../lib/sso.ts';
 import { Choice, Field } from '../panes/fields.tsx';
 import { useConfirm } from '../Confirm.tsx';
@@ -78,6 +81,8 @@ interface GateLoginCardProps {
   transports?: TransportsInfo;
   onJobStarted: () => void;
   onConnTypeCheckStarted?: () => void; // a connection type change started its checking pull (instead of onJobStarted)
+  phone: string;
+  onChange?: () => void; // reloads gate session metadata after synchronous connType/baud updates
 }
 
 /**
@@ -110,13 +115,17 @@ const loginForm = (login: GateLogin) => ({
  * @param [props.onConnTypeCheckStarted] - On a connection type check started.
  * @returns Rendered React element.
  */
-export function GateLoginCard({ gapi, transports, onJobStarted, onConnTypeCheckStarted }: GateLoginCardProps) {
+export function GateLoginCard({ phone, gapi, transports, onJobStarted, onConnTypeCheckStarted, onChange }: GateLoginCardProps) {
   const [login, setLogin] = useState<GateLogin | null>(null);
   const [form, setForm] = useState({ ...EMPTY_GATE_LINK_FORM, masterCode: '' });
   const [connType, setConnType] = useState<ConnType>(DEFAULT_CONN_TYPE);
+  const [flowControl, setFlowControl] = useState<SerialFlowControl>(() => loadWebSerialPrefs(phone).flowControl);
   const [busy, setBusy] = useState(false);
   const [info, setInfo] = useState('');
   const [error, setError] = useState('');
+  const [serialLog, setSerialLog] = useState<string[]>([]);
+  const [serialProgress, setSerialProgress] = useState<number | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
   const reqId = useRef(0);
   const load = useCallback(async () => {
     const id = ++reqId.current;
@@ -126,12 +135,13 @@ export function GateLoginCard({ gapi, transports, onJobStarted, onConnTypeCheckS
         setLogin(reply);
         setForm(loginForm(reply));
         setConnType(reply.connType ?? DEFAULT_CONN_TYPE);
+        setFlowControl(loadWebSerialPrefs(phone, reply.serialBaud).flowControl);
         setError('');
       }
     } catch (err) {
       if (reqId.current === id) setError(errorText(err));
     }
-  }, [gapi]);
+  }, [gapi, phone]);
   useEffect(() => {
     void load();
     return () => { reqId.current++; };
@@ -139,12 +149,87 @@ export function GateLoginCard({ gapi, transports, onJobStarted, onConnTypeCheckS
   const savedConnType = login?.connType ?? DEFAULT_CONN_TYPE;
   const connTypeChanged = Boolean(login) && connType !== savedConnType;
   const direct = isDirectConnType(connType);
+  const client = isClientConnType(connType);
+  const webSerialSupported = isWebSerialSupported();
+  const changingMasterOnLocalSerial = client && Boolean(form.masterCode.trim());
   const allowedPorts = transports?.allowedPorts ?? [];
   const set = (key: keyof typeof form, value: string) => setForm((prev) => ({ ...prev, [key]: value }));
   const save = async () => {
     if (busy) return;
-    setBusy(true);
     setError('');
+    const baudRate: SerialBaudRate = Number(form.serialBaud) === 9600 ? 9600 : 19200;
+
+    if (client) {
+      const prevPrefs = loadWebSerialPrefs(phone, login?.serialBaud);
+      const flowChanged = prevPrefs.flowControl !== flowControl;
+      const newMasterCode = form.masterCode.trim();
+      if (newMasterCode) {
+        if (!webSerialSupported) {
+          setError(`Verifying a new master code over Local RS-232 requires desktop Chrome/Edge/Opera. ${LOCAL_SERIAL_UNSUPPORTED_NOTE}`);
+          return;
+        }
+        if (!/^\d{4}$/.test(newMasterCode)) {
+          setError('Master code must be 4 digits.');
+          return;
+        }
+        // CRITICAL: requestSerialPort() must be called directly inside the click handler before any await!
+        let port: SerialPort;
+        try {
+          port = await requestSerialPort();
+        } catch (err) {
+          const name = (err as { name?: string } | null)?.name;
+          if (name !== 'NotFoundError') setError(errorText(err));
+          return;
+        }
+        const controller = new AbortController();
+        abortRef.current = controller;
+        setBusy(true);
+        setSerialLog([]);
+        setSerialProgress(null);
+        setInfo('Pulling from gate over Local RS-232 to verify master code…');
+        try {
+          await runWebSerialLoginVerify(phone, {
+            port,
+            baudRate,
+            flowControl,
+            masterCode: newMasterCode,
+            signal: controller.signal,
+            onLog: (line) => setSerialLog((prev) => [...prev.slice(-199), line]),
+            onProgress: setSerialProgress,
+          });
+          saveWebSerialPrefs(phone, { baudRate, flowControl });
+          setInfo('Local RS-232 connection and master code verified and saved.');
+          await load();
+          onChange?.();
+        } catch (err) {
+          setInfo('');
+          setError(controller.signal.aborted ? 'Verification cancelled.' : `Not saved: ${errorText(err)}`);
+        } finally {
+          abortRef.current = null;
+          setBusy(false);
+        }
+        return;
+      }
+
+      // Switching TO local_serial with unchanged master code, or updating serialBaud only: synchronous PUT /login.
+      setBusy(true);
+      setInfo('Saving Local RS-232 settings…');
+      try {
+        const reply = await gapi<{ changed?: boolean; checking?: boolean }>('PUT', '/login', gateLoginPayload(form, connType, savedConnType));
+        saveWebSerialPrefs(phone, { baudRate, flowControl });
+        setInfo(reply.changed || flowChanged ? 'Local RS-232 connection saved.' : 'Nothing changed.');
+        await load();
+        onChange?.();
+      } catch (err) {
+        setInfo('');
+        setError(`Not saved: ${errorText(err)}`);
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
+
+    setBusy(true);
     setInfo(direct ? 'Checking the gate connection…' : 'Checking with DKS Cloud…');
     const requested = connType;
     const changingConnType = connTypeChanged;
@@ -158,6 +243,7 @@ export function GateLoginCard({ gapi, transports, onJobStarted, onConnTypeCheckS
         setForm((prev) => ({ ...prev, dksPassword: '', masterCode: '' }));
       } else {
         await load();
+        if (reply.changed) onChange?.();
       }
     } catch (err) {
       setInfo('');
@@ -169,11 +255,13 @@ export function GateLoginCard({ gapi, transports, onJobStarted, onConnTypeCheckS
   return (
     <Stack spacing={2}>
       <Typography variant="body2" color="text.secondary">
-        {direct
-          ? 'The direct link, master code and connection type this gate\'s pulls, sends, relay changes and scheduled transfers use, for every user of the gate. Leave the master code empty to keep the saved one.'
-          : 'The DKS Cloud login, master code and connection type this gate\'s pulls, sends, relay changes and scheduled transfers use, for every user of the gate. Leave the password and master code empty to keep the saved ones.'}
+        {client
+          ? 'Connects directly from a desktop Chromium browser via Web Serial (no DKS Cloud login). Leave the master code empty to keep the saved one.'
+          : direct
+            ? 'The direct link, master code and connection type this gate\'s pulls, sends, relay changes and scheduled transfers use, for every user of the gate. Leave the master code empty to keep the saved one.'
+            : 'The DKS Cloud login, master code and connection type this gate\'s pulls, sends, relay changes and scheduled transfers use, for every user of the gate. Leave the password and master code empty to keep the saved ones.'}
       </Typography>
-      {login && !login.dksPasswordSet && !direct && (
+      {login && !login.dksPasswordSet && !direct && !client && (
         <Alert severity="warning">No DKS login saved yet: pulls and sends fail until you set one.</Alert>
       )}
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(3, 1fr)' }, gap: 2 }}>
@@ -184,7 +272,13 @@ export function GateLoginCard({ gapi, transports, onJobStarted, onConnTypeCheckS
               ariaLabel="Connection type"
               disabled={busy || !login}
               options={connTypeOptions(transports, savedConnType).map((type) => [type, CONN_TYPE_LABELS[type]] as const)}
-              onChange={(next) => setConnType(next as ConnType)}
+              onChange={(next) => {
+                setConnType(next as ConnType);
+                setError('');
+                setInfo('');
+                setSerialLog([]);
+                setSerialProgress(null);
+              }}
             />
             <Typography variant="caption" color="text.secondary">{CONN_TYPE_HELP[connType]}</Typography>
           </Field>
@@ -234,7 +328,29 @@ export function GateLoginCard({ gapi, transports, onJobStarted, onConnTypeCheckS
             </Field>
           </>
         )}
-        {!direct && (
+        {client && (
+          <>
+            <Field label="Baud rate">
+              <Choice
+                value={form.serialBaud}
+                ariaLabel="Baud rate"
+                disabled={busy}
+                options={SERIAL_BAUDS.map((baud) => [String(baud), `${baud} baud`] as const)}
+                onChange={(next) => set('serialBaud', next)}
+              />
+            </Field>
+            <Field label="Flow control (this browser)">
+              <Choice
+                value={flowControl}
+                ariaLabel="Flow control"
+                disabled={busy}
+                options={[['hardware', 'Hardware (RTS/CTS)'], ['none', 'None (3-wire cable)']] as const}
+                onChange={(next) => setFlowControl(next as SerialFlowControl)}
+              />
+            </Field>
+          </>
+        )}
+        {!direct && !client && (
           <>
             <Field label="DKS user">
               <TextField
@@ -280,10 +396,37 @@ export function GateLoginCard({ gapi, transports, onJobStarted, onConnTypeCheckS
           />
         </Field>
       </Box>
+      {changingMasterOnLocalSerial && !webSerialSupported && (
+        <Alert severity="info">
+          Changing the master code on a Local RS-232 gate requires verifying over Web Serial. {LOCAL_SERIAL_UNSUPPORTED_NOTE}
+        </Alert>
+      )}
       <Stack direction="row" spacing={2} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-        <Button variant="contained" disabled={busy} onClick={save}>{direct ? 'Save gate connection' : 'Save gate login'}</Button>
+        <Button
+          variant="contained"
+          disabled={busy || (changingMasterOnLocalSerial && !webSerialSupported)}
+          onClick={save}
+        >
+          {changingMasterOnLocalSerial ? 'Verify via Web Serial & Save' : direct || client ? 'Save gate connection' : 'Save gate login'}
+        </Button>
+        {client && busy && (
+          <Button variant="outlined" color="error" onClick={() => abortRef.current?.abort()}>
+            Cancel
+          </Button>
+        )}
         {info && <Typography variant="body2" color="text.secondary">{info}</Typography>}
       </Stack>
+      {client && (busy || serialProgress !== null) && (
+        <LinearProgress
+          variant={serialProgress !== null ? 'determinate' : 'indeterminate'}
+          value={serialProgress ?? 0}
+          color={serialProgress === 100 ? 'success' : 'primary'}
+          sx={{ borderRadius: 1 }}
+        />
+      )}
+      {client && serialLog.length > 0 && (
+        <pre className="job-log">{serialLog.join('\n')}</pre>
+      )}
       {error && <Alert severity="error">{error}</Alert>}
     </Stack>
   );

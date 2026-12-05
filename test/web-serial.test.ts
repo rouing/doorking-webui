@@ -1,0 +1,798 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+  CONN_TYPE_CAPABILITIES,
+  CONN_TYPE_HELP,
+  CONN_TYPE_LABELS,
+  connTypeOptions,
+  isClientConnType,
+  serverInitiated,
+} from '../src/lib/shared.ts';
+import { ApiError } from '../src/api.ts';
+import {
+  base64ToBytes,
+  bytesToBase64,
+  runWebSerialRelaysSet,
+  runWebSerialSend,
+} from '../src/serial/local-sync.ts';
+import {
+  getRelayCodes,
+  packRelays,
+  pullResidentsImage,
+  pullTransactionsImage,
+  S30,
+  S30_IMAGE_SIZE,
+  S30_TRANSACTIONS_SIZE,
+  sendResidentsImage,
+  Series30Error,
+  setRelayCodes,
+  type Series30Timing,
+} from '../src/serial/series30-stream.ts';
+import { MAX_BUFFER_BYTES, openWebSerialSession } from '../src/serial/web-serial-stream.ts';
+
+const FAST_TIMING: Partial<Series30Timing> = {
+  preFlushMs: 5,
+  handshakeMs: 5,
+  commMs: 2,
+  retryTimeoutMs: 100,
+  idleTimeoutMs: 100,
+  relayPreFlushMs: 5,
+  relaySetDelayMs: 2,
+  relayResponseMs: 100,
+  sendWireMs: 20,
+  abortDelayMs: 5,
+  sessionRetries: 3,
+};
+
+interface MockSerialPortHandle {
+  port: SerialPort;
+  pushRx(chunk: Uint8Array): void;
+  closeRx(): void;
+  errorRx(err: Error): void;
+  setStallWrites(stall: boolean): void;
+  readonly written: Uint8Array[];
+  readonly openCalls: SerialOptions[];
+  readonly closeCalls: number;
+  readonly signalCalls: SerialOutputSignals[];
+}
+
+function createMockSerialPort(onWrite?: (chunk: Uint8Array, api: { pushRx: (data: Uint8Array) => void }) => void): MockSerialPortHandle {
+  const written: Uint8Array[] = [];
+  const openCalls: SerialOptions[] = [];
+  const signalCalls: SerialOutputSignals[] = [];
+  let closeCalls = 0;
+  let stallWrites = false;
+  let rxController: ReadableStreamDefaultController<Uint8Array> | null = null;
+  let readable: ReadableStream<Uint8Array> | null = null;
+  let writable: WritableStream<Uint8Array> | null = null;
+
+  const pushRx = (chunk: Uint8Array) => {
+    if (rxController) rxController.enqueue(chunk.slice());
+  };
+
+  const events = new EventTarget();
+  const port: SerialPort = {
+    get readable() { return readable; },
+    get writable() { return writable; },
+    getInfo() { return { usbVendorId: 0x0403, usbProductId: 0x6001 }; },
+    addEventListener: events.addEventListener.bind(events),
+    removeEventListener: events.removeEventListener.bind(events),
+    dispatchEvent: events.dispatchEvent.bind(events),
+    async open(options: SerialOptions) {
+      openCalls.push(options);
+      readable = new ReadableStream<Uint8Array>({
+        start(controller) {
+          rxController = controller;
+        },
+        cancel() {
+          rxController = null;
+        },
+      });
+      writable = new WritableStream<Uint8Array>({
+        write(chunk) {
+          if (stallWrites) {
+            return new Promise<void>(() => { /* intentionally stalls until write timeout */ });
+          }
+          const copy = chunk.slice();
+          written.push(copy);
+          onWrite?.(copy, { pushRx });
+        },
+      });
+    },
+    async close() {
+      closeCalls++;
+      readable = null;
+      writable = null;
+      rxController = null;
+    },
+    async setSignals(signals?: SerialOutputSignals) {
+      if (signals) signalCalls.push(signals);
+    },
+    async getSignals() {
+      return { dataCarrierDetect: false, clearToSend: true, ringIndicator: false, dataSetReady: true };
+    },
+  };
+
+  return {
+    port,
+    pushRx,
+    closeRx() { rxController?.close(); },
+    errorRx(err: Error) { rxController?.error(err); },
+    setStallWrites(stall: boolean) { stallWrites = stall; },
+    written,
+    openCalls,
+    get closeCalls() { return closeCalls; },
+    signalCalls,
+  };
+}
+
+/**
+ * Simulates a DoorKing Series-30 board over the mock SerialPort for protocol tests.
+ */
+function attachMockSeries30Board(opts: {
+  masterCode?: string;
+  boardByte?: number;
+  firmware?: number;
+  image?: Uint8Array;
+  transactions?: Uint8Array;
+  relayBytes?: Uint8Array;
+  dropFinalXOnce?: boolean;
+}) {
+  const masterDigits = [...(opts.masterCode ?? '1234')].map((d) => d.charCodeAt(0) - 0x30);
+  const boardByte = opts.boardByte ?? 0x55;
+  const firmware = opts.firmware ?? 0x32;
+  const boardImage = opts.image ?? new Uint8Array(S30_IMAGE_SIZE).fill(0x2a);
+  const txImage = opts.transactions ?? new Uint8Array(S30_TRANSACTIONS_SIZE).fill(0x11);
+  let relayBytes = (opts.relayBytes ?? packRelays('0'.repeat(19))).slice();
+  let stamp1 = 0;
+  let stamp2 = 0;
+  let dropFinalXRemaining = opts.dropFinalXOnce ? 1 : 0;
+
+  let mode: 'idle' | 'receiving_send' | 'expect_relay_bytes' = 'idle';
+  let sendBuf = new Uint8Array(S30_IMAGE_SIZE);
+  let sendGot = 0;
+  let sawResumeH = false;
+  let relayCmdSeen = '';
+
+  const readU32le = (arr: Uint8Array, off: number) =>
+    (arr[off] | (arr[off + 1] << 8) | (arr[off + 2] << 16) | (arr[off + 3] << 24)) >>> 0;
+  const writeU32le = (arr: Uint8Array, off: number, val: number) => {
+    arr[off] = val & 0xff;
+    arr[off + 1] = (val >>> 8) & 0xff;
+    arr[off + 2] = (val >>> 16) & 0xff;
+    arr[off + 3] = (val >>> 24) & 0xff;
+  };
+
+  let rxQueue = new Uint8Array(0);
+  const appendBytes = (a: Uint8Array, b: Uint8Array) => {
+    const out = new Uint8Array(a.length + b.length);
+    out.set(a, 0);
+    out.set(b, a.length);
+    return out;
+  };
+
+  const mock = createMockSerialPort((chunk, { pushRx }) => {
+    if (mode === 'receiving_send') {
+      const take = Math.min(chunk.length, S30_IMAGE_SIZE - sendGot);
+      sendBuf.set(chunk.subarray(0, take), sendGot);
+      sendGot += take;
+      if (sendGot === S30_IMAGE_SIZE) {
+        stamp1 = readU32le(sendBuf, 0x15);
+        stamp2 = readU32le(sendBuf, 0x19);
+        mode = 'idle';
+        if (dropFinalXRemaining > 0) {
+          dropFinalXRemaining--;
+          // Intentionally drop final 'X' so client times out and retries -> 'H' resume!
+        } else {
+          pushRx(Uint8Array.of(S30.X));
+        }
+      }
+      return;
+    }
+
+    rxQueue = appendBytes(rxQueue, chunk);
+    while (rxQueue.length > 0) {
+      if (mode === 'expect_relay_bytes') {
+        if (rxQueue.length < 3) return;
+        relayBytes = rxQueue.slice(0, 3);
+        rxQueue = rxQueue.subarray(3);
+        mode = 'idle';
+        pushRx(Uint8Array.of(S30.O));
+        continue;
+      }
+
+      const cmd = rxQueue[0];
+      if (cmd === S30.X) {
+        rxQueue = rxQueue.subarray(1);
+        pushRx(Uint8Array.of(S30.X));
+      } else if (cmd === S30.G) {
+        rxQueue = rxQueue.subarray(1);
+        const g = new Uint8Array(9);
+        g[0] = boardByte;
+        writeU32le(g, 1, stamp1);
+        writeU32le(g, 5, stamp2);
+        pushRx(g);
+      } else if (cmd === S30.I) {
+        if (rxQueue.length < 5) return;
+        const sentDigits = rxQueue.subarray(1, 5);
+        rxQueue = rxQueue.subarray(5);
+        const ok = masterDigits.every((d, idx) => sentDigits[idx] === d);
+        pushRx(Uint8Array.of(ok ? S30.X : S30.E));
+      } else if (cmd === S30.A) {
+        rxQueue = rxQueue.subarray(1);
+        const cfg = new Uint8Array(12);
+        cfg.set(boardByte < 0x50 ? masterDigits : [S30.A, S30.A, S30.A, S30.A], 0);
+        // memory end = 0xF80 + 3000 * 20 = 0xF9E0
+        const memEnd = 0x0f80 + 3000 * 20;
+        cfg[4] = (memEnd >>> 16) & 0xff;
+        cfg[5] = (memEnd >>> 8) & 0xff;
+        cfg[6] = memEnd & 0xff;
+        cfg[11] = firmware;
+        pushRx(cfg);
+      } else if (cmd === S30.F) {
+        if (rxQueue.length < 7) return;
+        rxQueue = rxQueue.subarray(7);
+        pushRx(Uint8Array.of(S30.X));
+      } else if (cmd === S30.B) {
+        rxQueue = rxQueue.subarray(1);
+        // Push in 4 KB chunks to exercise multi-chunk reassembly
+        for (let off = 0; off < boardImage.length; off += 4096) {
+          pushRx(boardImage.subarray(off, Math.min(off + 4096, boardImage.length)));
+        }
+      } else if (cmd === S30.C) {
+        rxQueue = rxQueue.subarray(1);
+        for (let off = 0; off < txImage.length; off += 4096) {
+          pushRx(txImage.subarray(off, Math.min(off + 4096, txImage.length)));
+        }
+      } else if (cmd === S30.D) {
+        rxQueue = rxQueue.subarray(1);
+        sendBuf = new Uint8Array(S30_IMAGE_SIZE);
+        sendGot = 0;
+        mode = 'receiving_send';
+        if (rxQueue.length > 0) {
+          const rest = rxQueue;
+          rxQueue = new Uint8Array(0);
+          const take = Math.min(rest.length, S30_IMAGE_SIZE);
+          sendBuf.set(rest.subarray(0, take), 0);
+          sendGot = take;
+        }
+        return;
+      } else if (cmd === S30.H) {
+        rxQueue = rxQueue.subarray(1);
+        sawResumeH = true;
+      } else if (cmd === S30.E) {
+        rxQueue = rxQueue.subarray(1);
+        mode = 'idle';
+      } else if (cmd === S30.K) {
+        rxQueue = rxQueue.subarray(1);
+        pushRx(relayBytes);
+      } else if (cmd === S30.M || cmd === S30.P || cmd === S30.R || cmd === S30.T) {
+        rxQueue = rxQueue.subarray(1);
+        relayCmdSeen = String.fromCharCode(cmd);
+        mode = 'expect_relay_bytes';
+      } else {
+        rxQueue = rxQueue.subarray(1);
+      }
+    }
+  });
+
+  return {
+    mock,
+    getReceivedSend: () => sendBuf,
+    getSawResumeH: () => sawResumeH,
+    getRelayCmdSeen: () => relayCmdSeen,
+  };
+}
+
+test('bytesToBase64 / base64ToBytes round-trip on 131,072-byte image and edge sizes', () => {
+  for (const len of [0, 1, 2, 3, 8191, 8192, 8193, 65_536, S30_IMAGE_SIZE]) {
+    const src = new Uint8Array(len);
+    for (let i = 0; i < len; i++) src[i] = (i * 31 + 17) & 0xff;
+    const b64 = bytesToBase64(src);
+    const decoded = base64ToBytes(b64);
+    assert.equal(decoded.length, len);
+    assert.deepEqual(decoded, src);
+  }
+});
+
+test('shared helpers: isClientConnType, serverInitiated, labels, capabilities, connTypeOptions', () => {
+  assert.equal(isClientConnType('local_serial'), true);
+  assert.equal(isClientConnType('rs232'), false);
+  assert.equal(isClientConnType('dks_cellular'), false);
+  assert.equal(isClientConnType(undefined), false);
+
+  assert.equal(serverInitiated({ connType: 'local_serial' }), false);
+  assert.equal(serverInitiated({ connType: 'dks_cellular', capabilities: { liveRelays: true, fullImageSync: false, incrementalTransactions: true, serverInitiated: false } }), false);
+  assert.equal(serverInitiated({ connType: 'dks_cellular', capabilities: { liveRelays: true, fullImageSync: false, incrementalTransactions: true, serverInitiated: true } }), true);
+  assert.equal(serverInitiated({ connType: 'rs232' }), true);
+  assert.equal(serverInitiated(null), true);
+
+  assert.equal(CONN_TYPE_LABELS.local_serial, 'Local RS-232 (Web Serial)');
+  assert.ok(CONN_TYPE_HELP.local_serial.length > 0);
+  assert.deepEqual(CONN_TYPE_CAPABILITIES.local_serial, {
+    liveRelays: false,
+    fullImageSync: true,
+    incrementalTransactions: false,
+    serverInitiated: false,
+  });
+  assert.equal(CONN_TYPE_CAPABILITIES.dks_cellular.serverInitiated, true);
+  assert.equal(CONN_TYPE_CAPABILITIES.rs232.serverInitiated, true);
+
+  const optsSupported = connTypeOptions({ networkEnabled: false, serialEnabled: false, allowedPorts: [] }, undefined, true);
+  assert.ok(optsSupported.includes('local_serial'));
+  const optsUnsupported = connTypeOptions({ networkEnabled: false, serialEnabled: false, allowedPorts: [] }, undefined, false);
+  assert.ok(!optsUnsupported.includes('local_serial'));
+  const optsPreserved = connTypeOptions({ networkEnabled: false, serialEnabled: false, allowedPorts: [] }, 'local_serial', false);
+  assert.ok(optsPreserved.includes('local_serial'));
+});
+
+test('openWebSerialSession: partial reads, non-cancelling timeout, drain, soft-close reuse', async () => {
+  const mock = createMockSerialPort();
+  const session = await openWebSerialSession(mock.port, { baudRate: 19200, flowControl: 'hardware' });
+  try {
+    assert.equal(mock.openCalls.length, 1);
+    assert.equal(mock.openCalls[0].baudRate, 19200);
+    assert.equal(mock.openCalls[0].flowControl, 'hardware');
+    assert.equal(mock.signalCalls.length, 1);
+    assert.deepEqual(mock.signalCalls[0], { dataTerminalReady: true, requestToSend: true });
+
+    const s1 = await session.connect();
+
+    // Timeout must NOT cancel the underlying reader — subsequent bytes still arrive!
+    const timedOut = await s1.read(4, 15);
+    assert.equal(timedOut.length, 0);
+
+    // Partial chunk arrives asynchronously while read() is waiting
+    setTimeout(() => { mock.pushRx(Uint8Array.of(0x41, 0x42)); }, 10);
+    const first = await s1.read(10, 100);
+    assert.deepEqual(first, Uint8Array.of(0x41, 0x42));
+
+    // Zero-timeout read drains only buffered bytes immediately
+    mock.pushRx(Uint8Array.of(0x43, 0x44, 0x45));
+    await new Promise((r) => setTimeout(r, 10));
+    const immediate = await s1.read(2, 0);
+    assert.deepEqual(immediate, Uint8Array.of(0x43, 0x44));
+    const remainder = await s1.read(5, 0);
+    assert.deepEqual(remainder, Uint8Array.of(0x45));
+
+    // drain() discards incoming noise without leaking into next read
+    mock.pushRx(Uint8Array.of(0x99, 0x88));
+    await s1.drain(15);
+    const afterDrain = await s1.read(4, 0);
+    assert.equal(afterDrain.length, 0);
+
+    // Soft-close does NOT close physical port; second connect() reuses open port
+    await s1.close();
+    assert.equal(mock.closeCalls, 0);
+
+    const s2 = await session.connect();
+    mock.pushRx(Uint8Array.of(0x58));
+    const afterReuse = await s2.read(1, 50);
+    assert.deepEqual(afterReuse, Uint8Array.of(0x58));
+    await s2.close();
+    assert.equal(mock.openCalls.length, 1);
+    assert.equal(mock.closeCalls, 0);
+  } finally {
+    await session.closeSession();
+  }
+  assert.equal(mock.closeCalls, 1);
+});
+
+test('openWebSerialSession: writeTimeoutMs reports actionable RTS/CTS stall error', async () => {
+  const mock = createMockSerialPort();
+  mock.setStallWrites(true);
+  const session = await openWebSerialSession(mock.port, {
+    baudRate: 19200,
+    flowControl: 'hardware',
+    writeTimeoutMs: 30,
+  });
+  try {
+    const stream = await session.connect();
+    await assert.rejects(
+      () => stream.write(Uint8Array.of(S30.X)),
+      /None \(3-wire cable\)/,
+    );
+  } finally {
+    await session.closeSession();
+  }
+});
+
+test('openWebSerialSession: AbortSignal interrupts pending read', async () => {
+  const mock = createMockSerialPort();
+  const controller = new AbortController();
+  const session = await openWebSerialSession(mock.port, {
+    baudRate: 9600,
+    flowControl: 'none',
+    signal: controller.signal,
+  });
+  try {
+    const stream = await session.connect();
+    setTimeout(() => controller.abort(), 15);
+    await assert.rejects(() => stream.read(10, 500), /cancelled/i);
+  } finally {
+    await session.closeSession();
+  }
+});
+
+test('openWebSerialSession: enforces MAX_BUFFER_BYTES cap', async () => {
+  const mock = createMockSerialPort();
+  const session = await openWebSerialSession(mock.port, { baudRate: 19200, flowControl: 'none' });
+  try {
+    const stream = await session.connect();
+    const bigChunk = new Uint8Array(64 * 1024);
+    for (let i = 0; i < 6; i++) mock.pushRx(bigChunk);
+    await new Promise((r) => setTimeout(r, 20));
+    assert.ok(MAX_BUFFER_BYTES === 256 * 1024);
+    await assert.rejects(() => stream.read(1, 20), /buffer overflow/i);
+  } finally {
+    await session.closeSession();
+  }
+});
+
+test('Series-30 over mock SerialPort: pullResidentsImage, pullTransactionsImage, sendResidentsImage (normal + H resume), getRelayCodes & setRelayCodes', async () => {
+  const expectedImage = new Uint8Array(S30_IMAGE_SIZE);
+  for (let i = 0; i < expectedImage.length; i++) expectedImage[i] = (i * 7 + 3) & 0xff;
+  const expectedTx = new Uint8Array(S30_TRANSACTIONS_SIZE);
+  for (let i = 0; i < expectedTx.length; i++) expectedTx[i] = (i * 13 + 5) & 0xff;
+
+  const { mock, getReceivedSend, getSawResumeH, getRelayCmdSeen } = attachMockSeries30Board({
+    masterCode: '1234',
+    firmware: 0x32,
+    image: expectedImage,
+    transactions: expectedTx,
+    relayBytes: packRelays('1000000000000000000'),
+    dropFinalXOnce: true,
+  });
+
+  const session = await openWebSerialSession(mock.port, { baudRate: 19200, flowControl: 'hardware' });
+  try {
+    // 1. Pull residents (131,072 bytes)
+    const pulled = await pullResidentsImage(session.connect, { masterCode: '1234', timing: FAST_TIMING });
+    assert.equal(pulled.length, S30_IMAGE_SIZE);
+    assert.deepEqual(pulled, expectedImage);
+
+    // 2. Pull transactions (100,006 bytes)
+    const tx = await pullTransactionsImage(session.connect, { masterCode: '1234', timing: FAST_TIMING });
+    assert.equal(tx.length, S30_TRANSACTIONS_SIZE);
+    assert.deepEqual(tx, expectedTx);
+
+    // 3. Send residents with dropped final 'X' on attempt 1 -> 'H' resume on attempt 2 (returns firmware)
+    const toSend = new Uint8Array(S30_IMAGE_SIZE).fill(0x55);
+    const resumedResult = await sendResidentsImage(session.connect, toSend, {
+      masterCode: '1234',
+      stamp1: 1_700_000_123,
+      now: () => new Date(1_700_000_456_000),
+      timing: FAST_TIMING,
+    });
+    assert.equal(resumedResult.outcome, 'resumed');
+    assert.equal(resumedResult.firmware, 0x32);
+    assert.equal(getSawResumeH(), true);
+    assert.equal(getReceivedSend().length, S30_IMAGE_SIZE);
+
+    // 4. Normal send ('sent') with firmware returned
+    const sentResult = await sendResidentsImage(session.connect, toSend, {
+      masterCode: '1234',
+      stamp1: 1_700_000_999,
+      now: () => new Date(1_700_001_000_000),
+      timing: FAST_TIMING,
+    });
+    assert.equal(sentResult.outcome, 'sent');
+    assert.equal(sentResult.firmware, 0x32);
+
+    // 5. Wrong master code fails non-retryably
+    await assert.rejects(
+      () => pullResidentsImage(session.connect, { masterCode: '9999', timing: FAST_TIMING }),
+      (err: unknown) => err instanceof Series30Error && err.retryable === false,
+    );
+
+    // 6. Live relays read ('K'), set ('R' for relay 4), and re-read ('K') over single open SerialPort
+    const initialCodes = await getRelayCodes(session.connect, { timing: FAST_TIMING });
+    assert.equal(initialCodes, '1000000000000000000');
+
+    const desiredCodes = '1001000000000000000';
+    const setRes = await setRelayCodes(session.connect, initialCodes, desiredCodes, { timing: FAST_TIMING });
+    assert.equal(setRes.command, 'R');
+    assert.equal(getRelayCmdSeen(), 'R');
+
+    const updatedCodes = await getRelayCodes(session.connect, { timing: FAST_TIMING });
+    assert.equal(updatedCodes, desiredCodes);
+
+    // Physical port stayed open the entire time (never reopened across retries or relay steps)
+    assert.equal(mock.openCalls.length, 1);
+    assert.equal(mock.closeCalls, 0);
+  } finally {
+    await session.closeSession();
+  }
+  assert.equal(mock.closeCalls, 1);
+});
+
+test('H1: series30-stream masks info.config[0..3] as ** ** ** ** in status logs (pre-0x50 master code protection)', async () => {
+  const { mock } = attachMockSeries30Board({
+    masterCode: '4827',
+    boardByte: 0x45,
+    firmware: 0x32,
+  });
+  const logs: string[] = [];
+  const session = await openWebSerialSession(mock.port, { baudRate: 19200, flowControl: 'hardware' });
+  try {
+    await pullResidentsImage(session.connect, {
+      masterCode: '4827',
+      timing: FAST_TIMING,
+      onStatus: (line) => logs.push(line),
+    });
+  } finally {
+    await session.closeSession();
+  }
+
+  const boardLine = logs.find((l) => l.startsWith('Board '));
+  assert.ok(boardLine, 'expected Board/config status log line');
+  assert.match(boardLine, /; config \*\* \*\* \*\* \*\* 0x00 0xf9 0xe0 0x00 0x00 0x00 0x00 0x32$/);
+  for (const line of logs) {
+    assert.ok(!line.includes('0x04 0x08 0x02 0x07'), `master code bytes leaked in log: ${line}`);
+    assert.ok(!line.includes('4827'), `master code digits leaked in log: ${line}`);
+  }
+});
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+test('M1 + G-B1: runWebSerialRelaysSet authorizes via /local-sync/begin BEFORE opening port, reads fresh K before toggle, and posts leaseId to /relay-event', async () => {
+  // Board already has relay 0 AND relay 5 held open (even if stale UI thought otherwise)
+  const { mock } = attachMockSeries30Board({
+    relayBytes: packRelays('1000010000000000000'),
+  });
+  const timeline: string[] = [];
+  const origOpen = mock.port.open.bind(mock.port);
+  mock.port.open = async (options) => {
+    timeline.push('serial:open');
+    return origOpen(options);
+  };
+
+  const requests: { method: string; url: string; body: Record<string, unknown> }[] = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    const method = init?.method ?? 'GET';
+    const body = init?.body ? JSON.parse(String(init.body)) as Record<string, unknown> : {};
+    requests.push({ method, url, body });
+    timeline.push(`${method} ${url}`);
+    if (url.endsWith('/local-sync/begin')) {
+      return jsonResponse({
+        leaseId: 'lease-relay-1',
+        what: 'relays',
+        expiresAt: new Date(Date.now() + 60_000).toISOString(),
+        serialBaud: 19200,
+      });
+    }
+    if (url.endsWith('/local-sync/relay-event')) {
+      return jsonResponse({ ok: true });
+    }
+    throw new Error(`Unexpected fetch: ${method} ${url}`);
+  }) as typeof fetch;
+
+  try {
+    // Toggle relay 3 ON — must preserve relay 0 and relay 5 from fresh 'K' read!
+    const res = await runWebSerialRelaysSet('5551234567', 3, true, {
+      port: mock.port,
+      baudRate: 19200,
+      flowControl: 'hardware',
+      timing: FAST_TIMING,
+    });
+
+    assert.equal(res.command, 'R');
+    assert.equal(res.codes, '1001010000000000000');
+
+    // Verify ordering: begin BEFORE serial:open BEFORE relay-event
+    assert.deepEqual(timeline, [
+      'POST /api/gates/5551234567/local-sync/begin',
+      'serial:open',
+      'POST /api/gates/5551234567/local-sync/relay-event',
+    ]);
+    assert.deepEqual(requests[0].body, { what: 'relays' });
+    assert.deepEqual(requests[1].body, {
+      leaseId: 'lease-relay-1',
+      relay: 3,
+      on: true,
+      command: 'R',
+      codes: '1001010000000000000',
+    });
+
+    // Verify serial wire sequence: fresh 'K' read -> 'R' + 3 packed bytes -> post-toggle 'K' read
+    const flatTx = mock.written.flatMap((c) => [...c]);
+    const firstK = flatTx.indexOf(S30.K);
+    const cmdR = flatTx.indexOf(S30.R);
+    const secondK = flatTx.indexOf(S30.K, cmdR + 1);
+    assert.ok(firstK >= 0 && cmdR > firstK && secondK > cmdR, `expected K -> R -> K sequence, got ${flatTx.join(',')}`);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('M1: runWebSerialRelaysSet aborts lease cleanly if serial open fails, and warns if relay-event fails after toggle', async () => {
+  const { mock } = attachMockSeries30Board({
+    relayBytes: packRelays('0'.repeat(19)),
+  });
+  const requests: { method: string; url: string; body: Record<string, unknown> }[] = [];
+  const originalFetch = globalThis.fetch;
+
+  // Case A: serial port open fails -> DELETE /local-sync/:leaseId called and error rethrown
+  const failingPort: SerialPort = {
+    ...mock.port,
+    async open() {
+      throw new Error('Serial port busy');
+    },
+  };
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    const method = init?.method ?? 'GET';
+    const body = init?.body ? JSON.parse(String(init.body)) as Record<string, unknown> : {};
+    requests.push({ method, url, body });
+    if (url.endsWith('/local-sync/begin')) {
+      return jsonResponse({
+        leaseId: 'lease-abort-1',
+        what: 'relays',
+        expiresAt: new Date(Date.now() + 60_000).toISOString(),
+        serialBaud: 19200,
+      });
+    }
+    if (method === 'DELETE' && url.endsWith('/local-sync/lease-abort-1')) {
+      return jsonResponse({ ok: true });
+    }
+    throw new Error(`Unexpected fetch: ${method} ${url}`);
+  }) as typeof fetch;
+
+  try {
+    await assert.rejects(
+      () => runWebSerialRelaysSet('5551234567', 0, true, {
+        port: failingPort,
+        baudRate: 19200,
+        flowControl: 'hardware',
+        timing: FAST_TIMING,
+      }),
+      /Serial port busy/,
+    );
+    assert.equal(requests.length, 2);
+    assert.equal(requests[1].method, 'DELETE');
+    assert.equal(requests[1].url, '/api/gates/5551234567/local-sync/lease-abort-1');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+
+  // Case B: physical toggle succeeds, then /relay-event fails -> clear warning message thrown
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    const method = init?.method ?? 'GET';
+    if (url.endsWith('/local-sync/begin')) {
+      return jsonResponse({
+        leaseId: 'lease-warn-1',
+        what: 'relays',
+        expiresAt: new Date(Date.now() + 60_000).toISOString(),
+        serialBaud: 19200,
+      });
+    }
+    if (url.endsWith('/local-sync/relay-event')) {
+      return jsonResponse({ error: 'Server restarting' }, 503);
+    }
+    if (method === 'DELETE') {
+      return jsonResponse({ ok: true });
+    }
+    throw new Error(`Unexpected fetch: ${method} ${url}`);
+  }) as typeof fetch;
+
+  try {
+    await assert.rejects(
+      () => runWebSerialRelaysSet('5551234567', 0, true, {
+        port: mock.port,
+        baudRate: 19200,
+        flowControl: 'hardware',
+        timing: FAST_TIMING,
+      }),
+      /Relay changed on the gate, but could not be recorded on the server: Server restarting/,
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('L3 + L5 + M2: runWebSerialSend buffers multiple logLines per heartbeat, logs changedBlocks & drift warning, and surfaces M2/409 errors cleanly', async () => {
+  const image = new Uint8Array(S30_IMAGE_SIZE).fill(0x42);
+  const { mock } = attachMockSeries30Board({
+    masterCode: '1234',
+    firmware: 0x32,
+    image,
+  });
+  const heartbeats: { phase?: string; logLines?: string[] }[] = [];
+  const clientLogs: string[] = [];
+  let completeMode: 'ok' | '503' | '409' = 'ok';
+
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    const method = init?.method ?? 'GET';
+    const body = init?.body ? JSON.parse(String(init.body)) as Record<string, unknown> : {};
+    if (url.endsWith('/local-sync/begin')) {
+      return jsonResponse({
+        leaseId: 'lease-send-1',
+        what: 'send',
+        expiresAt: new Date(Date.now() + 60_000).toISOString(),
+        masterCode: '1234',
+        serialBaud: 19200,
+        sendImageB64: bytesToBase64(image),
+        changedBlocks: { 'names.bin': [0, 3], 'phone.bin': [1] },
+      });
+    }
+    if (url.endsWith('/heartbeat')) {
+      heartbeats.push(body as { phase?: string; logLines?: string[] });
+      return jsonResponse({ ok: true, expiresAt: new Date(Date.now() + 60_000).toISOString() });
+    }
+    if (url.endsWith('/complete')) {
+      if (completeMode === '503') return jsonResponse({ error: 'Server restarting' }, 503);
+      if (completeMode === '409') return jsonResponse({ error: 'Board verify mismatch' }, 409);
+      return jsonResponse({ ok: true, summary: 'Sent and verified', log: [] });
+    }
+    if (method === 'DELETE') {
+      return jsonResponse({ ok: true });
+    }
+    throw new Error(`Unexpected fetch: ${method} ${url}`);
+  }) as typeof fetch;
+
+  try {
+    // 1. Happy path with preview drift -> verifies L3 (buffered logLines) and L5 (changedBlocks + drift note)
+    const reply = await runWebSerialSend('5551234567', {
+      port: mock.port,
+      baudRate: 19200,
+      flowControl: 'hardware',
+      timing: FAST_TIMING,
+      expectedChangedBlocks: { 'names.bin': [0] },
+      onLog: (line) => clientLogs.push(line),
+    });
+    assert.equal(reply.ok, true);
+    assert.ok(clientLogs.some((l) => l.includes('Prepared send: 3 changed block(s)')));
+    assert.ok(clientLogs.some((l) => l === 'Note: working copy changed since preview; writing current server diff.'));
+
+    // First heartbeat (at 'writing') must carry all buffered pre-write lines, not just the last one!
+    assert.ok(heartbeats.length >= 2);
+    const firstBatch = heartbeats[0].logLines ?? [];
+    assert.ok(firstBatch.length >= 3, `expected >=3 buffered logLines in first heartbeat, got ${JSON.stringify(firstBatch)}`);
+    assert.ok(firstBatch.some((l) => l.includes('Prepared send: 3 changed block(s)')));
+    assert.ok(firstBatch.some((l) => l.includes('working copy changed since preview')));
+    assert.ok(firstBatch.some((l) => l.includes('Opening serial port')));
+
+    // Second heartbeat (at 'verifying') must carry intermediate send lines ('Sent ...') and NOT re-send drained lines!
+    const secondBatch = heartbeats[1].logLines ?? [];
+    assert.ok(secondBatch.length >= 2, `expected >=2 buffered logLines in second heartbeat, got ${JSON.stringify(secondBatch)}`);
+    assert.ok(!secondBatch.some((l) => l.includes('Opening serial port')), 'previously sent log lines should be drained');
+    assert.ok(secondBatch.some((l) => l.includes('Send complete. Pulling board image to verify')));
+
+    // 2. M2: /complete HTTP 503 throws clear recovery error
+    completeMode = '503';
+    await assert.rejects(
+      () => runWebSerialSend('5551234567', {
+        port: mock.port,
+        baudRate: 19200,
+        flowControl: 'hardware',
+        timing: FAST_TIMING,
+      }),
+      /The gate image was written and verified on the board, but the server could not record completion/,
+    );
+
+    // 3. M2 + G-B3: /complete HTTP 409 preserves ApiError status === 409 and mismatch message
+    completeMode = '409';
+    await assert.rejects(
+      () => runWebSerialSend('5551234567', {
+        port: mock.port,
+        baudRate: 19200,
+        flowControl: 'hardware',
+        timing: FAST_TIMING,
+      }),
+      (err: unknown) => err instanceof ApiError && err.status === 409 && err.message === 'Board verify mismatch',
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

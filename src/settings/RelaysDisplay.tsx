@@ -25,13 +25,15 @@ import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import LockOpenOutlinedIcon from '@mui/icons-material/LockOpenOutlined';
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
 import RefreshIcon from '@mui/icons-material/Refresh';
-import type { GatePrefs, Relay, RelayTimer } from '../types.ts';
+import UsbIcon from '@mui/icons-material/Usb';
+import type { ConnType, GatePrefs, Relay, RelayTimer } from '../types.ts';
 import { errorText, useIsAdmin, type GateApi } from '../api.ts';
 import { useBackLayer } from '../back.ts';
 import { detectWebSurface, startWebTrace } from '../firebase.ts';
 import { useConfirm } from '../Confirm.tsx';
 import { trackerOf, trackerRelays } from '../format.ts';
-import { LIVE_RELAYS_UNAVAILABLE_NOTE } from '../lib/shared.ts';
+import { isClientConnType, liveRelaysUnavailableNote, LOCAL_SERIAL_UNSUPPORTED_NOTE } from '../lib/shared.ts';
+import { isWebSerialSupported } from '../serial/web-serial-stream.ts';
 import { GateSettingsEditor } from './GateSettingsEditor.tsx';
 import { RelayNameBox } from './LocalPrefs.tsx';
 import { HelpTip } from '../HelpTip.tsx';
@@ -48,6 +50,7 @@ interface LiveRelaysProps {
   labels: Record<string, string>;
   relays: number[];
   commandRelays: number[];
+  onOpenWebSerialRelays?: () => void;
 }
 
 const HOLD_OPTIONS: [string, string][] = [
@@ -215,8 +218,9 @@ function useLiveRelays(gapi: GateApi, labels: Record<string, string>, active: bo
  * @param props.commandRelays - Relay numbers acting as Tracker command relays (disabled in live control).
  * @returns Rendered React element.
  */
-function LiveRelays({ gapi, labels, relays, commandRelays }: LiveRelaysProps) {
+function LiveRelays({ gapi, labels, relays, commandRelays, onOpenWebSerialRelays }: LiveRelaysProps) {
   const isAdmin = useIsAdmin();
+  const webSerial = isWebSerialSupported();
   const { state, timers, holdMinutes, setHoldMinutes, nowMs, busy, info, error, dialog, refresh, toggle, cancelTimer } = useLiveRelays(gapi, labels, true);
 
   return (
@@ -242,6 +246,18 @@ function LiveRelays({ gapi, labels, relays, commandRelays }: LiveRelaysProps) {
             >
               {HOLD_OPTIONS.map(([val, label]) => <MenuItem key={val} value={val}>{label}</MenuItem>)}
             </Select>
+            {isAdmin && webSerial && onOpenWebSerialRelays && (
+              <Button
+                variant="outlined"
+                color="inherit"
+                size="small"
+                startIcon={<UsbIcon fontSize="small" />}
+                onClick={onOpenWebSerialRelays}
+                title="Test relays on-site via USB-to-RS-232 (Web Serial)"
+              >
+                Local RS-232 (Web Serial)
+              </Button>
+            )}
             {info && <Typography variant="body2" color="text.secondary">{info}</Typography>}
           </Stack>
           {error && <Alert severity="error">{error}</Alert>}
@@ -428,6 +444,8 @@ function TrackerRelays({ prefs, settings, gapi, onReload }: TrackerRelaysProps) 
 interface RelaysPageProps extends Common {
   prefs: GatePrefs;
   liveRelays?: boolean; // the gate's connection type supports live relay status and control
+  connType?: ConnType;
+  onOpenWebSerialRelays?: () => void;
 }
 
 /**
@@ -436,10 +454,14 @@ interface RelaysPageProps extends Common {
  * @param props - Component props.
  * @param props.prefs - Gate-scoped preferences object.
  * @param [props.liveRelays] - Whether live relay control is available (no relay status is fetched when false).
+ * @param [props.connType] - Gate connection type (used for connection-specific notes and Web Serial fallback).
+ * @param [props.onOpenWebSerialRelays] - Opens the Local RS-232 Web Serial live relays modal.
  * @param props.common - Common.
  * @returns Rendered React element.
  */
-export function RelaysPage({ prefs, liveRelays = true, ...common }: RelaysPageProps) {
+export function RelaysPage({ prefs, liveRelays = true, connType, onOpenWebSerialRelays, ...common }: RelaysPageProps) {
+  const isAdmin = useIsAdmin();
+  const webSerial = isWebSerialSupported();
   const settings = useGateSettings(common.gapi);
   const tracker = trackerOf(prefs);
   const relays = trackerRelays(tracker);
@@ -448,9 +470,37 @@ export function RelaysPage({ prefs, liveRelays = true, ...common }: RelaysPagePr
   return (
     <Stack spacing={3}>
       <Typography variant="h5" component="h1">Relays</Typography>
-      {liveRelays
-        ? <LiveRelays gapi={common.gapi} labels={labels} relays={relays} commandRelays={Object.keys(lockedRelays).map(Number)} />
-        : <Alert severity="info">{LIVE_RELAYS_UNAVAILABLE_NOTE}</Alert>}
+      {liveRelays ? (
+        <LiveRelays
+          gapi={common.gapi}
+          labels={labels}
+          relays={relays}
+          commandRelays={Object.keys(lockedRelays).map(Number)}
+          onOpenWebSerialRelays={onOpenWebSerialRelays}
+        />
+      ) : (
+        <Alert severity="info">
+          <Stack spacing={1.25}>
+            <Typography variant="body2">{liveRelaysUnavailableNote(connType)}</Typography>
+            {isClientConnType(connType) && (
+              isAdmin && webSerial && onOpenWebSerialRelays ? (
+                <Box>
+                  <Button
+                    size="small"
+                    variant="contained"
+                    startIcon={<UsbIcon fontSize="small" />}
+                    onClick={onOpenWebSerialRelays}
+                  >
+                    Connect via Local RS-232 (Web Serial)
+                  </Button>
+                </Box>
+              ) : !webSerial ? (
+                <Typography variant="caption" color="text.secondary">{LOCAL_SERIAL_UNSUPPORTED_NOTE}</Typography>
+              ) : null
+            )}
+          </Stack>
+        </Alert>
+      )}
       {tracker.enabled && <TrackerRelays prefs={prefs} settings={settings} gapi={common.gapi} onReload={common.onReload} />}
       <Card>
         <CardContent>

@@ -11,7 +11,9 @@ import { useBackLayer } from './back.ts';
 import { usePhone } from './phone.ts';
 import { UserSettings } from './account/UserSettings.tsx';
 import { featuresOf, trackerOf, trackerRelays } from './format.ts';
-import { DEFAULT_DEVICE_ASSOCIATION, fullImageSync, liveRelaysSupported } from './lib/shared.ts';
+import { DEFAULT_DEVICE_ASSOCIATION, fullImageSync, liveRelaysSupported, LOCAL_SERIAL_UNSUPPORTED_NOTE, serverInitiated } from './lib/shared.ts';
+import { isWebSerialSupported } from './serial/web-serial-stream.ts';
+import { WebSerialModal, type WebSerialMode } from './serial/WebSerialModal.tsx';
 import { LiveView } from './camera/LiveView.tsx';
 import { SnapViewer } from './camera/SnapViews.tsx';
 import { useSnapshots } from './camera/snapshots.ts';
@@ -104,6 +106,11 @@ export function GateApp({
   moreHubRef.current = moreHub;
   const [gateSheet, setGateSheet] = useState(false); // the Gate tab's sheet (phones)
   const [liveRelaysSheet, setLiveRelaysSheet] = useState(false); // slide-up Live Relays sheet (phones)
+  const [webSerialModal, setWebSerialModal] = useState<{ open: boolean; mode: WebSerialMode; allowModeSwitch: boolean }>({
+    open: false,
+    mode: 'residents',
+    allowModeSwitch: false,
+  });
   const [dirExportSignal, setDirExportSignal] = useState(0);
   const [txExportOpen, setTxExportOpen] = useState(false);
   const [liveCamSignal, setLiveCamSignal] = useState(0);
@@ -138,10 +145,25 @@ export function GateApp({
   const jobStarted = () => { setDock('open'); started(); };
   const connTypeCheckStarted = () => { connTypeCheck.current = true; jobStarted(); };
   const liveRelays = liveRelaysSupported(gate);
+  const isServer = serverInitiated(gate);
+  const webSerial = isWebSerialSupported();
+  const openWebSerial = (mode: WebSerialMode, allowModeSwitch = false) => {
+    setMoreHub(false);
+    setGateSheet(false);
+    setWebSerialModal({ open: true, mode, allowModeSwitch });
+  };
+  const liveRelaysAction = liveRelays
+    ? () => setLiveRelaysSheet(true)
+    : (!isServer && isAdmin && webSerial ? () => openWebSerial('relays', false) : undefined);
 
   async function pull(what: 'residents' | 'transactions') {
     setMoreHub(false);
     setGateSheet(false);
+    if (!isServer) {
+      if (isAdmin && webSerial) openWebSerial(what, false);
+      else setActionInfo(!isAdmin ? 'Ask a gate admin to pull via Local RS-232.' : LOCAL_SERIAL_UNSUPPORTED_NOTE);
+      return;
+    }
     const whatLabel = what === 'transactions' ? 'activity' : what;
     if (!await confirm({ title: `Pull ${whatLabel} from the gate?`, body: PULL_WARNING[what] || undefined, action: `Pull ${whatLabel}` })) return;
     try { await gapi('POST', '/pull', { what }); jobStarted(); } catch (err) { setError(errorText(err)); }
@@ -251,7 +273,7 @@ export function GateApp({
     audit: () => <Audit gapi={gapi} residents={residents?.rows ?? []} transactions={data?.transactions?.rows ?? []}
       onOpenResident={openResident} onOpenSnap={setViewing} />,
     history: () => <History gapi={gapi} onReverted={loadData} />,
-    schedules: () => <Schedules gapi={gapi} video={snaps.video} />,
+    schedules: () => <Schedules gapi={gapi} video={snaps.video} serverInitiated={isServer} />,
     prefs: () => <SystemSettings gate={gate} phone={gate.phoneNumber} gapi={gapi} prefs={prefs} defaults={session.defaults} list={residents}
       cameras={cameras} user={session.user} emailEnabled={session.emailEnabled} socialConfigured={Boolean(session.social?.length)}
       hubOrigin={session.hubOrigin}
@@ -266,7 +288,16 @@ export function GateApp({
         onDismissSocialLinkNotice={onDismissSocialLinkNotice}
       />
     ),
-    relays: () => <RelaysPage gapi={gapi} prefs={prefs} liveRelays={liveRelays} onReload={loadData} />,
+    relays: () => (
+      <RelaysPage
+        gapi={gapi}
+        prefs={prefs}
+        liveRelays={liveRelays}
+        connType={gate.connType}
+        onOpenWebSerialRelays={() => openWebSerial('relays', false)}
+        onReload={loadData}
+      />
+    ),
     relaySettings: () => <RelaySettingsPage gapi={gapi} prefs={prefs} onReload={loadData} />,
     display: () => <DisplayPage gapi={gapi} onReload={loadData} />,
     holdOpen: () => <HoldOpenPage gapi={gapi} relays={relays} relayLabels={prefs.relayLabels || {}} />,
@@ -373,6 +404,7 @@ export function GateApp({
             onJobStarted={jobStarted}
             onNotify={setActionInfo}
             onOpenPortal={hasPortalUnit ? onOpenPortal : undefined}
+            onOpenWebSerial={openWebSerial}
             onSignOut={signOut}
           />
         </aside>
@@ -422,7 +454,7 @@ export function GateApp({
             gate={gate}
             user={session.user}
             onGo={go}
-            onLiveRelays={liveRelays ? () => setLiveRelaysSheet(true) : undefined}
+            onLiveRelays={liveRelaysAction}
             onAllGates={allGates}
             onOpenPortal={hasPortalUnit ? onOpenPortal : undefined}
           />
@@ -453,8 +485,9 @@ export function GateApp({
           />
           <GateSheet open={gateSheet} onOpenChange={setGateSheet} gapi={gapi} job={job} readOnly={readOnly} isAdmin={isAdmin} workingCopy={workingCopy}
             hasWorkingCopy={Boolean(residents)} draft={draft} onPull={pull} onShowProgress={() => setDock('open')}
-            onLiveRelays={liveRelays ? () => setLiveRelaysSheet(true) : undefined}
-            onReset={afterReset} onJobStarted={jobStarted} onNotify={setActionInfo} fullImageSync={fullImageSync(gate)} />
+            onLiveRelays={liveRelaysAction}
+            onReset={afterReset} onJobStarted={jobStarted} onNotify={setActionInfo} fullImageSync={fullImageSync(gate)}
+            serverInitiated={isServer} connType={gate.connType} onOpenWebSerial={(mode) => openWebSerial(mode, false)} />
           {liveRelays && (
             <LiveRelaysSheet
               open={liveRelaysSheet}
@@ -467,6 +500,19 @@ export function GateApp({
           )}
         </>
       )}
+      <WebSerialModal
+        open={webSerialModal.open}
+        mode={webSerialModal.mode}
+        allowModeSwitch={webSerialModal.allowModeSwitch}
+        gate={gate}
+        gapi={gapi}
+        prefs={prefs}
+        canSend={workingCopy.edited && workingCopy.conflicts.length === 0}
+        isAdmin={isAdmin}
+        readOnly={readOnly}
+        onClose={() => setWebSerialModal((cur) => ({ ...cur, open: false }))}
+        onSynced={async (msg) => { setActionInfo(msg); await loadData(); }}
+      />
       {!phone && (
         <QuickJump open={quickJump} onOpenChange={setQuickJump} residents={residents?.rows ?? []}
           transactions={data?.transactions?.rows ?? []} elevators={features.elevators} onGoPage={go}

@@ -12,9 +12,9 @@ import { fmtDate, fmtIntlPhone, formatPhoneDigits, hidePortalHoldNoise, jobLabel
 import { extractJobPayload, openVisibilitySse, parsePortalStatus } from '../src/gateData.ts';
 import { channelsForTransaction, snapFiles, transactionRelays } from '../src/camera/snapshots.ts';
 import {
-  addGatePayload, channelsForRelays, CONN_TYPE_CAPABILITIES, CONN_TYPE_HELP, CONN_TYPE_LABELS, CONN_TYPES, connTypeOptions, DEFAULT_CONN_TYPE,
-  DIRECT_CONN_TYPES, EMPTY_GATE_LINK_FORM, fmtPhone, fullImageSync, gateLoginPayload, generateSafeEntryCode, isDirectConnType, isWeakEntryCode,
-  liveRelaysSupported, parseNanpPhone, resolveAlertPrefs, SOAP_CONN_TYPES,
+  addGatePayload, channelsForRelays, CLIENT_CONN_TYPES, CONN_TYPE_CAPABILITIES, CONN_TYPE_HELP, CONN_TYPE_LABELS, CONN_TYPES, connTypeOptions,
+  DEFAULT_CONN_TYPE, DIRECT_CONN_TYPES, EMPTY_GATE_LINK_FORM, fmtPhone, fullImageSync, gateLoginPayload, generateSafeEntryCode, isDirectConnType,
+  isWeakEntryCode, liveRelaysSupported, parseNanpPhone, resolveAlertPrefs, SOAP_CONN_TYPES,
 } from '../src/lib/shared.ts';
 import type { CameraChannel, CameraSettings, ResidentRow, SnapshotMinute, TransactionRow } from '../src/types.ts';
 
@@ -936,7 +936,8 @@ test('resolveAlertPrefs defaults adminAudit off and inherits notifyAlerts for th
 test('connection type options and capability helpers default to DKS Cellular behaviour', () => {
   assert.deepEqual([...SOAP_CONN_TYPES], ['dks_cellular', 'dks_data_ip', 'dks_voip', 'im_server_modem']);
   assert.deepEqual([...DIRECT_CONN_TYPES], ['network_tcp', 'rs232']);
-  assert.deepEqual([...CONN_TYPES], [...SOAP_CONN_TYPES, ...DIRECT_CONN_TYPES]);
+  assert.deepEqual([...CLIENT_CONN_TYPES], ['local_serial']);
+  assert.deepEqual([...CONN_TYPES], [...SOAP_CONN_TYPES, ...DIRECT_CONN_TYPES, ...CLIENT_CONN_TYPES]);
   assert.equal(DEFAULT_CONN_TYPE, 'dks_cellular');
   assert.equal(CONN_TYPE_LABELS.dks_voip, 'DKS VoIP Voice + Data');
   assert.equal(CONN_TYPE_LABELS.im_server_modem, 'IM Server Modem');
@@ -965,7 +966,7 @@ test('direct connection types: metadata, isDirectConnType and capabilities', () 
   assert.equal(CONN_TYPE_LABELS.rs232, 'RS-232 Direct');
   for (const type of DIRECT_CONN_TYPES) {
     assert.equal(isDirectConnType(type), true);
-    assert.deepEqual(CONN_TYPE_CAPABILITIES[type], { liveRelays: true, fullImageSync: true, incrementalTransactions: false });
+    assert.deepEqual(CONN_TYPE_CAPABILITIES[type], { liveRelays: true, fullImageSync: true, incrementalTransactions: false, serverInitiated: true });
     assert.equal(liveRelaysSupported({ capabilities: CONN_TYPE_CAPABILITIES[type] }), true);
     assert.equal(fullImageSync({ capabilities: CONN_TYPE_CAPABILITIES[type] }), true);
   }
@@ -976,13 +977,13 @@ test('direct connection types: metadata, isDirectConnType and capabilities', () 
   assert.equal(fullImageSync({ capabilities: CONN_TYPE_CAPABILITIES.dks_cellular }), false);
 });
 
-test('connTypeOptions offers server-enabled direct types and always the current type', () => {
-  assert.deepEqual(connTypeOptions(undefined), [...SOAP_CONN_TYPES]);
-  assert.deepEqual(connTypeOptions({ networkEnabled: true, allowedPorts: [1040], serialEnabled: false }), [...SOAP_CONN_TYPES, 'network_tcp']);
-  assert.deepEqual(connTypeOptions({ networkEnabled: false, allowedPorts: [], serialEnabled: true }), [...SOAP_CONN_TYPES, 'rs232']);
+test('connTypeOptions offers server-enabled direct types, local_serial, and always the current type', () => {
+  assert.deepEqual(connTypeOptions(undefined), [...SOAP_CONN_TYPES, ...CLIENT_CONN_TYPES]);
+  assert.deepEqual(connTypeOptions({ networkEnabled: true, allowedPorts: [1040], serialEnabled: false }), [...SOAP_CONN_TYPES, 'network_tcp', ...CLIENT_CONN_TYPES]);
+  assert.deepEqual(connTypeOptions({ networkEnabled: false, allowedPorts: [], serialEnabled: true }), [...SOAP_CONN_TYPES, 'rs232', ...CLIENT_CONN_TYPES]);
   assert.deepEqual(connTypeOptions({ networkEnabled: true, allowedPorts: [], serialEnabled: true }), [...CONN_TYPES]);
-  assert.deepEqual(connTypeOptions({ networkEnabled: false, allowedPorts: [], serialEnabled: false }, 'rs232'), [...SOAP_CONN_TYPES, 'rs232']);
-  assert.deepEqual(connTypeOptions(null, 'dks_voip'), [...SOAP_CONN_TYPES]);
+  assert.deepEqual(connTypeOptions({ networkEnabled: false, allowedPorts: [], serialEnabled: false }, 'rs232'), [...SOAP_CONN_TYPES, 'rs232', ...CLIENT_CONN_TYPES]);
+  assert.deepEqual(connTypeOptions(null, 'dks_voip'), [...SOAP_CONN_TYPES, ...CLIENT_CONN_TYPES]);
 });
 
 test('addGatePayload sends only the chosen connection type\'s link fields', () => {

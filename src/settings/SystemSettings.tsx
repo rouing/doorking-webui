@@ -18,7 +18,7 @@ import { errorText, gateUrl, useIsAdmin, useReadOnly, type GateApi } from '../ap
 import { useConfirm } from '../Confirm.tsx';
 import { HelpTip } from '../HelpTip.tsx';
 import { usePhone } from '../phone.ts';
-import { liveRelaysSupported } from '../lib/shared.ts';
+import { liveRelaysSupported, serverInitiated } from '../lib/shared.ts';
 import { BrandingCard } from './BrandingCard.tsx';
 import { CameraForm } from './CameraForm.tsx';
 import { GateConfig } from './GateConfig.tsx';
@@ -341,7 +341,14 @@ export function SystemSettings({ gate, phone, gapi, prefs, defaults, list, camer
     <Stack spacing={2}>
       <Typography variant="h5" component="h1" sx={{ mb: 1.5 }}>System Settings</Typography>
       <SettingsSection title="Gate connection" help="gateConnection" defaultExpanded>
-        <GateLoginCard gapi={gapi} transports={transports} onJobStarted={onJobStarted} onConnTypeCheckStarted={onConnTypeCheckStarted} />
+        <GateLoginCard
+          phone={phone}
+          gapi={gapi}
+          transports={transports}
+          onJobStarted={onJobStarted}
+          onConnTypeCheckStarted={onConnTypeCheckStarted}
+          onChange={onSessionChange}
+        />
       </SettingsSection>
       <GateUsersCard
         gapi={gapi}
@@ -357,8 +364,15 @@ export function SystemSettings({ gate, phone, gapi, prefs, defaults, list, camer
       </SettingsSection>
       <SettingsSection title="Security & Resident Portal">
         <StrongAdminPolicyCard prefs={prefs} gapi={gapi} onSaved={onReload} />
-        <ResidentPortalSettingsCard prefs={prefs} gapi={gapi} socialConfigured={socialConfigured} liveRelays={liveRelaysSupported(gate)}
-          onSaved={async () => { await onReload(); onSessionChange(); }} />
+        <ResidentPortalSettingsCard
+          prefs={prefs}
+          gapi={gapi}
+          socialConfigured={socialConfigured}
+          liveRelays={liveRelaysSupported(gate)}
+          serverInitiated={serverInitiated(gate)}
+          connType={gate.connType}
+          onSaved={async () => { await onReload(); onSessionChange(); }}
+        />
         <PortalReviewsSection gapi={gapi} onReload={onReload} />
       </SettingsSection>
       <SettingsSection title="Single Sign-On">

@@ -1,13 +1,16 @@
-import { Box, Button, Chip, Divider, List, ListItemButton, ListItemText, Stack, Typography } from '@mui/material';
+import { Box, Button, Chip, Divider, List, ListItemButton, ListItemText, Stack, Tooltip, Typography } from '@mui/material';
 import OpenInNewIcon from '@mui/icons-material/OpenInNew';
 import SearchIcon from '@mui/icons-material/Search';
+import UsbIcon from '@mui/icons-material/Usb';
 import type { GateInfo, Job } from '../types.ts';
 import type { DraftActions, GateApi } from '../api.ts';
 import { HelpTip } from '../HelpTip.tsx';
 import { roleLabel } from '../format.ts';
 import { JOB_COLORS, jobLabel } from '../JobDock.tsx';
 import { useGateActions, type WorkingCopyState } from '../panes/WorkingCopyBar.tsx';
-import { fullImageSync } from '../lib/shared.ts';
+import { fullImageSync, LOCAL_SERIAL_UNSUPPORTED_NOTE, serverInitiated } from '../lib/shared.ts';
+import { isWebSerialSupported } from '../serial/web-serial-stream.ts';
+import type { WebSerialMode } from '../serial/WebSerialModal.tsx';
 import { GateSwitcher } from './GateSwitcher.tsx';
 import { NAV, pageShown, PINNED_NAV, type NavKey } from './pages.ts';
 
@@ -41,6 +44,7 @@ interface SidebarItemsProps {
   onJobStarted: () => void;
   onNotify: (text: string) => void; // the outcome of Send / Reset, shown on the page
   onOpenPortal?: () => void;
+  onOpenWebSerial?: (mode: WebSerialMode, allowModeSwitch?: boolean) => void;
   onSignOut: () => void;
 }
 
@@ -90,6 +94,8 @@ interface GateConnectionProps {
   onJobStarted: () => void;
   onNotify: (text: string) => void;
   fullImageSync: boolean;
+  serverInitiated: boolean;
+  onOpenWebSerial?: (mode: WebSerialMode, allowModeSwitch?: boolean) => void;
 }
 
 /**
@@ -97,10 +103,15 @@ interface GateConnectionProps {
  * Send to gate / Reset to gate when available, pulls when idle), plus the running or last connection status.
  */
 function GateConnection({ job, progressShown, gapi, readOnly, isAdmin, workingCopy, hasWorkingCopy, draft, onPull, onShowProgress, onReset, onJobStarted,
-  onNotify, fullImageSync }: GateConnectionProps) {
+  onNotify, fullImageSync, serverInitiated: isServer, onOpenWebSerial }: GateConnectionProps) {
   const running = job?.state === 'running';
   const actions = useGateActions({ gapi, workingCopy, hasWorkingCopy, running, onReset, onJobStarted, onNotify, fullImageSync });
   const statusLabel = jobLabel(job);
+  const webSerial = isWebSerialSupported();
+  const localDisabledReason = !isServer
+    ? (!isAdmin ? 'Ask a gate admin to connect via Local RS-232.' : !webSerial ? LOCAL_SERIAL_UNSUPPORTED_NOTE : '')
+    : '';
+  const localBlocked = !isServer && Boolean(localDisabledReason || !onOpenWebSerial);
   const showSave = !readOnly && Boolean(draft && draft.unsaved > 0 && !draft.blocked);
   const showDiscard = !readOnly && Boolean(draft && draft.unsaved > 0);
   const showSend = !readOnly && isAdmin && actions.canSend;
@@ -137,14 +148,23 @@ function GateConnection({ job, progressShown, gapi, readOnly, isAdmin, workingCo
         </Button>
       )}
       {showSend && (
-        <Button
-          fullWidth
-          size="small"
-          variant="contained"
-          onClick={() => { onNotify(''); actions.send(); }}
-        >
-          Send to gate
-        </Button>
+        <Tooltip title={localBlocked ? localDisabledReason : ''}>
+          <span>
+            <Button
+              fullWidth
+              size="small"
+              variant="contained"
+              disabled={localBlocked}
+              onClick={() => {
+                onNotify('');
+                if (!isServer && onOpenWebSerial) onOpenWebSerial('send', false);
+                else actions.send();
+              }}
+            >
+              Send to gate
+            </Button>
+          </span>
+        </Tooltip>
       )}
       {showReset && (
         <Button
@@ -159,12 +179,56 @@ function GateConnection({ job, progressShown, gapi, readOnly, isAdmin, workingCo
       )}
       {showPulls && (
         <>
-          <Button fullWidth size="small" variant="outlined" onClick={() => onPull('residents')}>
-            Pull residents
-          </Button>
-          <Button fullWidth size="small" variant="outlined" onClick={() => onPull('transactions')}>
-            Pull activity
-          </Button>
+          <Tooltip title={localBlocked ? localDisabledReason : ''}>
+            <span>
+              <Button
+                fullWidth
+                size="small"
+                variant="outlined"
+                disabled={localBlocked}
+                onClick={() => {
+                  if (!isServer && onOpenWebSerial) onOpenWebSerial('residents', false);
+                  else onPull('residents');
+                }}
+              >
+                Pull residents
+              </Button>
+            </span>
+          </Tooltip>
+          <Tooltip title={localBlocked ? localDisabledReason : ''}>
+            <span>
+              <Button
+                fullWidth
+                size="small"
+                variant="outlined"
+                disabled={localBlocked}
+                onClick={() => {
+                  if (!isServer && onOpenWebSerial) onOpenWebSerial('transactions', false);
+                  else onPull('transactions');
+                }}
+              >
+                Pull activity
+              </Button>
+            </span>
+          </Tooltip>
+          {localBlocked && localDisabledReason && (
+            <Typography variant="caption" color="text.secondary" sx={{ px: 0.5, lineHeight: 1.35 }}>
+              {localDisabledReason}
+            </Typography>
+          )}
+          {isServer && isAdmin && webSerial && onOpenWebSerial && (
+            <Button
+              fullWidth
+              size="small"
+              variant="outlined"
+              color="inherit"
+              startIcon={<UsbIcon fontSize="small" />}
+              onClick={() => onOpenWebSerial('residents', true)}
+              title="Connect on-site via USB-to-RS-232 (Web Serial) without changing this gate's connection type"
+            >
+              Local RS-232 (Web Serial)
+            </Button>
+          )}
         </>
       )}
       {(statusLabel || showProgress) && (
@@ -207,7 +271,7 @@ function GateConnection({ job, progressShown, gapi, readOnly, isAdmin, workingCo
  * @returns Rendered React element.
  */
 export function SidebarItems({ gate, user, page, elevators, job, progressShown, gapi, readOnly, isAdmin, workingCopy, hasWorkingCopy, draft, onGo,
-  onOpenSearch, onSwitchGate, onAllGates, onPull, onShowProgress, onReset, onJobStarted, onNotify, onOpenPortal, onSignOut }: SidebarItemsProps) {
+  onOpenSearch, onSwitchGate, onAllGates, onPull, onShowProgress, onReset, onJobStarted, onNotify, onOpenPortal, onOpenWebSerial, onSignOut }: SidebarItemsProps) {
   return (
     <>
       <Box className="sidebar-nav" sx={{ p: 1.5, display: 'flex', flexDirection: 'column', gap: 0.75 }}>
@@ -292,6 +356,8 @@ export function SidebarItems({ gate, user, page, elevators, job, progressShown, 
           onJobStarted={onJobStarted}
           onNotify={onNotify}
           fullImageSync={fullImageSync(gate)}
+          serverInitiated={serverInitiated(gate)}
+          onOpenWebSerial={onOpenWebSerial}
         />
         <Divider />
         <Typography variant="caption" color="text.secondary" sx={{ px: 0.5 }}>

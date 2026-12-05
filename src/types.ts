@@ -457,12 +457,14 @@ export type GateRole = 'admin' | 'editor' | 'readonly' | 'resident';
 export type SoapConnType = 'dks_cellular' | 'dks_data_ip' | 'dks_voip' | 'im_server_modem';
 /** A connection type this server reaches directly (no DKS Cloud login). */
 export type DirectConnType = 'network_tcp' | 'rs232';
+/** A connection type bridged by the admin's desktop browser (Web Serial API). */
+export type ClientConnType = 'local_serial';
 /** How the gate is reached (labels and options: `CONN_TYPES` / `CONN_TYPE_LABELS` in lib/shared). */
-export type ConnType = SoapConnType | DirectConnType;
+export type ConnType = SoapConnType | DirectConnType | ClientConnType;
 /** The direct links this server allows (staff sessions). */
 export interface TransportsInfo { networkEnabled: boolean; allowedPorts: number[]; serialEnabled: boolean }
 /** What the gate's connection type allows. */
-export interface GateCapabilities { liveRelays: boolean; fullImageSync: boolean; incrementalTransactions: boolean }
+export interface GateCapabilities { liveRelays: boolean; fullImageSync: boolean; incrementalTransactions: boolean; serverInitiated?: boolean }
 export interface GateInfo {
   phoneNumber: string;
   siteName: string;
@@ -477,6 +479,7 @@ export interface GateInfo {
   customDomain?: string | null;
   connType?: ConnType;
   capabilities?: GateCapabilities;
+  serialBaud?: number;
 }
 
 export interface GateUser {
@@ -570,6 +573,7 @@ export interface Job {
   error?: string;
   adding?: boolean;
   busyElsewhere?: boolean;
+  localSync?: boolean;
 }
 
 export interface HistoryEvent {

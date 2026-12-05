@@ -10,6 +10,7 @@ import type {
   AlertPrefs,
   CameraChannel,
   CameraSettings,
+  ClientConnType,
   ConnType,
   DeviceRange,
   DirectConnType,
@@ -33,7 +34,9 @@ export const DEFAULT_DEVICE_ASSOCIATION: DeviceRange[] = [{ name: 'Cards', from:
 export const SOAP_CONN_TYPES: readonly SoapConnType[] = ['dks_cellular', 'dks_data_ip', 'dks_voip', 'im_server_modem'];
 /** Connection types this server reaches directly (no DKS Cloud login); offered only when the server enables them. */
 export const DIRECT_CONN_TYPES: readonly DirectConnType[] = ['network_tcp', 'rs232'];
-export const CONN_TYPES: readonly ConnType[] = [...SOAP_CONN_TYPES, ...DIRECT_CONN_TYPES];
+/** Connection types bridged from the admin's desktop browser over Web Serial (no server transport needed). */
+export const CLIENT_CONN_TYPES: readonly ClientConnType[] = ['local_serial'];
+export const CONN_TYPES: readonly ConnType[] = [...SOAP_CONN_TYPES, ...DIRECT_CONN_TYPES, ...CLIENT_CONN_TYPES];
 export const DEFAULT_CONN_TYPE: ConnType = 'dks_cellular';
 export const CONN_TYPE_LABELS: Record<ConnType, string> = {
   dks_cellular: 'DKS Cellular',
@@ -42,6 +45,7 @@ export const CONN_TYPE_LABELS: Record<ConnType, string> = {
   im_server_modem: 'IM Server Modem',
   network_tcp: 'Network (TCP)',
   rs232: 'RS-232 Direct',
+  local_serial: 'Local RS-232 (Web Serial)',
 };
 /** One-line description of each connection type, shown under its picker. */
 export const CONN_TYPE_HELP: Record<ConnType, string> = {
@@ -51,15 +55,17 @@ export const CONN_TYPE_HELP: Record<ConnType, string> = {
   im_server_modem: 'No live relay control or remote Buzz Me In. Activity pulls fetch only events newer than the last pull.',
   network_tcp: 'This server connects straight to the gate over the network (no DKS Cloud login). Pulls and sends move the full board image; live relays work.',
   rs232: 'This server connects to the gate through its serial port (no DKS Cloud login). Pulls and sends move the full board image; live relays work.',
+  local_serial: 'Connects from a desktop Chromium browser (Chrome / Edge / Opera) over a USB-to-RS-232 adapter (no DKS Cloud login). Pulls and sends move the full board image; live relays work while plugged in.',
 };
 /** What each connection type allows (matches the server's capabilities for the type). */
 export const CONN_TYPE_CAPABILITIES: Record<ConnType, GateCapabilities> = {
-  dks_cellular: { liveRelays: true, fullImageSync: false, incrementalTransactions: false },
-  dks_data_ip: { liveRelays: true, fullImageSync: true, incrementalTransactions: false },
-  dks_voip: { liveRelays: true, fullImageSync: true, incrementalTransactions: false },
-  im_server_modem: { liveRelays: false, fullImageSync: false, incrementalTransactions: true },
-  network_tcp: { liveRelays: true, fullImageSync: true, incrementalTransactions: false },
-  rs232: { liveRelays: true, fullImageSync: true, incrementalTransactions: false },
+  dks_cellular: { liveRelays: true, fullImageSync: false, incrementalTransactions: false, serverInitiated: true },
+  dks_data_ip: { liveRelays: true, fullImageSync: true, incrementalTransactions: false, serverInitiated: true },
+  dks_voip: { liveRelays: true, fullImageSync: true, incrementalTransactions: false, serverInitiated: true },
+  im_server_modem: { liveRelays: false, fullImageSync: false, incrementalTransactions: true, serverInitiated: true },
+  network_tcp: { liveRelays: true, fullImageSync: true, incrementalTransactions: false, serverInitiated: true },
+  rs232: { liveRelays: true, fullImageSync: true, incrementalTransactions: false, serverInitiated: true },
+  local_serial: { liveRelays: false, fullImageSync: true, incrementalTransactions: false, serverInitiated: false },
 };
 export const DEFAULT_NET_PORT = 1040;
 export const SERIAL_BAUDS = [9600, 19200] as const;
@@ -76,19 +82,45 @@ export function isDirectConnType(connType?: ConnType | null): connType is Direct
 }
 
 /**
- * The connection types to offer: every DKS Cloud type, the direct types the server enables, and always the gate's
- * current type (even when the server no longer enables it).
+ * Whether the connection type is client-bridged (e.g. desktop browser Web Serial, no server transport).
+ *
+ * @param connType - Connection type.
+ * @returns Computed result.
+ */
+export function isClientConnType(connType?: string | null): connType is ClientConnType {
+  return connType === 'local_serial';
+}
+
+/**
+ * Whether the server itself can initiate pulls, sends, and scheduled transfers for this gate.
+ * False for Local RS-232 (Web Serial) gates.
+ *
+ * @param gate - Gate summary carrying `connType` and/or `capabilities`.
+ * @returns Computed result.
+ */
+export function serverInitiated(gate?: { connType?: ConnType; capabilities?: GateCapabilities } | null): boolean {
+  return gate?.capabilities?.serverInitiated !== false && !isClientConnType(gate?.connType);
+}
+
+/**
+ * The connection types to offer: every DKS Cloud type, the direct types the server enables, Local RS-232 (Web Serial)
+ * when supported (or when it is the gate's current type), and always the gate's current type.
  *
  * @param transports - The server's direct-link settings from the session (all off when missing).
  * @param [current] - The gate's current connection type.
+ * @param [webSerialSupported] - Whether to offer Local RS-232 (defaults to true so the picker stays discoverable with a desktop hint).
  * @returns Computed result.
  */
-export function connTypeOptions(transports?: TransportsInfo | null, current?: ConnType | null): ConnType[] {
+export function connTypeOptions(transports?: TransportsInfo | null, current?: ConnType | null, webSerialSupported = true): ConnType[] {
   const enabled: Record<DirectConnType, boolean> = {
     network_tcp: transports?.networkEnabled === true,
     rs232: transports?.serialEnabled === true,
   };
-  return CONN_TYPES.filter((type) => !isDirectConnType(type) || enabled[type] || type === current);
+  return CONN_TYPES.filter((type) => {
+    if (isDirectConnType(type)) return enabled[type] || type === current;
+    if (isClientConnType(type)) return webSerialSupported || type === current;
+    return true;
+  });
 }
 
 /** The gate connection fields of the Add Gate and Gate login forms (all text, as typed). */
@@ -128,12 +160,16 @@ export function gateLinkFields(form: GateLinkForm, connType: ConnType): Record<s
     const baud = form.serialBaud.trim();
     return { serialDevice: form.serialDevice.trim(), ...(baud && { serialBaud: /^\d+$/.test(baud) ? Number(baud) : baud }) };
   }
+  if (connType === 'local_serial') {
+    const baud = form.serialBaud.trim();
+    return { ...(baud && { serialBaud: /^\d+$/.test(baud) ? Number(baud) : baud }) };
+  }
   return { dksUser: form.dksUser.trim(), dksPassword: form.dksPassword, dksPhone: form.dksPhone.trim() };
 }
 
 /**
  * The `POST /api/gates` body. A blank phone number is left out (the server assigns an internal ID when the type is
- * direct or a DKS System Phone is given).
+ * direct, client-bridged, or a DKS System Phone is given).
  *
  * @param form - The typed phone number, master code and link fields.
  * @param connType - The chosen connection type.
@@ -147,7 +183,7 @@ export function addGatePayload(
 ): Record<string, unknown> {
   const phoneNumber = form.phoneNumber.trim();
   const link = gateLinkFields(form, connType);
-  if (!isDirectConnType(connType) && !link.dksPhone) delete link.dksPhone;
+  if (!isDirectConnType(connType) && !isClientConnType(connType) && !link.dksPhone) delete link.dksPhone;
   return { ...(phoneNumber && { phoneNumber }), masterCode: form.masterCode, connType, ...link, gateConfig };
 }
 
@@ -170,7 +206,14 @@ export function gateLoginPayload(form: GateLinkForm & { masterCode: string }, co
 }
 
 export const LIVE_RELAYS_UNAVAILABLE_NOTE = 'Live relay control is not available for IM Server Modem connections.';
+export const LOCAL_SERIAL_RELAYS_NOTE = 'Server-side live relays are not available for Local RS-232 gates. Plug in via Web Serial from a desktop browser to test relays on-site.';
+export const LOCAL_SERIAL_UNSUPPORTED_NOTE = 'Connect via Chrome or Edge on desktop with an RS-232 adapter.';
 export const FULL_IMAGE_SYNC_NOTE = 'This connection type syncs the full board image (131 KB) on send.';
+
+/** Connection-type-aware message when server-side live relays are not available. */
+export function liveRelaysUnavailableNote(connType?: ConnType | null): string {
+  return isClientConnType(connType) ? LOCAL_SERIAL_RELAYS_NOTE : LIVE_RELAYS_UNAVAILABLE_NOTE;
+}
 
 /**
  * Whether the gate supports live relay status and control (and Buzz Me In). True when the server sent no capabilities.

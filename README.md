@@ -65,6 +65,7 @@
 
 ### Board Settings & System Settings
 
+- **Six Connection Types & Gate Login**: configure and switch between **DKS Cellular** (`dks_cellular`), **DKS Data over IP** (`dks_data_ip`), **DKS VoIP Voice + Data** (`dks_voip`), **IM Server Modem** (`im_server_modem`), and—when enabled on the server (`session.transports`)—direct **Network (TCP)** (`network_tcp`, host + port) and **RS-232 Direct** (`rs232`, serial device + `9600`/`19200` baud), plus dual-panel shared DKS System Phone (`dksPhone`) support and capability-aware UI (automatically disabling Live Relays and Buzz Me In on `im_server_modem` gates).
 - **Board & Schedules**: factory-default-aware 2-Line vs. 8-Line LCD detection, named relays across Schedules and Anti-Passback (**APB** hides sub-settings when `Off`, shows `Re-Sync List` only when `Re-Sync All Devices` is active, and groups scheduled re-sync controls into a single card), and floating US holidays.
 - **Community Branding**: per-gate display name, URL slug (`?gate=<slug>`), accent color picker, PNG/JPEG/WebP logo upload/removal, and live preview.
 - **Custom Domain (`GateCustomDomainCard`)**: bind a dedicated hostname (such as `community.example.org`) with `CNAME`/`A`/`AAAA` and `_doorking-verify` `TXT` DNS verification, one-click copy buttons, automatic HTTPS status, and removal safeguards.

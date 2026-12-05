@@ -27,7 +27,7 @@ import FenceOutlinedIcon from '@mui/icons-material/FenceOutlined';
 import LogoutOutlinedIcon from '@mui/icons-material/LogoutOutlined';
 import MeetingRoomOutlinedIcon from '@mui/icons-material/MeetingRoomOutlined';
 import PersonOutlinedIcon from '@mui/icons-material/PersonOutlined';
-import type { GateInfo, Job } from './types.ts';
+import type { ConnType, GateInfo, Job } from './types.ts';
 import { api, errorText, type SocialHashNotice } from './api.ts';
 import { useBackLayer } from './back.ts';
 import { startWebTrace } from './firebase.ts';
@@ -39,9 +39,12 @@ import { usePhone } from './phone.ts';
 import { fmtPhone } from './lib/shared.ts';
 import { HiddenStaffGatesBanner } from './account/SocialSignIn.tsx';
 import { UserSettings } from './account/UserSettings.tsx';
-import { Field } from './panes/fields.tsx';
+import { Choice, Field } from './panes/fields.tsx';
 import { ConfigFields } from './settings/GateConfig.tsx';
-import { GATE_CONFIG_KEYS } from './lib/shared.ts';
+import {
+  addGatePayload, CONN_TYPE_HELP, CONN_TYPE_LABELS, connTypeOptions, DEFAULT_CONN_TYPE, EMPTY_GATE_LINK_FORM, GATE_CONFIG_KEYS, isDirectConnType,
+  SERIAL_BAUDS,
+} from './lib/shared.ts';
 import type { SignedIn } from './App.tsx';
 
 /**
@@ -57,9 +60,12 @@ interface AddGateProps {
   onAdded: () => void;
 }
 
+const EMPTY_ADD_FORM = { phoneNumber: '', masterCode: '', ...EMPTY_GATE_LINK_FORM };
+
 /**
- * Adds a gate: its phone, master code, DKS login and gate configuration. The server checks the DKS login, then pulls
- * residents with these values; the gate is added (with this user as its admin) only when that pull succeeds.
+ * Adds a gate: its phone, master code, connection (DKS login, or a direct network/serial target the server enables) and
+ * gate configuration. The server checks the connection, then pulls residents with these values; the gate is added
+ * (with this user as its admin) only when that pull succeeds.
  *
  * @param props - Component props.
  * @param props.session - Authenticated user or API-key session.
@@ -67,7 +73,8 @@ interface AddGateProps {
  * @returns Rendered React element.
  */
 function AddGate({ session, onAdded }: AddGateProps) {
-  const [form, setForm] = useState({ phoneNumber: '', masterCode: '', dksUser: '', dksPassword: '' });
+  const [form, setForm] = useState(EMPTY_ADD_FORM);
+  const [connType, setConnType] = useState<ConnType>(DEFAULT_CONN_TYPE);
   const [cfg, setCfg] = useState<Record<string, string>>(() => Object.fromEntries(GATE_CONFIG_KEYS.map((key) => [key, session.defaults[key] || ''])));
   const [job, setJob] = useState<Job | null>(null);
   const [error, setError] = useState('');
@@ -97,7 +104,11 @@ function AddGate({ session, onAdded }: AddGateProps) {
     if (latest && latest.state === 'running') { checking.current = true; timer.current = setTimeout(poll, 3000); return; }
     checking.current = false;
     setBusy(false);
-    if (latest && latest.state === 'done') { setForm({ phoneNumber: '', masterCode: '', dksUser: '', dksPassword: '' }); onAddedRef.current(); }
+    if (latest && latest.state === 'done') {
+      setForm(EMPTY_ADD_FORM);
+      setConnType(DEFAULT_CONN_TYPE);
+      onAddedRef.current();
+    }
   };
   useEffect(() => {
     mounted.current = true;
@@ -110,7 +121,7 @@ function AddGate({ session, onAdded }: AddGateProps) {
     setError('');
     setBusy(true);
     try {
-      await api('POST', '/api/gates', { ...form, gateConfig: cfg });
+      await api('POST', '/api/gates', addGatePayload(form, connType, cfg));
       setJob(null);
       checking.current = true;
       poll();
@@ -118,21 +129,40 @@ function AddGate({ session, onAdded }: AddGateProps) {
   }
 
   const running = job && job.state === 'running';
+  const transports = session.transports;
+  const direct = isDirectConnType(connType);
+  const phoneOptional = direct || Boolean(form.dksPhone.trim());
+  const allowedPorts = transports?.allowedPorts ?? [];
   return (
     <form onSubmit={add} autoComplete="off">
       <Stack spacing={2}>
         <Typography variant="h6" component="h2">Add a gate</Typography>
         <Typography variant="body2" color="text.secondary">
-          Enter the gate's details. The app signs in to DKS Cloud with the gate's DKS login and pulls the residents; only when that works is the
-          gate added, with you as its admin. If the gate is already managed here, ask one of its gate admins to add you instead.
+          {direct
+            ? 'Enter the gate\'s details. This server connects to the gate directly and pulls the residents; only when that works is the gate added, with you as its admin.'
+            : 'Enter the gate\'s details. The app signs in to DKS Cloud with the gate\'s DKS login and pulls the residents; only when that works is the gate added, with you as its admin.'}
+          {' '}If the gate is already managed here, ask one of its gate admins to add you instead.
         </Typography>
         <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 2 }}>
-          <Field label="System phone" help="systemPhone">
+          <Box sx={{ gridColumn: '1 / -1' }}>
+            <Field label="Connection type" help="connType">
+              <Choice
+                value={connType}
+                ariaLabel="Connection type"
+                disabled={busy}
+                options={connTypeOptions(transports).map((type) => [type, CONN_TYPE_LABELS[type]] as const)}
+                onChange={(next) => setConnType(next as ConnType)}
+              />
+              <Typography variant="caption" color="text.secondary">{CONN_TYPE_HELP[connType]}</Typography>
+            </Field>
+          </Box>
+          <Field label={phoneOptional ? 'System phone (optional)' : 'System phone'} help="systemPhone">
             <TextField
               value={form.phoneNumber}
               onChange={(event) => set('phoneNumber', event.target.value)}
-              required
+              required={!phoneOptional}
               fullWidth
+              helperText={phoneOptional ? 'Leave blank to assign an internal ID' : undefined}
               slotProps={{ htmlInput: { inputMode: 'tel' } }}
               disabled={busy}
             />
@@ -149,27 +179,91 @@ function AddGate({ session, onAdded }: AddGateProps) {
               disabled={busy}
             />
           </Field>
-          <Field label="DKS user" help="dksLogin">
-            <TextField
-              value={form.dksUser}
-              onChange={(event) => set('dksUser', event.target.value)}
-              required
-              fullWidth
-              autoComplete="off"
-              disabled={busy}
-            />
-          </Field>
-          <Field label="DKS password" help="dksLogin">
-            <TextField
-              type="password"
-              value={form.dksPassword}
-              onChange={(event) => set('dksPassword', event.target.value)}
-              required
-              fullWidth
-              autoComplete="new-password"
-              disabled={busy}
-            />
-          </Field>
+          {connType === 'network_tcp' && (
+            <>
+              <Field label="Host / IP">
+                <TextField
+                  value={form.netHost}
+                  onChange={(event) => set('netHost', event.target.value)}
+                  required
+                  fullWidth
+                  autoComplete="off"
+                  slotProps={{ htmlInput: { 'aria-label': 'Host / IP' } }}
+                  disabled={busy}
+                />
+              </Field>
+              <Field label="Port">
+                <TextField
+                  value={form.netPort}
+                  onChange={(event) => set('netPort', event.target.value)}
+                  fullWidth
+                  helperText={allowedPorts.length > 0 ? `Allowed: ${allowedPorts.join(', ')}` : undefined}
+                  slotProps={{ htmlInput: { inputMode: 'numeric', 'aria-label': 'Port' } }}
+                  disabled={busy}
+                />
+              </Field>
+            </>
+          )}
+          {connType === 'rs232' && (
+            <>
+              <Field label="Serial device">
+                <TextField
+                  value={form.serialDevice}
+                  onChange={(event) => set('serialDevice', event.target.value)}
+                  required
+                  fullWidth
+                  placeholder="/dev/ttyUSB0 or COM3"
+                  autoComplete="off"
+                  slotProps={{ htmlInput: { 'aria-label': 'Serial device' } }}
+                  disabled={busy}
+                />
+              </Field>
+              <Field label="Baud rate">
+                <Choice
+                  value={form.serialBaud}
+                  ariaLabel="Baud rate"
+                  disabled={busy}
+                  options={SERIAL_BAUDS.map((baud) => String(baud))}
+                  onChange={(next) => set('serialBaud', next)}
+                />
+              </Field>
+            </>
+          )}
+          {!direct && (
+            <>
+              <Field label="DKS user" help="dksLogin">
+                <TextField
+                  value={form.dksUser}
+                  onChange={(event) => set('dksUser', event.target.value)}
+                  required
+                  fullWidth
+                  autoComplete="off"
+                  disabled={busy}
+                />
+              </Field>
+              <Field label="DKS password" help="dksLogin">
+                <TextField
+                  type="password"
+                  value={form.dksPassword}
+                  onChange={(event) => set('dksPassword', event.target.value)}
+                  required
+                  fullWidth
+                  autoComplete="new-password"
+                  disabled={busy}
+                />
+              </Field>
+              <Field label="DKS System Phone (optional)" help="dksPhone">
+                <TextField
+                  value={form.dksPhone}
+                  onChange={(event) => set('dksPhone', event.target.value)}
+                  fullWidth
+                  helperText="Optional — only if this panel shares a DKS System ID with another gate"
+                  slotProps={{ htmlInput: { inputMode: 'tel', 'aria-label': 'DKS System Phone' } }}
+                  disabled={busy}
+                />
+              </Field>
+            </>
+          )}
         </Box>
         <Typography variant="body2" sx={{ fontWeight: 500 }}>Gate configuration (must match the gate)</Typography>
         <ConfigFields config={cfg} onChange={setCfg} disabled={busy} />
@@ -474,6 +568,9 @@ export function Gates({
                           <Stack direction="row" sx={{ gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
                             <Chip size="small" label={fmtPhone(gate.phoneNumber)} sx={{ height: 26, fontSize: '0.75rem', fontWeight: 500 }} />
                             <Chip size="small" color={roleColor(gate.role)} label={roleLabel(gate.role)} sx={{ height: 26, fontSize: '0.75rem', fontWeight: 500 }} />
+                            {gate.connType && gate.connType !== DEFAULT_CONN_TYPE && (
+                              <Chip size="small" variant="outlined" label={CONN_TYPE_LABELS[gate.connType]} sx={{ height: 26, fontSize: '0.75rem', fontWeight: 500 }} />
+                            )}
                           </Stack>
                         </Stack>
                         <ChevronRightIcon sx={{ color: 'text.secondary', flexShrink: 0 }} />

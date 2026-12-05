@@ -7,6 +7,7 @@ import { HelpTip } from '../HelpTip.tsx';
 import { roleLabel } from '../format.ts';
 import { JOB_COLORS, jobLabel } from '../JobDock.tsx';
 import { useGateActions, type WorkingCopyState } from '../panes/WorkingCopyBar.tsx';
+import { fullImageSync } from '../lib/shared.ts';
 import { GateSwitcher } from './GateSwitcher.tsx';
 import { NAV, pageShown, PINNED_NAV, type NavKey } from './pages.ts';
 
@@ -88,6 +89,7 @@ interface GateConnectionProps {
   onReset: () => Promise<void>;
   onJobStarted: () => void;
   onNotify: (text: string) => void;
+  fullImageSync: boolean;
 }
 
 /**
@@ -95,9 +97,9 @@ interface GateConnectionProps {
  * Send to gate / Reset to gate when available, pulls when idle), plus the running or last connection status.
  */
 function GateConnection({ job, progressShown, gapi, readOnly, isAdmin, workingCopy, hasWorkingCopy, draft, onPull, onShowProgress, onReset, onJobStarted,
-  onNotify }: GateConnectionProps) {
+  onNotify, fullImageSync }: GateConnectionProps) {
   const running = job?.state === 'running';
-  const actions = useGateActions({ gapi, workingCopy, hasWorkingCopy, running, onReset, onJobStarted, onNotify });
+  const actions = useGateActions({ gapi, workingCopy, hasWorkingCopy, running, onReset, onJobStarted, onNotify, fullImageSync });
   const statusLabel = jobLabel(job);
   const showSave = !readOnly && Boolean(draft && draft.unsaved > 0 && !draft.blocked);
   const showDiscard = !readOnly && Boolean(draft && draft.unsaved > 0);
@@ -289,6 +291,7 @@ export function SidebarItems({ gate, user, page, elevators, job, progressShown, 
           onReset={onReset}
           onJobStarted={onJobStarted}
           onNotify={onNotify}
+          fullImageSync={fullImageSync(gate)}
         />
         <Divider />
         <Typography variant="caption" color="text.secondary" sx={{ px: 0.5 }}>

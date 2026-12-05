@@ -9,6 +9,7 @@ import type { ConflictView, ResidentsReply, SendPreview } from '../types.ts';
 import { errorText, useReadOnly, type GateApi } from '../api.ts';
 import { useConfirm } from '../Confirm.tsx';
 import { ChangesDiffTable } from './ChangesDiffTable.tsx';
+import { FULL_IMAGE_SYNC_NOTE } from '../lib/shared.ts';
 
 interface ConflictListProps {
   conflicts: ConflictView[];
@@ -148,6 +149,7 @@ export interface GateActionsOptions {
   onReset: () => Promise<void> | void;
   onJobStarted: () => void;
   onNotify: (text: string) => void; // progress, success and errors
+  fullImageSync?: boolean; // the connection type sends the whole board image
 }
 
 const SEND_NOTE = 'Only changes saved to the working copy are sent; unsaved edits on a page stay there.';
@@ -164,10 +166,12 @@ const SEND_NOTE = 'Only changes saved to the working copy are sent; unsaved edit
  * @param options.onReset - On reset.
  * @param options.onJobStarted - On job started.
  * @param options.onNotify - On notify.
+ * @param [options.fullImageSync] - Whether sends move the whole board image (adds a note to the send confirmation).
  * @returns Operation result.
  */
-export function useGateActions({ gapi, workingCopy, hasWorkingCopy, running, onReset, onJobStarted, onNotify }: GateActionsOptions) {
-  const actions = useWorkingCopyActions({ gapi, onReload: onReset, onJobStarted, notify: onNotify, onError: onNotify, sendLines: [SEND_NOTE] });
+export function useGateActions({ gapi, workingCopy, hasWorkingCopy, running, onReset, onJobStarted, onNotify, fullImageSync = false }: GateActionsOptions) {
+  const actions = useWorkingCopyActions({ gapi, onReload: onReset, onJobStarted, notify: onNotify, onError: onNotify,
+    sendLines: fullImageSync ? [SEND_NOTE, FULL_IMAGE_SYNC_NOTE] : [SEND_NOTE] });
   const conflicts = workingCopy.conflicts.length > 0;
   return {
     ...actions,

@@ -13,11 +13,12 @@ import {
   Typography,
 } from '@mui/material';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
-import type { CameraSettings, GateConfig as Config, GateDomainReply, GateInfo, GatePrefs, GateSsoListReply, GateSsoProvider, ResidentsReply } from '../types.ts';
+import type { CameraSettings, GateConfig as Config, GateDomainReply, GateInfo, GatePrefs, GateSsoListReply, GateSsoProvider, ResidentsReply, TransportsInfo } from '../types.ts';
 import { errorText, gateUrl, useIsAdmin, useReadOnly, type GateApi } from '../api.ts';
 import { useConfirm } from '../Confirm.tsx';
 import { HelpTip } from '../HelpTip.tsx';
 import { usePhone } from '../phone.ts';
+import { liveRelaysSupported } from '../lib/shared.ts';
 import { BrandingCard } from './BrandingCard.tsx';
 import { CameraForm } from './CameraForm.tsx';
 import { GateConfig } from './GateConfig.tsx';
@@ -216,10 +217,12 @@ interface SystemSettingsProps {
   onReload: () => Promise<void>;
   onSessionChange: () => void;
   onJobStarted: () => void;
+  onConnTypeCheckStarted?: () => void;
+  transports?: TransportsInfo;
 }
 
 /**
- * System Settings: gate login and users (admins), gate configuration, working copy
+ * System Settings: gate connection and users (admins), gate configuration, working copy
  * files, device association, cameras and deleting the gate's stored data. Relay names are on the
  * Relays page; Gate Settings are on the Gate Settings page; dark mode is in User Settings. Read-only users see the gate's configuration, disabled.
  *
@@ -235,9 +238,12 @@ interface SystemSettingsProps {
  * @param props.onReload - Callback to reload the gate data.
  * @param props.onSessionChange - On session change.
  * @param props.onJobStarted - On job started.
+ * @param [props.onConnTypeCheckStarted] - On a connection type check started (refreshes the gate's capabilities when it ends).
+ * @param [props.transports] - The direct links the server allows (from the session; for the Gate connection form).
  * @returns Rendered React element.
  */
-export function SystemSettings({ gate, phone, gapi, prefs, defaults, list, cameras, user, emailEnabled, socialConfigured, hubOrigin, verifiedGateCount, onReload, onSessionChange, onJobStarted }: SystemSettingsProps) {
+export function SystemSettings({ gate, phone, gapi, prefs, defaults, list, cameras, user, emailEnabled, socialConfigured, hubOrigin, verifiedGateCount, onReload, onSessionChange, onJobStarted,
+  onConnTypeCheckStarted, transports }: SystemSettingsProps) {
   const settings = useGateSettings(gapi);
   const readOnly = useReadOnly();
   const isAdmin = useIsAdmin();
@@ -334,8 +340,8 @@ export function SystemSettings({ gate, phone, gapi, prefs, defaults, list, camer
   return (
     <Stack spacing={2}>
       <Typography variant="h5" component="h1" sx={{ mb: 1.5 }}>System Settings</Typography>
-      <SettingsSection title="Gate login" help="dksLogin" defaultExpanded>
-        <GateLoginCard gapi={gapi} onJobStarted={onJobStarted} />
+      <SettingsSection title="Gate connection" help="gateConnection" defaultExpanded>
+        <GateLoginCard gapi={gapi} transports={transports} onJobStarted={onJobStarted} onConnTypeCheckStarted={onConnTypeCheckStarted} />
       </SettingsSection>
       <GateUsersCard
         gapi={gapi}
@@ -351,7 +357,7 @@ export function SystemSettings({ gate, phone, gapi, prefs, defaults, list, camer
       </SettingsSection>
       <SettingsSection title="Security & Resident Portal">
         <StrongAdminPolicyCard prefs={prefs} gapi={gapi} onSaved={onReload} />
-        <ResidentPortalSettingsCard prefs={prefs} gapi={gapi} socialConfigured={socialConfigured}
+        <ResidentPortalSettingsCard prefs={prefs} gapi={gapi} socialConfigured={socialConfigured} liveRelays={liveRelaysSupported(gate)}
           onSaved={async () => { await onReload(); onSessionChange(); }} />
         <PortalReviewsSection gapi={gapi} onReload={onReload} />
       </SettingsSection>

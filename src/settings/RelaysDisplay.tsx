@@ -31,6 +31,7 @@ import { useBackLayer } from '../back.ts';
 import { detectWebSurface, startWebTrace } from '../firebase.ts';
 import { useConfirm } from '../Confirm.tsx';
 import { trackerOf, trackerRelays } from '../format.ts';
+import { LIVE_RELAYS_UNAVAILABLE_NOTE } from '../lib/shared.ts';
 import { GateSettingsEditor } from './GateSettingsEditor.tsx';
 import { RelayNameBox } from './LocalPrefs.tsx';
 import { HelpTip } from '../HelpTip.tsx';
@@ -426,6 +427,7 @@ function TrackerRelays({ prefs, settings, gapi, onReload }: TrackerRelaysProps) 
 
 interface RelaysPageProps extends Common {
   prefs: GatePrefs;
+  liveRelays?: boolean; // the gate's connection type supports live relay status and control
 }
 
 /**
@@ -433,10 +435,11 @@ interface RelaysPageProps extends Common {
  *
  * @param props - Component props.
  * @param props.prefs - Gate-scoped preferences object.
+ * @param [props.liveRelays] - Whether live relay control is available (no relay status is fetched when false).
  * @param props.common - Common.
  * @returns Rendered React element.
  */
-export function RelaysPage({ prefs, ...common }: RelaysPageProps) {
+export function RelaysPage({ prefs, liveRelays = true, ...common }: RelaysPageProps) {
   const settings = useGateSettings(common.gapi);
   const tracker = trackerOf(prefs);
   const relays = trackerRelays(tracker);
@@ -445,7 +448,9 @@ export function RelaysPage({ prefs, ...common }: RelaysPageProps) {
   return (
     <Stack spacing={3}>
       <Typography variant="h5" component="h1">Relays</Typography>
-      <LiveRelays gapi={common.gapi} labels={labels} relays={relays} commandRelays={Object.keys(lockedRelays).map(Number)} />
+      {liveRelays
+        ? <LiveRelays gapi={common.gapi} labels={labels} relays={relays} commandRelays={Object.keys(lockedRelays).map(Number)} />
+        : <Alert severity="info">{LIVE_RELAYS_UNAVAILABLE_NOTE}</Alert>}
       {tracker.enabled && <TrackerRelays prefs={prefs} settings={settings} gapi={common.gapi} onReload={common.onReload} />}
       <Card>
         <CardContent>

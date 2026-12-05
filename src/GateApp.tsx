@@ -11,7 +11,7 @@ import { useBackLayer } from './back.ts';
 import { usePhone } from './phone.ts';
 import { UserSettings } from './account/UserSettings.tsx';
 import { featuresOf, trackerOf, trackerRelays } from './format.ts';
-import { DEFAULT_DEVICE_ASSOCIATION } from './lib/shared.ts';
+import { DEFAULT_DEVICE_ASSOCIATION, fullImageSync, liveRelaysSupported } from './lib/shared.ts';
 import { LiveView } from './camera/LiveView.tsx';
 import { SnapViewer } from './camera/SnapViews.tsx';
 import { useSnapshots } from './camera/snapshots.ts';
@@ -113,10 +113,17 @@ export function GateApp({
   const [pageKey, setPageKey] = useState(0); // bumped to reload the open page (its settings) after Reset to Gate
   const [error, setError] = useState('');
   const [dialog, confirm] = useConfirm();
+  const connTypeCheck = useRef(false); // a connection type change is being checked: the gate's capabilities reload when it succeeds
   /** When a pull or send finishes, the data reloads and its page shows. */
   const { job, start: watchJob, stop: stopWatching, started } = useGateJob(gate.phoneNumber, gapi, {
     onRunning: () => setDock((current) => (current === 'closed' ? 'open' : current)),
-    onFinished: (finished) => { setNav(finished.what === 'transactions' ? 'transactions' : 'residents'); window.scrollTo(0, 0); loadData(); },
+    onFinished: (finished) => {
+      setNav(finished.what === 'transactions' ? 'transactions' : 'residents'); window.scrollTo(0, 0); loadData();
+      if (connTypeCheck.current) { connTypeCheck.current = false; onChange(); }
+    },
+    onFailed: () => {
+      if (connTypeCheck.current) connTypeCheck.current = false;
+    },
   });
 
   useEffect(() => { document.title = `${gateLabel(gate)} · Doorking Gate`; }, [gate]);
@@ -129,6 +136,8 @@ export function GateApp({
   }, [loadData, watchJob, stopWatching]);
 
   const jobStarted = () => { setDock('open'); started(); };
+  const connTypeCheckStarted = () => { connTypeCheck.current = true; jobStarted(); };
+  const liveRelays = liveRelaysSupported(gate);
 
   async function pull(what: 'residents' | 'transactions') {
     setMoreHub(false);
@@ -246,7 +255,8 @@ export function GateApp({
     prefs: () => <SystemSettings gate={gate} phone={gate.phoneNumber} gapi={gapi} prefs={prefs} defaults={session.defaults} list={residents}
       cameras={cameras} user={session.user} emailEnabled={session.emailEnabled} socialConfigured={Boolean(session.social?.length)}
       hubOrigin={session.hubOrigin}
-      verifiedGateCount={session.verifiedGateCount} onReload={loadData} onSessionChange={onChange} onJobStarted={jobStarted} />,
+      verifiedGateCount={session.verifiedGateCount} onReload={loadData} onSessionChange={onChange} onJobStarted={jobStarted}
+      onConnTypeCheckStarted={connTypeCheckStarted} transports={session.transports} />,
     user: () => (
       <UserSettings
         session={session}
@@ -256,7 +266,7 @@ export function GateApp({
         onDismissSocialLinkNotice={onDismissSocialLinkNotice}
       />
     ),
-    relays: () => <RelaysPage gapi={gapi} prefs={prefs} onReload={loadData} />,
+    relays: () => <RelaysPage gapi={gapi} prefs={prefs} liveRelays={liveRelays} onReload={loadData} />,
     relaySettings: () => <RelaySettingsPage gapi={gapi} prefs={prefs} onReload={loadData} />,
     display: () => <DisplayPage gapi={gapi} onReload={loadData} />,
     holdOpen: () => <HoldOpenPage gapi={gapi} relays={relays} relayLabels={prefs.relayLabels || {}} />,
@@ -412,7 +422,7 @@ export function GateApp({
             gate={gate}
             user={session.user}
             onGo={go}
-            onLiveRelays={() => setLiveRelaysSheet(true)}
+            onLiveRelays={liveRelays ? () => setLiveRelaysSheet(true) : undefined}
             onAllGates={allGates}
             onOpenPortal={hasPortalUnit ? onOpenPortal : undefined}
           />
@@ -442,16 +452,19 @@ export function GateApp({
             onOpenMore={openMoreHub}
           />
           <GateSheet open={gateSheet} onOpenChange={setGateSheet} gapi={gapi} job={job} readOnly={readOnly} isAdmin={isAdmin} workingCopy={workingCopy}
-            hasWorkingCopy={Boolean(residents)} draft={draft} onPull={pull} onShowProgress={() => setDock('open')} onLiveRelays={() => setLiveRelaysSheet(true)}
-            onReset={afterReset} onJobStarted={jobStarted} onNotify={setActionInfo} />
-          <LiveRelaysSheet
-            open={liveRelaysSheet}
-            onOpenChange={setLiveRelaysSheet}
-            gapi={gapi}
-            prefs={prefs}
-            isAdmin={isAdmin}
-            onReload={loadData}
-          />
+            hasWorkingCopy={Boolean(residents)} draft={draft} onPull={pull} onShowProgress={() => setDock('open')}
+            onLiveRelays={liveRelays ? () => setLiveRelaysSheet(true) : undefined}
+            onReset={afterReset} onJobStarted={jobStarted} onNotify={setActionInfo} fullImageSync={fullImageSync(gate)} />
+          {liveRelays && (
+            <LiveRelaysSheet
+              open={liveRelaysSheet}
+              onOpenChange={setLiveRelaysSheet}
+              gapi={gapi}
+              prefs={prefs}
+              isAdmin={isAdmin}
+              onReload={loadData}
+            />
+          )}
         </>
       )}
       {!phone && (

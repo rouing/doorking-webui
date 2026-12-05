@@ -23,7 +23,7 @@ import VisibilityIcon from '@mui/icons-material/Visibility';
 import VisibilityOffIcon from '@mui/icons-material/VisibilityOff';
 import type { PortalMeReply, PortalStatusReply } from '../types.ts';
 import { cardKind } from '../format.ts';
-import { buildWelcomeMessage, fmtPhone } from '../lib/shared.ts';
+import { buildWelcomeMessage, fmtPhone, liveRelaysSupported } from '../lib/shared.ts';
 
 const CODE_AUTO_HIDE_MS = 30_000;
 
@@ -67,6 +67,7 @@ export function PortalGateTab({
   }
   if (!me) return null;
 
+  const buzzSupported = liveRelaysSupported(me.gate) && status?.liveRelaysSupported !== false;
   const isBusy = Boolean(status && !status.available);
   const cooldownSeconds = status?.cooldownSeconds ?? 0;
   const isCooldown = !isBusy && cooldownSeconds > 0;
@@ -97,7 +98,12 @@ export function PortalGateTab({
         </Stack>
       )}
 
-      {me.portal.buzzEnabled && (me.portal.buzzRelayLabels || []).map(({ relay, name }) => {
+      {!buzzSupported && (
+        <Typography variant="body2" color="text.secondary">
+          Remote Buzz Me In is not available for this gate&apos;s connection type. Use your entry code or card at the gate.
+        </Typography>
+      )}
+      {buzzSupported && me.portal.buzzEnabled && (me.portal.buzzRelayLabels || []).map(({ relay, name }) => {
         const isBuzzing = buzzingRelay === relay;
         const disabled = offline || isBusy || isCooldown || buzzingRelay !== null;
         const label = isBuzzing

@@ -33,7 +33,7 @@ interface SchedulesProps {
 }
 
 /**
- * This gate's scheduled transfers (days 0-6 = Sun-Sat, 24-hour time), run by the server with the gate's DKS login.
+ * This gate's scheduled transfers (days 0-6 = Sun-Sat, 24-hour time), run by the server with the gate's saved connection.
  *
  * @param props - Component props.
  * @param props.gapi - Gate-scoped API fetch helper.
@@ -96,7 +96,7 @@ export function Schedules({ gapi, video }: SchedulesProps) {
     try {
       await (editing ? gapi('PUT', `/schedules/${encodeURIComponent(editing)}`, body) : gapi('POST', '/schedules', body));
       fill(null);
-      setFormInfo('Saved. It runs with the gate\'s DKS login.');
+      setFormInfo('Saved. It runs with the gate\'s saved connection.');
       await load();
     } catch (err) {
       setFormInfo('');
@@ -134,7 +134,7 @@ export function Schedules({ gapi, video }: SchedulesProps) {
       <Typography variant="h5">Schedules</Typography>
       <Typography variant="body2" color="text.secondary">
         The server runs these at the set days and time (the server&apos;s local time), even when no one is signed in. They use the
-        gate&apos;s DKS login (System Settings → Gate login). A time missed while the server was stopped runs once when it starts. Send to gate runs
+        gate&apos;s saved connection (System Settings → Gate connection). A time missed while the server was stopped runs once when it starts. Send to gate runs
         only when the working copy has changes, and runs before the pulls.
       </Typography>
       <Card>

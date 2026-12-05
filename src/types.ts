@@ -41,6 +41,7 @@ export interface PortalStatusReply {
   percent?: number | null;
   phase?: string;
   cooldownSeconds: number;
+  liveRelaysSupported?: boolean;
 }
 
 export interface PushSubscriptionInfo {
@@ -452,6 +453,16 @@ export interface GateLogoReply {
 }
 
 export type GateRole = 'admin' | 'editor' | 'readonly' | 'resident';
+/** A connection type reached through DKS Cloud. */
+export type SoapConnType = 'dks_cellular' | 'dks_data_ip' | 'dks_voip' | 'im_server_modem';
+/** A connection type this server reaches directly (no DKS Cloud login). */
+export type DirectConnType = 'network_tcp' | 'rs232';
+/** How the gate is reached (labels and options: `CONN_TYPES` / `CONN_TYPE_LABELS` in lib/shared). */
+export type ConnType = SoapConnType | DirectConnType;
+/** The direct links this server allows (staff sessions). */
+export interface TransportsInfo { networkEnabled: boolean; allowedPorts: number[]; serialEnabled: boolean }
+/** What the gate's connection type allows. */
+export interface GateCapabilities { liveRelays: boolean; fullImageSync: boolean; incrementalTransactions: boolean }
 export interface GateInfo {
   phoneNumber: string;
   siteName: string;
@@ -464,6 +475,8 @@ export interface GateInfo {
   logoMode?: LogoMode;
   logoSlug?: string | null;
   customDomain?: string | null;
+  connType?: ConnType;
+  capabilities?: GateCapabilities;
 }
 
 export interface GateUser {
@@ -490,7 +503,10 @@ export interface ApiKeyInfo {
   id: string; name: string; role: GateRole; scopes: ApiKeyScope[] | null; createdBy: string; createdAt: string; expiresAt: string | null; lastUsedAt: string | null;
 }
 
-export interface GateLogin { dksUser: string; dksPasswordSet: boolean }
+export interface GateLogin {
+  dksUser: string; dksPasswordSet: boolean; connType?: ConnType; capabilities?: GateCapabilities;
+  dksPhone?: string; netHost?: string; netPort?: number; serialDevice?: string; serialBaud?: number;
+}
 
 export interface AppDownloadLinks {
   androidPlayUrl: string;
@@ -537,6 +553,7 @@ export type SessionReply =
     hasPortalUnit?: boolean;
     hubOrigin?: string | null;
     verifiedGateCount?: number;
+    transports?: TransportsInfo;
     gate: GateInfo | null;
     defaults: GateConfig;
     holidayList: { name: string; month: number; day: number }[];
@@ -765,6 +782,8 @@ export interface PortalMeReply {
     bannerUrl?: string | null;
     bannerDarkUrl?: string | null;
     logoMode?: LogoMode;
+    connType?: ConnType;
+    capabilities?: GateCapabilities;
   };
   logoUrl?: string | null;
   logoDarkUrl?: string | null;

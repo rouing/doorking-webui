@@ -38,10 +38,11 @@ interface ResidentPortalSettingsCardProps {
   prefs: GatePrefs;
   gapi: GateApi;
   socialConfigured?: boolean;
+  liveRelays?: boolean; // the gate's connection type supports live relays (and so Buzz Me In)
   onSaved: () => Promise<void>;
 }
 
-export function ResidentPortalSettingsCard({ prefs, gapi, socialConfigured, onSaved }: ResidentPortalSettingsCardProps) {
+export function ResidentPortalSettingsCard({ prefs, gapi, socialConfigured, liveRelays = true, onSaved }: ResidentPortalSettingsCardProps) {
   const portalJson = JSON.stringify(prefs.residentPortal || {});
   const initial: ResidentPortalPrefs = { ...DEFAULT_RESIDENT_PORTAL_PREFS, ...(prefs.residentPortal || {}) };
   const [cfg, setCfg] = useState<ResidentPortalPrefs>(initial);
@@ -150,6 +151,11 @@ export function ResidentPortalSettingsCard({ prefs, gapi, socialConfigured, onSa
                   control={<Switch size="small" checked={cfg.buzzEnabled} onChange={(_, checked) => setCfg({ ...cfg, buzzEnabled: checked })} />}
                   label="Enable “Buzz Me In” remote gate opening (momentary pulse backed by auto-release timer)"
                 />
+                {!liveRelays && (
+                  <Alert severity="info">
+                    Remote buzz is unavailable on IM Server Modem gates: this connection type has no live relay control, so residents see no Buzz Me In buttons.
+                  </Alert>
+                )}
                 {cfg.buzzEnabled && (
                   <Stack direction="row" spacing={3} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap', pl: 3 }}>
                     <Stack direction="row" spacing={1.5} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>

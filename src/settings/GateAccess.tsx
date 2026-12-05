@@ -1,7 +1,7 @@
 /**
  * @module web/ui/settings/GateAccess
  *
- * Who can reach the gate (admins): its DKS login and master code, gate users and API keys.
+ * Who can reach the gate (admins): its connection (DKS login or direct link) and master code, gate users and API keys.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -33,10 +33,14 @@ import { alpha } from '@mui/material/styles';
 import CloseIcon from '@mui/icons-material/Close';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
-import type { ApiKeyInfo, GateLogin, GateRole, GateSsoProvider, GateUser, SsoMode } from '../types.ts';
+import type { ApiKeyInfo, ConnType, GateLogin, GateRole, GateSsoProvider, GateUser, SsoMode, TransportsInfo } from '../types.ts';
 import { ApiError, errorText, useIsAdmin, type GateApi } from '../api.ts';
 import { useBackLayer } from '../back.ts';
 import { fmtDate, fmtIntlPhone, fmtTime, roleColor, roleLabel } from '../format.ts';
+import {
+  CONN_TYPE_HELP, CONN_TYPE_LABELS, connTypeOptions, DEFAULT_CONN_TYPE, DEFAULT_NET_PORT, DEFAULT_SERIAL_BAUD, EMPTY_GATE_LINK_FORM, gateLoginPayload,
+  isDirectConnType, SERIAL_BAUDS,
+} from '../lib/shared.ts';
 import { buildUserSsoPatch, ssoModeBadgeLabel } from '../lib/sso.ts';
 import { Choice, Field } from '../panes/fields.tsx';
 import { useConfirm } from '../Confirm.tsx';
@@ -71,21 +75,45 @@ const SIMPLE_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 interface GateLoginCardProps {
   gapi: GateApi;
+  transports?: TransportsInfo;
   onJobStarted: () => void;
+  onConnTypeCheckStarted?: () => void; // a connection type change started its checking pull (instead of onJobStarted)
 }
 
 /**
- * The gate's DKS login and master code (admins). A new DKS login is checked with DKS Cloud before it is saved; a new
- * master code is checked by pulling residents with it and saved only when that works. Neither is ever shown.
+ * The editable fields of a saved gate connection (the password and master code start empty: blank keeps the saved ones).
+ *
+ * @param login - The saved connection.
+ * @returns Computed result.
+ */
+const loginForm = (login: GateLogin) => ({
+  ...EMPTY_GATE_LINK_FORM,
+  masterCode: '',
+  dksUser: login.dksUser,
+  dksPhone: login.dksPhone ?? '',
+  netHost: login.netHost ?? '',
+  netPort: String(login.netPort ?? DEFAULT_NET_PORT),
+  serialDevice: login.serialDevice ?? '',
+  serialBaud: String(login.serialBaud ?? DEFAULT_SERIAL_BAUD),
+});
+
+/**
+ * The gate's connection (admins): its connection type, the DKS login and System Phone (DKS Cloud) or the direct-link
+ * target (network host and port, serial device and baud rate), and the master code. A new DKS login is checked with
+ * DKS Cloud before it is saved; a new master code, connection type or target is checked by pulling residents with it
+ * and saved only when that works. The password and master code are never shown.
  *
  * @param props - Component props.
  * @param props.gapi - Gate-scoped API fetch helper.
+ * @param [props.transports] - The direct links the server allows (from the session).
  * @param props.onJobStarted - On job started.
+ * @param [props.onConnTypeCheckStarted] - On a connection type check started.
  * @returns Rendered React element.
  */
-export function GateLoginCard({ gapi, onJobStarted }: GateLoginCardProps) {
+export function GateLoginCard({ gapi, transports, onJobStarted, onConnTypeCheckStarted }: GateLoginCardProps) {
   const [login, setLogin] = useState<GateLogin | null>(null);
-  const [form, setForm] = useState({ dksUser: '', dksPassword: '', masterCode: '' });
+  const [form, setForm] = useState({ ...EMPTY_GATE_LINK_FORM, masterCode: '' });
+  const [connType, setConnType] = useState<ConnType>(DEFAULT_CONN_TYPE);
   const [busy, setBusy] = useState(false);
   const [info, setInfo] = useState('');
   const [error, setError] = useState('');
@@ -96,7 +124,8 @@ export function GateLoginCard({ gapi, onJobStarted }: GateLoginCardProps) {
       const reply = await gapi<GateLogin>('GET', '/login');
       if (reqId.current === id) {
         setLogin(reply);
-        setForm({ dksUser: reply.dksUser, dksPassword: '', masterCode: '' });
+        setForm(loginForm(reply));
+        setConnType(reply.connType ?? DEFAULT_CONN_TYPE);
         setError('');
       }
     } catch (err) {
@@ -107,17 +136,29 @@ export function GateLoginCard({ gapi, onJobStarted }: GateLoginCardProps) {
     void load();
     return () => { reqId.current++; };
   }, [load]);
+  const savedConnType = login?.connType ?? DEFAULT_CONN_TYPE;
+  const connTypeChanged = Boolean(login) && connType !== savedConnType;
+  const direct = isDirectConnType(connType);
+  const allowedPorts = transports?.allowedPorts ?? [];
+  const set = (key: keyof typeof form, value: string) => setForm((prev) => ({ ...prev, [key]: value }));
   const save = async () => {
     if (busy) return;
     setBusy(true);
     setError('');
-    setInfo('Checking with DKS Cloud…');
+    setInfo(direct ? 'Checking the gate connection…' : 'Checking with DKS Cloud…');
+    const requested = connType;
+    const changingConnType = connTypeChanged;
+    const checked = [form.masterCode && 'master code', changingConnType && 'connection type'].filter(Boolean).join(' and ');
     try {
-      const reply = await gapi<{ changed?: boolean; checking?: boolean }>('PUT', '/login', form);
-      setInfo(reply.checking ? 'Checking the new master code with a residents pull. It is saved when the pull succeeds (see Gate connection).'
+      const reply = await gapi<{ changed?: boolean; checking?: boolean }>('PUT', '/login', gateLoginPayload(form, requested, savedConnType));
+      setInfo(reply.checking ? `Checking the new ${checked || 'settings'} with a residents pull. It is saved when the pull succeeds (see Gate connection).`
         : reply.changed ? 'DKS login saved.' : 'Nothing changed.');
-      if (reply.checking) onJobStarted();
-      await load();
+      if (reply.checking) {
+        (changingConnType && onConnTypeCheckStarted ? onConnTypeCheckStarted : onJobStarted)();
+        setForm((prev) => ({ ...prev, dksPassword: '', masterCode: '' }));
+      } else {
+        await load();
+      }
     } catch (err) {
       setInfo('');
       setError(`Not saved: ${errorText(err)}`);
@@ -128,33 +169,105 @@ export function GateLoginCard({ gapi, onJobStarted }: GateLoginCardProps) {
   return (
     <Stack spacing={2}>
       <Typography variant="body2" color="text.secondary">
-        The DKS Cloud login and master code this gate&apos;s pulls, sends, relay changes and scheduled transfers use, for every user of the gate.
-        Leave the password and master code empty to keep the saved ones.
+        {direct
+          ? 'The direct link, master code and connection type this gate\'s pulls, sends, relay changes and scheduled transfers use, for every user of the gate. Leave the master code empty to keep the saved one.'
+          : 'The DKS Cloud login, master code and connection type this gate\'s pulls, sends, relay changes and scheduled transfers use, for every user of the gate. Leave the password and master code empty to keep the saved ones.'}
       </Typography>
-      {login && !login.dksPasswordSet && (
+      {login && !login.dksPasswordSet && !direct && (
         <Alert severity="warning">No DKS login saved yet: pulls and sends fail until you set one.</Alert>
       )}
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(3, 1fr)' }, gap: 2 }}>
-        <Field label="DKS user">
-          <TextField
-            size="small"
-            value={form.dksUser}
-            autoComplete="off"
-            slotProps={{ htmlInput: { 'aria-label': 'DKS user' } }}
-            onChange={(event) => setForm((prev) => ({ ...prev, dksUser: event.target.value }))}
-          />
-        </Field>
-        <Field label="DKS password">
-          <TextField
-            size="small"
-            type="password"
-            value={form.dksPassword}
-            autoComplete="new-password"
-            placeholder={login && login.dksPasswordSet ? 'saved (leave empty to keep)' : ''}
-            slotProps={{ htmlInput: { 'aria-label': 'DKS password' } }}
-            onChange={(event) => setForm((prev) => ({ ...prev, dksPassword: event.target.value }))}
-          />
-        </Field>
+        <Box sx={{ gridColumn: '1 / -1' }}>
+          <Field label="Connection type" help="connType">
+            <Choice
+              value={connType}
+              ariaLabel="Connection type"
+              disabled={busy || !login}
+              options={connTypeOptions(transports, savedConnType).map((type) => [type, CONN_TYPE_LABELS[type]] as const)}
+              onChange={(next) => setConnType(next as ConnType)}
+            />
+            <Typography variant="caption" color="text.secondary">{CONN_TYPE_HELP[connType]}</Typography>
+          </Field>
+        </Box>
+        {connType === 'network_tcp' && (
+          <>
+            <Field label="Host / IP">
+              <TextField
+                size="small"
+                value={form.netHost}
+                autoComplete="off"
+                slotProps={{ htmlInput: { 'aria-label': 'Host / IP' } }}
+                onChange={(event) => set('netHost', event.target.value)}
+              />
+            </Field>
+            <Field label="Port">
+              <TextField
+                size="small"
+                value={form.netPort}
+                helperText={allowedPorts.length > 0 ? `Allowed: ${allowedPorts.join(', ')}` : undefined}
+                slotProps={{ htmlInput: { inputMode: 'numeric', 'aria-label': 'Port' } }}
+                onChange={(event) => set('netPort', event.target.value)}
+              />
+            </Field>
+          </>
+        )}
+        {connType === 'rs232' && (
+          <>
+            <Field label="Serial device">
+              <TextField
+                size="small"
+                value={form.serialDevice}
+                autoComplete="off"
+                placeholder="/dev/ttyUSB0 or COM3"
+                slotProps={{ htmlInput: { 'aria-label': 'Serial device' } }}
+                onChange={(event) => set('serialDevice', event.target.value)}
+              />
+            </Field>
+            <Field label="Baud rate">
+              <Choice
+                value={form.serialBaud}
+                ariaLabel="Baud rate"
+                disabled={busy}
+                options={SERIAL_BAUDS.map((baud) => String(baud))}
+                onChange={(next) => set('serialBaud', next)}
+              />
+            </Field>
+          </>
+        )}
+        {!direct && (
+          <>
+            <Field label="DKS user">
+              <TextField
+                size="small"
+                value={form.dksUser}
+                autoComplete="off"
+                slotProps={{ htmlInput: { 'aria-label': 'DKS user' } }}
+                onChange={(event) => set('dksUser', event.target.value)}
+              />
+            </Field>
+            <Field label="DKS password">
+              <TextField
+                size="small"
+                type="password"
+                value={form.dksPassword}
+                autoComplete="new-password"
+                placeholder={login && login.dksPasswordSet ? 'saved (leave empty to keep)' : ''}
+                slotProps={{ htmlInput: { 'aria-label': 'DKS password' } }}
+                onChange={(event) => set('dksPassword', event.target.value)}
+              />
+            </Field>
+            <Field label="DKS System Phone" help="dksPhone">
+              <TextField
+                size="small"
+                value={form.dksPhone}
+                autoComplete="off"
+                helperText="Optional — only if this panel shares a DKS System ID with another gate"
+                slotProps={{ htmlInput: { inputMode: 'tel', 'aria-label': 'DKS System Phone' } }}
+                onChange={(event) => set('dksPhone', event.target.value)}
+              />
+            </Field>
+          </>
+        )}
         <Field label="Master code" help="gateMasterCode">
           <TextField
             size="small"
@@ -163,12 +276,12 @@ export function GateLoginCard({ gapi, onJobStarted }: GateLoginCardProps) {
             autoComplete="off"
             placeholder="saved (leave empty to keep)"
             slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 4, 'aria-label': 'Master code' } }}
-            onChange={(event) => setForm((prev) => ({ ...prev, masterCode: event.target.value }))}
+            onChange={(event) => set('masterCode', event.target.value)}
           />
         </Field>
       </Box>
       <Stack direction="row" spacing={2} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-        <Button variant="contained" disabled={busy} onClick={save}>Save gate login</Button>
+        <Button variant="contained" disabled={busy} onClick={save}>{direct ? 'Save gate connection' : 'Save gate login'}</Button>
         {info && <Typography variant="body2" color="text.secondary">{info}</Typography>}
       </Stack>
       {error && <Alert severity="error">{error}</Alert>}

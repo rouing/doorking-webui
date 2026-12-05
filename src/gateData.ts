@@ -97,6 +97,7 @@ export function useGateData(gapi: GateApi, afterLoad: () => void) {
 interface GateJobEvents {
   onRunning: () => void; // a connection is running (GateApp opens the progress window)
   onFinished: (job: Job) => void; // a pull or send started from this page finished well
+  onFailed?: (job: Job) => void; // a pull or send started from this page failed
 }
 
 export interface VisibilitySseOptions {
@@ -273,6 +274,7 @@ export function parsePortalStatus(data: unknown): PortalStatusReply | null {
     ...(obj.percent !== undefined ? { percent: obj.percent } : {}),
     ...(obj.phase !== undefined ? { phase: obj.phase } : {}),
     cooldownSeconds: typeof obj.cooldownSeconds === 'number' ? obj.cooldownSeconds : 0,
+    ...(typeof obj.liveRelaysSupported === 'boolean' ? { liveRelaysSupported: obj.liveRelaysSupported } : {}),
   };
 }
 
@@ -336,8 +338,9 @@ export function useGateJob(phone: string, gapi: GateApi, events: GateJobEvents) 
     if (finishedAt) lastFinished.current = finishedAt;
     else if (first) lastFinished.current = '';
     const transitionedFromRunning = prev === 'running';
-    if ((transitionedFromRunning || (!first && Boolean(finishedAt))) && latest.state === 'done') {
-      on.current.onFinished(latest);
+    if (transitionedFromRunning || (!first && Boolean(finishedAt))) {
+      if (latest.state === 'done') on.current.onFinished(latest);
+      else if (latest.state === 'failed') on.current.onFailed?.(latest);
     }
   }, [finishJobTrace]);
 

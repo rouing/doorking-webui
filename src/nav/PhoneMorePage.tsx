@@ -37,7 +37,7 @@ interface PhoneMorePageProps {
   gate: GateInfo;
   user: string;
   onGo: (page: NavKey) => void;
-  onLiveRelays: () => void;
+  onLiveRelays?: () => void; // absent when the connection type has no live relay control
   onAllGates: () => void;
   onOpenPortal?: () => void;
 }
@@ -121,7 +121,7 @@ export function PhoneMorePage({
               <Divider component="li" />
               <MoreRow
                 title="System Settings"
-                subtitle="DKS login, Users, Branding, Portal, Cameras, API keys, Webhooks"
+                subtitle="Gate connection, Users, Branding, Portal, Cameras, API keys, Webhooks"
                 icon={<SettingsOutlinedIcon />}
                 onClick={() => onGo('prefs')}
               />
@@ -137,13 +137,17 @@ export function PhoneMorePage({
           </Typography>
           <Box sx={{ bgcolor: 'var(--md-surface-lowest)', borderRadius: '12px', overflow: 'hidden' }}>
             <List disablePadding>
-              <MoreRow
-                title="Live Relays"
-                subtitle="Hold open, timed release & rename relays"
-                icon={<LockOpenOutlinedIcon />}
-                onClick={onLiveRelays}
-              />
-              <Divider component="li" />
+              {onLiveRelays && (
+                <>
+                  <MoreRow
+                    title="Live Relays"
+                    subtitle="Hold open, timed release & rename relays"
+                    icon={<LockOpenOutlinedIcon />}
+                    onClick={onLiveRelays}
+                  />
+                  <Divider component="li" />
+                </>
+              )}
               <MoreRow
                 title="Switch Gate"
                 subtitle="Return to all gates"

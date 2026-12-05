@@ -44,6 +44,7 @@ import type { DraftActions, GateApi } from '../api.ts';
 import { GateBrandHeader } from '../components/GateBrandHeader.tsx';
 import { JOB_COLORS, jobLabel } from '../JobDock.tsx';
 import { useGateActions, type WorkingCopyState } from '../panes/WorkingCopyBar.tsx';
+import { LIVE_RELAYS_UNAVAILABLE_NOTE } from '../lib/shared.ts';
 
 /** The pages with a tab of their own in the bottom bar; More is highlighted for every other page. */
 export type TabPage = 'residents' | 'vendors' | 'transactions';
@@ -337,10 +338,11 @@ interface GateSheetProps {
   draft: DraftActions | null;
   onPull: (what: 'residents' | 'transactions') => void;
   onShowProgress: () => void;
-  onLiveRelays: () => void;
+  onLiveRelays?: () => void; // absent when the connection type has no live relay control
   onReset: () => Promise<void>;
   onJobStarted: () => void;
   onNotify: (text: string) => void;
+  fullImageSync?: boolean;
 }
 
 /**
@@ -363,10 +365,11 @@ export function GateSheet({
   onReset,
   onJobStarted,
   onNotify,
+  fullImageSync,
 }: GateSheetProps) {
   const running = job?.state === 'running';
   const statusLabel = jobLabel(job);
-  const actions = useGateActions({ gapi, workingCopy, hasWorkingCopy, running, onReset, onJobStarted, onNotify });
+  const actions = useGateActions({ gapi, workingCopy, hasWorkingCopy, running, onReset, onJobStarted, onNotify, fullImageSync });
   const closeThen = (action: () => void) => () => { onOpenChange(false); onNotify(''); action(); };
 
   const sheetBtnSx = {
@@ -525,11 +528,15 @@ export function GateSheet({
             variant="contained"
             fullWidth
             startIcon={<TuneOutlinedIcon sx={{ fontSize: 18 }} />}
-            onClick={closeThen(onLiveRelays)}
+            disabled={!onLiveRelays}
+            onClick={onLiveRelays && closeThen(onLiveRelays)}
             sx={tonalBtnSx}
           >
             Live relays
           </Button>
+          {!onLiveRelays && (
+            <Typography variant="caption" color="text.secondary" sx={{ textAlign: 'center' }}>{LIVE_RELAYS_UNAVAILABLE_NOTE}</Typography>
+          )}
           {job && job.log.length > 0 && (
             <Button
               variant="contained"

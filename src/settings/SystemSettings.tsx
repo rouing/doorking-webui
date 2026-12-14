@@ -354,7 +354,13 @@ export function SystemSettings({ gate, phone, gapi, prefs, defaults, list, camer
       </SettingsSection>
       {transports?.bridgeEnabled && (
         <SettingsSection title="Bridge devices" help="bridgeAdmin">
-          <BridgeDevicesCard phone={phone} gapi={gapi} jobRunning={jobRunning} onChanged={onSessionChange} />
+          <BridgeDevicesCard
+            phone={phone}
+            gapi={gapi}
+            bridgeUrl={transports.bridgeUrl}
+            jobRunning={jobRunning}
+            onChanged={onSessionChange}
+          />
         </SettingsSection>
       )}
       <GateUsersCard

@@ -14,10 +14,13 @@ import { errorText, type GateApi } from '../api.ts';
 import { useConfirm } from '../Confirm.tsx';
 import { Field } from '../panes/fields.tsx';
 import { BridgeAdmin } from './BridgeAdmin.tsx';
+import { BridgeLabelDialog } from './BridgeLabelDialog.tsx';
+import { BridgeProvisionDialog } from './BridgeProvisionDialog.tsx';
 
 interface BridgeDevicesCardProps {
   phone?: string;
   gapi?: GateApi;
+  bridgeUrl?: string | null;
   jobRunning?: boolean;
   onChanged?: () => void;
 }
@@ -32,7 +35,7 @@ interface BridgeDevicesCardProps {
  * @param [props.onChanged] - Optional callback invoked after a bridge is activated, claimed, renamed, revoked, or forgotten.
  * @returns Rendered React element.
  */
-export function BridgeDevicesCard({ phone, gapi, jobRunning = false, onChanged }: BridgeDevicesCardProps) {
+export function BridgeDevicesCard({ phone, gapi, bridgeUrl, jobRunning = false, onChanged }: BridgeDevicesCardProps) {
   const [bridges, setBridges] = useState<BridgeDeviceInfo[]>([]);
   const [bridgesLoading, setBridgesLoading] = useState(Boolean(gapi));
   const [bridgesError, setBridgesError] = useState('');
@@ -40,6 +43,8 @@ export function BridgeDevicesCard({ phone, gapi, jobRunning = false, onChanged }
   const [bridgesFeedback, setBridgesFeedback] = useState<{ severity: 'success' | 'error'; text: string } | null>(null);
   const [bridgeBusyId, setBridgeBusyId] = useState('');
   const [managingBridgeId, setManagingBridgeId] = useState('');
+  const [provisionOpen, setProvisionOpen] = useState(false);
+  const [labelBridge, setLabelBridge] = useState<BridgeDeviceInfo | null>(null);
   const [renamingBridgeId, setRenamingBridgeId] = useState('');
   const [renameBridgeValue, setRenameBridgeValue] = useState('');
   const [bridgeDeviceId, setBridgeDeviceId] = useState('');
@@ -245,9 +250,41 @@ export function BridgeDevicesCard({ phone, gapi, jobRunning = false, onChanged }
   return (
     <Stack spacing={2}>
       {dialog}
-      <Typography variant="body2" color="text.secondary">
-        Point a new bridge at this server via its local setup page, USB-C Web Serial, native app, or console (bridges built with a default server URL dial out immediately on PoE Ethernet), then register it to this gate with its 8-character claim code.
-      </Typography>
+      <BridgeProvisionDialog
+        open={provisionOpen}
+        onClose={() => setProvisionOpen(false)}
+        gatePhone={phone}
+        gapi={gapi}
+        bridgeUrl={bridgeUrl}
+        onClaimed={(created, assigned) => {
+          void Promise.all([loadBridges(), loadGateLogin()]);
+          setBridgesFeedback({
+            severity: 'success',
+            text: assigned
+              ? `Registered bridge "${created.name}" and switched gate to Serial Bridge.`
+              : `Registered bridge "${created.name}".`,
+          });
+          onChanged?.();
+        }}
+      />
+      <BridgeLabelDialog
+        bridge={labelBridge}
+        gatePhone={phone}
+        onClose={() => setLabelBridge(null)}
+      />
+      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ alignItems: { sm: 'center' }, justifyContent: 'space-between' }}>
+        <Typography variant="body2" color="text.secondary">
+          Point a new bridge at this server via its local setup page, USB-C Web Serial, Bluetooth, or console (bridges built with a default server URL dial out immediately on PoE Ethernet), then register it to this gate with its 8-character claim code.
+        </Typography>
+        <Button
+          variant="contained"
+          size="small"
+          sx={{ flexShrink: 0 }}
+          onClick={() => setProvisionOpen(true)}
+        >
+          Set up bridge
+        </Button>
+      </Stack>
       {bridgesError && <Alert severity="error" role="alert">{bridgesError}</Alert>}
       {bridgesFeedback && (
         <Alert severity={bridgesFeedback.severity} role={bridgesFeedback.severity === 'error' ? 'alert' : undefined}>
@@ -373,6 +410,9 @@ export function BridgeDevicesCard({ phone, gapi, jobRunning = false, onChanged }
                           Rename
                         </Button>
                       )}
+                      <Button size="small" variant="outlined" disabled={busy} onClick={() => setLabelBridge(bridge)}>
+                        Label
+                      </Button>
                       <Tooltip title={identifyTitle}>
                         <span>
                           <Button

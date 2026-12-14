@@ -68,7 +68,22 @@
 
 - **Eight Connection Types & Gate Login**: configure and switch between **DKS Cellular** (`dks_cellular`), **DKS Data over IP** (`dks_data_ip`), **DKS VoIP Voice + Data** (`dks_voip`), **IM Server Modem** (`im_server_modem`), **Local RS-232 (Web Serial)** (`local_serial`), and—when enabled on the server (`session.transports`)—direct **Network (TCP)** (`network_tcp`, host + port), **RS-232 Direct** (`rs232`, serial device + `9600`/`19200` baud), and **Serial Bridge** (`serial_bridge`, on-site bridge device dialing out to the server), plus dual-panel shared DKS System Phone (`dksPhone`) support and capability-aware UI.
 - **Serial Bridge (`serial_bridge`)**:
-  - **System Settings → Bridge devices (Gate-Owned Bridges)**: claim a bridge directly into the current gate with its 16-hex `deviceId`, display name, and 8-character Crockford Base32 `claimCode` (`XXXX-XXXX`), optionally switching the gate to Serial Bridge immediately; view the gate's **Active** and **Standby** bridges with live online status, board variant (`P4 PoE Ethernet` / `P4 Wi-Fi 6 + PoE`), identity key source (`ECDSA eFuse` / `Software NVS`), and serial readiness chips; switch a Standby bridge to Active with 1-click **Use for Serial Bridge**; **Rename** inline; trigger capability-gated **Identify** (`identify_led` vs. console-only tooltip); open the **Manage** (Bridge Admin) panel for any gate-owned bridge; **Revoke** (step-up); or **Forget** (step-up, disabled while active and not revoked).
+  - **System Settings → Bridge devices (Gate-Owned Bridges)**:
+    - View the gate's **Active** and **Standby** bridges with live online status, board variant (`P4 PoE Ethernet` / `P4 Wi-Fi 6 + PoE`), identity key source (`ECDSA eFuse` / `Software NVS`), and serial readiness chips; switch a Standby bridge to Active with 1-click **Use for Serial Bridge**; **Rename** inline; trigger capability-gated **Identify** (`identify_led` vs. console-only tooltip); open the **Manage** (Bridge Admin) panel; **Print Label** (printable permanent 16-hex `deviceId` and QR code via `qrcode`—the ephemeral RAM-only 8-character `claimCode` is never printed on labels); **Revoke** (step-up); or **Forget** (step-up, disabled while active and not revoked).
+    - **Four Browser Provisioning Paths**:
+      1. **Local Setup Page (`GET /`) LAN Handoff (`Provision over LAN`)**: displays `session.transports.bridgeUrl` with a copy button, accepts a bridge IPv4 address or `<hostname>.local` to generate a one-click launch/copy link `http://<bridge-ip-or-host>/?serverUrl=<encoded bridgeUrl>` (universal browser support including iOS Safari and Firefox with zero Mixed Content; `GET /` implements protocomm Security 2 in pure JS on `http://` when `linked == 1`), and provides an inline paste form for `deviceId` + `claimCode` + `name` to claim without leaving the dialog.
+      2. **USB-C Web Serial (`Set up over USB-C (Web Serial)`, Chromium / Edge)**: opens the ESP32-P4's dedicated CH343P USB-C UART0 console at `115200` baud `8N1` (`web-serial-prov.ts`), immediately de-asserts DTR and RTS (`setSignals({ dataTerminalReady: false, requestToSend: false })`, `C-10`) before any read or write so RTS never resets `EN` and DTR never disturbs `GPIO35` (Ethernet RMII `TXD1`), exchanges `\n`-delimited NDJSON (`info`, `configure`, `identify`) while skipping human console logs/prompts, configures `serverUrl` and Ethernet (plus Wi-Fi only when `features.includes("wifi")` on `p4-wifi6`), and claims the bridge in one click using the read `deviceId` + `claimCode`.
+      3. **Zero-Touch PoE Ethernet Claim**: for PoE bridges built with `CONFIG_DKS_DEFAULT_SERVER_URL` that dial out automatically on first boot, claim directly in the **Register a bridge** form with the 16-hex `deviceId`, display `name`, and 8-character Crockford Base32 `claimCode` (`XXXX-XXXX`), optionally switching the gate to Serial Bridge immediately.
+      4. **Web Bluetooth (`Set up over Bluetooth (p4-wifi6 only)`, Chromium / Edge)**: discovers `DKS-Bridge-*` over GATT service `d9a40000-7b3c-4f2e-9a1d-6c8e5f102b00` (`web-bluetooth.ts`), reads `info` (prefilling `deviceId` + unlinked `claimCode`), configures `serverUrl`, Ethernet, and Wi-Fi, and triggers claim; notes that `p4-eth` has no wireless radio and uses LAN or USB-C instead.
+  - **Browser Provisioning Support Matrix & Hardware Variant Capabilities**:
+
+    | Provisioning Path | `p4-eth` (`ESP32-P4-POE-ETH`) | `p4-wifi6` (`ESP32-P4-NANO-WIFI6-DB`) | Desktop Chrome / Edge / Opera | Android Chrome / Edge | Firefox & Safari (macOS / iOS) |
+    |---|---|---|---|---|---|
+    | **1. Local Setup Page (`GET /`) LAN Handoff** (`http://<bridge-ip-or-host>/?serverUrl=...`) | Supported (Ethernet / PoE) | Supported (Ethernet / PoE or Wi-Fi) | Supported (zero Mixed Content) | Supported (zero Mixed Content) | Supported (universal browser path) |
+    | **2. USB-C Web Serial** (`115200` 8N1 over CH343P UART0, DTR/RTS de-asserted `C-10`) | Supported (Ethernet + `serverUrl`, 1-click claim) | Supported (Ethernet + Wi-Fi + `serverUrl`, 1-click claim) | Supported (`'serial' in navigator`) | Not supported | Not supported (use LAN `GET /`) |
+    | **3. Zero-Touch PoE Ethernet Claim** (`CONFIG_DKS_DEFAULT_SERVER_URL` + `claimCode`) | Supported | Supported | Supported | Supported | Supported |
+    | **4. Web Bluetooth** (`DKS-Bridge-*` GATT) | Not applicable (no wireless radio; use LAN or USB-C) | Supported (unlinked or 10 min offline post-link) | Supported (`'bluetooth' in navigator`) | Supported (`'bluetooth' in navigator`) | Not supported (use LAN `GET /`) |
+
   - **Manage / Bridge Admin Panel (`BridgeAdmin.tsx`)**: available in **System Settings → Bridge** for the active `serial_bridge` device or via **Manage** on any bridge in **System Settings → Bridge devices**:
     - **Status**: live hardware and link telemetry (`boardVariant`, `chipRev`, `ECDSA eFuse` vs. `Software NVS` key-source badge, firmware/ESP-IDF versions, uptime, heap, reset reason/crash note, USB/serial readiness, baud rate, USB IDs and byte/session counters, WebSocket/Ethernet link, IPv4 mode/address/gateway/DNS, LoRa radio state/profile, and last trial outcome; Wi-Fi SSID and RSSI are shown only on `p4-wifi6` and hidden on `p4-eth`).
     - **Logs**: paged monospace log viewer (`logs_get`) with `Load older` / `Load newer` cursor navigation (`since` / `next`) and ring-buffer overwrite notice (`lost`).
@@ -107,6 +122,7 @@
 - **Node.js**: `>= 24`
 - **Backend**: A running [`doorking-api`](https://github.com/rouing/doorking-api) instance
 - **Local RS-232 (Web Serial)** *(optional)*: Desktop **Chrome, Edge, or Opera** (Windows, macOS, Linux, or ChromeOS) over HTTPS or `localhost` with a USB-to-RS-232 adapter (FTDI, CP210x, CH340, or PL2103/PL2303)
+- **Serial Bridge Browser Provisioning** *(optional)*: Any browser (including iOS Safari and Firefox) for **Local Setup Page (`GET /`) LAN Handoff** and **Zero-Touch PoE Claim**; desktop **Chrome, Edge, or Opera** over HTTPS/`localhost` for **USB-C Web Serial** (`115200` 8N1 over CH343P UART0); desktop or Android **Chrome / Edge** over HTTPS/`localhost` for **Web Bluetooth** (`p4-wifi6` only)
 
 ---
 
@@ -180,7 +196,7 @@ hub.example.com {
 }
 ```
 
-> **Reverse proxy header note:** If you set a custom `Permissions-Policy` response header on your reverse proxy, make sure it does not block `serial=(self)` so the browser Web Serial API remains available for Local RS-232 connections.
+> **Reverse proxy header note:** If you set a custom `Permissions-Policy` response header on your reverse proxy, make sure it does not block `serial=(self)` or `bluetooth=(self)` so the browser Web Serial API (for Local RS-232 and ESP32-P4 USB-C bridge setup) and Web Bluetooth API (`p4-wifi6` bridge setup) remain available.
 
 ### Docker
 

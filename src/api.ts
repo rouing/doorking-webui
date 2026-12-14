@@ -139,7 +139,7 @@ export function bridgeAdminApi(phone: string, bridgeId: string) {
     setConfig: (body: BridgeAdminConfigUpdate) =>
       gapi<{ ok: boolean; trialId: string | null; trialSeconds: number; restarting: boolean }>('PUT', `${base}/config`, body),
     getConfigTrial: () => gapi<BridgeConfigTrialStatus>('GET', `${base}/config/trial`),
-    getLogs: (since = 0, max = 50) =>
+    getLogs: (since = 0, max = 2048) =>
       gapi<BridgeLogsPage>('GET', `${base}/logs?since=${encodeURIComponent(String(since))}&max=${encodeURIComponent(String(max))}`),
     restart: () => gapi<{ ok: boolean; restarting: boolean }>('POST', `${base}/restart`, { confirm: true }),
     getRadio: () => gapi<BridgeRadioInfo>('GET', `${base}/radio`),

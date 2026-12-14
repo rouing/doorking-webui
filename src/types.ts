@@ -517,65 +517,59 @@ export interface BridgeDeviceInfo {
 
 /** Remote administration status payload returned by `GET /api/gates/:phone/bridges/:id/status` (`RC-6`, `RC-26`). */
 export interface BridgeAdminStatus {
+  firmware: string;
+  idf: string;
   boardVariant: BridgeBoardVariant;
   chipRev: string;
   keySource: BridgeKeySource;
   features: string[];
   flashEncryptionEnabled: boolean;
   nvsEncrypted: boolean;
-  firmware?: string;
-  idf?: string;
-  uptimeS?: number;
-  resetReason?: string;
-  diag: {
-    firmware?: string;
-    idf?: string;
-    uptimeS?: number;
-    resetReason?: string;
-    crash?: { task: string; pc: string } | null;
-    heap?: {
-      internalFree: number;
-      internalMinFree: number;
-      psramFree: number;
-    };
-    stacks?: Record<string, number>;
-    config?: {
-      configured?: boolean;
-      linked?: boolean;
-      lastChange?: 'none' | 'committed' | 'reverted' | string;
-    };
-    clock?: {
-      floorSet?: boolean;
-      lastServerTimeAt?: string | number | null;
-    };
+  uptimeS: number;
+  resetReason: string;
+  crash: { task: string; pc: string } | null;
+  heap: {
+    internalFree: number;
+    internalMinFree: number;
+    psramFree: number;
   };
-  usb: {
-    ready?: boolean;
-    baud?: number;
-    usbVid?: string | number | null;
-    usbPid?: string | number | null;
-    rxBytes?: number;
-    txBytes?: number;
-    dropped?: number;
-    radio?: {
-      state?: BridgeRadioState | null;
-      profileVerified?: boolean;
-      lastResult?: string | null;
-    };
-  };
-  ws: {
-    url?: string | null;
-    state?: string;
-  };
+  stacks: Record<string, number>;
   network: {
-    link: BridgeLinkType | 'none' | null;
+    link: BridgeLinkType;
     ethLinkUp: boolean;
     ipv4Mode: 'dhcp' | 'static' | string;
-    ipv4: string | null;
-    gateway: string | null;
-    dns: string | null;
-    wifiSsid: string | null;
-    wifiRssi: number | null;
+    ipv4: string;
+    gateway: string;
+    dns: string;
+    wifiSsid?: string | null;
+    wifiRssi?: number | null;
+  };
+  server: {
+    url: string;
+    state: string;
+  };
+  serial: {
+    ready: boolean;
+    baud: number;
+    usbVid?: string | number | null;
+    usbPid?: string | number | null;
+    rxBytes: number;
+    txBytes: number;
+    dropped: number;
+  };
+  radio: {
+    state: BridgeRadioState;
+    profileVerified: boolean;
+    lastResult: string;
+  };
+  config: {
+    configured: boolean;
+    linked: boolean;
+    lastChange: 'none' | 'committed' | 'reverted';
+  };
+  clock: {
+    floorSet: boolean;
+    lastServerTimeAt: string | number | null;
   };
 }
 

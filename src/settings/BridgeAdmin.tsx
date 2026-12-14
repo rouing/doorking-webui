@@ -99,7 +99,7 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, onClose, onChan
   // Logs state
   const [logs, setLogs] = useState<BridgeLogsPage | null>(null);
   const [logsSince, setLogsSince] = useState('0');
-  const [logsMax, setLogsMax] = useState('50');
+  const [logsMax, setLogsMax] = useState('2048');
   const [logsLoading, setLogsLoading] = useState(false);
 
   // Config & 300 s auto-revert trial state
@@ -131,8 +131,8 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, onClose, onChan
       chipRev: status.chipRev,
       keySource: status.keySource,
       features: status.features,
-      firmware: status.diag.firmware ?? status.firmware ?? bridge.firmware,
-      radio: status.usb.radio?.state ?? bridge.radio,
+      firmware: status.firmware ?? bridge.firmware,
+      radio: status.radio.state ?? bridge.radio,
     };
   }, [bridge, status]);
 
@@ -188,7 +188,7 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, onClose, onChan
     setLogsLoading(true);
     try {
       const parsedSince = sinceOverride ?? Math.max(0, Number.parseInt(logsSince, 10) || 0);
-      const parsedMax = Math.min(100, Math.max(1, Number.parseInt(logsMax, 10) || 50));
+      const parsedMax = Math.min(2048, Math.max(1, Number.parseInt(logsMax, 10) || 2048));
       const reply = await client.getLogs(parsedSince, parsedMax);
       if (!mountedRef.current) return;
       setLogs(reply);
@@ -574,60 +574,60 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, onClose, onChan
             </Stack>
             {status && statusDisplay && (
               <Stack spacing={1.5}>
-                {status.diag.crash && (
+                {status.crash && (
                   <Alert severity="warning">
-                    The bridge restarted after a crash in {status.diag.crash.task} ({status.diag.crash.pc}).
+                    The bridge restarted after a crash in {status.crash.task} ({status.crash.pc}).
                   </Alert>
                 )}
                 <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
                   <Chip size="small" variant="outlined" color={status.flashEncryptionEnabled ? 'success' : 'default'} label={statusDisplay.flashEncryptionLabel} />
                   <Chip size="small" variant="outlined" color={status.nvsEncrypted ? 'success' : 'default'} label={statusDisplay.nvsEncryptionLabel} />
-                  <Chip size="small" variant="outlined" label={`Config: ${status.diag.config?.lastChange ?? 'none'}`} />
+                  <Chip size="small" variant="outlined" label={`Config: ${status.config.lastChange}`} />
                 </Stack>
                 <Table size="small">
                   <TableBody>
                     <TableRow>
                       <TableCell sx={{ fontWeight: 600 }}>Firmware / IDF</TableCell>
-                      <TableCell>{status.diag.firmware ?? status.firmware ?? '—'} · {status.diag.idf ?? status.idf ?? '—'}</TableCell>
+                      <TableCell>{status.firmware} · {status.idf}</TableCell>
                     </TableRow>
                     <TableRow>
                       <TableCell sx={{ fontWeight: 600 }}>Uptime / Reset reason</TableCell>
-                      <TableCell>{formatUptime(status.diag.uptimeS ?? status.uptimeS ?? 0)} · {status.diag.resetReason ?? status.resetReason ?? '—'}</TableCell>
+                      <TableCell>{formatUptime(status.uptimeS)} · {status.resetReason}</TableCell>
                     </TableRow>
                     <TableRow>
                       <TableCell sx={{ fontWeight: 600 }}>Network</TableCell>
                       <TableCell>
-                        Link: {status.network.link ?? 'none'} · Ethernet: {status.network.ethLinkUp ? 'up' : 'down'} · IPv4 ({status.network.ipv4Mode}): {status.network.ipv4 ?? '—'} · GW: {status.network.gateway ?? '—'} · DNS: {status.network.dns ?? '—'}
+                        Link: {status.network.link} · Ethernet: {status.network.ethLinkUp ? 'up' : 'down'} · IPv4 ({status.network.ipv4Mode}): {status.network.ipv4 || '—'} · GW: {status.network.gateway || '—'} · DNS: {status.network.dns || '—'}
                       </TableCell>
                     </TableRow>
                     {statusDisplay.showWifi && (
                       <TableRow>
                         <TableCell sx={{ fontWeight: 600 }}>Wi-Fi</TableCell>
                         <TableCell>
-                          SSID: {statusDisplay.wifiSsid ?? '—'} · RSSI: {statusDisplay.wifiRssi !== null ? `${statusDisplay.wifiRssi} dBm` : '—'}
+                          SSID: {statusDisplay.wifiSsid || '—'} · RSSI: {statusDisplay.wifiRssi !== null ? `${statusDisplay.wifiRssi} dBm` : '—'}
                         </TableCell>
                       </TableRow>
                     )}
                     <TableRow>
                       <TableCell sx={{ fontWeight: 600 }}>Server</TableCell>
-                      <TableCell>{status.ws.url ?? '—'} ({status.ws.state ?? '—'})</TableCell>
+                      <TableCell>{status.server.url || '—'} ({status.server.state || '—'})</TableCell>
                     </TableRow>
                     <TableRow>
                       <TableCell sx={{ fontWeight: 600 }}>USB Serial</TableCell>
                       <TableCell>
-                        {status.usb.ready ? 'Ready' : 'Not ready'} · {status.usb.baud ?? '—'} baud · USB {status.usb.usbVid ?? '—'}:{status.usb.usbPid ?? '—'} · RX {formatBytes(status.usb.rxBytes ?? 0)} / TX {formatBytes(status.usb.txBytes ?? 0)} / Dropped {status.usb.dropped ?? 0}
+                        {status.serial.ready ? 'Ready' : 'Not ready'} · {status.serial.baud} baud · USB {status.serial.usbVid ?? '—'}:{status.serial.usbPid ?? '—'} · RX {formatBytes(status.serial.rxBytes)} / TX {formatBytes(status.serial.txBytes)} / Dropped {status.serial.dropped}
                       </TableCell>
                     </TableRow>
                     <TableRow>
                       <TableCell sx={{ fontWeight: 600 }}>Radio</TableCell>
                       <TableCell>
-                        State: {status.usb.radio?.state ?? '—'} · Profile verified: {status.usb.radio?.profileVerified ? 'Yes' : 'No'} · Last result: {status.usb.radio?.lastResult ?? '—'}
+                        State: {status.radio.state} · Profile verified: {status.radio.profileVerified ? 'Yes' : 'No'} · Last result: {status.radio.lastResult || '—'}
                       </TableCell>
                     </TableRow>
                     <TableRow>
                       <TableCell sx={{ fontWeight: 600 }}>Heap & Clock</TableCell>
                       <TableCell>
-                        Internal free: {formatBytes(status.diag.heap?.internalFree ?? 0)} (min {formatBytes(status.diag.heap?.internalMinFree ?? 0)}) · PSRAM free: {formatBytes(status.diag.heap?.psramFree ?? 0)} · Clock floor: {status.diag.clock?.floorSet ? 'Set' : 'Unset'}
+                        Internal free: {formatBytes(status.heap.internalFree)} (min {formatBytes(status.heap.internalMinFree)}) · PSRAM free: {formatBytes(status.heap.psramFree)} · Clock floor: {status.clock.floorSet ? 'Set' : 'Unset'}
                       </TableCell>
                     </TableRow>
                   </TableBody>
@@ -648,12 +648,13 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, onClose, onChan
                   slotProps={{ htmlInput: { 'aria-label': 'Logs since byte' } }}
                 />
               </Field>
-              <Field label="Max lines">
+              <Field label="Max bytes">
                 <TextField
                   size="small"
+                  type="number"
                   value={logsMax}
                   onChange={(e) => setLogsMax(e.target.value)}
-                  slotProps={{ htmlInput: { 'aria-label': 'Logs max lines' } }}
+                  slotProps={{ htmlInput: { min: 1, max: 2048, 'aria-label': 'Logs max bytes' } }}
                 />
               </Field>
               <Button size="small" variant="outlined" disabled={adminState.readsDisabled || logsLoading} onClick={() => { void loadLogs(); }}>

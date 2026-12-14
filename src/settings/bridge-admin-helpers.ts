@@ -156,8 +156,8 @@ export function getBridgeStatusDisplayModel(status: BridgeAdminStatus): BridgeSt
     keySourceLabel: formatKeySource(status.keySource),
     keySourceColor: status.keySource === 'ecdsa_efuse' ? 'primary' : 'default',
     showWifi,
-    wifiSsid: showWifi ? status.network.wifiSsid : null,
-    wifiRssi: showWifi ? status.network.wifiRssi : null,
+    wifiSsid: showWifi ? (status.network.wifiSsid ?? null) : null,
+    wifiRssi: showWifi ? (status.network.wifiRssi ?? null) : null,
     flashEncryptionLabel: status.flashEncryptionEnabled ? 'Flash encrypted' : 'Flash unencrypted',
     nvsEncryptionLabel: status.nvsEncrypted ? 'NVS encrypted' : 'NVS unencrypted',
   };

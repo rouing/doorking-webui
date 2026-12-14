@@ -1022,9 +1022,9 @@ test('gateLoginPayload keeps blanks out, sends connType only when changed and cl
 });
 
 test('bridge formatters handle boardVariant, keySource, and Crockford claim codes', () => {
-  assert.equal(formatBoardVariant('p4-eth'), 'P4 PoE Ethernet');
-  assert.equal(formatBoardVariant('p4-wifi6'), 'P4 Wi-Fi 6 + PoE');
-  assert.equal(formatBoardVariant('p4-nano'), 'P4 Nano (Wi-Fi 6)');
+  assert.equal(formatBoardVariant('p4-eth'), 'ESP32-P4-POE-ETH');
+  assert.equal(formatBoardVariant('p4-wifi6'), 'ESP32-P4-NANO-WIFI6-DB');
+  assert.equal(formatBoardVariant('p4-nano'), 'ESP32-P4-NANO');
   assert.equal(formatBoardVariant('custom-board'), 'custom-board');
   assert.equal(formatBoardVariant(null), 'Unknown');
   assert.equal(formatBoardVariant(undefined), 'Unknown');

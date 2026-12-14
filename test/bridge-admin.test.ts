@@ -163,7 +163,7 @@ test('p4-eth vs p4-wifi6 Wi-Fi hiding and ecdsa_efuse vs nvs_sw badges', () => {
   const ethModel = getBridgeStatusDisplayModel(
     makeStatus({ boardVariant: 'p4-eth', keySource: 'ecdsa_efuse', features: ['admin', 'radio_at'] }),
   );
-  assert.equal(ethModel.boardVariantLabel, 'P4 PoE Ethernet');
+  assert.equal(ethModel.boardVariantLabel, 'ESP32-P4-POE-ETH');
   assert.equal(ethModel.keySourceLabel, 'ECDSA eFuse');
   assert.equal(ethModel.keySourceColor, 'primary');
   assert.equal(ethModel.showWifi, false);
@@ -173,7 +173,7 @@ test('p4-eth vs p4-wifi6 Wi-Fi hiding and ecdsa_efuse vs nvs_sw badges', () => {
   const wifiModel = getBridgeStatusDisplayModel(
     makeStatus({ boardVariant: 'p4-wifi6', keySource: 'nvs_sw', features: ['admin', 'radio_at', 'wifi'] }),
   );
-  assert.equal(wifiModel.boardVariantLabel, 'P4 Wi-Fi 6 + PoE');
+  assert.equal(wifiModel.boardVariantLabel, 'ESP32-P4-NANO-WIFI6-DB');
   assert.equal(wifiModel.keySourceLabel, 'Software NVS');
   assert.equal(wifiModel.keySourceColor, 'default');
   assert.equal(wifiModel.showWifi, true);

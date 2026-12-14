@@ -1780,9 +1780,9 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, initialTab = 's
                       onChange={(e) => setUploadVariant(e.target.value as BridgeBoardVariant)}
                       sx={{ minWidth: 170 }}
                     >
-                      <MenuItem value="p4-eth">ESP32-P4 Ethernet (p4-eth)</MenuItem>
-                      <MenuItem value="p4-wifi6">ESP32-P4 Wi-Fi 6 / BLE (p4-wifi6)</MenuItem>
-                      <MenuItem value="p4-nano">P4 Nano (Wi-Fi 6) (p4-nano)</MenuItem>
+                      <MenuItem value="p4-eth">ESP32-P4-POE-ETH (p4-eth)</MenuItem>
+                      <MenuItem value="p4-wifi6">ESP32-P4-NANO-WIFI6-DB (p4-wifi6)</MenuItem>
+                      <MenuItem value="p4-nano">ESP32-P4-NANO (p4-nano)</MenuItem>
                     </TextField>
                   </Field>
                   <Field label="Version">

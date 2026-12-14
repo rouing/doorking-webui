@@ -217,6 +217,7 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, initialTab = 's
   const [ghLatest, setGhLatest] = useState<GithubBridgeOtaLatest | null>(null);
   const [ghLoading, setGhLoading] = useState(false);
   const [ghImporting, setGhImporting] = useState(false);
+  const [waitingForOtaVersion, setWaitingForOtaVersion] = useState<string | null>(null);
   const otaTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Audit log state (AC-38)
@@ -286,6 +287,7 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, initialTab = 's
     setOtaReleases(null);
     setSelectedReleaseId('');
     setOtaStatus(null);
+    setWaitingForOtaVersion(null);
     setUploadVariant(bridge.boardVariant ?? 'p4-eth');
     setAuditEvents(null);
     setAuditNextBefore(null);
@@ -456,9 +458,16 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, initialTab = 's
       } else {
         stopOtaPolling();
         if (reply.ota?.state === 'succeeded') {
-          setFeedback({ severity: 'success', text: `Firmware ${reply.ota.version ?? ''} installed.`.trim() });
+          const targetVer = (reply.ota.version ?? '').replace(/^v/i, '');
+          const currentVer = (bridge.firmware ?? '').replace(/^v/i, '');
           onChanged?.();
-          void loadStatus();
+          if (targetVer && currentVer !== targetVer) {
+            setWaitingForOtaVersion(targetVer);
+            setFeedback({ severity: 'info', text: `Firmware v${targetVer} flashed — waiting for bridge to reboot and reconnect…` });
+          } else {
+            setFeedback({ severity: 'success', text: `Firmware ${reply.ota.version ?? ''} installed.`.trim() });
+            void loadStatus();
+          }
         } else if (reply.ota?.state === 'failed') {
           setFeedback({ severity: 'error', text: `OTA failed: ${reply.ota.error || 'unknown error'}` });
         } else if (reply.ota?.state === 'aborted') {
@@ -472,7 +481,28 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, initialTab = 's
         }, 3000);
       }
     }
-  }, [client, loadStatus, onChanged, stopOtaPolling]);
+  }, [bridge.firmware, client, loadStatus, onChanged, stopOtaPolling]);
+
+  useEffect(() => {
+    if (!waitingForOtaVersion) return;
+    const currentVer = (bridge.firmware ?? '').replace(/^v/i, '');
+    if (bridge.online && currentVer === waitingForOtaVersion) {
+      setWaitingForOtaVersion(null);
+      setFeedback({ severity: 'success', text: `Firmware v${waitingForOtaVersion} installed and online.` });
+      void loadStatus();
+      return;
+    }
+    let polls = 0;
+    const id = setInterval(() => {
+      polls += 1;
+      onChanged?.();
+      if (polls >= 20) {
+        clearInterval(id);
+        setWaitingForOtaVersion(null);
+      }
+    }, 2000);
+    return () => clearInterval(id);
+  }, [waitingForOtaVersion, bridge.firmware, bridge.online, onChanged, loadStatus]);
 
   const startOtaPolling = useCallback(() => {
     stopOtaPolling();

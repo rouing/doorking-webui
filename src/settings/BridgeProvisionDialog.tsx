@@ -703,6 +703,7 @@ function FlashBlankBoardSection({
   const [ghError, setGhError] = useState('');
 
   const [flashing, setFlashing] = useState(false);
+  const [manualBootMode, setManualBootMode] = useState(false);
   const [stage, setStage] = useState('');
   const [progress, setProgress] = useState<{ written: number; total: number } | null>(null);
   const [logs, setLogs] = useState<string[]>([]);
@@ -793,6 +794,7 @@ function FlashBlankBoardSection({
         const result = await flashEsp32P4OverWebSerial({
           image,
           expectedSha256,
+          before: manualBootMode ? 'no_reset' : 'default_reset',
           eraseAll,
           port,
           signal: controller.signal,
@@ -935,17 +937,30 @@ function FlashBlankBoardSection({
         </Stack>
       </Paper>
 
-      <FormControlLabel
-        control={
-          <Checkbox
-            size="small"
-            checked={eraseAll}
-            disabled={flashing}
-            onChange={(e) => setEraseAll(e.target.checked)}
-          />
-        }
-        label="Erase flash before writing"
-      />
+      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
+        <FormControlLabel
+          control={
+            <Checkbox
+              size="small"
+              checked={eraseAll}
+              disabled={flashing}
+              onChange={(e) => setEraseAll(e.target.checked)}
+            />
+          }
+          label="Erase flash before writing"
+        />
+        <FormControlLabel
+          control={
+            <Checkbox
+              size="small"
+              checked={manualBootMode}
+              disabled={flashing}
+              onChange={(e) => setManualBootMode(e.target.checked)}
+            />
+          }
+          label="Manual download mode (already held BOOT + RST)"
+        />
+      </Stack>
 
       <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
         <Button

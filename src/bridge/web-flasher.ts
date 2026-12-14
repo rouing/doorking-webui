@@ -5,14 +5,14 @@
  * Browser USB-C Blank-Board Flasher for ESP32-P4 Serial Bridge boards using `esptool-js@0.7.1`.
  * Lazy-loads `esptool-js` so it stays in a separate Vite chunk.
  */
-import type { IEspLoaderTerminal } from 'esptool-js';
+import type { Before, IEspLoaderTerminal } from 'esptool-js';
 import { isWebSerialSupported } from '../serial/web-serial-stream.ts';
 
 export { isWebSerialSupported };
 
 export const MIN_MERGED_IMAGE_BYTES = 0x10000; // 64 KB
 export const MAX_MERGED_IMAGE_BYTES = 16 * 1024 * 1024; // 16 MB
-export const DEFAULT_FLASH_BAUDRATE = 460800;
+export const DEFAULT_FLASH_BAUDRATE = 115200;
 export const DEFAULT_ROM_BAUDRATE = 115200;
 
 /**
@@ -76,6 +76,7 @@ export interface FlashEsp32P4Options {
   image: Uint8Array;
   expectedSha256?: string;
   baudrate?: number;
+  before?: Before;
   eraseAll?: boolean;
   /** Optional pre-selected `SerialPort` (requested synchronously in a click handler). */
   port?: SerialPort;
@@ -136,7 +137,7 @@ export async function flashEsp32P4OverWebSerial(
     write: (data: string) => emitLog(data),
   };
 
-  const transport = new Transport(port, true);
+  const transport = new Transport(port, false);
   const onAbort = () => {
     void transport.disconnect().catch(() => {});
   };
@@ -152,7 +153,7 @@ export async function flashEsp32P4OverWebSerial(
       terminal,
     });
 
-    const chip = await loader.main();
+    const chip = await loader.main(opts.before ?? 'default_reset');
     if (!isEsp32P4Chip(chip)) {
       throw new Error(`Detected ${chip}, expected ESP32-P4. Refusing to flash.`);
     }

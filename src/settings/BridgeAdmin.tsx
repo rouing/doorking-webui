@@ -14,6 +14,7 @@ import {
   Divider,
   FormControlLabel,
   LinearProgress,
+  Link,
   MenuItem,
   Paper,
   Stack,
@@ -43,10 +44,13 @@ import type {
   BridgeOtaStatusState,
   BridgeRadioInfo,
   BridgeRadioSettings,
+  GithubBridgeOtaLatest,
 } from '../types.ts';
 import {
   bridgeAdminApi,
   errorText,
+  getGithubLatestBridgeOta,
+  importGithubBridgeOta,
   listBridgeOtaReleases,
   uploadBridgeOtaRelease,
 } from '../api.ts';
@@ -125,6 +129,30 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MiB`;
 }
 
+function parseSemverTuple(raw: string): [number, number, number] | null {
+  const cleaned = raw.trim().replace(/^v/i, '').split(/[-+]/)[0] ?? '';
+  if (!cleaned) return null;
+  const parts = cleaned.split('.');
+  if (parts.length === 0 || parts.length > 3) return null;
+  const nums: [number, number, number] = [0, 0, 0];
+  for (let i = 0; i < parts.length; i += 1) {
+    if (!/^\d+$/.test(parts[i]!)) return null;
+    nums[i] = Number.parseInt(parts[i]!, 10);
+  }
+  return nums;
+}
+
+/** Returns true if `latest` is strictly newer than `current` (strips leading `v`, compares numeric `major.minor.patch`). */
+export function isNewerVersion(latest: string, current?: string | null): boolean {
+  if (!current) return false;
+  const a = parseSemverTuple(latest);
+  const b = parseSemverTuple(current);
+  if (!a || !b) return false;
+  if (a[0] !== b[0]) return a[0] > b[0];
+  if (a[1] !== b[1]) return a[1] > b[1];
+  return a[2] > b[2];
+}
+
 /**
  * Capability-aware Bridge Admin panel for a selected `(gatePhone, bridge)`.
  */
@@ -184,6 +212,9 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, onClose, onChan
   const [uploadNotes, setUploadNotes] = useState('');
   const [uploadFile, setUploadFile] = useState<File | null>(null);
   const [uploadBusy, setUploadBusy] = useState(false);
+  const [ghLatest, setGhLatest] = useState<GithubBridgeOtaLatest | null>(null);
+  const [ghLoading, setGhLoading] = useState(false);
+  const [ghImporting, setGhImporting] = useState(false);
   const otaTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Audit log state (AC-38)
@@ -362,7 +393,7 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, onClose, onChan
     }
   }, [client]);
 
-  const loadOtaData = useCallback(async () => {
+  const loadOtaData = useCallback(async (preferredReleaseId?: string | null) => {
     setOtaReleasesLoading(true);
     try {
       const [relReply, statusReply] = await Promise.all([
@@ -373,9 +404,13 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, onClose, onChan
       setOtaReleases(relReply.releases);
       setOtaStatus(statusReply.ota);
       if (relReply.releases.length > 0) {
-        setSelectedReleaseId((prev) =>
-          prev && relReply.releases.some((r) => r.id === prev) ? prev : relReply.releases[0]!.id,
-        );
+        setSelectedReleaseId((prev) => {
+          if (preferredReleaseId && relReply.releases.some((r) => r.id === preferredReleaseId)) {
+            return preferredReleaseId;
+          }
+          if (prev && relReply.releases.some((r) => r.id === prev)) return prev;
+          return relReply.releases[0]!.id;
+        });
       }
     } catch (err) {
       if (!mountedRef.current) return;
@@ -384,6 +419,24 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, onClose, onChan
       if (mountedRef.current) setOtaReleasesLoading(false);
     }
   }, [client, effectiveBridge.boardVariant]);
+
+  const loadGithubLatest = useCallback(async (refresh = false, silent = false) => {
+    setGhLoading(true);
+    try {
+      const reply = await getGithubLatestBridgeOta(refresh);
+      if (!mountedRef.current) return;
+      setGhLatest(reply);
+    } catch (err) {
+      if (!mountedRef.current || silent) return;
+      setFeedback({ severity: 'error', text: `Could not check GitHub releases: ${errorText(err)}` });
+    } finally {
+      if (mountedRef.current) setGhLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadGithubLatest(false, true);
+  }, [loadGithubLatest]);
 
   const pollOtaStatus = useCallback(async () => {
     try {
@@ -792,10 +845,68 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, onClose, onChan
     }
   };
 
+  const handleImportGithubOta = async () => {
+    if (!ghLatest || !effectiveBridge.boardVariant || ghImporting) return;
+    setGhImporting(true);
+    setFeedback(null);
+    try {
+      const reply = await importGithubBridgeOta({
+        tag: ghLatest.tag,
+        boardVariant: effectiveBridge.boardVariant,
+      });
+      if (!mountedRef.current) return;
+      const targetRelease =
+        reply.imported.find((r) => r.boardVariant === effectiveBridge.boardVariant)
+        ?? reply.skipped.find((r) => r.boardVariant === effectiveBridge.boardVariant)
+        ?? reply.imported[0]
+        ?? reply.skipped[0]
+        ?? null;
+      const versionLabel = (targetRelease?.version ?? ghLatest.version).replace(/^v/i, '');
+      setFeedback({
+        severity: 'success',
+        text: `Pulled firmware v${versionLabel} from GitHub onto the server.`,
+      });
+      await Promise.all([
+        loadOtaData(targetRelease?.id ?? null),
+        loadGithubLatest(true, true),
+      ]);
+      if (mountedRef.current && targetRelease?.id) {
+        setSelectedReleaseId(targetRelease.id);
+      }
+    } catch (err) {
+      if (mountedRef.current) {
+        setFeedback({ severity: 'error', text: `Could not pull release from GitHub: ${errorText(err)}` });
+      }
+    } finally {
+      if (mountedRef.current) setGhImporting(false);
+    }
+  };
+
   const localAuthSupported = (effectiveBridge.features ?? []).includes('local_auth');
   const otaSupported = (effectiveBridge.features ?? []).includes('ota');
   const otaActive = Boolean(otaStatus && !TERMINAL_OTA_STATUSES.has(otaStatus.state));
   const selectedRelease = otaReleases?.find((r) => r.id === selectedReleaseId) ?? null;
+
+  const ghVariant = useMemo(
+    () => ghLatest?.variants.find((v) => v.boardVariant === effectiveBridge.boardVariant) ?? null,
+    [ghLatest, effectiveBridge.boardVariant],
+  );
+  const ghDisplayVersion = (ghVariant?.version ?? ghLatest?.version ?? '').replace(/^v/i, '');
+  const ghUpdateAvailable = Boolean(
+    ghLatest && ghVariant && ghDisplayVersion && isNewerVersion(ghDisplayVersion, effectiveBridge.firmware),
+  );
+
+  useEffect(() => {
+    if (
+      tab === 'ota'
+      && ghUpdateAvailable
+      && ghVariant?.alreadyImported
+      && ghVariant.releaseId
+      && otaReleases?.some((r) => r.id === ghVariant.releaseId)
+    ) {
+      setSelectedReleaseId((prev) => prev || ghVariant.releaseId!);
+    }
+  }, [tab, ghUpdateAvailable, ghVariant, otaReleases]);
 
   const statusDisplay = useMemo(
     () => (status ? getBridgeStatusDisplayModel(status) : null),
@@ -840,6 +951,14 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, onClose, onChan
                   label={formatKeySource(effectiveBridge.keySource)}
                 />
               </>
+            )}
+            {ghUpdateAvailable && (
+              <Chip
+                size="small"
+                color="primary"
+                label={`Update v${ghDisplayVersion} available`}
+                onClick={() => setTab('ota')}
+              />
             )}
           </Stack>
           <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
@@ -1556,6 +1675,85 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, onClose, onChan
                 The bridge verifies SHA-256 and Secure Boot v2 before booting and rolls back automatically if it fails to reach welcome.
               </Typography>
             </Stack>
+
+            <Divider />
+
+            <Paper variant="outlined" sx={{ p: 1.5, borderRadius: 1.5 }}>
+              <Stack spacing={1.25}>
+                <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ alignItems: { sm: 'center' }, justifyContent: 'space-between' }}>
+                  <Typography variant="subtitle2">GitHub Releases</Typography>
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    disabled={ghLoading || ghImporting}
+                    onClick={() => { void loadGithubLatest(true, false); }}
+                  >
+                    {ghLoading ? 'Checking…' : 'Check for updates'}
+                  </Button>
+                </Stack>
+                {ghLatest ? (
+                  <Stack spacing={1}>
+                    <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+                      <Typography variant="body2">
+                        Latest on GitHub:{' '}
+                        <Link href={ghLatest.releaseUrl} target="_blank" rel="noopener noreferrer">
+                          v{ghDisplayVersion}
+                        </Link>
+                        {ghLatest.publishedAt ? ` · ${new Date(ghLatest.publishedAt).toLocaleDateString()}` : ''}
+                      </Typography>
+                      {ghUpdateAvailable ? (
+                        <Chip size="small" color="primary" label={`Newer than ${effectiveBridge.firmware}`} />
+                      ) : effectiveBridge.firmware ? (
+                        <Chip size="small" color="success" variant="outlined" label="Up to date" />
+                      ) : null}
+                    </Stack>
+                    {ghVariant ? (
+                      <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+                        {ghVariant.alreadyImported ? (
+                          <>
+                            <Chip size="small" color="success" variant="outlined" label="Pulled on server" />
+                            {ghVariant.releaseId && (
+                              <Button
+                                size="small"
+                                variant={selectedReleaseId === ghVariant.releaseId ? 'text' : 'outlined'}
+                                disabled={selectedReleaseId === ghVariant.releaseId}
+                                onClick={() => setSelectedReleaseId(ghVariant.releaseId!)}
+                              >
+                                {selectedReleaseId === ghVariant.releaseId
+                                  ? `v${ghDisplayVersion} selected`
+                                  : `Select v${ghDisplayVersion}`}
+                              </Button>
+                            )}
+                          </>
+                        ) : (
+                          <Button
+                            size="small"
+                            variant="contained"
+                            disabled={ghImporting || ghLoading}
+                            onClick={() => { void handleImportGithubOta(); }}
+                          >
+                            {ghImporting ? 'Pulling…' : `Pull v${ghDisplayVersion} from GitHub`}
+                          </Button>
+                        )}
+                        <Typography variant="caption" color="text.secondary">
+                          {ghVariant.filename} ({formatBytes(ghVariant.size)})
+                        </Typography>
+                      </Stack>
+                    ) : (
+                      <Typography variant="caption" color="text.secondary">
+                        No asset for {formatBoardVariant(effectiveBridge.boardVariant)} in this release.
+                      </Typography>
+                    )}
+                  </Stack>
+                ) : (
+                  <Typography variant="caption" color="text.secondary">
+                    {ghLoading
+                      ? 'Checking GitHub for the latest bridge firmware release…'
+                      : 'GitHub release info unavailable. Click Check for updates to query GitHub.'}
+                  </Typography>
+                )}
+              </Stack>
+            </Paper>
 
             <Divider />
 

@@ -707,6 +707,34 @@ export interface BridgeOtaUploadInput {
   notes?: string;
 }
 
+export interface GithubBridgeOtaVariant {
+  boardVariant: BridgeBoardVariant;
+  version: string;
+  filename: string;
+  size: number;
+  sha256: string;
+  alreadyImported: boolean;
+  releaseId: string | null;
+}
+
+export interface GithubBridgeOtaLatest {
+  repo: string;
+  tag: string;
+  version: string;
+  publishedAt: string | null;
+  releaseUrl: string;
+  notes: string | null;
+  variants: GithubBridgeOtaVariant[];
+}
+
+export interface GithubBridgeOtaImportResult {
+  repo: string;
+  tag: string;
+  version: string;
+  imported: BridgeOtaRelease[];
+  skipped: BridgeOtaRelease[];
+}
+
 export type BridgeOtaStatusState =
   | 'idle'
   | 'starting'

@@ -23,6 +23,8 @@ import type {
   BridgeRadioInfo,
   BridgeRadioSettings,
   GateRole,
+  GithubBridgeOtaImportResult,
+  GithubBridgeOtaLatest,
 } from './types.ts';
 
 export class ApiError extends Error {
@@ -186,6 +188,19 @@ export function listBridgeOtaReleases(boardVariant?: BridgeBoardVariant | null) 
 /** Uploads a bridge OTA firmware release (`AC-35`, system-admin + step-up). */
 export function uploadBridgeOtaRelease(body: BridgeOtaUploadInput) {
   return api<{ release: BridgeOtaRelease }>('POST', '/api/admin/bridge-ota/releases', body);
+}
+
+/** Fetches the latest bridge OTA firmware release metadata from GitHub Releases. */
+export function getGithubLatestBridgeOta(refresh = false) {
+  return api<GithubBridgeOtaLatest>(
+    'GET',
+    `/api/bridge/ota-releases/github-latest${refresh ? '?refresh=1' : ''}`,
+  );
+}
+
+/** Imports bridge OTA firmware release(s) from GitHub Releases onto the server (step-up passkey). */
+export function importGithubBridgeOta(body: { tag?: string; boardVariant?: string }) {
+  return api<GithubBridgeOtaImportResult>('POST', '/api/bridge/ota-releases/github-import', body);
 }
 
 /** Fetches bridge console sign-in approval details for a device code (`AC-33`). */

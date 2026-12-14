@@ -204,7 +204,23 @@ export async function connectBridgeBluetooth(
   const commandTimeoutMs = opts.commandTimeoutMs ?? DEFAULT_BLE_COMMAND_TIMEOUT_MS;
   const chunkBytes = opts.chunkBytes ?? BLE_PLAIN_CHUNK_BYTES;
 
-  const gatt = await device.gatt.connect();
+  if (device.gatt.connected) {
+    try { device.gatt.disconnect(); } catch { /* ignore */ }
+    await new Promise((r) => setTimeout(r, 150));
+  }
+  let gatt: BluetoothRemoteGATTServer;
+  try {
+    gatt = await device.gatt.connect();
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (/already in progress/i.test(msg)) {
+      try { device.gatt.disconnect(); } catch { /* ignore */ }
+      await new Promise((r) => setTimeout(r, 400));
+      gatt = await device.gatt.connect();
+    } else {
+      throw err;
+    }
+  }
   let controlChar: BluetoothRemoteGATTCharacteristic;
   let infoChar: BluetoothRemoteGATTCharacteristic | null = null;
   try {
@@ -507,7 +523,7 @@ export async function connectBridgeBluetooth(
       await controlChar.stopNotifications();
     } catch { /* ignore */ }
     try {
-      if (gatt.connected) gatt.disconnect();
+      gatt.disconnect();
     } catch { /* ignore */ }
   };
 

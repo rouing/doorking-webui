@@ -680,22 +680,43 @@ const BOARD_VARIANT_OPTIONS: { value: BridgeBoardVariant; label: string }[] = [
   { value: 'p4-nano', label: 'ESP32-P4-NANO (p4-nano)' },
 ];
 
+function waitAbortable(ms: number, signal: AbortSignal): Promise<void> {
+  if (signal.aborted) {
+    return Promise.reject(new DOMException('Flashing aborted.', 'AbortError'));
+  }
+  return new Promise<void>((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new DOMException('Flashing aborted.', 'AbortError'));
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
 function FlashBlankBoardSection({
   visible,
   open,
   supported,
+  bridgeUrl,
   onFeedback,
   onSwitchToUsbProv,
 }: {
   visible: boolean;
   open: boolean;
   supported: boolean;
+  bridgeUrl?: string | null;
   onFeedback: (feedback: Feedback | null) => void;
   onSwitchToUsbProv: () => void;
 }) {
   const [variant, setVariant] = useState<BridgeBoardVariant>('p4-eth');
   const [source, setSource] = useState<'github' | 'local'>('github');
   const [eraseAll, setEraseAll] = useState(false);
+  const [manualBootMode, setManualBootMode] = useState(false);
+  const [autoConfigureServer, setAutoConfigureServer] = useState(true);
   const [localFile, setLocalFile] = useState<File | null>(null);
 
   const [ghLatest, setGhLatest] = useState<GithubBridgeOtaLatest | null>(null);
@@ -703,7 +724,6 @@ function FlashBlankBoardSection({
   const [ghError, setGhError] = useState('');
 
   const [flashing, setFlashing] = useState(false);
-  const [manualBootMode, setManualBootMode] = useState(false);
   const [stage, setStage] = useState('');
   const [progress, setProgress] = useState<{ written: number; total: number } | null>(null);
   const [logs, setLogs] = useState<string[]>([]);
@@ -804,10 +824,59 @@ function FlashBlankBoardSection({
         });
 
         setFlashedResult(result);
-        onFeedback({
-          severity: 'success',
-          text: `Flashed ${result.chip}${result.mac ? ` (${result.mac})` : ''} successfully. You can now provision the bridge over USB-C.`,
-        });
+
+        if (autoConfigureServer && bridgeUrl && !controller.signal.aborted) {
+          setProgress(null);
+          setStage('Waiting for board to boot...');
+          appendLog('Waiting 2.5s for board to boot...');
+          await waitAbortable(2500, controller.signal);
+
+          setStage('Configuring server URL over USB-C...');
+          appendLog(`Configuring server URL (${bridgeUrl}) over USB-C...`);
+
+          try {
+            let session: Awaited<ReturnType<typeof openBridgeSerialProvisioner>>;
+            try {
+              session = await openBridgeSerialProvisioner(port);
+            } catch (firstErr) {
+              if (controller.signal.aborted) throw firstErr;
+              appendLog(`Board still booting (${errorText(firstErr)}); retrying in 1.5s...`);
+              await waitAbortable(1500, controller.signal);
+              session = await openBridgeSerialProvisioner(port);
+            }
+
+            try {
+              const info = await session.info();
+              await session.configure({ serverUrl: bridgeUrl }, info.features);
+              appendLog(`Configured serverUrl: ${bridgeUrl}`);
+              appendLog(`Device ID: ${info.deviceId}`);
+              if (info.claimCode) {
+                appendLog(`Claim code: ${info.claimCode}`);
+              }
+              setStage('Done.');
+              onFeedback({
+                severity: 'success',
+                text: `Flashed ${result.chip} and configured ${bridgeUrl}. Board is restarting to connect.`,
+              });
+            } finally {
+              await session.close().catch(() => {});
+            }
+          } catch (cfgErr) {
+            if (controller.signal.aborted) throw cfgErr;
+            const cfgText = errorText(cfgErr);
+            setStage('');
+            appendLog(`WARNING: Post-flash auto-configure failed: ${cfgText}`);
+            onFeedback({
+              severity: 'warning',
+              text: `Flashed ${result.chip}${result.mac ? ` (${result.mac})` : ''} cleanly, but automatic server configuration failed (${cfgText}). Click "Provision over USB-C" to set the server URL.`,
+            });
+          }
+        } else {
+          onFeedback({
+            severity: 'success',
+            text: `Flashed ${result.chip}${result.mac ? ` (${result.mac})` : ''} successfully. You can now provision the bridge over USB-C.`,
+          });
+        }
       } catch (err) {
         if (controller.signal.aborted) return;
         const text = errorText(err);
@@ -961,6 +1030,22 @@ function FlashBlankBoardSection({
           label="Manual download mode (already held BOOT + RST)"
         />
       </Stack>
+
+      <FormControlLabel
+        control={
+          <Checkbox
+            size="small"
+            checked={Boolean(bridgeUrl) && autoConfigureServer}
+            disabled={flashing || !bridgeUrl}
+            onChange={(e) => setAutoConfigureServer(e.target.checked)}
+          />
+        }
+        label={
+          bridgeUrl
+            ? `Configure this server URL (${bridgeUrl}) after flashing`
+            : 'Configure this server URL after flashing'
+        }
+      />
 
       <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
         <Button
@@ -1398,6 +1483,7 @@ export function BridgeProvisionDialog({
             visible={tab === 3}
             open={open}
             supported={serialSupported}
+            bridgeUrl={effectiveBridgeUrl}
             onFeedback={setFeedback}
             onSwitchToUsbProv={() => {
               setTab(1);

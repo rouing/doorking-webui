@@ -1182,9 +1182,9 @@ export function BridgeProvisionDialog({
             variant="scrollable"
             scrollButtons="auto"
           >
-            <Tab label="Provision over LAN" />
-            <Tab label="Set up over USB-C (Web Serial)" />
-            <Tab label="Set up over Bluetooth (p4-wifi6 / p4-nano)" />
+            <Tab label="LAN" />
+            <Tab label="USB (Serial)" />
+            <Tab label="Bluetooth" />
             <Tab label="Flash Blank Board" />
           </Tabs>
 

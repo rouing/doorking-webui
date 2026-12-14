@@ -37,7 +37,7 @@ export interface BiometricKeyInfo {
 
 export interface PortalStatusReply {
   available: boolean;
-  busyReason?: string;
+  busyReason?: 'offline' | (string & {});
   percent?: number | null;
   phase?: string;
   cooldownSeconds: number;
@@ -421,6 +421,7 @@ export interface SendPreview {
   changedBlocks: Record<string, number[]>;
   residentCounts: number[];
   changes?: SendChange[];
+  bridgeUnsafeSection?: 'header' | 'names' | 'phone' | 'cards' | null;
 }
 
 export type LogoMode = 'with_name' | 'replace_name';
@@ -456,13 +457,70 @@ export type GateRole = 'admin' | 'editor' | 'readonly' | 'resident';
 /** A connection type reached through DKS Cloud. */
 export type SoapConnType = 'dks_cellular' | 'dks_data_ip' | 'dks_voip' | 'im_server_modem';
 /** A connection type this server reaches directly (no DKS Cloud login). */
-export type DirectConnType = 'network_tcp' | 'rs232';
+export type DirectConnType = 'network_tcp' | 'rs232' | 'serial_bridge';
 /** A connection type bridged by the admin's desktop browser (Web Serial API). */
 export type ClientConnType = 'local_serial';
 /** How the gate is reached (labels and options: `CONN_TYPES` / `CONN_TYPE_LABELS` in lib/shared). */
 export type ConnType = SoapConnType | DirectConnType | ClientConnType;
+/** ESP32-P4 Serial Bridge hardware board variant (`DC-27`). */
+export type BridgeBoardVariant = 'p4-eth' | 'p4-wifi6';
+/** Device P-256 identity key source (`DC-27`). */
+export type BridgeKeySource = 'ecdsa_efuse' | 'nvs_sw';
+/** Active network uplink reported by the bridge. */
+export type BridgeLinkType = 'ethernet' | 'wifi';
+/** Derived server-side registration state (`DB-3`). */
+export type BridgeDeviceState = 'unassigned' | 'assigned' | 'revoked';
+/** LoRa USB stick state reported by the bridge (`DC-13`). */
+export type BridgeRadioState = 'ok' | 'busy' | 'unknown' | 'updating' | 'replug_needed';
+/** Progress and status of a bridge-hosted USB LoRa stick firmware update (`RF-15`). */
+export interface StickUpdateState {
+  state: string;
+  image: string | null;
+  stickPresent: boolean;
+  blocksDone: number;
+  blocks: number;
+  result?: string;
+  block?: number;
+  finalLine?: string;
+  statusSeen?: number[];
+  inUpdateMode?: boolean;
+}
+/** ESP32-P4 Serial Bridge status and hardware identity (`AC-16`, `AC-39`, `DC-27`). */
+export interface BridgeDeviceInfo {
+  id: string;
+  displayId: string;
+  name: string;
+  state: BridgeDeviceState;
+  online: boolean;
+  serialReady: boolean | null;
+  boardVariant: BridgeBoardVariant | null;
+  chipRev: string | null;
+  keySource: BridgeKeySource | null;
+  connectedSince: string | null;
+  lastSeenAt: string | null;
+  firmware: string | null;
+  link: BridgeLinkType | null;
+  wifiRssi: number | null;
+  uptimeS: number | null;
+  serialBaud: number | null;
+  counters: { rxBytes: number; txBytes: number; dropped: number } | null;
+  registeredBy: string;
+  registeredAt: string;
+  revokedAt: string | null;
+  radio: BridgeRadioState | null;
+  features: string[] | null;
+  adminInFlight: string | null;
+  stickUpdate: StickUpdateState | null;
+}
 /** The direct links this server allows (staff sessions). */
-export interface TransportsInfo { networkEnabled: boolean; allowedPorts: number[]; serialEnabled: boolean }
+export interface TransportsInfo {
+  networkEnabled: boolean;
+  allowedPorts: number[];
+  serialEnabled: boolean;
+  bridgeEnabled?: boolean;
+  bridgeUrl?: string | null;
+  radioUpdateEnabled?: boolean;
+}
 /** What the gate's connection type allows. */
 export interface GateCapabilities { liveRelays: boolean; fullImageSync: boolean; incrementalTransactions: boolean; serverInitiated?: boolean }
 export interface GateInfo {
@@ -509,6 +567,7 @@ export interface ApiKeyInfo {
 export interface GateLogin {
   dksUser: string; dksPasswordSet: boolean; connType?: ConnType; capabilities?: GateCapabilities;
   dksPhone?: string; netHost?: string; netPort?: number; serialDevice?: string; serialBaud?: number;
+  bridge?: BridgeDeviceInfo;
 }
 
 export interface AppDownloadLinks {
@@ -574,6 +633,7 @@ export interface Job {
   adding?: boolean;
   busyElsewhere?: boolean;
   localSync?: boolean;
+  linkOffline?: true;
 }
 
 export interface HistoryEvent {

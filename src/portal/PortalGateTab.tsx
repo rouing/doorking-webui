@@ -11,6 +11,7 @@ import {
   Paper, Skeleton, Stack, Switch, Typography,
 } from '@mui/material';
 import CheckIcon from '@mui/icons-material/Check';
+import CloudOffIcon from '@mui/icons-material/CloudOff';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import CreditCardIcon from '@mui/icons-material/CreditCard';
 import DownloadOutlinedIcon from '@mui/icons-material/DownloadOutlined';
@@ -68,9 +69,10 @@ export function PortalGateTab({
   if (!me) return null;
 
   const buzzSupported = liveRelaysSupported(me.gate) && status?.liveRelaysSupported !== false;
-  const isBusy = Boolean(status && !status.available);
+  const isGateOffline = status?.busyReason === 'offline';
+  const isBusy = Boolean(status && !status.available && !isGateOffline);
   const cooldownSeconds = status?.cooldownSeconds ?? 0;
-  const isCooldown = !isBusy && cooldownSeconds > 0;
+  const isCooldown = !isGateOffline && !isBusy && cooldownSeconds > 0;
   const welcomeText = buildWelcomeMessage({
     siteName: me.gate.siteName,
     residentName: me.unit.name,
@@ -105,21 +107,25 @@ export function PortalGateTab({
       )}
       {buzzSupported && me.portal.buzzEnabled && (me.portal.buzzRelayLabels || []).map(({ relay, name }) => {
         const isBuzzing = buzzingRelay === relay;
-        const disabled = offline || isBusy || isCooldown || buzzingRelay !== null;
+        const disabled = offline || isGateOffline || isBusy || isCooldown || buzzingRelay !== null;
         const label = isBuzzing
           ? `Opening ${name}…`
-          : isBusy
-            ? (status?.percent != null ? `${name} · Busy ${status.percent}%` : `${name} · Busy`)
-            : isCooldown
-              ? `${name} · Wait ${cooldownSeconds}s`
-              : `Open ${name}`;
+          : isGateOffline
+            ? `${name} · Gate offline`
+            : isBusy
+              ? (status?.percent != null ? `${name} · Busy ${status.percent}%` : `${name} · Busy`)
+              : isCooldown
+                ? `${name} · Wait ${cooldownSeconds}s`
+                : `Open ${name}`;
         const icon = isBuzzing
           ? <CircularProgress size={18} color="inherit" />
-          : isBusy
-            ? <HourglassTopIcon />
-            : isCooldown
-              ? <ScheduleIcon />
-              : <LockOpenIcon />;
+          : isGateOffline
+            ? <CloudOffIcon />
+            : isBusy
+              ? <HourglassTopIcon />
+              : isCooldown
+                ? <ScheduleIcon />
+                : <LockOpenIcon />;
         return (
           <Button
             key={relay}
@@ -132,12 +138,12 @@ export function PortalGateTab({
             sx={(theme) => {
               const bg = isBusy
                 ? theme.palette.warning.main
-                : isCooldown
+                : (isGateOffline || isCooldown)
                   ? 'var(--md-surface-highest)'
                   : theme.palette.success.main;
               const fg = isBusy
                 ? theme.palette.warning.contrastText
-                : isCooldown
+                : (isGateOffline || isCooldown)
                   ? theme.palette.text.secondary
                   : theme.palette.success.contrastText;
               return {
@@ -148,7 +154,7 @@ export function PortalGateTab({
                 backgroundColor: bg,
                 color: fg,
                 '&:hover': { backgroundColor: bg, filter: 'brightness(1.06)' },
-                '&.Mui-disabled': { backgroundColor: bg, color: fg, opacity: offline ? 0.6 : 1 },
+                '&.Mui-disabled': { backgroundColor: bg, color: fg, opacity: (offline || isGateOffline) ? 0.6 : 1 },
               };
             }}
           >

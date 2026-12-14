@@ -130,6 +130,7 @@ export function useWorkingCopyActions({ gapi, onReload, onJobStarted, notify, on
     try { preview = await gapi<SendPreview>('GET', '/send'); } catch (err) { onError(errorText(err)); return; }
     if (!await confirm({
       title: 'Send the working copy to the gate?', action: 'Send to gate', maxWidth: '680px',
+      actionDisabled: Boolean(preview.bridgeUnsafeSection),
       body: <SendSummary preview={preview} lines={sendLines} />,
     })) return;
     try {
@@ -195,6 +196,11 @@ function SendSummary({ preview, lines }: SendSummaryProps) {
   const changes = preview.changes || [];
   return (
     <Stack spacing={1.5}>
+      {preview.bridgeUnsafeSection && (
+        <Alert severity="error">
+          This directory contains a byte sequence that switches the gate&apos;s radio link into command mode (in the {preview.bridgeUnsafeSection} section), so it cannot be sent over the bridge. Change the entry that contains it, or send on site over Web Serial.
+        </Alert>
+      )}
       <Typography variant="body1">This changes the physical gate.</Typography>
       {lines.map((line) => <Typography key={line} variant="body2" color="text.secondary">{line}</Typography>)}
       {changes.length > 0 && (

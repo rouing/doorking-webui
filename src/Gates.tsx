@@ -13,7 +13,9 @@ import {
   IconButton,
   LinearProgress,
   Link,
+  MenuItem,
   Paper,
+  Select,
   Stack,
   TextField,
   Toolbar,
@@ -28,7 +30,7 @@ import FenceOutlinedIcon from '@mui/icons-material/FenceOutlined';
 import LogoutOutlinedIcon from '@mui/icons-material/LogoutOutlined';
 import MeetingRoomOutlinedIcon from '@mui/icons-material/MeetingRoomOutlined';
 import PersonOutlinedIcon from '@mui/icons-material/PersonOutlined';
-import type { ConnType, GateInfo, Job } from './types.ts';
+import type { BridgeDeviceInfo, ConnType, GateInfo, Job } from './types.ts';
 import { api, errorText, type SocialHashNotice } from './api.ts';
 import { useBackLayer } from './back.ts';
 import { startWebTrace } from './firebase.ts';
@@ -43,7 +45,7 @@ import { UserSettings } from './account/UserSettings.tsx';
 import { Choice, Field } from './panes/fields.tsx';
 import { ConfigFields } from './settings/GateConfig.tsx';
 import {
-  addGatePayload, CONN_TYPE_HELP, CONN_TYPE_LABELS, connTypeOptions, DEFAULT_CONN_TYPE, EMPTY_GATE_LINK_FORM, GATE_CONFIG_KEYS, isClientConnType,
+  addGatePayload, CONN_TYPE_HELP, CONN_TYPE_LABELS, connTypeOptions, DEFAULT_CONN_TYPE, EMPTY_GATE_LINK_FORM, formatBoardVariant, GATE_CONFIG_KEYS, isClientConnType,
   isDirectConnType, LOCAL_SERIAL_UNSUPPORTED_NOTE, SERIAL_BAUDS,
 } from './lib/shared.ts';
 import { runWebSerialAddGate, saveWebSerialPrefs } from './serial/local-sync.ts';
@@ -76,6 +78,9 @@ function AddGate({ session, onAdded }: AddGateProps) {
   const [flowControl, setFlowControl] = useState<SerialFlowControl>('hardware');
   const [cfg, setCfg] = useState<Record<string, string>>(() => Object.fromEntries(GATE_CONFIG_KEYS.map((key) => [key, session.defaults[key] || ''])));
   const [job, setJob] = useState<Job | null>(null);
+  const [bridges, setBridges] = useState<BridgeDeviceInfo[]>([]);
+  const [bridgesLoading, setBridgesLoading] = useState(false);
+  const [bridgesError, setBridgesError] = useState('');
   const [serialLog, setSerialLog] = useState<string[]>([]);
   const [serialProgress, setSerialProgress] = useState<number | null>(null);
   const [error, setError] = useState('');
@@ -122,10 +127,38 @@ function AddGate({ session, onAdded }: AddGateProps) {
   const direct = isDirectConnType(connType);
   const client = isClientConnType(connType);
   const webSerialSupported = isWebSerialSupported();
+  const bridgeBlocked = connType === 'serial_bridge' && (bridgesLoading || Boolean(bridgesError) || bridges.length === 0 || !(form.bridgeDevice ?? '').trim());
+
+  useEffect(() => {
+    if (connType !== 'serial_bridge') return;
+    let cancelled = false;
+    setBridgesLoading(true);
+    setBridgesError('');
+    api<{ bridges: BridgeDeviceInfo[] }>('GET', '/api/me/bridges')
+      .then((reply) => {
+        if (cancelled) return;
+        const available = reply.bridges.filter((b) => b.state !== 'revoked' && !b.revokedAt);
+        setBridges(available);
+        setForm((prev) => {
+          if (prev.bridgeDevice && available.some((b) => b.id === prev.bridgeDevice)) return prev;
+          const preferred = available.find((b) => b.online) ?? available[0];
+          return { ...prev, bridgeDevice: preferred ? preferred.id : '' };
+        });
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setBridges([]);
+        setBridgesError(errorText(err));
+      })
+      .finally(() => {
+        if (!cancelled) setBridgesLoading(false);
+      });
+    return () => { cancelled = true; };
+  }, [connType]);
 
   async function add(event: FormEvent) {
     event.preventDefault();
-    if (busy) return;
+    if (busy || bridgeBlocked) return;
     if (client) {
       if (!webSerialSupported) {
         setError(LOCAL_SERIAL_UNSUPPORTED_NOTE);
@@ -297,6 +330,61 @@ function AddGate({ session, onAdded }: AddGateProps) {
               </Field>
             </>
           )}
+          {connType === 'serial_bridge' && (
+            <Box sx={{ gridColumn: '1 / -1' }}>
+              <Field label="Bridge device">
+                {bridgesLoading ? (
+                  <Typography variant="body2" color="text.secondary">Loading bridge devices…</Typography>
+                ) : bridgesError ? (
+                  <Alert severity="error">{bridgesError}</Alert>
+                ) : bridges.length === 0 ? (
+                  <Alert severity="info">Register a bridge in Account → Bridge devices first.</Alert>
+                ) : (
+                  <Select
+                    size="small"
+                    fullWidth
+                    displayEmpty
+                    value={form.bridgeDevice ?? ''}
+                    disabled={busy}
+                    inputProps={{ 'aria-label': 'Bridge device' }}
+                    onChange={(event) => set('bridgeDevice', String(event.target.value))}
+                  >
+                    {bridges.map((b) => (
+                      <MenuItem key={b.id} value={b.id}>
+                        <Stack direction="row" spacing={1} sx={{ alignItems: 'center', width: '100%', minWidth: 0 }}>
+                          <Box
+                            component="span"
+                            sx={{
+                              width: 8,
+                              height: 8,
+                              borderRadius: '50%',
+                              flexShrink: 0,
+                              bgcolor: b.online ? 'success.main' : 'text.disabled',
+                            }}
+                          />
+                          <Typography variant="caption" color={b.online ? 'success.main' : 'text.secondary'} sx={{ flexShrink: 0 }}>
+                            {b.online ? 'Online' : 'Offline'}
+                          </Typography>
+                          <Typography variant="body2" noWrap sx={{ fontWeight: 500 }}>
+                            {b.name || b.displayId || b.id}
+                          </Typography>
+                          <Typography variant="caption" color="text.secondary" sx={{ fontFamily: 'monospace', flexShrink: 0 }}>
+                            {b.displayId || b.id}
+                          </Typography>
+                          <Chip
+                            size="small"
+                            variant="outlined"
+                            label={formatBoardVariant(b.boardVariant)}
+                            sx={{ ml: 'auto', flexShrink: 0 }}
+                          />
+                        </Stack>
+                      </MenuItem>
+                    ))}
+                  </Select>
+                )}
+              </Field>
+            </Box>
+          )}
           {client && (
             <>
               <Field label="Baud rate">
@@ -363,7 +451,7 @@ function AddGate({ session, onAdded }: AddGateProps) {
         <Typography variant="body2" sx={{ fontWeight: 500 }}>Gate configuration (must match the gate)</Typography>
         <ConfigFields config={cfg} onChange={setCfg} disabled={busy} lock255AreaCodes={client} />
         <Stack direction="row" spacing={2} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-          <Button type="submit" variant="contained" loading={busy} disabled={busy || (client && !webSerialSupported)}>
+          <Button type="submit" variant="contained" loading={busy} disabled={busy || (client && !webSerialSupported) || bridgeBlocked}>
             {client ? 'Select Serial Port & Pull Gate' : 'Add gate'}
           </Button>
           {client && busy && (

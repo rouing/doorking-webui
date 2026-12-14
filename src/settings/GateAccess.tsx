@@ -34,13 +34,13 @@ import { alpha } from '@mui/material/styles';
 import CloseIcon from '@mui/icons-material/Close';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
-import type { ApiKeyInfo, ConnType, GateLogin, GateRole, GateSsoProvider, GateUser, SsoMode, TransportsInfo } from '../types.ts';
-import { ApiError, errorText, useIsAdmin, type GateApi } from '../api.ts';
+import type { ApiKeyInfo, BridgeDeviceInfo, ConnType, GateLogin, GateRole, GateSsoProvider, GateUser, SsoMode, TransportsInfo } from '../types.ts';
+import { api, ApiError, errorText, useIsAdmin, type GateApi } from '../api.ts';
 import { useBackLayer } from '../back.ts';
 import { fmtDate, fmtIntlPhone, fmtTime, roleColor, roleLabel } from '../format.ts';
 import {
-  CONN_TYPE_HELP, CONN_TYPE_LABELS, connTypeOptions, DEFAULT_CONN_TYPE, DEFAULT_NET_PORT, DEFAULT_SERIAL_BAUD, EMPTY_GATE_LINK_FORM, gateLoginPayload,
-  isClientConnType, isDirectConnType, LOCAL_SERIAL_UNSUPPORTED_NOTE, SERIAL_BAUDS,
+  CONN_TYPE_HELP, CONN_TYPE_LABELS, connTypeOptions, DEFAULT_CONN_TYPE, DEFAULT_NET_PORT, DEFAULT_SERIAL_BAUD, EMPTY_GATE_LINK_FORM, formatBoardVariant,
+  formatKeySource, gateLoginPayload, isClientConnType, isDirectConnType, liveRelaysSupported, LOCAL_SERIAL_UNSUPPORTED_NOTE, SERIAL_BAUDS,
 } from '../lib/shared.ts';
 import { loadWebSerialPrefs, runWebSerialLoginVerify, saveWebSerialPrefs } from '../serial/local-sync.ts';
 import { isWebSerialSupported, requestSerialPort, type SerialBaudRate, type SerialFlowControl } from '../serial/web-serial-stream.ts';
@@ -100,6 +100,7 @@ const loginForm = (login: GateLogin) => ({
   netPort: String(login.netPort ?? DEFAULT_NET_PORT),
   serialDevice: login.serialDevice ?? '',
   serialBaud: String(login.serialBaud ?? DEFAULT_SERIAL_BAUD),
+  bridgeDevice: login.bridge?.id ?? '',
 });
 
 /**
@@ -125,17 +126,27 @@ export function GateLoginCard({ phone, gapi, transports, onJobStarted, onConnTyp
   const [error, setError] = useState('');
   const [serialLog, setSerialLog] = useState<string[]>([]);
   const [serialProgress, setSerialProgress] = useState<number | null>(null);
+  const [availableBridges, setAvailableBridges] = useState<BridgeDeviceInfo[]>([]);
+  const [bridgeStatus, setBridgeStatus] = useState<{ bridge: BridgeDeviceInfo | null; serialBaudWarning?: string } | null>(null);
+  const [bridgeBusy, setBridgeBusy] = useState(false);
+  const [confirmDialog, confirm] = useConfirm();
   const abortRef = useRef<AbortController | null>(null);
   const reqId = useRef(0);
   const load = useCallback(async () => {
     const id = ++reqId.current;
     try {
       const reply = await gapi<GateLogin>('GET', '/login');
+      let nextBridge: { bridge: BridgeDeviceInfo | null; serialBaudWarning?: string } | null = null;
+      if (reply.connType === 'serial_bridge') {
+        nextBridge = await gapi<{ bridge: BridgeDeviceInfo | null; serialBaudWarning?: string }>('GET', '/bridge')
+          .catch(() => ({ bridge: reply.bridge ?? null }));
+      }
       if (reqId.current === id) {
         setLogin(reply);
         setForm(loginForm(reply));
         setConnType(reply.connType ?? DEFAULT_CONN_TYPE);
         setFlowControl(loadWebSerialPrefs(phone, reply.serialBaud).flowControl);
+        setBridgeStatus(nextBridge);
         setError('');
       }
     } catch (err) {
@@ -146,6 +157,18 @@ export function GateLoginCard({ phone, gapi, transports, onJobStarted, onConnTyp
     void load();
     return () => { reqId.current++; };
   }, [load]);
+  const loadAvailableBridges = useCallback(async () => {
+    if (transports?.bridgeEnabled === false) return;
+    try {
+      const reply = await api<{ bridges: BridgeDeviceInfo[] }>('GET', '/api/me/bridges');
+      setAvailableBridges(reply.bridges.filter((b) => b.state !== 'revoked' && b.revokedAt === null));
+    } catch {
+      // Keep currently assigned bridge selectable even if unassigned list cannot be loaded.
+    }
+  }, [transports?.bridgeEnabled]);
+  useEffect(() => {
+    if (connType === 'serial_bridge') void loadAvailableBridges();
+  }, [connType, loadAvailableBridges]);
   const savedConnType = login?.connType ?? DEFAULT_CONN_TYPE;
   const connTypeChanged = Boolean(login) && connType !== savedConnType;
   const direct = isDirectConnType(connType);
@@ -153,7 +176,64 @@ export function GateLoginCard({ phone, gapi, transports, onJobStarted, onConnTyp
   const webSerialSupported = isWebSerialSupported();
   const changingMasterOnLocalSerial = client && Boolean(form.masterCode.trim());
   const allowedPorts = transports?.allowedPorts ?? [];
+  const activeBridge = bridgeStatus?.bridge ?? (savedConnType === 'serial_bridge' ? login?.bridge ?? null : null);
+  const serialBaudWarning = bridgeStatus?.serialBaudWarning;
+  const bridgeChoices: BridgeDeviceInfo[] = [
+    ...(login?.bridge ? [login.bridge] : []),
+    ...availableBridges.filter((b) => b.id !== login?.bridge?.id && b.state !== 'revoked' && b.revokedAt === null),
+  ];
+  const bridgeSelectOptions: readonly (readonly [string, string])[] = bridgeChoices.length === 0
+    ? [['', 'No unassigned bridges available']]
+    : [
+        ...(!form.bridgeDevice ? [['', 'Select a bridge device…'] as const] : []),
+        ...bridgeChoices.map((b) => [
+          b.id,
+          `${b.name} (${b.displayId}) · ${b.online ? 'Online' : 'Offline'} · ${formatBoardVariant(b.boardVariant)}${b.state === 'revoked' ? ' · Revoked' : ''}`,
+        ] as const),
+      ];
+  const showWifiRssi = Boolean(activeBridge?.features?.includes('wifi')) && activeBridge?.wifiRssi != null;
+  const canIdentifyLed = Boolean(activeBridge?.features?.includes('identify_led'));
+  const liveRelays = liveRelaysSupported(login);
   const set = (key: keyof typeof form, value: string) => setForm((prev) => ({ ...prev, [key]: value }));
+  const identifyBridge = async () => {
+    if (bridgeBusy || !activeBridge) return;
+    setError('');
+    setInfo('');
+    setBridgeBusy(true);
+    try {
+      await gapi<{ ok: boolean; ledSupported: boolean }>('POST', '/bridge/identify', {});
+      setInfo('Identify LED triggered on bridge.');
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBridgeBusy(false);
+    }
+  };
+  const revokeBridge = async () => {
+    if (bridgeBusy || !activeBridge || activeBridge.state === 'revoked') return;
+    const ok = await confirm({
+      title: `Revoke ${activeBridge.name}?`,
+      body: 'Revoking immediately disconnects this bridge, stops any running job, and prevents it from reconnecting until it is forgotten and re-claimed. This gate will keep referencing it until you select another bridge or connection.',
+      action: 'Revoke bridge',
+      color: 'red',
+    });
+    if (!ok) return;
+    setError('');
+    setInfo('');
+    setBridgeBusy(true);
+    try {
+      const reply = await gapi<{ bridge: BridgeDeviceInfo }>('POST', '/bridge/revoke', { confirm: true });
+      setBridgeStatus((prev) => ({ ...prev, bridge: reply.bridge }));
+      setInfo('Bridge revoked.');
+      await load();
+      await loadAvailableBridges();
+      onChange?.();
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBridgeBusy(false);
+    }
+  };
   const save = async () => {
     if (busy) return;
     setError('');
@@ -328,6 +408,24 @@ export function GateLoginCard({ phone, gapi, transports, onJobStarted, onConnTyp
             </Field>
           </>
         )}
+        {connType === 'serial_bridge' && (
+          <Box sx={{ gridColumn: { xs: '1 / -1', sm: 'span 2' } }}>
+            <Field label="Bridge device">
+              <Choice
+                value={form.bridgeDevice ?? ''}
+                ariaLabel="Bridge device"
+                disabled={busy || bridgeChoices.length === 0}
+                options={bridgeSelectOptions}
+                onChange={(next) => set('bridgeDevice', next)}
+              />
+              {bridgeChoices.length === 0 && (
+                <Typography variant="caption" color="text.secondary">
+                  Register a bridge in Account → Bridge devices first.
+                </Typography>
+              )}
+            </Field>
+          </Box>
+        )}
         {client && (
           <>
             <Field label="Baud rate">
@@ -396,6 +494,87 @@ export function GateLoginCard({ phone, gapi, transports, onJobStarted, onConnTyp
           />
         </Field>
       </Box>
+      {connType === 'serial_bridge' && liveRelays && (
+        <Alert severity="info">
+          Timed relay holds set while the bridge is online remain energized on the gate controller during a bridge outage until the bridge reconnects.
+        </Alert>
+      )}
+      {connType === 'serial_bridge' && activeBridge && (
+        <Stack spacing={1.5}>
+          {(!activeBridge.online || !activeBridge.serialReady) && (
+            <Alert severity="warning">
+              {!activeBridge.online
+                ? 'Bridge is offline. Pulls, sends, and live relays will fail until the bridge reconnects.'
+                : 'Bridge is online, but the RS-232/LoRa USB link is not ready. Check the USB-to-LoRa stick connection.'}
+            </Alert>
+          )}
+          {activeBridge.radio === 'unknown' && (
+            <Alert severity="warning">
+              The bridge's LoRa radio stick may be in AT command mode (radio state unknown). Board communication will fail until the radio is recovered.
+            </Alert>
+          )}
+          {serialBaudWarning && (
+            <Alert severity="warning">{serialBaudWarning}</Alert>
+          )}
+          <Paper variant="outlined" sx={{ p: 2 }}>
+            <Stack spacing={1.5}>
+              <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+                <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>
+                  {activeBridge.name}
+                </Typography>
+                <Typography variant="caption" color="text.secondary">
+                  {activeBridge.displayId}
+                </Typography>
+                <Chip
+                  size="small"
+                  label={activeBridge.online ? 'Online' : 'Offline'}
+                  color={activeBridge.online ? 'success' : 'default'}
+                  variant={activeBridge.online ? 'filled' : 'outlined'}
+                />
+                {activeBridge.state === 'revoked' && (
+                  <Chip size="small" label="Revoked" color="error" />
+                )}
+                <Chip size="small" label={formatBoardVariant(activeBridge.boardVariant)} variant="outlined" />
+                <Chip size="small" label={formatKeySource(activeBridge.keySource)} variant="outlined" />
+              </Stack>
+              <Stack direction="row" spacing={2} useFlexGap sx={{ flexWrap: 'wrap' }}>
+                <Typography variant="body2" color="text.secondary">
+                  Firmware: <strong>{activeBridge.firmware ?? '—'}</strong>
+                </Typography>
+                <Typography variant="body2" color="text.secondary">
+                  Serial baud: <strong>{activeBridge.serialBaud != null ? `${activeBridge.serialBaud} baud` : '—'}</strong>
+                </Typography>
+                {showWifiRssi && (
+                  <Typography variant="body2" color="text.secondary">
+                    Wi-Fi RSSI: <strong>{activeBridge.wifiRssi} dBm</strong>
+                  </Typography>
+                )}
+              </Stack>
+              <Stack direction="row" spacing={1.5} useFlexGap sx={{ flexWrap: 'wrap' }}>
+                {canIdentifyLed && (
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    disabled={!activeBridge.online || activeBridge.state === 'revoked' || bridgeBusy}
+                    onClick={identifyBridge}
+                  >
+                    Identify
+                  </Button>
+                )}
+                <Button
+                  size="small"
+                  variant="outlined"
+                  color="error"
+                  disabled={activeBridge.state === 'revoked' || bridgeBusy}
+                  onClick={revokeBridge}
+                >
+                  Revoke
+                </Button>
+              </Stack>
+            </Stack>
+          </Paper>
+        </Stack>
+      )}
       {changingMasterOnLocalSerial && !webSerialSupported && (
         <Alert severity="info">
           Changing the master code on a Local RS-232 gate requires verifying over Web Serial. {LOCAL_SERIAL_UNSUPPORTED_NOTE}
@@ -428,6 +607,7 @@ export function GateLoginCard({ phone, gapi, transports, onJobStarted, onConnTyp
         <pre className="job-log">{serialLog.join('\n')}</pre>
       )}
       {error && <Alert severity="error">{error}</Alert>}
+      {confirmDialog}
     </Stack>
   );
 }

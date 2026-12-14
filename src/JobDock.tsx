@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Box, Button, IconButton, LinearProgress, Paper, Stack, Typography } from '@mui/material';
+import { Alert, Box, Button, Chip, IconButton, LinearProgress, Paper, Stack, Typography } from '@mui/material';
 import CloseIcon from '@mui/icons-material/Close';
 import ExpandLessIcon from '@mui/icons-material/ExpandLess';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
@@ -16,6 +16,9 @@ const LOG_PERCENT_RE = /(\d{1,3})\s*%/;
 const LOG_TS_PREFIX_RE = /^\s*\d{1,2}:\d{2}:\d{2}\s*(?:AM|PM)?\s+/i;
 
 function parseJobProgress(job: Job): { percent: number | null; statusLabel: string; complete: boolean } {
+  if (job.state === 'idle' && job.linkOffline) {
+    return { percent: null, statusLabel: 'Bridge device offline', complete: false };
+  }
   const lines = job.log || [];
   if (job.state === 'done' || lines.some((l) => /session complete:\s*success/i.test(l))) {
     return { percent: 100, statusLabel: 'Session Complete: Success', complete: true };
@@ -70,12 +73,14 @@ export function JobDock({ job, state, onState }: JobDockProps) {
   const [showRawLog, setShowRawLog] = useState(false);
   useEffect(() => { if (showRawLog && log.current) log.current.scrollTop = log.current.scrollHeight; }, [job, state, showRawLog]);
   if (state === 'closed' || !job) return null;
+  const isLinkOffline = job.state === 'idle' && Boolean(job.linkOffline);
   const prog = parseJobProgress(job);
-  const title = formatJobTitle(job.what, prog.complete);
+  const title = isLinkOffline ? 'Gate offline' : formatJobTitle(job.what, prog.complete);
   return (
     <Paper elevation={6} className="dock" sx={{ p: 2 }}>
       <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
         <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>{title}</Typography>
+        {isLinkOffline && <Chip size="small" color="warning" label="Offline" />}
         <Box sx={{ flexGrow: 1 }} />
         <IconButton
           size="small"
@@ -109,6 +114,11 @@ export function JobDock({ job, state, onState }: JobDockProps) {
           <LinearProgress sx={{ borderRadius: 1 }} />
         ) : null}
       </Stack>
+      {isLinkOffline && (
+        <Alert severity="warning" sx={{ mt: 1, py: 0.25 }}>
+          Bridge device is offline. Pulls, sends, and live relays are unavailable until it reconnects.
+        </Alert>
+      )}
       {state === 'open' && (
         <Stack spacing={1} sx={{ mt: 1.25 }}>
           <Button

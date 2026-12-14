@@ -2,7 +2,7 @@ import { useCallback, useRef, useState, type ReactNode } from 'react';
 import { Button, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle } from '@mui/material';
 import { useBackLayer } from './back.ts';
 
-interface Ask { title: string; body?: ReactNode; action: string; color?: 'red' | 'blue'; maxWidth?: string }
+interface Ask { title: string; body?: ReactNode; action: string; color?: 'red' | 'blue'; maxWidth?: string; actionDisabled?: boolean }
 
 /**
  * A confirmation dialog: `confirm({ title, body, action })` resolves true when the action button is clicked.
@@ -36,7 +36,7 @@ export function useConfirm(): [ReactNode, (ask: Ask) => Promise<boolean>] {
       )}
       <DialogActions sx={{ px: 3, pb: 2 }}>
         <Button color="inherit" onClick={() => close(false)}>Cancel</Button>
-        <Button variant="contained" color={ask?.color === 'red' ? 'error' : 'primary'} onClick={() => close(true)}>
+        <Button variant="contained" color={ask?.color === 'red' ? 'error' : 'primary'} disabled={ask?.actionDisabled} onClick={() => close(true)}>
           {ask?.action}
         </Button>
       </DialogActions>

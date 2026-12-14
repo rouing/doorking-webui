@@ -13,8 +13,8 @@ import { extractJobPayload, openVisibilitySse, parsePortalStatus } from '../src/
 import { channelsForTransaction, snapFiles, transactionRelays } from '../src/camera/snapshots.ts';
 import {
   addGatePayload, channelsForRelays, CLIENT_CONN_TYPES, CONN_TYPE_CAPABILITIES, CONN_TYPE_HELP, CONN_TYPE_LABELS, CONN_TYPES, connTypeOptions,
-  DEFAULT_CONN_TYPE, DIRECT_CONN_TYPES, EMPTY_GATE_LINK_FORM, fmtPhone, fullImageSync, gateLoginPayload, generateSafeEntryCode, isDirectConnType,
-  isWeakEntryCode, liveRelaysSupported, parseNanpPhone, resolveAlertPrefs, SOAP_CONN_TYPES,
+  DEFAULT_CONN_TYPE, DIRECT_CONN_TYPES, EMPTY_GATE_LINK_FORM, fmtPhone, formatBoardVariant, formatClaimCode, formatKeySource, fullImageSync,
+  gateLoginPayload, generateSafeEntryCode, isDirectConnType, isWeakEntryCode, liveRelaysSupported, parseNanpPhone, resolveAlertPrefs, SOAP_CONN_TYPES,
 } from '../src/lib/shared.ts';
 import type { CameraChannel, CameraSettings, ResidentRow, SnapshotMinute, TransactionRow } from '../src/types.ts';
 
@@ -935,7 +935,7 @@ test('resolveAlertPrefs defaults adminAudit off and inherits notifyAlerts for th
 
 test('connection type options and capability helpers default to DKS Cellular behaviour', () => {
   assert.deepEqual([...SOAP_CONN_TYPES], ['dks_cellular', 'dks_data_ip', 'dks_voip', 'im_server_modem']);
-  assert.deepEqual([...DIRECT_CONN_TYPES], ['network_tcp', 'rs232']);
+  assert.deepEqual([...DIRECT_CONN_TYPES], ['network_tcp', 'rs232', 'serial_bridge']);
   assert.deepEqual([...CLIENT_CONN_TYPES], ['local_serial']);
   assert.deepEqual([...CONN_TYPES], [...SOAP_CONN_TYPES, ...DIRECT_CONN_TYPES, ...CLIENT_CONN_TYPES]);
   assert.equal(DEFAULT_CONN_TYPE, 'dks_cellular');
@@ -964,6 +964,7 @@ test('parsePortalStatus keeps liveRelaysSupported only when it is a boolean', ()
 test('direct connection types: metadata, isDirectConnType and capabilities', () => {
   assert.equal(CONN_TYPE_LABELS.network_tcp, 'Network (TCP)');
   assert.equal(CONN_TYPE_LABELS.rs232, 'RS-232 Direct');
+  assert.equal(CONN_TYPE_LABELS.serial_bridge, 'Serial Bridge');
   for (const type of DIRECT_CONN_TYPES) {
     assert.equal(isDirectConnType(type), true);
     assert.deepEqual(CONN_TYPE_CAPABILITIES[type], { liveRelays: true, fullImageSync: true, incrementalTransactions: false, serverInitiated: true });
@@ -981,7 +982,9 @@ test('connTypeOptions offers server-enabled direct types, local_serial, and alwa
   assert.deepEqual(connTypeOptions(undefined), [...SOAP_CONN_TYPES, ...CLIENT_CONN_TYPES]);
   assert.deepEqual(connTypeOptions({ networkEnabled: true, allowedPorts: [1040], serialEnabled: false }), [...SOAP_CONN_TYPES, 'network_tcp', ...CLIENT_CONN_TYPES]);
   assert.deepEqual(connTypeOptions({ networkEnabled: false, allowedPorts: [], serialEnabled: true }), [...SOAP_CONN_TYPES, 'rs232', ...CLIENT_CONN_TYPES]);
-  assert.deepEqual(connTypeOptions({ networkEnabled: true, allowedPorts: [], serialEnabled: true }), [...CONN_TYPES]);
+  assert.deepEqual(connTypeOptions({ networkEnabled: false, allowedPorts: [], serialEnabled: false, bridgeEnabled: true }), [...SOAP_CONN_TYPES, 'serial_bridge', ...CLIENT_CONN_TYPES]);
+  assert.deepEqual(connTypeOptions({ networkEnabled: true, allowedPorts: [], serialEnabled: true, bridgeEnabled: true }), [...CONN_TYPES]);
+  assert.deepEqual(connTypeOptions({ networkEnabled: false, allowedPorts: [], serialEnabled: false, bridgeEnabled: false }, 'serial_bridge'), [...SOAP_CONN_TYPES, 'serial_bridge', ...CLIENT_CONN_TYPES]);
   assert.deepEqual(connTypeOptions({ networkEnabled: false, allowedPorts: [], serialEnabled: false }, 'rs232'), [...SOAP_CONN_TYPES, 'rs232', ...CLIENT_CONN_TYPES]);
   assert.deepEqual(connTypeOptions(null, 'dks_voip'), [...SOAP_CONN_TYPES, ...CLIENT_CONN_TYPES]);
 });
@@ -989,7 +992,7 @@ test('connTypeOptions offers server-enabled direct types, local_serial, and alwa
 test('addGatePayload sends only the chosen connection type\'s link fields', () => {
   const form = {
     ...EMPTY_GATE_LINK_FORM, phoneNumber: '', masterCode: '1234', dksUser: ' user ', dksPassword: 'secret',
-    netHost: ' 192.0.2.10 ', netPort: '1041', serialDevice: ' /dev/ttyUSB0 ',
+    netHost: ' 192.0.2.10 ', netPort: '1041', serialDevice: ' /dev/ttyUSB0 ', bridgeDevice: ' 0123456789abcdef ',
   };
   const cfg = { siteName: 'Front' };
   assert.deepEqual(addGatePayload(form, 'network_tcp', cfg), { masterCode: '1234', connType: 'network_tcp', netHost: '192.0.2.10', netPort: 1041, gateConfig: cfg });
@@ -998,16 +1001,42 @@ test('addGatePayload sends only the chosen connection type\'s link fields', () =
   assert.deepEqual(addGatePayload({ ...form, serialBaud: '9600' }, 'rs232', cfg),
     { masterCode: '1234', connType: 'rs232', serialDevice: '/dev/ttyUSB0', serialBaud: 9600, gateConfig: cfg });
   assert.deepEqual(addGatePayload(form, 'rs232', cfg).serialBaud, 19200);
+  assert.deepEqual(addGatePayload(form, 'serial_bridge', cfg),
+    { masterCode: '1234', connType: 'serial_bridge', bridgeDevice: '0123456789abcdef', gateConfig: cfg });
   assert.deepEqual(addGatePayload({ ...form, phoneNumber: ' 5550100 ' }, 'dks_cellular', cfg),
     { phoneNumber: '5550100', masterCode: '1234', connType: 'dks_cellular', dksUser: 'user', dksPassword: 'secret', gateConfig: cfg });
   assert.equal(addGatePayload({ ...form, dksPhone: ' 5550199 ' }, 'dks_data_ip', cfg).dksPhone, '5550199');
 });
 
 test('gateLoginPayload keeps blanks out, sends connType only when changed and clears dksPhone when blanked', () => {
-  const form = { ...EMPTY_GATE_LINK_FORM, masterCode: '', dksUser: 'user', netHost: 'gate.local', serialDevice: 'COM3' };
+  const form = { ...EMPTY_GATE_LINK_FORM, masterCode: '', dksUser: 'user', netHost: 'gate.local', serialDevice: 'COM3', bridgeDevice: 'fedcba9876543210' };
   assert.deepEqual(gateLoginPayload(form, 'dks_cellular', undefined), { dksUser: 'user', dksPassword: '', dksPhone: '' });
   assert.deepEqual(gateLoginPayload({ ...form, masterCode: '4321' }, 'network_tcp', 'dks_cellular'),
     { masterCode: '4321', connType: 'network_tcp', netHost: 'gate.local', netPort: 1040 });
   assert.deepEqual(gateLoginPayload(form, 'rs232', 'rs232'), { serialDevice: 'COM3', serialBaud: 19200 });
+  assert.deepEqual(gateLoginPayload(form, 'serial_bridge', 'dks_cellular'),
+    { connType: 'serial_bridge', bridgeDevice: 'fedcba9876543210' });
   assert.deepEqual(gateLoginPayload({ ...form, netPort: 'abc' }, 'network_tcp', 'network_tcp'), { netHost: 'gate.local', netPort: 'abc' });
+});
+
+test('bridge formatters handle boardVariant, keySource, and Crockford claim codes', () => {
+  assert.equal(formatBoardVariant('p4-eth'), 'P4 PoE Ethernet');
+  assert.equal(formatBoardVariant('p4-wifi6'), 'P4 Wi-Fi 6 + PoE');
+  assert.equal(formatBoardVariant('custom-board'), 'custom-board');
+  assert.equal(formatBoardVariant(null), 'Unknown');
+  assert.equal(formatBoardVariant(undefined), 'Unknown');
+  assert.equal(formatBoardVariant('  '), 'Unknown');
+
+  assert.equal(formatKeySource('ecdsa_efuse'), 'ECDSA eFuse');
+  assert.equal(formatKeySource('nvs_sw'), 'Software NVS');
+  assert.equal(formatKeySource('other_key'), 'other_key');
+  assert.equal(formatKeySource(null), 'Unknown');
+  assert.equal(formatKeySource(undefined), 'Unknown');
+
+  assert.equal(formatClaimCode('abcd1234'), 'ABCD-1234');
+  assert.equal(formatClaimCode('ab-cd 12-34'), 'ABCD-1234');
+  assert.equal(formatClaimCode('abcd123456'), 'ABCD-1234');
+  assert.equal(formatClaimCode('abcd'), 'ABCD');
+  assert.equal(formatClaimCode('abcde'), 'ABCD-E');
+  assert.equal(formatClaimCode(''), '');
 });

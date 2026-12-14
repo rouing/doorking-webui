@@ -33,7 +33,7 @@ export const DEFAULT_DEVICE_ASSOCIATION: DeviceRange[] = [{ name: 'Cards', from:
 /** Connection types reached through DKS Cloud (they need the gate's DKS login). */
 export const SOAP_CONN_TYPES: readonly SoapConnType[] = ['dks_cellular', 'dks_data_ip', 'dks_voip', 'im_server_modem'];
 /** Connection types this server reaches directly (no DKS Cloud login); offered only when the server enables them. */
-export const DIRECT_CONN_TYPES: readonly DirectConnType[] = ['network_tcp', 'rs232'];
+export const DIRECT_CONN_TYPES: readonly DirectConnType[] = ['network_tcp', 'rs232', 'serial_bridge'];
 /** Connection types bridged from the admin's desktop browser over Web Serial (no server transport needed). */
 export const CLIENT_CONN_TYPES: readonly ClientConnType[] = ['local_serial'];
 export const CONN_TYPES: readonly ConnType[] = [...SOAP_CONN_TYPES, ...DIRECT_CONN_TYPES, ...CLIENT_CONN_TYPES];
@@ -45,6 +45,7 @@ export const CONN_TYPE_LABELS: Record<ConnType, string> = {
   im_server_modem: 'IM Server Modem',
   network_tcp: 'Network (TCP)',
   rs232: 'RS-232 Direct',
+  serial_bridge: 'Serial Bridge',
   local_serial: 'Local RS-232 (Web Serial)',
 };
 /** One-line description of each connection type, shown under its picker. */
@@ -55,6 +56,7 @@ export const CONN_TYPE_HELP: Record<ConnType, string> = {
   im_server_modem: 'No live relay control or remote Buzz Me In. Activity pulls fetch only events newer than the last pull.',
   network_tcp: 'This server connects straight to the gate over the network (no DKS Cloud login). Pulls and sends move the full board image; live relays work.',
   rs232: 'This server connects to the gate through its serial port (no DKS Cloud login). Pulls and sends move the full board image; live relays work.',
+  serial_bridge: "A bridge device at the site dials this server and passes the gate's RS-232 bytes over a radio link (no DKS Cloud login). Pulls and sends move the full board image and take a few minutes.",
   local_serial: 'Connects from a desktop Chromium browser (Chrome / Edge / Opera) over a USB-to-RS-232 adapter (no DKS Cloud login). Pulls and sends move the full board image; live relays work while plugged in.',
 };
 /** What each connection type allows (matches the server's capabilities for the type). */
@@ -65,6 +67,7 @@ export const CONN_TYPE_CAPABILITIES: Record<ConnType, GateCapabilities> = {
   im_server_modem: { liveRelays: false, fullImageSync: false, incrementalTransactions: true, serverInitiated: true },
   network_tcp: { liveRelays: true, fullImageSync: true, incrementalTransactions: false, serverInitiated: true },
   rs232: { liveRelays: true, fullImageSync: true, incrementalTransactions: false, serverInitiated: true },
+  serial_bridge: { liveRelays: true, fullImageSync: true, incrementalTransactions: false, serverInitiated: true },
   local_serial: { liveRelays: false, fullImageSync: true, incrementalTransactions: false, serverInitiated: false },
 };
 export const DEFAULT_NET_PORT = 1040;
@@ -78,7 +81,7 @@ export const DEFAULT_SERIAL_BAUD = 19200;
  * @returns Computed result.
  */
 export function isDirectConnType(connType?: ConnType | null): connType is DirectConnType {
-  return connType === 'network_tcp' || connType === 'rs232';
+  return connType === 'network_tcp' || connType === 'rs232' || connType === 'serial_bridge';
 }
 
 /**
@@ -115,6 +118,7 @@ export function connTypeOptions(transports?: TransportsInfo | null, current?: Co
   const enabled: Record<DirectConnType, boolean> = {
     network_tcp: transports?.networkEnabled === true,
     rs232: transports?.serialEnabled === true,
+    serial_bridge: transports?.bridgeEnabled === true,
   };
   return CONN_TYPES.filter((type) => {
     if (isDirectConnType(type)) return enabled[type] || type === current;
@@ -132,9 +136,10 @@ export interface GateLinkForm {
   netPort: string;
   serialDevice: string;
   serialBaud: string;
+  bridgeDevice?: string;
 }
 export const EMPTY_GATE_LINK_FORM: GateLinkForm = {
-  dksUser: '', dksPassword: '', dksPhone: '', netHost: '', netPort: String(DEFAULT_NET_PORT), serialDevice: '', serialBaud: String(DEFAULT_SERIAL_BAUD),
+  dksUser: '', dksPassword: '', dksPhone: '', netHost: '', netPort: String(DEFAULT_NET_PORT), serialDevice: '', serialBaud: String(DEFAULT_SERIAL_BAUD), bridgeDevice: '',
 };
 
 const portValue = (text: string): number | string | undefined => {
@@ -160,11 +165,36 @@ export function gateLinkFields(form: GateLinkForm, connType: ConnType): Record<s
     const baud = form.serialBaud.trim();
     return { serialDevice: form.serialDevice.trim(), ...(baud && { serialBaud: /^\d+$/.test(baud) ? Number(baud) : baud }) };
   }
+  if (connType === 'serial_bridge') {
+    return { bridgeDevice: (form.bridgeDevice ?? '').trim() };
+  }
   if (connType === 'local_serial') {
     const baud = form.serialBaud.trim();
     return { ...(baud && { serialBaud: /^\d+$/.test(baud) ? Number(baud) : baud }) };
   }
   return { dksUser: form.dksUser.trim(), dksPassword: form.dksPassword, dksPhone: form.dksPhone.trim() };
+}
+
+/** Formats an ESP32-P4 bridge board variant for display. */
+export function formatBoardVariant(variant?: string | null): string {
+  if (variant === 'p4-eth') return 'P4 PoE Ethernet';
+  if (variant === 'p4-wifi6') return 'P4 Wi-Fi 6 + PoE';
+  const trimmed = variant?.trim();
+  return trimmed || 'Unknown';
+}
+
+/** Formats a bridge P-256 identity key source for display. */
+export function formatKeySource(keySource?: string | null): string {
+  if (keySource === 'ecdsa_efuse') return 'ECDSA eFuse';
+  if (keySource === 'nvs_sw') return 'Software NVS';
+  const trimmed = keySource?.trim();
+  return trimmed || 'Unknown';
+}
+
+/** Auto-formats an 8-character Crockford Base32 claim code as `XXXX-XXXX`. */
+export function formatClaimCode(raw: string): string {
+  const clean = String(raw || '').replace(/[^0-9A-Za-z]/g, '').toUpperCase().slice(0, 8);
+  return clean.length > 4 ? `${clean.slice(0, 4)}-${clean.slice(4)}` : clean;
 }
 
 /**

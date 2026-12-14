@@ -41,7 +41,7 @@ import { ChangesDiffTable } from './ChangesDiffTable.tsx';
 
 export const ACTIONS: Record<string, string> = {
   change: 'Change', revert: 'Revert', pull: 'Pull', send: 'Send', relay: 'Relay', camera: 'Camera',
-  access: 'Users', login: 'Gate login', apikey: 'API key', webhook: 'Webhook', note: 'Note',
+  access: 'Users', login: 'Gate login', apikey: 'API key', webhook: 'Webhook', bridge: 'Bridge device', note: 'Note',
 };
 
 const EMAIL_CATEGORY_LABELS = Object.fromEntries(

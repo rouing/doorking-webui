@@ -463,7 +463,7 @@ export type ClientConnType = 'local_serial';
 /** How the gate is reached (labels and options: `CONN_TYPES` / `CONN_TYPE_LABELS` in lib/shared). */
 export type ConnType = SoapConnType | DirectConnType | ClientConnType;
 /** ESP32-P4 Serial Bridge hardware board variant (`DC-27`). */
-export type BridgeBoardVariant = 'p4-eth' | 'p4-wifi6';
+export type BridgeBoardVariant = 'p4-eth' | 'p4-wifi6' | 'p4-nano';
 /** Device P-256 identity key source (`DC-27`). */
 export type BridgeKeySource = 'ecdsa_efuse' | 'nvs_sw';
 /** Active network uplink reported by the bridge. */

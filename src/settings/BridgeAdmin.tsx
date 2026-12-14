@@ -1099,7 +1099,7 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, initialTab = 's
               <Typography variant="subtitle2">Local sign-in & break-glass (Security 2)</Typography>
               <Typography variant="caption" color="text.secondary">
                 Use a one-time grant while online or the break-glass password while offline to unlock LAN (`GET /`)
-                or Bluetooth (`p4-wifi6`) local settings.
+                or Bluetooth (`p4-wifi6` / `p4-nano`) local settings.
               </Typography>
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} useFlexGap sx={{ alignItems: { sm: 'center' }, flexWrap: 'wrap' }}>
                 <TextField
@@ -1782,6 +1782,7 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, initialTab = 's
                     >
                       <MenuItem value="p4-eth">ESP32-P4 Ethernet (p4-eth)</MenuItem>
                       <MenuItem value="p4-wifi6">ESP32-P4 Wi-Fi 6 / BLE (p4-wifi6)</MenuItem>
+                      <MenuItem value="p4-nano">P4 Nano (Wi-Fi 6) (p4-nano)</MenuItem>
                     </TextField>
                   </Field>
                   <Field label="Version">

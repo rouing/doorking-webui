@@ -188,6 +188,7 @@ export function gateLinkFields(form: GateLinkForm, connType: ConnType): Record<s
 export function formatBoardVariant(variant?: string | null): string {
   if (variant === 'p4-eth') return 'P4 PoE Ethernet';
   if (variant === 'p4-wifi6') return 'P4 Wi-Fi 6 + PoE';
+  if (variant === 'p4-nano') return 'P4 Nano (Wi-Fi 6)';
   const trimmed = variant?.trim();
   return trimmed || 'Unknown';
 }

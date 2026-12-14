@@ -2,7 +2,7 @@
  * @module web/ui/bridge/provisioning
  *
  * Carrier-independent NDJSON provisioning protocol helpers (`PC-3`, `PC-5..PC-7`, `PC-15`, `CP-4..CP-7`, `DC-27`)
- * for ESP32-P4 Serial Bridge devices (`p4-eth` and `p4-wifi6`).
+ * for ESP32-P4 Serial Bridge devices (`p4-eth`, `p4-wifi6`, and `p4-nano`).
  */
 import type { BridgeBoardVariant, BridgeKeySource } from '../types.ts';
 

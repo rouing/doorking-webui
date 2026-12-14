@@ -2,7 +2,7 @@
 /**
  * @module web/ui/bridge/web-bluetooth
  *
- * W3C Web Bluetooth provisioning carrier for `p4-wifi6` ESP32-P4 Serial Bridge (`PC-2`, `CP-2`, `CP-3`).
+ * W3C Web Bluetooth provisioning carrier for `p4-wifi6` / `p4-nano` ESP32-P4 Serial Bridge (`PC-2`, `CP-2`, `CP-3`).
  */
 import {
   BridgeProvisioningError,

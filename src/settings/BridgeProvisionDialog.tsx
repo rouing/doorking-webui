@@ -4,7 +4,7 @@
  * Multi-path Serial Bridge provisioning dialog (`Wave 5`, `Task 5.4`):
  *  - Provision over LAN (`PC-21` Local Setup Page handoff + inline `AC-3` claim)
  *  - Set up over USB-C (Web Serial UART0 via `web-serial-prov.ts`)
- *  - Set up over Bluetooth (`p4-wifi6` only via `web-bluetooth.ts`)
+ *  - Set up over Bluetooth (`p4-wifi6` / `p4-nano` via `web-bluetooth.ts`)
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react';
 import {
@@ -262,7 +262,7 @@ function ConfigFields({
 
       {hasWifi && (
         <Stack spacing={1.25}>
-          <Typography variant="subtitle2">Wi-Fi (`p4-wifi6`)</Typography>
+          <Typography variant="subtitle2">Wi-Fi (`p4-wifi6` / `p4-nano`)</Typography>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} useFlexGap sx={{ flexWrap: 'wrap' }}>
             <Field label="Wi-Fi SSID">
               <TextField
@@ -670,7 +670,7 @@ function CarrierProvisionSection({
 
 /**
  * Dialog for provisioning a new or existing Serial Bridge over LAN (`PC-21`), USB-C Web Serial,
- * or Web Bluetooth (`p4-wifi6` only), with inline gate claim (`POST /api/gates/:phone/bridges`).
+ * or Web Bluetooth (`p4-wifi6` / `p4-nano`), with inline gate claim (`POST /api/gates/:phone/bridges`).
  */
 export function BridgeProvisionDialog({
   open,
@@ -835,7 +835,7 @@ export function BridgeProvisionDialog({
           >
             <Tab label="Provision over LAN" />
             <Tab label="Set up over USB-C (Web Serial)" />
-            <Tab label="Set up over Bluetooth (p4-wifi6)" />
+            <Tab label="Set up over Bluetooth (p4-wifi6 / p4-nano)" />
           </Tabs>
 
           {feedback && (
@@ -1000,7 +1000,7 @@ export function BridgeProvisionDialog({
             supported={bleSupported}
             intro={(
               <Typography variant="body2" color="text.secondary">
-                Bluetooth provisioning is available on <strong>p4-wifi6</strong> bridges only.{' '}
+                Bluetooth provisioning is available on <strong>p4-wifi6</strong> and <strong>p4-nano</strong> bridges only.{' '}
                 <strong>p4-eth</strong> boards have no Bluetooth radio — use <strong>Provision over LAN</strong> or{' '}
                 <strong>Set up over USB-C</strong>.
               </Typography>

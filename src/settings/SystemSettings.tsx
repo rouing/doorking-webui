@@ -218,6 +218,7 @@ interface SystemSettingsProps {
   onReload: () => Promise<void>;
   onSessionChange: () => void;
   onJobStarted: () => void;
+  jobRunning?: boolean;
   onConnTypeCheckStarted?: () => void;
   transports?: TransportsInfo;
 }
@@ -244,7 +245,7 @@ interface SystemSettingsProps {
  * @returns Rendered React element.
  */
 export function SystemSettings({ gate, phone, gapi, prefs, defaults, list, cameras, user, emailEnabled, socialConfigured, hubOrigin, verifiedGateCount, onReload, onSessionChange, onJobStarted,
-  onConnTypeCheckStarted, transports }: SystemSettingsProps) {
+  jobRunning, onConnTypeCheckStarted, transports }: SystemSettingsProps) {
   const settings = useGateSettings(gapi);
   const readOnly = useReadOnly();
   const isAdmin = useIsAdmin();
@@ -352,8 +353,8 @@ export function SystemSettings({ gate, phone, gapi, prefs, defaults, list, camer
         />
       </SettingsSection>
       {transports?.bridgeEnabled && (
-        <SettingsSection title="Bridge devices">
-          <BridgeDevicesCard phone={phone} gapi={gapi} onChanged={onSessionChange} />
+        <SettingsSection title="Bridge devices" help="bridgeAdmin">
+          <BridgeDevicesCard phone={phone} gapi={gapi} jobRunning={jobRunning} onChanged={onSessionChange} />
         </SettingsSection>
       )}
       <GateUsersCard

@@ -1,0 +1,289 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  BRIDGE_ADMIN_MESSAGES,
+  buildBridgeConfigDiff,
+  buildRadioSettingsDiff,
+  canSubmitRadioAction,
+  evaluateBridgeAdminState,
+  getBridgeStatusDisplayModel,
+  validateBridgeConfigDraft,
+  validateRadioSettings,
+  validateRc9AtCommand,
+  validateRc9AtCommands,
+} from '../src/settings/bridge-admin-helpers.ts';
+import type { BridgeAdminConfig, BridgeAdminStatus, BridgeDeviceInfo } from '../src/types.ts';
+
+function makeBridge(overrides: Partial<BridgeDeviceInfo> = {}): BridgeDeviceInfo {
+  return {
+    id: '0123456789abcdef',
+    displayId: '0123456789abcdef',
+    name: 'Main Gate Bridge',
+    state: 'assigned',
+    online: true,
+    serialReady: true,
+    boardVariant: 'p4-eth',
+    chipRev: '3.0',
+    keySource: 'ecdsa_efuse',
+    connectedSince: '2026-12-14T00:00:00Z',
+    lastSeenAt: '2026-12-14T01:00:00Z',
+    firmware: '1.7.0',
+    link: 'ethernet',
+    wifiRssi: null,
+    uptimeS: 1200,
+    serialBaud: 19200,
+    counters: { rxBytes: 100, txBytes: 200, dropped: 0 },
+    registeredBy: 'admin',
+    registeredAt: '2026-12-14T00:00:00Z',
+    revokedAt: null,
+    radio: 'ok',
+    features: ['admin', 'radio_at'],
+    adminInFlight: null,
+    stickUpdate: null,
+    ...overrides,
+  };
+}
+
+function makeStatus(overrides: Partial<BridgeAdminStatus> = {}): BridgeAdminStatus {
+  return {
+    boardVariant: 'p4-eth',
+    chipRev: '3.0',
+    keySource: 'ecdsa_efuse',
+    features: ['admin', 'radio_at'],
+    flashEncryptionEnabled: true,
+    nvsEncrypted: true,
+    firmware: '1.7.0',
+    idf: 'v6.1.1',
+    uptimeS: 3600,
+    resetReason: 'POWERON',
+    crash: null,
+    heap: { internalFree: 100000, internalMinFree: 80000, psramFree: 16000000 },
+    stacks: { main: 2048 },
+    network: {
+      link: 'ethernet',
+      ethLinkUp: true,
+      ipv4Mode: 'dhcp',
+      ipv4: '192.0.2.10',
+      gateway: '192.0.2.1',
+      dns: '192.0.2.1',
+      wifiSsid: 'SiteWifi',
+      wifiRssi: -55,
+    },
+    server: { url: 'wss://gate.example.com/api/bridge/v1', state: 'connected' },
+    serial: { ready: true, baud: 19200, usbVid: '1A86', usbPid: '55D3', rxBytes: 10, txBytes: 20, dropped: 0 },
+    radio: { state: 'ok', profileVerified: true, lastResult: null },
+    config: { configured: true, linked: true, lastChange: 'none' },
+    clock: { floorSet: true, lastServerTimeAt: '2026-12-14T01:00:00Z' },
+    ...overrides,
+  };
+}
+
+test('evaluateBridgeAdminState enforces offline, jobRunning, adminInFlight, missing features, readSupported, and stickUpdate', () => {
+  const ready = evaluateBridgeAdminState({
+    bridge: makeBridge(),
+    radioInfo: { readSupported: true, radioAtSupported: true },
+    jobRunning: false,
+  });
+  assert.equal(ready.readsDisabled, false);
+  assert.equal(ready.writesDisabled, false);
+  assert.equal(ready.radioDisabled, false);
+  assert.equal(ready.readRadioDisabled, false);
+  assert.equal(ready.recoverDisabled, false);
+  assert.equal(ready.restartDisabled, false);
+
+  const offline = evaluateBridgeAdminState({ bridge: makeBridge({ online: false }) });
+  assert.equal(offline.readsDisabled, true);
+  assert.equal(offline.writesDisabled, true);
+  assert.equal(offline.radioDisabled, true);
+  assert.equal(offline.recoverDisabled, true);
+  assert.equal(offline.restartDisabled, true);
+  assert.equal(offline.readsDisabledReason, BRIDGE_ADMIN_MESSAGES.offline);
+
+  const jobRunning = evaluateBridgeAdminState({ bridge: makeBridge(), jobRunning: true });
+  assert.equal(jobRunning.readsDisabled, false);
+  assert.equal(jobRunning.writesDisabled, true);
+  assert.equal(jobRunning.radioDisabled, true);
+  assert.equal(jobRunning.restartDisabled, true);
+  assert.equal(jobRunning.writesDisabledReason, BRIDGE_ADMIN_MESSAGES.jobRunning);
+
+  const inFlight = evaluateBridgeAdminState({ bridge: makeBridge({ adminInFlight: 'config_set' }) });
+  assert.equal(inFlight.readsDisabled, false);
+  assert.equal(inFlight.writesDisabled, true);
+  assert.equal(inFlight.radioDisabled, true);
+  assert.equal(inFlight.writesDisabledReason, BRIDGE_ADMIN_MESSAGES.adminInFlight);
+
+  const noAdmin = evaluateBridgeAdminState({ bridge: makeBridge({ features: [] }) });
+  assert.equal(noAdmin.readsDisabled, true);
+  assert.equal(noAdmin.writesDisabled, true);
+  assert.equal(noAdmin.radioDisabled, true);
+  assert.equal(noAdmin.readsDisabledReason, BRIDGE_ADMIN_MESSAGES.adminUnsupported);
+
+  const noRadioAt = evaluateBridgeAdminState({ bridge: makeBridge({ features: ['admin'] }) });
+  assert.equal(noRadioAt.readsDisabled, false);
+  assert.equal(noRadioAt.writesDisabled, false);
+  assert.equal(noRadioAt.restartDisabled, false);
+  assert.equal(noRadioAt.radioDisabled, true);
+  assert.equal(noRadioAt.recoverDisabled, true);
+  assert.equal(noRadioAt.radioDisabledReason, BRIDGE_ADMIN_MESSAGES.radioUnverified);
+
+  const noRead = evaluateBridgeAdminState({
+    bridge: makeBridge(),
+    radioInfo: { readSupported: false, radioAtSupported: true },
+  });
+  assert.equal(noRead.readSupported, false);
+  assert.equal(noRead.readRadioDisabled, true);
+  assert.equal(noRead.readRadioDisabledReason, BRIDGE_ADMIN_MESSAGES.radioQueryUnsupported);
+
+  const stickUpdating = evaluateBridgeAdminState({
+    bridge: makeBridge({
+      stickUpdate: { state: 'running', image: 'HF-B', stickPresent: true, blocksDone: 4, blocks: 24 },
+    }),
+  });
+  assert.equal(stickUpdating.readsDisabled, false);
+  assert.equal(stickUpdating.writesDisabled, true);
+  assert.equal(stickUpdating.radioDisabled, true);
+  assert.equal(stickUpdating.restartDisabled, true);
+  assert.equal(stickUpdating.writesDisabledReason, BRIDGE_ADMIN_MESSAGES.stickUpdating);
+});
+
+test('p4-eth vs p4-wifi6 Wi-Fi hiding and ecdsa_efuse vs nvs_sw badges', () => {
+  const ethModel = getBridgeStatusDisplayModel(
+    makeStatus({ boardVariant: 'p4-eth', keySource: 'ecdsa_efuse', features: ['admin', 'radio_at'] }),
+  );
+  assert.equal(ethModel.boardVariantLabel, 'P4 PoE Ethernet');
+  assert.equal(ethModel.keySourceLabel, 'ECDSA eFuse');
+  assert.equal(ethModel.keySourceColor, 'primary');
+  assert.equal(ethModel.showWifi, false);
+  assert.equal(ethModel.wifiSsid, null);
+  assert.equal(ethModel.wifiRssi, null);
+
+  const wifiModel = getBridgeStatusDisplayModel(
+    makeStatus({ boardVariant: 'p4-wifi6', keySource: 'nvs_sw', features: ['admin', 'radio_at', 'wifi'] }),
+  );
+  assert.equal(wifiModel.boardVariantLabel, 'P4 Wi-Fi 6 + PoE');
+  assert.equal(wifiModel.keySourceLabel, 'Software NVS');
+  assert.equal(wifiModel.keySourceColor, 'default');
+  assert.equal(wifiModel.showWifi, true);
+  assert.equal(wifiModel.wifiSsid, 'SiteWifi');
+  assert.equal(wifiModel.wifiRssi, -55);
+
+  const ethState = evaluateBridgeAdminState({ bridge: makeBridge({ features: ['admin'] }) });
+  const wifiState = evaluateBridgeAdminState({ bridge: makeBridge({ features: ['admin', 'wifi'] }) });
+  assert.equal(ethState.hasWifi, false);
+  assert.equal(wifiState.hasWifi, true);
+});
+
+test('RC-9 client-side AT command validator refuses unsafe commands and accepts valid allow-list commands', () => {
+  for (const bad of [
+    '+++',
+    'EXIT',
+    'AT+EXIT',
+    'ATE',
+    'AT+ATE',
+    'AT+ALLP',
+    'AT+RESTORE',
+    'AT+BAUD=115200',
+    'AT+SF=13',
+    'AT+BW=3',
+    'AT+PWR=9',
+    'AT+COMM=9N1',
+    'AT+UNKNOWN=1',
+    'AT+VER\nAT+HELP',
+    `AT+SF=${'7'.repeat(45)}`,
+  ]) {
+    const res = validateRc9AtCommand(bad);
+    assert.equal(res.ok, false, `Expected refusal for ${bad}`);
+  }
+
+  for (const [input, expected] of [
+    ['at+ver', 'AT+VER'],
+    ['AT+HELP', 'AT+HELP'],
+    ['AT+BAUD?', 'AT+BAUD?'],
+    ['AT+SF=9', 'AT+SF=9'],
+    ['AT+BW=0', 'AT+BW=0'],
+    ['AT+PWR=22', 'AT+PWR=22'],
+    ['AT+COMM="8N1"', 'AT+COMM="8N1"'],
+    ['AT+NETID=65535', 'AT+NETID=65535'],
+  ]) {
+    const res = validateRc9AtCommand(input);
+    assert.equal(res.ok, true, `Expected acceptance for ${input}`);
+    assert.equal(res.normalized, expected);
+  }
+
+  const tooMany = validateRc9AtCommands(Array.from({ length: 9 }, () => 'AT+VER'));
+  assert.equal(tooMany.valid, false);
+  assert.ok(tooMany.listError);
+});
+
+test('buildRadioSettingsDiff sends only changed fields, caps at 8, and validateRadioSettings checks bounds', () => {
+  const current = { sf: 7, bw: 0, cr: 1, pwr: 22, netId: 0, txCh: 18, rxCh: 18, addr: 0, lbt: 0, key: 0 };
+  const { diff, count, tooMany } = buildRadioSettingsDiff(current, { ...current, sf: 9, pwr: 17 });
+  assert.deepEqual(diff, { sf: 9, pwr: 17 });
+  assert.equal(count, 2);
+  assert.equal(tooMany, false);
+
+  const nineChanges = buildRadioSettingsDiff(current, {
+    sf: 8, bw: 1, cr: 2, pwr: 15, netId: 1, txCh: 1, rxCh: 1, addr: 1, lbt: 1, key: 0,
+  });
+  assert.equal(nineChanges.count, 9);
+  assert.equal(nineChanges.tooMany, true);
+
+  const rangeErrors = validateRadioSettings({ sf: 6, pwr: 23, txCh: 81 });
+  assert.ok(rangeErrors.sf?.includes('7 to 12'));
+  assert.ok(rangeErrors.pwr?.includes('10 to 22'));
+  assert.ok(rangeErrors.txCh?.includes('0 to 80'));
+});
+
+test('canSubmitRadioAction requires far-unit acknowledgement checkbox', () => {
+  const withoutAck = canSubmitRadioAction({
+    disabled: false,
+    acknowledgeFarUnit: false,
+    hasPayload: true,
+    hasErrors: false,
+  });
+  assert.equal(withoutAck.allowed, false);
+  assert.equal(withoutAck.reason, BRIDGE_ADMIN_MESSAGES.farUnitAckRequired);
+
+  const withAck = canSubmitRadioAction({
+    disabled: false,
+    acknowledgeFarUnit: true,
+    hasPayload: true,
+    hasErrors: false,
+  });
+  assert.equal(withAck.allowed, true);
+});
+
+test('validateBridgeConfigDraft and buildBridgeConfigDiff validate hostname, IPv4, wss:// URL, and changed fields', () => {
+  const base: BridgeAdminConfig = {
+    hostname: 'gate-bridge-1',
+    ethUseStatic: false,
+    ethIp: '',
+    ethNetmask: '',
+    ethGateway: '',
+    ethDns: '',
+    wifiSsid: null,
+    wifiPassSet: false,
+    serverUrl: 'wss://gate.example.com/api/bridge/v1',
+    configured: true,
+  };
+
+  assert.deepEqual(validateBridgeConfigDraft(base), {});
+  const bad = validateBridgeConfigDraft({
+    ...base,
+    hostname: 'BAD_HOST',
+    ethUseStatic: true,
+    ethIp: '999.0.0.1',
+    ethNetmask: '',
+    serverUrl: 'http://insecure.example.com',
+  });
+  assert.ok(bad.hostname);
+  assert.ok(bad.ethIp);
+  assert.ok(bad.ethNetmask);
+  assert.ok(bad.serverUrl);
+
+  const diff = buildBridgeConfigDiff(base, {
+    ...base,
+    serverUrl: 'wss://new.example.com/api/bridge/v1',
+  });
+  assert.deepEqual(diff, { serverUrl: 'wss://new.example.com/api/bridge/v1' });
+});

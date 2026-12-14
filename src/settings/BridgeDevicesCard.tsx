@@ -6,17 +6,19 @@
  */
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import {
-  Alert, Box, Button, Checkbox, Chip, CircularProgress, Divider, FormControlLabel, Paper, Stack, TextField, Tooltip, Typography,
+  Alert, Box, Button, Checkbox, Chip, CircularProgress, Collapse, Divider, FormControlLabel, Paper, Stack, TextField, Tooltip, Typography,
 } from '@mui/material';
 import type { BridgeDeviceInfo, GateLogin } from '../types.ts';
 import { formatBoardVariant, formatClaimCode, formatKeySource } from '../lib/shared.ts';
 import { errorText, type GateApi } from '../api.ts';
 import { useConfirm } from '../Confirm.tsx';
 import { Field } from '../panes/fields.tsx';
+import { BridgeAdmin } from './BridgeAdmin.tsx';
 
 interface BridgeDevicesCardProps {
   phone?: string;
   gapi?: GateApi;
+  jobRunning?: boolean;
   onChanged?: () => void;
 }
 
@@ -30,13 +32,14 @@ interface BridgeDevicesCardProps {
  * @param [props.onChanged] - Optional callback invoked after a bridge is activated, claimed, renamed, revoked, or forgotten.
  * @returns Rendered React element.
  */
-export function BridgeDevicesCard({ phone, gapi, onChanged }: BridgeDevicesCardProps) {
+export function BridgeDevicesCard({ phone, gapi, jobRunning = false, onChanged }: BridgeDevicesCardProps) {
   const [bridges, setBridges] = useState<BridgeDeviceInfo[]>([]);
   const [bridgesLoading, setBridgesLoading] = useState(Boolean(gapi));
   const [bridgesError, setBridgesError] = useState('');
   const [gateLogin, setGateLogin] = useState<GateLogin | null>(null);
   const [bridgesFeedback, setBridgesFeedback] = useState<{ severity: 'success' | 'error'; text: string } | null>(null);
   const [bridgeBusyId, setBridgeBusyId] = useState('');
+  const [managingBridgeId, setManagingBridgeId] = useState('');
   const [renamingBridgeId, setRenamingBridgeId] = useState('');
   const [renameBridgeValue, setRenameBridgeValue] = useState('');
   const [bridgeDeviceId, setBridgeDeviceId] = useState('');
@@ -345,6 +348,16 @@ export function BridgeDevicesCard({ phone, gapi, onChanged }: BridgeDevicesCardP
                       </Typography>
                     </Stack>
                     <Stack direction="row" spacing={1} useFlexGap sx={{ flexShrink: 0, flexWrap: 'wrap' }}>
+                      {phone && (
+                        <Button
+                          size="small"
+                          variant={managingBridgeId === bridge.id ? 'contained' : 'outlined'}
+                          disabled={busy}
+                          onClick={() => setManagingBridgeId((curr) => (curr === bridge.id ? '' : bridge.id))}
+                        >
+                          {managingBridgeId === bridge.id ? 'Close' : 'Manage'}
+                        </Button>
+                      )}
                       {canUseForSerialBridge && (
                         <Button
                           size="small"
@@ -396,6 +409,20 @@ export function BridgeDevicesCard({ phone, gapi, onChanged }: BridgeDevicesCardP
                       </Tooltip>
                     </Stack>
                   </Stack>
+                  {phone && (
+                    <Collapse in={managingBridgeId === bridge.id} unmountOnExit>
+                      <BridgeAdmin
+                        phone={phone}
+                        bridge={bridge}
+                        jobRunning={jobRunning}
+                        onClose={() => setManagingBridgeId('')}
+                        onChanged={() => {
+                          void loadBridges();
+                          onChanged?.();
+                        }}
+                      />
+                    </Collapse>
+                  )}
                 </Stack>
               </Paper>
             );

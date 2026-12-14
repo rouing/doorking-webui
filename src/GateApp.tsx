@@ -278,7 +278,7 @@ export function GateApp({
       cameras={cameras} user={session.user} emailEnabled={session.emailEnabled} socialConfigured={Boolean(session.social?.length)}
       hubOrigin={session.hubOrigin}
       verifiedGateCount={session.verifiedGateCount} onReload={loadData} onSessionChange={onChange} onJobStarted={jobStarted}
-      onConnTypeCheckStarted={connTypeCheckStarted} transports={session.transports} />,
+      jobRunning={job?.state === 'running'} onConnTypeCheckStarted={connTypeCheckStarted} transports={session.transports} />,
     user: () => (
       <UserSettings
         session={session}

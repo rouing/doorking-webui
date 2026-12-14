@@ -514,6 +514,148 @@ export interface BridgeDeviceInfo {
   adminInFlight: string | null;
   stickUpdate: StickUpdateState | null;
 }
+
+/** Remote administration status payload returned by `GET /api/gates/:phone/bridges/:id/status` (`RC-6`, `RC-26`). */
+export interface BridgeAdminStatus {
+  boardVariant: BridgeBoardVariant;
+  chipRev: string;
+  keySource: BridgeKeySource;
+  features: string[];
+  flashEncryptionEnabled: boolean;
+  nvsEncrypted: boolean;
+  firmware: string;
+  idf: string;
+  uptimeS: number;
+  resetReason: string;
+  crash: { task: string; pc: string } | null;
+  heap: {
+    internalFree: number;
+    internalMinFree: number;
+    psramFree: number;
+  };
+  stacks: Record<string, number>;
+  network: {
+    link: BridgeLinkType | 'none' | null;
+    ethLinkUp: boolean;
+    ipv4Mode: 'dhcp' | 'static' | string;
+    ipv4: string | null;
+    gateway: string | null;
+    dns: string | null;
+    wifiSsid: string | null;
+    wifiRssi: number | null;
+  };
+  server: {
+    url: string | null;
+    state: string;
+  };
+  serial: {
+    ready: boolean;
+    baud: number;
+    usbVid: string | null;
+    usbPid: string | null;
+    rxBytes: number;
+    txBytes: number;
+    dropped: number;
+  };
+  radio: {
+    state: BridgeRadioState | null;
+    profileVerified: boolean;
+    lastResult: string | null;
+  };
+  config: {
+    configured: boolean;
+    linked: boolean;
+    lastChange: 'none' | 'committed' | 'reverted' | string;
+  };
+  clock: {
+    floorSet: boolean;
+    lastServerTimeAt: string | null;
+  };
+}
+
+/** Network and server configuration returned by `GET /api/gates/:phone/bridges/:id/config` (`AC-20`). */
+export interface BridgeAdminConfig {
+  hostname: string;
+  ethUseStatic: boolean;
+  ethIp: string;
+  ethNetmask: string;
+  ethGateway: string;
+  ethDns: string;
+  wifiSsid: string | null;
+  wifiPassSet: boolean;
+  serverUrl: string;
+  configured: boolean;
+}
+
+/** Partial configuration payload accepted by `PUT /api/gates/:phone/bridges/:id/config` (`AC-21`). */
+export interface BridgeAdminConfigUpdate {
+  hostname?: string;
+  ethUseStatic?: boolean;
+  ethIp?: string;
+  ethNetmask?: string;
+  ethGateway?: string;
+  ethDns?: string;
+  serverUrl?: string;
+}
+
+/** Auto-revert config trial status returned by `GET /api/gates/:phone/bridges/:id/config/trial`. */
+export interface BridgeConfigTrialStatus {
+  status: 'none' | 'pending' | 'committed' | 'reverted' | 'timeout' | string;
+  trialSeconds?: number;
+  remainingS?: number;
+  startedAt?: string | null;
+  finishedAt?: string | null;
+  lastChange?: 'none' | 'committed' | 'reverted' | string;
+  error?: string | null;
+}
+
+/** Paged log ring slice returned by `GET /api/gates/:phone/bridges/:id/logs` (`AC-29`). */
+export interface BridgeLogsPage {
+  since: number;
+  next: number;
+  lost: boolean;
+  text: string;
+}
+
+/** Configurable LoRa radio parameters (`RC-9`, `AC-25`). */
+export interface BridgeRadioSettings {
+  sf?: number;
+  bw?: number;
+  cr?: number;
+  pwr?: number;
+  netId?: number;
+  txCh?: number;
+  rxCh?: number;
+  addr?: number;
+  lbt?: number;
+  key?: number;
+}
+
+/** Radio configuration state returned by `GET /api/gates/:phone/bridges/:id/radio` (`AC-23`). */
+export interface BridgeRadioInfo {
+  values: BridgeRadioSettings | null;
+  source: 'read' | 'set' | null;
+  at: string | null;
+  readSupported: boolean;
+  radioAtSupported: boolean;
+  radioState: BridgeRadioState | null;
+}
+
+/** Single AT command execution result (`AC-26`). */
+export interface BridgeAtCommandResult {
+  command: string;
+  reply: string;
+  ok: boolean;
+}
+
+/** Response from `PUT .../radio`, `POST .../radio/at`, or `POST .../radio/recover`. */
+export interface BridgeAtResult {
+  entered?: boolean;
+  results?: BridgeAtCommandResult[];
+  exitConfirmed?: boolean;
+  radioState?: BridgeRadioState | null;
+  radio?: BridgeRadioInfo;
+}
 /** The direct links this server allows (staff sessions). */
 export interface TransportsInfo {
   networkEnabled: boolean;

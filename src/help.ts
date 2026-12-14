@@ -74,6 +74,7 @@ export const HELP: Record<string, string> = {
   apbResync: 'Re-sync clears the in/out state of cards so they work again on any relay: all cards, a list of up to 5 card numbers, or all cards on a schedule.',
 
   /** System Settings */
+  bridgeAdmin: 'Inspect live status, logs, network and server settings (with a 5-minute auto-revert trial), LoRa radio settings, and recovery controls for a registered Serial Bridge.',
   deviceAssociation: 'Names for ranges of card numbers, for example "Residents 00001–00500". The name is shown as the Event Type of card visits on the Transactions page.',
   deleteGateData: 'Removes everything this app has stored about this gate, for everyone on this computer. The gate itself is not changed.',
 

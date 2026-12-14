@@ -4,7 +4,17 @@
  * Calls to the server's REST API (see web/server.ts). Errors carry the server's { error } message.
  */
 import { createContext, useContext, useEffect, useRef } from 'react';
-import type { GateRole } from './types.ts';
+import type {
+  BridgeAdminConfig,
+  BridgeAdminConfigUpdate,
+  BridgeAdminStatus,
+  BridgeAtResult,
+  BridgeConfigTrialStatus,
+  BridgeLogsPage,
+  BridgeRadioInfo,
+  BridgeRadioSettings,
+  GateRole,
+} from './types.ts';
 
 export class ApiError extends Error {
   status: number;
@@ -111,6 +121,35 @@ export const gateUrl = (phone: string, sub: string) => `/api/gates/${encodeURICo
  * @returns `GateApi` result.
  */
 export const gateApi = (phone: string): GateApi => (method, sub, body) => api(method, gateUrl(phone, sub), body);
+
+/**
+ * Gate-scoped remote administration helpers for a Serial Bridge (`Wave 10` routes).
+ * Reuses `gateApi()` / `fetchWithAuth()` step-up passkey retry handling.
+ *
+ * @param phone - Gate system phone number (digits or formatted).
+ * @param bridgeId - Registered bridge device ID.
+ * @returns Typed remote-administration API methods.
+ */
+export function bridgeAdminApi(phone: string, bridgeId: string) {
+  const base = `/bridges/${encodeURIComponent(bridgeId)}`;
+  const gapi = gateApi(phone);
+  return {
+    getStatus: () => gapi<{ status: BridgeAdminStatus }>('GET', `${base}/status`),
+    getConfig: () => gapi<{ config: BridgeAdminConfig }>('GET', `${base}/config`),
+    setConfig: (body: BridgeAdminConfigUpdate) =>
+      gapi<{ restarting: boolean; trialSeconds?: number }>('PUT', `${base}/config`, body),
+    getConfigTrial: () => gapi<BridgeConfigTrialStatus>('GET', `${base}/config/trial`),
+    getLogs: (since = 0, max = 2048) =>
+      gapi<BridgeLogsPage>('GET', `${base}/logs?since=${encodeURIComponent(String(since))}&max=${encodeURIComponent(String(max))}`),
+    restart: () => gapi<{ restarting: boolean }>('POST', `${base}/restart`, { confirm: true }),
+    getRadio: () => gapi<{ radio: BridgeRadioInfo }>('GET', `${base}/radio`),
+    setRadio: (body: BridgeRadioSettings & { acknowledgeFarUnit: true }) =>
+      gapi<BridgeAtResult>('PUT', `${base}/radio`, body),
+    runRadioAt: (body: { commands: string[]; acknowledgeFarUnit: true }) =>
+      gapi<BridgeAtResult>('POST', `${base}/radio/at`, body),
+    recoverRadio: () => gapi<BridgeAtResult>('POST', `${base}/radio/recover`, {}),
+  };
+}
 
 /**
  * Error text.

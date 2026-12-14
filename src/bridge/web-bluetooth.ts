@@ -21,7 +21,6 @@ import {
 
 export const BRIDGE_BLE_NAME_PREFIX = 'DKS-Bridge-';
 export const BRIDGE_BLE_SERVICE_UUID = 'd9a40000-7b3c-4f2e-9a1d-6c8e5f102b00';
-export const BRIDGE_BLE_INFO_CHAR_UUID = 'd9a40001-7b3c-4f2e-9a1d-6c8e5f102b00';
 export const BRIDGE_BLE_CONTROL_CHAR_UUID = 'd9a40002-7b3c-4f2e-9a1d-6c8e5f102b00';
 export const BLE_PLAIN_CHUNK_BYTES = 20;
 export const DEFAULT_BLE_COMMAND_TIMEOUT_MS = 8000;
@@ -129,8 +128,14 @@ export async function connectBridgeBluetooth(
   const commandTimeoutMs = opts.commandTimeoutMs ?? DEFAULT_BLE_COMMAND_TIMEOUT_MS;
 
   const gatt = await device.gatt.connect();
-  const service = await gatt.getPrimaryService(BRIDGE_BLE_SERVICE_UUID);
-  const controlChar = await service.getCharacteristic(BRIDGE_BLE_CONTROL_CHAR_UUID);
+  let controlChar: BluetoothRemoteGATTCharacteristic;
+  try {
+    const service = await gatt.getPrimaryService(BRIDGE_BLE_SERVICE_UUID);
+    controlChar = await service.getCharacteristic(BRIDGE_BLE_CONTROL_CHAR_UUID);
+  } catch (err) {
+    try { gatt.disconnect(); } catch { /* ignore */ }
+    throw err;
+  }
 
   let closed = false;
   let inFlight = false;
@@ -166,8 +171,14 @@ export async function connectBridgeBluetooth(
     }
   };
 
+  const detachListeners = () => {
+    controlChar.removeEventListener('characteristicvaluechanged', onNotification);
+    device.removeEventListener('gattserverdisconnected', onDisconnected);
+  };
+
   const onDisconnected = () => {
     closed = true;
+    detachListeners();
     failWaiter(new Error('Bluetooth connection to bridge was lost.'));
   };
 
@@ -177,8 +188,7 @@ export async function connectBridgeBluetooth(
   try {
     await controlChar.startNotifications();
   } catch (err) {
-    controlChar.removeEventListener('characteristicvaluechanged', onNotification);
-    device.removeEventListener('gattserverdisconnected', onDisconnected);
+    detachListeners();
     try { gatt.disconnect(); } catch { /* ignore */ }
     throw err;
   }
@@ -239,11 +249,10 @@ export async function connectBridgeBluetooth(
   }
 
   const close = async (): Promise<void> => {
+    detachListeners();
     if (closed) return;
     closed = true;
     failWaiter(new Error('Bluetooth session closed.'));
-    controlChar.removeEventListener('characteristicvaluechanged', onNotification);
-    device.removeEventListener('gattserverdisconnected', onDisconnected);
     try {
       await controlChar.stopNotifications();
     } catch { /* ignore */ }

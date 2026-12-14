@@ -39,22 +39,9 @@ import type {
 } from '../types.ts';
 import { bridgeAdminApi, errorText } from '../api.ts';
 import { useConfirm } from '../Confirm.tsx';
+import { formatBoardVariant, formatKeySource } from '../lib/shared.ts';
 import { Field } from '../panes/fields.tsx';
 import {
-  BRIDGE_ADMIN_MESSAGES,
-  buildBridgeConfigDiff,
-  buildRadioSettingsDiff,
-  canSubmitRadioAction,
-  evaluateBridgeAdminState,
-  getBridgeStatusDisplayModel,
-  MAX_RADIO_CHANGES,
-  RADIO_FIELD_SPECS,
-  validateBridgeConfigDraft,
-  validateRadioSettings,
-  validateRc9AtCommands,
-} from './bridge-admin-helpers.ts';
-
-export {
   BRIDGE_ADMIN_MESSAGES,
   buildBridgeConfigDiff,
   buildRadioSettingsDiff,
@@ -112,7 +99,7 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, onClose, onChan
   // Logs state
   const [logs, setLogs] = useState<BridgeLogsPage | null>(null);
   const [logsSince, setLogsSince] = useState('0');
-  const [logsMax, setLogsMax] = useState('2048');
+  const [logsMax, setLogsMax] = useState('50');
   const [logsLoading, setLogsLoading] = useState(false);
 
   // Config & 300 s auto-revert trial state
@@ -121,7 +108,9 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, onClose, onChan
   const [configLoading, setConfigLoading] = useState(false);
   const [configSaving, setConfigSaving] = useState(false);
   const [trial, setTrial] = useState<BridgeConfigTrialStatus | null>(null);
-  const trialTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const trialTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mountedRef = useRef(true);
+  const attemptedTabsRef = useRef<Set<string>>(new Set());
 
   // Radio & AT state
   const [radioInfo, setRadioInfo] = useState<BridgeRadioInfo | null>(null);
@@ -142,8 +131,8 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, onClose, onChan
       chipRev: status.chipRev,
       keySource: status.keySource,
       features: status.features,
-      firmware: status.firmware,
-      radio: status.radio.state,
+      firmware: status.diag.firmware ?? status.firmware ?? bridge.firmware,
+      radio: status.usb.radio?.state ?? bridge.radio,
     };
   }, [bridge, status]);
 
@@ -154,22 +143,44 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, onClose, onChan
 
   const stopTrialPolling = useCallback(() => {
     if (trialTimerRef.current !== null) {
-      clearInterval(trialTimerRef.current);
+      clearTimeout(trialTimerRef.current);
       trialTimerRef.current = null;
     }
   }, []);
 
-  useEffect(() => stopTrialPolling, [stopTrialPolling]);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      stopTrialPolling();
+    };
+  }, [stopTrialPolling]);
+
+  useEffect(() => {
+    attemptedTabsRef.current.clear();
+    stopTrialPolling();
+    setStatus(null);
+    setLogs(null);
+    setConfig(null);
+    setConfigDraft(null);
+    setTrial(null);
+    setRadioInfo(null);
+    setRadioDraft({});
+    setAtResults(null);
+    setFeedback(null);
+  }, [bridge.id, stopTrialPolling]);
 
   const loadStatus = useCallback(async () => {
     setStatusLoading(true);
     try {
       const reply = await client.getStatus();
-      setStatus(reply.status);
+      if (!mountedRef.current) return;
+      setStatus(reply);
     } catch (err) {
+      if (!mountedRef.current) return;
       setFeedback({ severity: 'error', text: `Could not load bridge status: ${errorText(err)}` });
     } finally {
-      setStatusLoading(false);
+      if (mountedRef.current) setStatusLoading(false);
     }
   }, [client]);
 
@@ -177,14 +188,16 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, onClose, onChan
     setLogsLoading(true);
     try {
       const parsedSince = sinceOverride ?? Math.max(0, Number.parseInt(logsSince, 10) || 0);
-      const parsedMax = Math.min(2048, Math.max(1, Number.parseInt(logsMax, 10) || 2048));
+      const parsedMax = Math.min(100, Math.max(1, Number.parseInt(logsMax, 10) || 50));
       const reply = await client.getLogs(parsedSince, parsedMax);
+      if (!mountedRef.current) return;
       setLogs(reply);
-      setLogsSince(String(reply.since));
+      setLogsSince(String(parsedSince));
     } catch (err) {
+      if (!mountedRef.current) return;
       setFeedback({ severity: 'error', text: `Could not load bridge logs: ${errorText(err)}`, offerStatus: true });
     } finally {
-      setLogsLoading(false);
+      if (mountedRef.current) setLogsLoading(false);
     }
   }, [client, logsMax, logsSince]);
 
@@ -192,12 +205,14 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, onClose, onChan
     setConfigLoading(true);
     try {
       const reply = await client.getConfig();
-      setConfig(reply.config);
-      setConfigDraft({ ...reply.config });
+      if (!mountedRef.current) return;
+      setConfig(reply);
+      setConfigDraft({ ...reply });
     } catch (err) {
+      if (!mountedRef.current) return;
       setFeedback({ severity: 'error', text: `Could not load bridge config: ${errorText(err)}`, offerStatus: true });
     } finally {
-      setConfigLoading(false);
+      if (mountedRef.current) setConfigLoading(false);
     }
   }, [client]);
 
@@ -205,18 +220,22 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, onClose, onChan
     setRadioLoading(true);
     try {
       const reply = await client.getRadio();
-      setRadioInfo(reply.radio);
-      setRadioDraft({ ...(reply.radio.values ?? {}) });
+      if (!mountedRef.current) return;
+      setRadioInfo(reply);
+      setRadioDraft({ ...(reply.live ?? reply.cached ?? {}) });
     } catch (err) {
+      if (!mountedRef.current) return;
       setFeedback({ severity: 'error', text: `Could not load radio settings: ${errorText(err)}`, offerStatus: true });
     } finally {
-      setRadioLoading(false);
+      if (mountedRef.current) setRadioLoading(false);
     }
   }, [client]);
 
   const pollTrial = useCallback(async () => {
+    if (!mountedRef.current) return;
     try {
       const next = await client.getConfigTrial();
+      if (!mountedRef.current) return;
       setTrial(next);
       if (next.status !== 'pending') {
         stopTrialPolling();
@@ -225,34 +244,49 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, onClose, onChan
           onChanged?.();
           void loadStatus();
           void loadConfig();
-        } else if (next.status === 'reverted' || next.status === 'timeout') {
+        } else if (next.status === 'reverted' || next.status === 'timed_out') {
           setFeedback({ severity: 'warning', text: 'Bridge did not confirm within 5 minutes and reverted to the previous settings.' });
           onChanged?.();
           void loadStatus();
           void loadConfig();
         }
+        return;
       }
     } catch {
       // Bridge may still be restarting; keep polling until terminal state.
+    }
+    if (mountedRef.current) {
+      trialTimerRef.current = setTimeout(() => {
+        void pollTrial();
+      }, 3000);
     }
   }, [client, loadConfig, loadStatus, onChanged, stopTrialPolling]);
 
   const startTrialPolling = useCallback(() => {
     stopTrialPolling();
     void pollTrial();
-    trialTimerRef.current = setInterval(() => {
-      void pollTrial();
-    }, 3000);
   }, [pollTrial, stopTrialPolling]);
 
   useEffect(() => {
     if (adminState.readsDisabled) return;
-    if (tab === 'status' && !status && !statusLoading) void loadStatus();
-    if (tab === 'logs' && !logs && !logsLoading) void loadLogs(0);
-    if (tab === 'network' && !config && !configLoading) void loadConfig();
-    if (tab === 'radio' && !radioInfo && !radioLoading) void loadRadio();
+    const attemptKey = `${bridge.id}:${tab}`;
+    if (attemptedTabsRef.current.has(attemptKey)) return;
+    if (tab === 'status' && !status && !statusLoading) {
+      attemptedTabsRef.current.add(attemptKey);
+      void loadStatus();
+    } else if (tab === 'logs' && !logs && !logsLoading) {
+      attemptedTabsRef.current.add(attemptKey);
+      void loadLogs(0);
+    } else if (tab === 'network' && !config && !configLoading) {
+      attemptedTabsRef.current.add(attemptKey);
+      void loadConfig();
+    } else if (tab === 'radio' && !radioInfo && !radioLoading) {
+      attemptedTabsRef.current.add(attemptKey);
+      void loadRadio();
+    }
   }, [
     adminState.readsDisabled,
+    bridge.id,
     config,
     configLoading,
     loadConfig,
@@ -330,8 +364,8 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, onClose, onChan
   };
 
   const radioDiffResult = useMemo(
-    () => buildRadioSettingsDiff(radioInfo?.values, radioDraft),
-    [radioDraft, radioInfo?.values],
+    () => buildRadioSettingsDiff(radioInfo?.live ?? radioInfo?.cached, radioDraft),
+    [radioDraft, radioInfo?.cached, radioInfo?.live],
   );
   const radioRangeErrors = useMemo(
     () => validateRadioSettings(radioDiffResult.diff),
@@ -359,10 +393,9 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, onClose, onChan
     setRadioBusy(true);
     setFeedback(null);
     try {
-      const reply = await client.setRadio({ ...radioDiffResult.diff, acknowledgeFarUnit: true });
-      setAtResults(reply.results ?? null);
-      if (reply.radio) setRadioInfo(reply.radio);
-      else void loadRadio();
+      const reply = await client.setRadio({ ...radioDiffResult.diff, farUnitAcknowledged: true });
+      setAtResults(reply.results);
+      void loadRadio();
       setFeedback({ severity: 'success', text: 'Radio settings applied to bridge stick.' });
       onChanged?.();
     } catch (err) {
@@ -398,7 +431,7 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, onClose, onChan
     setRadioBusy(true);
     setFeedback(null);
     try {
-      const reply = await client.runRadioAt({ commands: atValidation.commands, acknowledgeFarUnit: true });
+      const reply = await client.runRadioAt({ commands: atValidation.commands, farUnitAcknowledged: true });
       setAtResults(reply.results ?? []);
       setFeedback({ severity: 'success', text: 'AT commands completed.' });
       onChanged?.();
@@ -472,12 +505,12 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, onClose, onChan
               </>
             ) : (
               <>
-                <Chip size="small" variant="outlined" label={effectiveBridge.boardVariant === 'p4-eth' ? 'P4 PoE Ethernet' : effectiveBridge.boardVariant === 'p4-wifi6' ? 'P4 Wi-Fi 6 + PoE' : 'Board unknown'} />
+                <Chip size="small" variant="outlined" label={formatBoardVariant(effectiveBridge.boardVariant)} />
                 <Chip
                   size="small"
                   variant="outlined"
                   color={effectiveBridge.keySource === 'ecdsa_efuse' ? 'primary' : 'default'}
-                  label={effectiveBridge.keySource === 'ecdsa_efuse' ? 'ECDSA eFuse' : effectiveBridge.keySource === 'nvs_sw' ? 'Software NVS' : 'Key unknown'}
+                  label={formatKeySource(effectiveBridge.keySource)}
                 />
               </>
             )}
@@ -541,25 +574,25 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, onClose, onChan
             </Stack>
             {status && statusDisplay && (
               <Stack spacing={1.5}>
-                {status.crash && (
+                {status.diag.crash && (
                   <Alert severity="warning">
-                    The bridge restarted after a crash in {status.crash.task} ({status.crash.pc}).
+                    The bridge restarted after a crash in {status.diag.crash.task} ({status.diag.crash.pc}).
                   </Alert>
                 )}
                 <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
                   <Chip size="small" variant="outlined" color={status.flashEncryptionEnabled ? 'success' : 'default'} label={statusDisplay.flashEncryptionLabel} />
                   <Chip size="small" variant="outlined" color={status.nvsEncrypted ? 'success' : 'default'} label={statusDisplay.nvsEncryptionLabel} />
-                  <Chip size="small" variant="outlined" label={`Config: ${status.config.lastChange}`} />
+                  <Chip size="small" variant="outlined" label={`Config: ${status.diag.config?.lastChange ?? 'none'}`} />
                 </Stack>
                 <Table size="small">
                   <TableBody>
                     <TableRow>
                       <TableCell sx={{ fontWeight: 600 }}>Firmware / IDF</TableCell>
-                      <TableCell>{status.firmware} · {status.idf}</TableCell>
+                      <TableCell>{status.diag.firmware ?? status.firmware ?? '—'} · {status.diag.idf ?? status.idf ?? '—'}</TableCell>
                     </TableRow>
                     <TableRow>
                       <TableCell sx={{ fontWeight: 600 }}>Uptime / Reset reason</TableCell>
-                      <TableCell>{formatUptime(status.uptimeS)} · {status.resetReason}</TableCell>
+                      <TableCell>{formatUptime(status.diag.uptimeS ?? status.uptimeS ?? 0)} · {status.diag.resetReason ?? status.resetReason ?? '—'}</TableCell>
                     </TableRow>
                     <TableRow>
                       <TableCell sx={{ fontWeight: 600 }}>Network</TableCell>
@@ -577,24 +610,24 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, onClose, onChan
                     )}
                     <TableRow>
                       <TableCell sx={{ fontWeight: 600 }}>Server</TableCell>
-                      <TableCell>{status.server.url ?? '—'} ({status.server.state})</TableCell>
+                      <TableCell>{status.ws.url ?? '—'} ({status.ws.state ?? '—'})</TableCell>
                     </TableRow>
                     <TableRow>
                       <TableCell sx={{ fontWeight: 600 }}>USB Serial</TableCell>
                       <TableCell>
-                        {status.serial.ready ? 'Ready' : 'Not ready'} · {status.serial.baud} baud · USB {status.serial.usbVid ?? '—'}:{status.serial.usbPid ?? '—'} · RX {formatBytes(status.serial.rxBytes)} / TX {formatBytes(status.serial.txBytes)} / Dropped {status.serial.dropped}
+                        {status.usb.ready ? 'Ready' : 'Not ready'} · {status.usb.baud ?? '—'} baud · USB {status.usb.usbVid ?? '—'}:{status.usb.usbPid ?? '—'} · RX {formatBytes(status.usb.rxBytes ?? 0)} / TX {formatBytes(status.usb.txBytes ?? 0)} / Dropped {status.usb.dropped ?? 0}
                       </TableCell>
                     </TableRow>
                     <TableRow>
                       <TableCell sx={{ fontWeight: 600 }}>Radio</TableCell>
                       <TableCell>
-                        State: {status.radio.state ?? '—'} · Profile verified: {status.radio.profileVerified ? 'Yes' : 'No'} · Last result: {status.radio.lastResult ?? '—'}
+                        State: {status.usb.radio?.state ?? '—'} · Profile verified: {status.usb.radio?.profileVerified ? 'Yes' : 'No'} · Last result: {status.usb.radio?.lastResult ?? '—'}
                       </TableCell>
                     </TableRow>
                     <TableRow>
                       <TableCell sx={{ fontWeight: 600 }}>Heap & Clock</TableCell>
                       <TableCell>
-                        Internal free: {formatBytes(status.heap.internalFree)} (min {formatBytes(status.heap.internalMinFree)}) · PSRAM free: {formatBytes(status.heap.psramFree)} · Clock floor: {status.clock.floorSet ? 'Set' : 'Unset'}
+                        Internal free: {formatBytes(status.diag.heap?.internalFree ?? 0)} (min {formatBytes(status.diag.heap?.internalMinFree ?? 0)}) · PSRAM free: {formatBytes(status.diag.heap?.psramFree ?? 0)} · Clock floor: {status.diag.clock?.floorSet ? 'Set' : 'Unset'}
                       </TableCell>
                     </TableRow>
                   </TableBody>
@@ -615,12 +648,12 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, onClose, onChan
                   slotProps={{ htmlInput: { 'aria-label': 'Logs since byte' } }}
                 />
               </Field>
-              <Field label="Max bytes">
+              <Field label="Max lines">
                 <TextField
                   size="small"
                   value={logsMax}
                   onChange={(e) => setLogsMax(e.target.value)}
-                  slotProps={{ htmlInput: { 'aria-label': 'Logs max bytes' } }}
+                  slotProps={{ htmlInput: { 'aria-label': 'Logs max lines' } }}
                 />
               </Field>
               <Button size="small" variant="outlined" disabled={adminState.readsDisabled || logsLoading} onClick={() => { void loadLogs(); }}>
@@ -656,7 +689,7 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, onClose, onChan
                 wordBreak: 'break-word',
               }}
             >
-              {logs?.text || 'No log output loaded.'}
+              {logs ? (logs.lines.length > 0 ? logs.lines.join('\n') : 'No log output.') : 'No log output loaded.'}
             </Box>
           </Stack>
         )}
@@ -691,9 +724,9 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, onClose, onChan
                     <TextField
                       select
                       size="small"
-                      value={configDraft.ethUseStatic ? 'static' : 'dhcp'}
+                      value={configDraft.netMode}
                       disabled={adminState.writesDisabled || configSaving}
-                      onChange={(e) => setConfigDraft({ ...configDraft, ethUseStatic: e.target.value === 'static' })}
+                      onChange={(e) => setConfigDraft({ ...configDraft, netMode: e.target.value === 'static' ? 'static' : 'dhcp' })}
                     >
                       <MenuItem value="dhcp">DHCP</MenuItem>
                       <MenuItem value="static">Static IPv4</MenuItem>
@@ -711,46 +744,46 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, onClose, onChan
                     />
                   </Field>
                 </Stack>
-                {configDraft.ethUseStatic && (
+                {configDraft.netMode === 'static' && (
                   <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} useFlexGap sx={{ flexWrap: 'wrap' }}>
                     <Field label="IP address">
                       <TextField
                         size="small"
-                        value={configDraft.ethIp}
+                        value={configDraft.ip}
                         disabled={adminState.writesDisabled || configSaving}
-                        error={Boolean(configErrors.ethIp)}
-                        helperText={configErrors.ethIp}
-                        onChange={(e) => setConfigDraft({ ...configDraft, ethIp: e.target.value })}
+                        error={Boolean(configErrors.ip)}
+                        helperText={configErrors.ip}
+                        onChange={(e) => setConfigDraft({ ...configDraft, ip: e.target.value })}
                       />
                     </Field>
                     <Field label="Netmask">
                       <TextField
                         size="small"
-                        value={configDraft.ethNetmask}
+                        value={configDraft.mask}
                         disabled={adminState.writesDisabled || configSaving}
-                        error={Boolean(configErrors.ethNetmask)}
-                        helperText={configErrors.ethNetmask}
-                        onChange={(e) => setConfigDraft({ ...configDraft, ethNetmask: e.target.value })}
+                        error={Boolean(configErrors.mask)}
+                        helperText={configErrors.mask}
+                        onChange={(e) => setConfigDraft({ ...configDraft, mask: e.target.value })}
                       />
                     </Field>
                     <Field label="Gateway">
                       <TextField
                         size="small"
-                        value={configDraft.ethGateway}
+                        value={configDraft.gw}
                         disabled={adminState.writesDisabled || configSaving}
-                        error={Boolean(configErrors.ethGateway)}
-                        helperText={configErrors.ethGateway}
-                        onChange={(e) => setConfigDraft({ ...configDraft, ethGateway: e.target.value })}
+                        error={Boolean(configErrors.gw)}
+                        helperText={configErrors.gw}
+                        onChange={(e) => setConfigDraft({ ...configDraft, gw: e.target.value })}
                       />
                     </Field>
                     <Field label="DNS">
                       <TextField
                         size="small"
-                        value={configDraft.ethDns}
+                        value={configDraft.dns}
                         disabled={adminState.writesDisabled || configSaving}
-                        error={Boolean(configErrors.ethDns)}
-                        helperText={configErrors.ethDns}
-                        onChange={(e) => setConfigDraft({ ...configDraft, ethDns: e.target.value })}
+                        error={Boolean(configErrors.dns)}
+                        helperText={configErrors.dns}
+                        onChange={(e) => setConfigDraft({ ...configDraft, dns: e.target.value })}
                       />
                     </Field>
                   </Stack>
@@ -794,6 +827,9 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, onClose, onChan
             {adminState.radioDisabledReason && (
               <Alert severity="warning">{adminState.radioDisabledReason}</Alert>
             )}
+            {radioInfo && !adminState.readSupported && adminState.readRadioDisabledReason && (
+              <Alert severity="info">{adminState.readRadioDisabledReason}</Alert>
+            )}
             {effectiveBridge.radio && effectiveBridge.radio !== 'ok' && (
               <Alert severity="warning">
                 Radio state is <strong>{effectiveBridge.radio}</strong>. Use Recover Radio to return the stick to normal stream mode.
@@ -818,7 +854,7 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, onClose, onChan
               </Button>
               {radioInfo && (
                 <Typography variant="caption" color="text.secondary">
-                  {radioInfo.at ? `Last ${radioInfo.source ?? 'set'}: ${radioInfo.at}` : 'Not known yet'}
+                  {radioInfo.cachedAt ? `Last ${radioInfo.cachedSource ?? 'set'}: ${radioInfo.cachedAt}` : 'Not known yet'}
                 </Typography>
               )}
             </Stack>

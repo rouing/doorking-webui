@@ -398,6 +398,21 @@ export class NdjsonReassembler {
 const IPV4_RE = /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/;
 const LAN_HOSTNAME_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/;
 
+/** Validates a dotted-quad IPv4 address. */
+export function isValidIpv4(value: string): boolean {
+  return IPV4_RE.test(String(value ?? '').trim());
+}
+
+/** Validates a `wss://` URL with a non-empty hostname and no embedded credentials. */
+export function isValidWssUrl(value: string): boolean {
+  try {
+    const parsed = new URL(String(value ?? '').trim());
+    return parsed.protocol === 'wss:' && Boolean(parsed.hostname) && !parsed.username && !parsed.password;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Validates `hostOrIp` (IPv4 literal or `<hostname>.local` / valid LAN hostname) and `bridgeUrl`
  * (`wss://...`) and builds the top-level Local Setup Page handoff URL (`PC-21`, `CP-9`):
@@ -410,7 +425,7 @@ export function buildLocalSetupHandoffUrl(hostOrIp: string, bridgeUrl: string): 
   }
 
   if (/^\d+(?:\.\d+)*$/.test(host)) {
-    if (!IPV4_RE.test(host)) {
+    if (!isValidIpv4(host)) {
       throw new BridgeProvisioningError('invalid_ipv4');
     }
   } else if (!LAN_HOSTNAME_RE.test(host)) {
@@ -418,14 +433,7 @@ export function buildLocalSetupHandoffUrl(hostOrIp: string, bridgeUrl: string): 
   }
 
   const trimmedUrl = String(bridgeUrl ?? '').trim();
-  let parsed: URL;
-  try {
-    parsed = new URL(trimmedUrl);
-  } catch {
-    throw new BridgeProvisioningError('invalid_server_url');
-  }
-
-  if (parsed.protocol !== 'wss:' || !parsed.hostname || parsed.username || parsed.password) {
+  if (!isValidWssUrl(trimmedUrl)) {
     throw new BridgeProvisioningError('invalid_server_url');
   }
 

@@ -4,6 +4,7 @@
  * Pure state-evaluation, RC-9 AT command validation, radio-diff, config-validation, and capability-gating helpers
  * for the Serial Bridge remote administration panel (`BridgeAdmin.tsx`).
  */
+import { isValidIpv4, isValidWssUrl } from '../bridge/provisioning.ts';
 import { formatBoardVariant, formatKeySource } from '../lib/shared.ts';
 import type {
   BridgeAdminConfig,
@@ -30,7 +31,7 @@ export const BRIDGE_ADMIN_MESSAGES = {
 
 export interface BridgeAdminStateInput {
   bridge: Pick<BridgeDeviceInfo, 'online' | 'state' | 'revokedAt' | 'features' | 'adminInFlight' | 'stickUpdate' | 'radio'>;
-  radioInfo?: Pick<BridgeRadioInfo, 'readSupported' | 'radioAtSupported'> | null;
+  radioInfo?: Pick<BridgeRadioInfo, 'readSupported'> | null;
   jobRunning?: boolean;
 }
 
@@ -69,7 +70,7 @@ export function evaluateBridgeAdminState({ bridge, radioInfo, jobRunning }: Brid
   const features = bridge.features ?? [];
   const adminSupported = features.includes('admin');
   const hasWifi = features.includes('wifi');
-  const radioAtSupported = radioInfo ? radioInfo.radioAtSupported : features.includes('radio_at');
+  const radioAtSupported = features.includes('radio_at');
   const readSupported = Boolean(radioAtSupported && radioInfo?.readSupported);
   const adminInFlight = Boolean(bridge.adminInFlight);
   const jobActive = Boolean(jobRunning);
@@ -236,7 +237,7 @@ const RC9_SET_RANGES: Record<string, { min: number; max: number }> = {
 };
 
 const RC9_QUERY_NAMES = new Set([
-  'SF', 'BW', 'CR', 'PWR', 'NETID', 'LBT', 'MODE', 'TXCH', 'RXCH', 'RSSI', 'ADDR', 'KEY', 'COMM', 'VER', 'HELP', 'BAUD',
+  'SF', 'BW', 'CR', 'PWR', 'NETID', 'LBT', 'MODE', 'TXCH', 'RXCH', 'RSSI', 'ADDR', 'KEY', 'COMM', 'BAUD',
 ]);
 
 const RC9_BARE_NAMES = new Set(['VER', 'HELP']);
@@ -345,11 +346,17 @@ export function validateRc9AtCommands(rawLines: string[]): Rc9BatchValidation {
   const listError = nonEmpty.length > 8 ? 'Send 1 to 8 commands of at most 48 characters each.' : null;
   const commands: string[] = [];
   const errors: Array<{ index: number; command: string; reason: string }> = [];
+  let slowCount = 0;
   nonEmpty.forEach((line, index) => {
     const res = validateRc9AtCommand(line);
     commands.push(res.normalized);
     if (!res.ok) {
       errors.push({ index, command: line, reason: res.reason });
+    } else if (res.normalized === 'AT+VER' || res.normalized === 'AT+HELP') {
+      slowCount++;
+      if (slowCount > 6) {
+        errors.push({ index, command: line, reason: 'At most 6 AT+VER/AT+HELP commands fit in the time budget.' });
+      }
     }
   });
   return {
@@ -376,21 +383,6 @@ export function canSubmitRadioAction(opts: {
   return { allowed: true, reason: null };
 }
 
-function isValidIpv4(value: string): boolean {
-  const parts = value.trim().split('.');
-  if (parts.length !== 4) return false;
-  return parts.every((p) => /^\d{1,3}$/.test(p) && Number(p) >= 0 && Number(p) <= 255);
-}
-
-function isValidWssUrl(value: string): boolean {
-  try {
-    const parsed = new URL(value.trim());
-    return parsed.protocol === 'wss:' && Boolean(parsed.hostname);
-  } catch {
-    return false;
-  }
-}
-
 /**
  * Validates Network & Server configuration draft fields (`PC-7`, `UD-F5`, `AC-21`).
  */
@@ -403,22 +395,22 @@ export function validateBridgeConfigDraft(draft: BridgeAdminConfig): Record<stri
   if (!isValidWssUrl(draft.serverUrl)) {
     errors.serverUrl = 'Enter a valid wss:// server address.';
   }
-  if (draft.ethUseStatic) {
-    if (!draft.ethIp.trim() || !draft.ethNetmask.trim()) {
-      if (!draft.ethIp.trim()) errors.ethIp = 'A static address needs an IP address and a netmask.';
-      if (!draft.ethNetmask.trim()) errors.ethNetmask = 'A static address needs an IP address and a netmask.';
+  if (draft.netMode === 'static') {
+    if (!draft.ip.trim() || !draft.mask.trim()) {
+      if (!draft.ip.trim()) errors.ip = 'A static address needs an IP address and a netmask.';
+      if (!draft.mask.trim()) errors.mask = 'A static address needs an IP address and a netmask.';
     }
-    if (draft.ethIp.trim() && !isValidIpv4(draft.ethIp)) {
-      errors.ethIp = 'Enter an IPv4 address such as 192.0.2.10.';
+    if (draft.ip.trim() && !isValidIpv4(draft.ip)) {
+      errors.ip = 'Enter an IPv4 address such as 192.0.2.10.';
     }
-    if (draft.ethNetmask.trim() && !isValidIpv4(draft.ethNetmask)) {
-      errors.ethNetmask = 'Enter an IPv4 address such as 192.0.2.10.';
+    if (draft.mask.trim() && !isValidIpv4(draft.mask)) {
+      errors.mask = 'Enter an IPv4 address such as 192.0.2.10.';
     }
-    if (draft.ethGateway.trim() && !isValidIpv4(draft.ethGateway)) {
-      errors.ethGateway = 'Enter an IPv4 address such as 192.0.2.10.';
+    if (draft.gw.trim() && !isValidIpv4(draft.gw)) {
+      errors.gw = 'Enter an IPv4 address such as 192.0.2.10.';
     }
-    if (draft.ethDns.trim() && !isValidIpv4(draft.ethDns)) {
-      errors.ethDns = 'Enter an IPv4 address such as 192.0.2.10.';
+    if (draft.dns.trim() && !isValidIpv4(draft.dns)) {
+      errors.dns = 'Enter an IPv4 address such as 192.0.2.10.';
     }
   }
   return errors;
@@ -434,12 +426,17 @@ export function buildBridgeConfigDiff(
   const diff: BridgeAdminConfigUpdate = {};
   const nextHost = draft.hostname.trim();
   if (nextHost !== current.hostname) diff.hostname = nextHost;
-  if (draft.ethUseStatic !== current.ethUseStatic) diff.ethUseStatic = draft.ethUseStatic;
-  if (draft.ethUseStatic) {
-    if (draft.ethIp.trim() !== current.ethIp) diff.ethIp = draft.ethIp.trim();
-    if (draft.ethNetmask.trim() !== current.ethNetmask) diff.ethNetmask = draft.ethNetmask.trim();
-    if (draft.ethGateway.trim() !== current.ethGateway) diff.ethGateway = draft.ethGateway.trim();
-    if (draft.ethDns.trim() !== current.ethDns) diff.ethDns = draft.ethDns.trim();
+  if (draft.netMode !== current.netMode) diff.netMode = draft.netMode;
+  if (draft.netMode === 'static') {
+    const switchingToStatic = diff.netMode === 'static';
+    const nextIp = draft.ip.trim();
+    const nextMask = draft.mask.trim();
+    const nextGw = draft.gw.trim();
+    const nextDns = draft.dns.trim();
+    if (switchingToStatic || nextIp !== current.ip) diff.ip = nextIp;
+    if (switchingToStatic || nextMask !== current.mask) diff.mask = nextMask;
+    if (switchingToStatic ? nextGw !== '' : nextGw !== current.gw) diff.gw = nextGw;
+    if (switchingToStatic ? nextDns !== '' : nextDns !== current.dns) diff.dns = nextDns;
   }
   const nextServerUrl = draft.serverUrl.trim();
   if (nextServerUrl !== current.serverUrl) diff.serverUrl = nextServerUrl;

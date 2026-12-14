@@ -6,7 +6,7 @@
  *  - Set up over USB-C (Web Serial UART0 via `web-serial-prov.ts`)
  *  - Set up over Bluetooth (`p4-wifi6` only via `web-bluetooth.ts`)
  */
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react';
 import {
   Alert,
   Box,
@@ -37,19 +37,18 @@ import { Field } from '../panes/fields.tsx';
 import {
   buildLocalSetupHandoffUrl,
   type BridgeConfigurePayload,
+  type BridgeConfigureResponse,
   type BridgeProvisionInfo,
 } from '../bridge/provisioning.ts';
 import {
   isWebSerialSupported,
   openBridgeSerialProvisioner,
   requestBridgeSerialPort,
-  type BridgeSerialProvisioner,
 } from '../bridge/web-serial-prov.ts';
 import {
   connectBridgeBluetooth,
   isWebBluetoothSupported,
   requestBridgeBluetoothDevice,
-  type BridgeBluetoothSession,
 } from '../bridge/web-bluetooth.ts';
 
 interface BridgeProvisionDialogProps {
@@ -156,331 +155,46 @@ function BridgeInfoSummary({ info }: { info: BridgeProvisionInfo }) {
   );
 }
 
-/**
- * Dialog for provisioning a new or existing Serial Bridge over LAN (`PC-21`), USB-C Web Serial,
- * or Web Bluetooth (`p4-wifi6` only), with inline gate claim (`POST /api/gates/:phone/bridges`).
- */
-export function BridgeProvisionDialog({
-  open,
-  onClose,
-  gatePhone,
-  gapi,
-  bridgeUrl,
-  onClaimed,
-}: BridgeProvisionDialogProps) {
-  useBackLayer(open, onClose);
-  const [tab, setTab] = useState(0);
-  const [feedback, setFeedback] = useState<{ severity: 'success' | 'error' | 'info' | 'warning'; text: string } | null>(null);
-  const [copiedLabel, setCopiedLabel] = useState('');
+type Feedback = { severity: 'success' | 'error' | 'info' | 'warning'; text: string };
 
-  // LAN handoff & inline claim state
-  const [lanHost, setLanHost] = useState('');
-  const [lanDeviceId, setLanDeviceId] = useState('');
-  const [lanName, setLanName] = useState('');
-  const [lanClaimCode, setLanClaimCode] = useState('');
-  const [lanAssign, setLanAssign] = useState(false);
-  const [lanClaiming, setLanClaiming] = useState(false);
+interface CarrierConnection {
+  info: BridgeProvisionInfo;
+  refresh?: () => Promise<BridgeProvisionInfo>;
+  identify: () => Promise<{ ok: true }>;
+  configure: (payload: BridgeConfigurePayload, currentInfo: BridgeProvisionInfo) => Promise<BridgeConfigureResponse>;
+  close: () => Promise<void>;
+}
 
-  // USB-C Web Serial state
-  const serialSupported = isWebSerialSupported();
-  const serialProvRef = useRef<BridgeSerialProvisioner | null>(null);
-  const [serialConnected, setSerialConnected] = useState(false);
-  const [serialBusy, setSerialBusy] = useState(false);
-  const [serialInfo, setSerialInfo] = useState<BridgeProvisionInfo | null>(null);
-  const [serialDraft, setSerialDraft] = useState<ConfigDraft | null>(null);
-  const [serialRestartMsg, setSerialRestartMsg] = useState('');
-  const [serialClaimName, setSerialClaimName] = useState('');
-  const [serialAssign, setSerialAssign] = useState(false);
+interface CarrierProvisionSectionProps {
+  visible: boolean;
+  open: boolean;
+  openRef: RefObject<boolean>;
+  supported: boolean;
+  unsupportedMessage: ReactNode;
+  intro?: ReactNode;
+  connectLabel: string;
+  reconnectLabel: string;
+  carrierLabel: string;
+  gatePhone?: string;
+  bridgeUrl?: string | null;
+  onFeedback: (feedback: Feedback | null) => void;
+  submitClaim: (deviceId: string, name: string, claimCode: string, assign: boolean) => Promise<BridgeDeviceInfo>;
+  onClaimed?: (bridge: BridgeDeviceInfo, assigned: boolean) => void;
+  startConnect: () => (isStale: () => boolean) => Promise<CarrierConnection | null>;
+}
 
-  // Web Bluetooth state
-  const bleSupported = isWebBluetoothSupported();
-  const bleSessionRef = useRef<BridgeBluetoothSession | null>(null);
-  const [bleConnected, setBleConnected] = useState(false);
-  const [bleBusy, setBleBusy] = useState(false);
-  const [bleInfo, setBleInfo] = useState<BridgeProvisionInfo | null>(null);
-  const [bleDraft, setBleDraft] = useState<ConfigDraft | null>(null);
-  const [bleRestartMsg, setBleRestartMsg] = useState('');
-  const [bleClaimName, setBleClaimName] = useState('');
-  const [bleAssign, setBleAssign] = useState(false);
-
-  const closeSerial = async () => {
-    const prov = serialProvRef.current;
-    serialProvRef.current = null;
-    setSerialConnected(false);
-    setSerialInfo(null);
-    setSerialDraft(null);
-    setSerialRestartMsg('');
-    if (prov) await prov.close().catch(() => {});
-  };
-
-  const closeBle = async () => {
-    const session = bleSessionRef.current;
-    bleSessionRef.current = null;
-    setBleConnected(false);
-    setBleInfo(null);
-    setBleDraft(null);
-    setBleRestartMsg('');
-    if (session) await session.close().catch(() => {});
-  };
-
-  useEffect(() => {
-    if (!open) {
-      void closeSerial();
-      void closeBle();
-      setFeedback(null);
-      setCopiedLabel('');
-    }
-    return () => {
-      void closeSerial();
-      void closeBle();
-    };
-  }, [open]);
-
-  const copyText = async (label: string, value: string) => {
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopiedLabel(label);
-      setTimeout(() => setCopiedLabel((curr) => (curr === label ? '' : curr)), 2000);
-    } catch {
-      setFeedback({ severity: 'error', text: 'Could not copy to clipboard.' });
-    }
-  };
-
-  const lanHandoff = useMemo(() => {
-    const host = lanHost.trim();
-    const url = bridgeUrl?.trim() ?? '';
-    if (!host || !url) return { url: '', error: '' };
-    try {
-      return { url: buildLocalSetupHandoffUrl(host, url), error: '' };
-    } catch (err) {
-      return { url: '', error: errorText(err) };
-    }
-  }, [lanHost, bridgeUrl]);
-
-  const submitClaim = async (deviceId: string, name: string, claimCode: string, assign: boolean) => {
-    const reply = await gapi<{ bridge: BridgeDeviceInfo }>('POST', '/bridges', {
-      deviceId: deviceId.trim(),
-      name: name.trim(),
-      claimCode: claimCode.trim(),
-      ...(assign && { assign: true }),
-    });
-    return reply.bridge;
-  };
-
-  const handleLanClaim = async (event: FormEvent) => {
-    event.preventDefault();
-    setLanClaiming(true);
-    setFeedback(null);
-    try {
-      const created = await submitClaim(lanDeviceId, lanName, lanClaimCode, lanAssign);
-      setLanDeviceId('');
-      setLanName('');
-      setLanClaimCode('');
-      setFeedback({
-        severity: 'success',
-        text: lanAssign
-          ? `Registered bridge "${created.name}" and switched gate to Serial Bridge.`
-          : `Registered bridge "${created.name}".`,
-      });
-      onClaimed?.(created, lanAssign);
-    } catch (err) {
-      setFeedback({ severity: 'error', text: errorText(err) });
-    } finally {
-      setLanClaiming(false);
-    }
-  };
-
-  // CRITICAL: requestBridgeSerialPort() MUST be called synchronously inside the click handler (no await before it).
-  const handleSerialConnect = () => {
-    setFeedback(null);
-    setSerialRestartMsg('');
-    const portPromise = requestBridgeSerialPort();
-    setSerialBusy(true);
-    void (async () => {
-      try {
-        await closeSerial();
-        const port = await portPromise;
-        const prov = await openBridgeSerialProvisioner(port);
-        serialProvRef.current = prov;
-        const info = await prov.info();
-        setSerialConnected(true);
-        setSerialInfo(info);
-        setSerialDraft(makeInitialDraft(info, bridgeUrl));
-        if (!serialClaimName) {
-          setSerialClaimName(gatePhone ? `Bridge ${gatePhone}` : 'Main Gate Bridge');
-        }
-      } catch (err) {
-        await closeSerial();
-        setFeedback({ severity: 'error', text: errorText(err) });
-      } finally {
-        setSerialBusy(false);
-      }
-    })();
-  };
-
-  const handleSerialRefresh = async () => {
-    const prov = serialProvRef.current;
-    if (!prov) return;
-    setSerialBusy(true);
-    setFeedback(null);
-    try {
-      const info = await prov.info();
-      setSerialInfo(info);
-      setSerialDraft(makeInitialDraft(info, bridgeUrl));
-    } catch (err) {
-      setFeedback({ severity: 'error', text: errorText(err) });
-    } finally {
-      setSerialBusy(false);
-    }
-  };
-
-  const handleSerialBlink = async () => {
-    const prov = serialProvRef.current;
-    if (!prov) return;
-    setSerialBusy(true);
-    setFeedback(null);
-    try {
-      await prov.identify();
-      setFeedback({ severity: 'success', text: 'Identify LED blink sent over USB-C.' });
-    } catch (err) {
-      setFeedback({ severity: 'error', text: errorText(err) });
-    } finally {
-      setSerialBusy(false);
-    }
-  };
-
-  const handleSerialConfigure = async (event: FormEvent) => {
-    event.preventDefault();
-    const prov = serialProvRef.current;
-    if (!prov || !serialInfo || !serialDraft) return;
-    setSerialBusy(true);
-    setFeedback(null);
-    setSerialRestartMsg('');
-    try {
-      const hasWifi = serialInfo.features.includes('wifi');
-      const payload = buildPayloadFromDraft(serialDraft, hasWifi);
-      const reply = await prov.configure(payload, serialInfo.features);
-      if (reply.restart) {
-        setSerialRestartMsg('The bridge restarts to apply the change.');
-      }
-      setFeedback({ severity: 'success', text: 'Saved bridge settings over USB-C.' });
-    } catch (err) {
-      setFeedback({ severity: 'error', text: errorText(err) });
-    } finally {
-      setSerialBusy(false);
-    }
-  };
-
-  const handleSerialClaim = async () => {
-    if (!serialInfo || !serialInfo.claimCode) return;
-    setSerialBusy(true);
-    setFeedback(null);
-    try {
-      const created = await submitClaim(serialInfo.deviceId, serialClaimName, serialInfo.claimCode, serialAssign);
-      setFeedback({
-        severity: 'success',
-        text: serialAssign
-          ? `Registered bridge "${created.name}" and switched gate to Serial Bridge.`
-          : `Registered bridge "${created.name}".`,
-      });
-      onClaimed?.(created, serialAssign);
-    } catch (err) {
-      setFeedback({ severity: 'error', text: errorText(err) });
-    } finally {
-      setSerialBusy(false);
-    }
-  };
-
-  // CRITICAL: requestBridgeBluetoothDevice() MUST be called synchronously inside the click handler (no await before it).
-  const handleBleConnect = () => {
-    setFeedback(null);
-    setBleRestartMsg('');
-    const devicePromise = requestBridgeBluetoothDevice();
-    setBleBusy(true);
-    void (async () => {
-      try {
-        await closeBle();
-        const device = await devicePromise;
-        const session = await connectBridgeBluetooth(device);
-        bleSessionRef.current = session;
-        setBleConnected(true);
-        setBleInfo(session.info);
-        setBleDraft(makeInitialDraft(session.info, bridgeUrl));
-        if (!bleClaimName) {
-          setBleClaimName(gatePhone ? `Bridge ${gatePhone}` : 'Main Gate Bridge');
-        }
-      } catch (err) {
-        await closeBle();
-        setFeedback({ severity: 'error', text: errorText(err) });
-      } finally {
-        setBleBusy(false);
-      }
-    })();
-  };
-
-  const handleBleBlink = async () => {
-    const session = bleSessionRef.current;
-    if (!session) return;
-    setBleBusy(true);
-    setFeedback(null);
-    try {
-      await session.identify();
-      setFeedback({ severity: 'success', text: 'Identify LED blink sent over Bluetooth.' });
-    } catch (err) {
-      setFeedback({ severity: 'error', text: errorText(err) });
-    } finally {
-      setBleBusy(false);
-    }
-  };
-
-  const handleBleConfigure = async (event: FormEvent) => {
-    event.preventDefault();
-    const session = bleSessionRef.current;
-    if (!session || !bleInfo || !bleDraft) return;
-    setBleBusy(true);
-    setFeedback(null);
-    setBleRestartMsg('');
-    try {
-      const hasWifi = bleInfo.features.includes('wifi');
-      const payload = buildPayloadFromDraft(bleDraft, hasWifi);
-      const reply = await session.configure(payload);
-      if (reply.restart) {
-        setBleRestartMsg('The bridge restarts to apply the change.');
-      }
-      setFeedback({ severity: 'success', text: 'Saved bridge settings over Bluetooth.' });
-    } catch (err) {
-      setFeedback({ severity: 'error', text: errorText(err) });
-    } finally {
-      setBleBusy(false);
-    }
-  };
-
-  const handleBleClaim = async () => {
-    if (!bleInfo || !bleInfo.claimCode) return;
-    setBleBusy(true);
-    setFeedback(null);
-    try {
-      const created = await submitClaim(bleInfo.deviceId, bleClaimName, bleInfo.claimCode, bleAssign);
-      setFeedback({
-        severity: 'success',
-        text: bleAssign
-          ? `Registered bridge "${created.name}" and switched gate to Serial Bridge.`
-          : `Registered bridge "${created.name}".`,
-      });
-      onClaimed?.(created, bleAssign);
-    } catch (err) {
-      setFeedback({ severity: 'error', text: errorText(err) });
-    } finally {
-      setBleBusy(false);
-    }
-  };
-
-  const renderConfigFields = (
-    draft: ConfigDraft,
-    setDraft: (next: ConfigDraft) => void,
-    hasWifi: boolean,
-    busy: boolean,
-  ) => (
+function ConfigFields({
+  draft,
+  setDraft,
+  hasWifi,
+  busy,
+}: {
+  draft: ConfigDraft;
+  setDraft: (next: ConfigDraft) => void;
+  hasWifi: boolean;
+  busy: boolean;
+}) {
+  return (
     <Stack spacing={1.5}>
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} useFlexGap sx={{ flexWrap: 'wrap' }}>
         <Field label="Server WebSocket URL">
@@ -576,6 +290,449 @@ export function BridgeProvisionDialog({
       )}
     </Stack>
   );
+}
+
+function CarrierProvisionSection({
+  visible,
+  open,
+  openRef,
+  supported,
+  unsupportedMessage,
+  intro,
+  connectLabel,
+  reconnectLabel,
+  carrierLabel,
+  gatePhone,
+  bridgeUrl,
+  onFeedback,
+  submitClaim,
+  onClaimed,
+  startConnect,
+}: CarrierProvisionSectionProps) {
+  const connRef = useRef<CarrierConnection | null>(null);
+  const genRef = useRef(0);
+  const [connected, setConnected] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [info, setInfo] = useState<BridgeProvisionInfo | null>(null);
+  const [draft, setDraft] = useState<ConfigDraft | null>(null);
+  const [restartMsg, setRestartMsg] = useState('');
+  const [claimName, setClaimName] = useState('');
+  const [assign, setAssign] = useState(false);
+
+  const closeConnection = useCallback(async () => {
+    const conn = connRef.current;
+    connRef.current = null;
+    setConnected(false);
+    setInfo(null);
+    setDraft(null);
+    setRestartMsg('');
+    if (conn) await conn.close().catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (!open) {
+      genRef.current += 1;
+      setBusy(false);
+      void closeConnection();
+    }
+    return () => {
+      genRef.current += 1;
+      void closeConnection();
+    };
+  }, [open, closeConnection]);
+
+  // CRITICAL: startConnect() MUST be called synchronously inside the click handler (zero await before it).
+  const handleConnect = () => {
+    onFeedback(null);
+    setRestartMsg('');
+    const gen = ++genRef.current;
+    const isStale = () => !openRef.current || gen !== genRef.current;
+    const finishConnect = startConnect();
+    setBusy(true);
+    void (async () => {
+      try {
+        await closeConnection();
+        if (isStale()) return;
+        const conn = await finishConnect(isStale);
+        if (!conn || isStale()) {
+          if (conn) await conn.close().catch(() => {});
+          return;
+        }
+        connRef.current = conn;
+        setConnected(true);
+        setInfo(conn.info);
+        setDraft(makeInitialDraft(conn.info, bridgeUrl));
+        setClaimName((prev) => prev || (gatePhone ? `Bridge ${gatePhone}` : 'Main Gate Bridge'));
+      } catch (err) {
+        if (!isStale()) {
+          await closeConnection();
+          onFeedback({ severity: 'error', text: errorText(err) });
+        }
+      } finally {
+        if (!isStale()) {
+          setBusy(false);
+        }
+      }
+    })();
+  };
+
+  const handleRefresh = async () => {
+    const conn = connRef.current;
+    if (!conn?.refresh) return;
+    const gen = genRef.current;
+    setBusy(true);
+    onFeedback(null);
+    try {
+      const nextInfo = await conn.refresh();
+      if (!openRef.current || gen !== genRef.current) return;
+      conn.info = nextInfo;
+      setInfo(nextInfo);
+      setDraft(makeInitialDraft(nextInfo, bridgeUrl));
+    } catch (err) {
+      if (openRef.current && gen === genRef.current) {
+        onFeedback({ severity: 'error', text: errorText(err) });
+      }
+    } finally {
+      if (openRef.current && gen === genRef.current) {
+        setBusy(false);
+      }
+    }
+  };
+
+  const handleBlink = async () => {
+    const conn = connRef.current;
+    if (!conn) return;
+    const gen = genRef.current;
+    setBusy(true);
+    onFeedback(null);
+    try {
+      await conn.identify();
+      if (openRef.current && gen === genRef.current) {
+        onFeedback({ severity: 'success', text: `Identify LED blink sent over ${carrierLabel}.` });
+      }
+    } catch (err) {
+      if (openRef.current && gen === genRef.current) {
+        onFeedback({ severity: 'error', text: errorText(err) });
+      }
+    } finally {
+      if (openRef.current && gen === genRef.current) {
+        setBusy(false);
+      }
+    }
+  };
+
+  const handleConfigure = async (event: FormEvent) => {
+    event.preventDefault();
+    const conn = connRef.current;
+    if (!conn || !info || !draft) return;
+    const gen = genRef.current;
+    setBusy(true);
+    onFeedback(null);
+    setRestartMsg('');
+    try {
+      const hasWifi = info.features.includes('wifi');
+      const payload = buildPayloadFromDraft(draft, hasWifi);
+      const reply = await conn.configure(payload, info);
+      if (!openRef.current || gen !== genRef.current) return;
+      if (reply.restart) {
+        setRestartMsg('The bridge restarts to apply the change.');
+      }
+      onFeedback({ severity: 'success', text: `Saved bridge settings over ${carrierLabel}.` });
+    } catch (err) {
+      if (openRef.current && gen === genRef.current) {
+        onFeedback({ severity: 'error', text: errorText(err) });
+      }
+    } finally {
+      if (openRef.current && gen === genRef.current) {
+        setBusy(false);
+      }
+    }
+  };
+
+  const handleClaim = async () => {
+    if (!info || !info.claimCode) return;
+    const gen = genRef.current;
+    setBusy(true);
+    onFeedback(null);
+    try {
+      const created = await submitClaim(info.deviceId, claimName, info.claimCode, assign);
+      if (!openRef.current || gen !== genRef.current) return;
+      onFeedback({
+        severity: 'success',
+        text: assign
+          ? `Registered bridge "${created.name}" and switched gate to Serial Bridge.`
+          : `Registered bridge "${created.name}".`,
+      });
+      onClaimed?.(created, assign);
+    } catch (err) {
+      if (openRef.current && gen === genRef.current) {
+        onFeedback({ severity: 'error', text: errorText(err) });
+      }
+    } finally {
+      if (openRef.current && gen === genRef.current) {
+        setBusy(false);
+      }
+    }
+  };
+
+  return (
+    <Stack spacing={2} sx={{ display: visible ? 'flex' : 'none' }}>
+      {intro}
+
+      {!supported ? (
+        <Alert severity="info">{unsupportedMessage}</Alert>
+      ) : (
+        <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+          <Button
+            variant="contained"
+            disabled={busy}
+            startIcon={busy ? <CircularProgress size={16} color="inherit" /> : undefined}
+            onClick={handleConnect}
+          >
+            {connected ? reconnectLabel : connectLabel}
+          </Button>
+          {connected && (
+            <>
+              {connRef.current?.refresh && (
+                <Button variant="outlined" disabled={busy} onClick={() => { void handleRefresh(); }}>
+                  Refresh info
+                </Button>
+              )}
+              {info?.features.includes('identify_led') && !info.sec2Required && (
+                <Button variant="outlined" disabled={busy} onClick={() => { void handleBlink(); }}>
+                  Blink
+                </Button>
+              )}
+              <Button variant="text" disabled={busy} onClick={() => { void closeConnection(); }}>
+                Disconnect
+              </Button>
+            </>
+          )}
+        </Stack>
+      )}
+
+      {restartMsg && <Alert severity="info">{restartMsg}</Alert>}
+
+      {info && (
+        <Stack spacing={2}>
+          <BridgeInfoSummary info={info} />
+          {info.sec2Required ? (
+            <Alert severity="warning">
+              This bridge is already linked and requires a Security 2 local credential or one-time grant to
+              change settings over {carrierLabel}. Use <strong>Provision over LAN</strong> (`http://&lt;host&gt;/`
+              with Security 2) or USB-C console/Web Serial.
+            </Alert>
+          ) : (
+            draft && (
+              <>
+                <form onSubmit={handleConfigure} autoComplete="off">
+                  <Stack spacing={1.5}>
+                    <ConfigFields
+                      draft={draft}
+                      setDraft={setDraft}
+                      hasWifi={info.features.includes('wifi')}
+                      busy={busy}
+                    />
+                    <Box>
+                      <Button type="submit" variant="contained" disabled={busy}>
+                        Save bridge settings
+                      </Button>
+                    </Box>
+                  </Stack>
+                </form>
+
+                {!info.linked && info.claimCode && (
+                  <>
+                    <Divider />
+                    <Stack spacing={1.5}>
+                      <Typography variant="subtitle2">One-click claim to this gate</Typography>
+                      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} useFlexGap sx={{ alignItems: { sm: 'flex-end' }, flexWrap: 'wrap' }}>
+                        <Field label="Name">
+                          <TextField
+                            size="small"
+                            value={claimName}
+                            required
+                            placeholder="Main Gate Bridge"
+                            slotProps={{ htmlInput: { maxLength: 64 } }}
+                            onChange={(e) => setClaimName(e.target.value)}
+                          />
+                        </Field>
+                        <Button
+                          variant="contained"
+                          disabled={busy || !claimName.trim()}
+                          onClick={() => { void handleClaim(); }}
+                        >
+                          Claim bridge
+                        </Button>
+                      </Stack>
+                      <FormControlLabel
+                        control={
+                          <Checkbox
+                            size="small"
+                            checked={assign}
+                            onChange={(e) => setAssign(e.target.checked)}
+                          />
+                        }
+                        label="Switch gate to Serial Bridge after claiming"
+                      />
+                    </Stack>
+                  </>
+                )}
+              </>
+            )
+          )}
+        </Stack>
+      )}
+    </Stack>
+  );
+}
+
+/**
+ * Dialog for provisioning a new or existing Serial Bridge over LAN (`PC-21`), USB-C Web Serial,
+ * or Web Bluetooth (`p4-wifi6` only), with inline gate claim (`POST /api/gates/:phone/bridges`).
+ */
+export function BridgeProvisionDialog({
+  open,
+  onClose,
+  gatePhone,
+  gapi,
+  bridgeUrl,
+  onClaimed,
+}: BridgeProvisionDialogProps) {
+  useBackLayer(open, onClose);
+  const openRef = useRef(open);
+  openRef.current = open;
+
+  const [tab, setTab] = useState(0);
+  const [feedback, setFeedback] = useState<Feedback | null>(null);
+  const [copiedLabel, setCopiedLabel] = useState('');
+
+  // LAN handoff & inline claim state
+  const [lanHost, setLanHost] = useState('');
+  const [lanDeviceId, setLanDeviceId] = useState('');
+  const [lanName, setLanName] = useState('');
+  const [lanClaimCode, setLanClaimCode] = useState('');
+  const [lanAssign, setLanAssign] = useState(false);
+  const [lanClaiming, setLanClaiming] = useState(false);
+
+  const serialSupported = isWebSerialSupported();
+  const bleSupported = isWebBluetoothSupported();
+
+  useEffect(() => {
+    openRef.current = open;
+    if (!open) {
+      setFeedback(null);
+      setCopiedLabel('');
+    }
+    return () => {
+      openRef.current = false;
+    };
+  }, [open]);
+
+  const copyText = async (label: string, value: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedLabel(label);
+      setTimeout(() => setCopiedLabel((curr) => (curr === label ? '' : curr)), 2000);
+    } catch {
+      setFeedback({ severity: 'error', text: 'Could not copy to clipboard.' });
+    }
+  };
+
+  const lanHandoff = useMemo(() => {
+    const host = lanHost.trim();
+    const url = bridgeUrl?.trim() ?? '';
+    if (!host || !url) return { url: '', error: '' };
+    try {
+      return { url: buildLocalSetupHandoffUrl(host, url), error: '' };
+    } catch (err) {
+      return { url: '', error: errorText(err) };
+    }
+  }, [lanHost, bridgeUrl]);
+
+  const submitClaim = async (deviceId: string, name: string, claimCode: string, assign: boolean) => {
+    const reply = await gapi<{ bridge: BridgeDeviceInfo }>('POST', '/bridges', {
+      deviceId: deviceId.trim(),
+      name: name.trim(),
+      claimCode: claimCode.trim(),
+      ...(assign && { assign: true }),
+    });
+    return reply.bridge;
+  };
+
+  const handleLanClaim = async (event: FormEvent) => {
+    event.preventDefault();
+    setLanClaiming(true);
+    setFeedback(null);
+    try {
+      const created = await submitClaim(lanDeviceId, lanName, lanClaimCode, lanAssign);
+      setLanDeviceId('');
+      setLanName('');
+      setLanClaimCode('');
+      setFeedback({
+        severity: 'success',
+        text: lanAssign
+          ? `Registered bridge "${created.name}" and switched gate to Serial Bridge.`
+          : `Registered bridge "${created.name}".`,
+      });
+      onClaimed?.(created, lanAssign);
+    } catch (err) {
+      setFeedback({ severity: 'error', text: errorText(err) });
+    } finally {
+      setLanClaiming(false);
+    }
+  };
+
+  // CRITICAL: requestBridgeSerialPort() MUST be called synchronously inside the click handler (no await before it).
+  const startSerialConnect = () => {
+    const portPromise = requestBridgeSerialPort();
+    return async (isStale: () => boolean): Promise<CarrierConnection | null> => {
+      const port = await portPromise;
+      if (isStale()) return null;
+      const prov = await openBridgeSerialProvisioner(port);
+      if (isStale()) {
+        await prov.close().catch(() => {});
+        return null;
+      }
+      try {
+        const info = await prov.info();
+        if (isStale()) {
+          await prov.close().catch(() => {});
+          return null;
+        }
+        return {
+          info,
+          refresh: () => prov.info(),
+          identify: () => prov.identify(),
+          configure: (payload, currentInfo) => prov.configure(payload, currentInfo.features),
+          close: () => prov.close(),
+        };
+      } catch (err) {
+        await prov.close().catch(() => {});
+        throw err;
+      }
+    };
+  };
+
+  // CRITICAL: requestBridgeBluetoothDevice() MUST be called synchronously inside the click handler (no await before it).
+  const startBleConnect = () => {
+    const devicePromise = requestBridgeBluetoothDevice();
+    return async (isStale: () => boolean): Promise<CarrierConnection | null> => {
+      const device = await devicePromise;
+      if (isStale()) return null;
+      const session = await connectBridgeBluetooth(device);
+      if (isStale()) {
+        await session.close().catch(() => {});
+        return null;
+      }
+      return {
+        info: session.info,
+        identify: () => session.identify(),
+        configure: (payload) => session.configure(payload),
+        close: () => session.close(),
+      };
+    };
+  };
 
   return (
     <Dialog open={open} onClose={onClose} maxWidth="md" fullWidth>
@@ -731,206 +888,56 @@ export function BridgeProvisionDialog({
             </Stack>
           )}
 
-          {tab === 1 && (
-            <Stack spacing={2}>
-              {!serialSupported ? (
-                <Alert severity="info">
-                  Web Serial is not supported in this browser. Use Chrome, Edge, or Opera on desktop (or Chrome 148+ on
-                  Android) over HTTPS, or use the <strong>Provision over LAN</strong> tab.
-                </Alert>
-              ) : (
-                <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-                  <Button
-                    variant="contained"
-                    disabled={serialBusy}
-                    startIcon={serialBusy ? <CircularProgress size={16} color="inherit" /> : undefined}
-                    onClick={handleSerialConnect}
-                  >
-                    {serialConnected ? 'Reconnect USB-C' : 'Connect USB-C Bridge'}
-                  </Button>
-                  {serialConnected && (
-                    <>
-                      <Button variant="outlined" disabled={serialBusy} onClick={() => { void handleSerialRefresh(); }}>
-                        Refresh info
-                      </Button>
-                      {serialInfo?.features.includes('identify_led') && (
-                        <Button variant="outlined" disabled={serialBusy} onClick={() => { void handleSerialBlink(); }}>
-                          Blink
-                        </Button>
-                      )}
-                      <Button variant="text" disabled={serialBusy} onClick={() => { void closeSerial(); }}>
-                        Disconnect
-                      </Button>
-                    </>
-                  )}
-                </Stack>
-              )}
+          <CarrierProvisionSection
+            visible={tab === 1}
+            open={open}
+            openRef={openRef}
+            supported={serialSupported}
+            unsupportedMessage={(
+              <>
+                Web Serial is not supported in this browser. Use Chrome, Edge, or Opera on desktop (or Chrome 148+ on
+                Android) over HTTPS, or use the <strong>Provision over LAN</strong> tab.
+              </>
+            )}
+            connectLabel="Connect USB-C Bridge"
+            reconnectLabel="Reconnect USB-C"
+            carrierLabel="USB-C"
+            gatePhone={gatePhone}
+            bridgeUrl={bridgeUrl}
+            onFeedback={setFeedback}
+            submitClaim={submitClaim}
+            onClaimed={onClaimed}
+            startConnect={startSerialConnect}
+          />
 
-              {serialRestartMsg && <Alert severity="info">{serialRestartMsg}</Alert>}
-
-              {serialInfo && serialDraft && (
-                <Stack spacing={2}>
-                  <BridgeInfoSummary info={serialInfo} />
-                  <form onSubmit={handleSerialConfigure} autoComplete="off">
-                    <Stack spacing={1.5}>
-                      {renderConfigFields(serialDraft, setSerialDraft, serialInfo.features.includes('wifi'), serialBusy)}
-                      <Box>
-                        <Button type="submit" variant="contained" disabled={serialBusy}>
-                          Save bridge settings
-                        </Button>
-                      </Box>
-                    </Stack>
-                  </form>
-
-                  {!serialInfo.linked && serialInfo.claimCode && (
-                    <>
-                      <Divider />
-                      <Stack spacing={1.5}>
-                        <Typography variant="subtitle2">One-click claim to this gate</Typography>
-                        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} useFlexGap sx={{ alignItems: { sm: 'flex-end' }, flexWrap: 'wrap' }}>
-                          <Field label="Name">
-                            <TextField
-                              size="small"
-                              value={serialClaimName}
-                              required
-                              placeholder="Main Gate Bridge"
-                              slotProps={{ htmlInput: { maxLength: 64 } }}
-                              onChange={(e) => setSerialClaimName(e.target.value)}
-                            />
-                          </Field>
-                          <Button
-                            variant="contained"
-                            disabled={serialBusy || !serialClaimName.trim()}
-                            onClick={() => { void handleSerialClaim(); }}
-                          >
-                            Claim bridge
-                          </Button>
-                        </Stack>
-                        <FormControlLabel
-                          control={
-                            <Checkbox
-                              size="small"
-                              checked={serialAssign}
-                              onChange={(e) => setSerialAssign(e.target.checked)}
-                            />
-                          }
-                          label="Switch gate to Serial Bridge after claiming"
-                        />
-                      </Stack>
-                    </>
-                  )}
-                </Stack>
-              )}
-            </Stack>
-          )}
-
-          {tab === 2 && (
-            <Stack spacing={2}>
+          <CarrierProvisionSection
+            visible={tab === 2}
+            open={open}
+            openRef={openRef}
+            supported={bleSupported}
+            intro={(
               <Typography variant="body2" color="text.secondary">
                 Bluetooth provisioning is available on <strong>p4-wifi6</strong> bridges only.{' '}
                 <strong>p4-eth</strong> boards have no Bluetooth radio — use <strong>Provision over LAN</strong> or{' '}
                 <strong>Set up over USB-C</strong>.
               </Typography>
-
-              {!bleSupported ? (
-                <Alert severity="info">
-                  Web Bluetooth is not supported in this browser. Use Chrome or Edge on desktop or Android over HTTPS,
-                  or use the <strong>Provision over LAN</strong> tab.
-                </Alert>
-              ) : (
-                <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-                  <Button
-                    variant="contained"
-                    disabled={bleBusy}
-                    startIcon={bleBusy ? <CircularProgress size={16} color="inherit" /> : undefined}
-                    onClick={handleBleConnect}
-                  >
-                    {bleConnected ? 'Reconnect Bluetooth' : 'Connect Bluetooth Bridge'}
-                  </Button>
-                  {bleConnected && (
-                    <>
-                      {bleInfo?.features.includes('identify_led') && !bleInfo.sec2Required && (
-                        <Button variant="outlined" disabled={bleBusy} onClick={() => { void handleBleBlink(); }}>
-                          Blink
-                        </Button>
-                      )}
-                      <Button variant="text" disabled={bleBusy} onClick={() => { void closeBle(); }}>
-                        Disconnect
-                      </Button>
-                    </>
-                  )}
-                </Stack>
-              )}
-
-              {bleRestartMsg && <Alert severity="info">{bleRestartMsg}</Alert>}
-
-              {bleInfo && (
-                <Stack spacing={2}>
-                  <BridgeInfoSummary info={bleInfo} />
-                  {bleInfo.sec2Required ? (
-                    <Alert severity="warning">
-                      This bridge is already linked and requires a Security 2 local credential or one-time grant to
-                      change settings over Bluetooth. Use <strong>Provision over LAN</strong> (`http://&lt;host&gt;/`
-                      with Security 2) or USB-C console/Web Serial.
-                    </Alert>
-                  ) : (
-                    bleDraft && (
-                      <>
-                        <form onSubmit={handleBleConfigure} autoComplete="off">
-                          <Stack spacing={1.5}>
-                            {renderConfigFields(bleDraft, setBleDraft, bleInfo.features.includes('wifi'), bleBusy)}
-                            <Box>
-                              <Button type="submit" variant="contained" disabled={bleBusy}>
-                                Save bridge settings
-                              </Button>
-                            </Box>
-                          </Stack>
-                        </form>
-
-                        {!bleInfo.linked && bleInfo.claimCode && (
-                          <>
-                            <Divider />
-                            <Stack spacing={1.5}>
-                              <Typography variant="subtitle2">One-click claim to this gate</Typography>
-                              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} useFlexGap sx={{ alignItems: { sm: 'flex-end' }, flexWrap: 'wrap' }}>
-                                <Field label="Name">
-                                  <TextField
-                                    size="small"
-                                    value={bleClaimName}
-                                    required
-                                    placeholder="Main Gate Bridge"
-                                    slotProps={{ htmlInput: { maxLength: 64 } }}
-                                    onChange={(e) => setBleClaimName(e.target.value)}
-                                  />
-                                </Field>
-                                <Button
-                                  variant="contained"
-                                  disabled={bleBusy || !bleClaimName.trim()}
-                                  onClick={() => { void handleBleClaim(); }}
-                                >
-                                  Claim bridge
-                                </Button>
-                              </Stack>
-                              <FormControlLabel
-                                control={
-                                  <Checkbox
-                                    size="small"
-                                    checked={bleAssign}
-                                    onChange={(e) => setBleAssign(e.target.checked)}
-                                  />
-                                }
-                                label="Switch gate to Serial Bridge after claiming"
-                              />
-                            </Stack>
-                          </>
-                        )}
-                      </>
-                    )
-                  )}
-                </Stack>
-              )}
-            </Stack>
-          )}
+            )}
+            unsupportedMessage={(
+              <>
+                Web Bluetooth is not supported in this browser. Use Chrome or Edge on desktop or Android over HTTPS,
+                or use the <strong>Provision over LAN</strong> tab.
+              </>
+            )}
+            connectLabel="Connect Bluetooth Bridge"
+            reconnectLabel="Reconnect Bluetooth"
+            carrierLabel="Bluetooth"
+            gatePhone={gatePhone}
+            bridgeUrl={bridgeUrl}
+            onFeedback={setFeedback}
+            submitClaim={submitClaim}
+            onClaimed={onClaimed}
+            startConnect={startBleConnect}
+          />
         </Stack>
       </DialogContent>
       <DialogActions sx={{ px: 3, py: 1.5 }}>

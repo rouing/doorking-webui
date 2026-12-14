@@ -6,7 +6,7 @@
  *
  * CRITICAL: Never prints or encodes the ephemeral RAM-only `claimCode`.
  */
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Box,
   Button,
@@ -57,7 +57,7 @@ export function buildBridgeLabelQrPayload(bridge: BridgeDeviceInfo, gatePhone?: 
 export function BridgeLabelDialog({ bridge, gatePhone, onClose }: BridgeLabelDialogProps) {
   const open = bridge !== null;
   useBackLayer(open, onClose);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [canvas, setCanvas] = useState<HTMLCanvasElement | null>(null);
 
   const qrPayload = useMemo(
     () => (bridge ? buildBridgeLabelQrPayload(bridge, gatePhone) : ''),
@@ -65,9 +65,9 @@ export function BridgeLabelDialog({ bridge, gatePhone, onClose }: BridgeLabelDia
   );
 
   useEffect(() => {
-    if (!open || !qrPayload || !canvasRef.current) return;
-    QRCode.toCanvas(canvasRef.current, qrPayload, { width: 176, margin: 1 }).catch(() => {});
-  }, [open, qrPayload]);
+    if (!open || !qrPayload || !canvas) return;
+    QRCode.toCanvas(canvas, qrPayload, { width: 176, margin: 1 }).catch(() => {});
+  }, [open, qrPayload, canvas]);
 
   return (
     <Dialog open={open} onClose={onClose} maxWidth="xs" fullWidth>
@@ -104,7 +104,7 @@ export function BridgeLabelDialog({ bridge, gatePhone, onClose }: BridgeLabelDia
               <Stack direction="row" spacing={2} sx={{ alignItems: 'center' }}>
                 <Box sx={{ flexShrink: 0 }}>
                   <canvas
-                    ref={canvasRef}
+                    ref={setCanvas}
                     aria-label={`QR code for bridge ${bridge.displayId || bridge.id}`}
                     style={{ display: 'block', borderRadius: 4, background: '#fff' }}
                   />

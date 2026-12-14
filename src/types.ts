@@ -523,17 +523,50 @@ export interface BridgeAdminStatus {
   features: string[];
   flashEncryptionEnabled: boolean;
   nvsEncrypted: boolean;
-  firmware: string;
-  idf: string;
-  uptimeS: number;
-  resetReason: string;
-  crash: { task: string; pc: string } | null;
-  heap: {
-    internalFree: number;
-    internalMinFree: number;
-    psramFree: number;
+  firmware?: string;
+  idf?: string;
+  uptimeS?: number;
+  resetReason?: string;
+  diag: {
+    firmware?: string;
+    idf?: string;
+    uptimeS?: number;
+    resetReason?: string;
+    crash?: { task: string; pc: string } | null;
+    heap?: {
+      internalFree: number;
+      internalMinFree: number;
+      psramFree: number;
+    };
+    stacks?: Record<string, number>;
+    config?: {
+      configured?: boolean;
+      linked?: boolean;
+      lastChange?: 'none' | 'committed' | 'reverted' | string;
+    };
+    clock?: {
+      floorSet?: boolean;
+      lastServerTimeAt?: string | number | null;
+    };
   };
-  stacks: Record<string, number>;
+  usb: {
+    ready?: boolean;
+    baud?: number;
+    usbVid?: string | number | null;
+    usbPid?: string | number | null;
+    rxBytes?: number;
+    txBytes?: number;
+    dropped?: number;
+    radio?: {
+      state?: BridgeRadioState | null;
+      profileVerified?: boolean;
+      lastResult?: string | null;
+    };
+  };
+  ws: {
+    url?: string | null;
+    state?: string;
+  };
   network: {
     link: BridgeLinkType | 'none' | null;
     ethLinkUp: boolean;
@@ -544,77 +577,49 @@ export interface BridgeAdminStatus {
     wifiSsid: string | null;
     wifiRssi: number | null;
   };
-  server: {
-    url: string | null;
-    state: string;
-  };
-  serial: {
-    ready: boolean;
-    baud: number;
-    usbVid: string | null;
-    usbPid: string | null;
-    rxBytes: number;
-    txBytes: number;
-    dropped: number;
-  };
-  radio: {
-    state: BridgeRadioState | null;
-    profileVerified: boolean;
-    lastResult: string | null;
-  };
-  config: {
-    configured: boolean;
-    linked: boolean;
-    lastChange: 'none' | 'committed' | 'reverted' | string;
-  };
-  clock: {
-    floorSet: boolean;
-    lastServerTimeAt: string | null;
-  };
 }
 
 /** Network and server configuration returned by `GET /api/gates/:phone/bridges/:id/config` (`AC-20`). */
 export interface BridgeAdminConfig {
   hostname: string;
-  ethUseStatic: boolean;
-  ethIp: string;
-  ethNetmask: string;
-  ethGateway: string;
-  ethDns: string;
-  wifiSsid: string | null;
-  wifiPassSet: boolean;
+  netMode: 'dhcp' | 'static';
+  ip: string;
+  mask: string;
+  gw: string;
+  dns: string;
   serverUrl: string;
-  configured: boolean;
+  configured?: boolean;
+  wifiSsid?: string;
+  wifiPassSet?: boolean;
 }
 
 /** Partial configuration payload accepted by `PUT /api/gates/:phone/bridges/:id/config` (`AC-21`). */
 export interface BridgeAdminConfigUpdate {
   hostname?: string;
-  ethUseStatic?: boolean;
-  ethIp?: string;
-  ethNetmask?: string;
-  ethGateway?: string;
-  ethDns?: string;
+  netMode?: 'dhcp' | 'static';
+  ip?: string;
+  mask?: string;
+  gw?: string;
+  dns?: string;
   serverUrl?: string;
 }
 
 /** Auto-revert config trial status returned by `GET /api/gates/:phone/bridges/:id/config/trial`. */
 export interface BridgeConfigTrialStatus {
-  status: 'none' | 'pending' | 'committed' | 'reverted' | 'timeout' | string;
+  status: 'none' | 'pending' | 'committed' | 'reverted' | 'timed_out' | string;
+  trialId?: string;
   trialSeconds?: number;
   remainingS?: number;
-  startedAt?: string | null;
-  finishedAt?: string | null;
-  lastChange?: 'none' | 'committed' | 'reverted' | string;
-  error?: string | null;
+  startedAt?: string;
+  finishedAt?: string;
+  error?: string;
 }
 
 /** Paged log ring slice returned by `GET /api/gates/:phone/bridges/:id/logs` (`AC-29`). */
 export interface BridgeLogsPage {
-  since: number;
+  lines: string[];
   next: number;
   lost: boolean;
-  text: string;
 }
 
 /** Configurable LoRa radio parameters (`RC-9`, `AC-25`). */
@@ -633,12 +638,12 @@ export interface BridgeRadioSettings {
 
 /** Radio configuration state returned by `GET /api/gates/:phone/bridges/:id/radio` (`AC-23`). */
 export interface BridgeRadioInfo {
-  values: BridgeRadioSettings | null;
-  source: 'read' | 'set' | null;
-  at: string | null;
   readSupported: boolean;
-  radioAtSupported: boolean;
-  radioState: BridgeRadioState | null;
+  radio: BridgeRadioState | null;
+  cached: BridgeRadioSettings | null;
+  cachedAt: string | null;
+  cachedSource: 'read' | 'set' | null;
+  live: BridgeRadioSettings | null;
 }
 
 /** Single AT command execution result (`AC-26`). */
@@ -650,11 +655,10 @@ export interface BridgeAtCommandResult {
 
 /** Response from `PUT .../radio`, `POST .../radio/at`, or `POST .../radio/recover`. */
 export interface BridgeAtResult {
-  entered?: boolean;
-  results?: BridgeAtCommandResult[];
-  exitConfirmed?: boolean;
-  radioState?: BridgeRadioState | null;
-  radio?: BridgeRadioInfo;
+  ok: boolean;
+  radio: BridgeRadioState | null;
+  exitConfirmed: boolean;
+  results: BridgeAtCommandResult[];
 }
 /** The direct links this server allows (staff sessions). */
 export interface TransportsInfo {

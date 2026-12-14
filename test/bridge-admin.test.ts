@@ -12,7 +12,12 @@ import {
   validateRc9AtCommand,
   validateRc9AtCommands,
 } from '../src/settings/bridge-admin-helpers.ts';
-import type { BridgeAdminConfig, BridgeAdminStatus, BridgeDeviceInfo } from '../src/types.ts';
+import type {
+  BridgeAdminConfig,
+  BridgeAdminStatus,
+  BridgeConfigTrialStatus,
+  BridgeDeviceInfo,
+} from '../src/types.ts';
 
 function makeBridge(overrides: Partial<BridgeDeviceInfo> = {}): BridgeDeviceInfo {
   return {
@@ -52,13 +57,28 @@ function makeStatus(overrides: Partial<BridgeAdminStatus> = {}): BridgeAdminStat
     features: ['admin', 'radio_at'],
     flashEncryptionEnabled: true,
     nvsEncrypted: true,
-    firmware: '1.7.0',
-    idf: 'v6.1.1',
-    uptimeS: 3600,
-    resetReason: 'POWERON',
-    crash: null,
-    heap: { internalFree: 100000, internalMinFree: 80000, psramFree: 16000000 },
-    stacks: { main: 2048 },
+    diag: {
+      firmware: '1.7.0',
+      idf: 'v6.1.1',
+      uptimeS: 3600,
+      resetReason: 'POWERON',
+      crash: null,
+      heap: { internalFree: 100000, internalMinFree: 80000, psramFree: 16000000 },
+      stacks: { main: 2048 },
+      config: { configured: true, linked: true, lastChange: 'none' },
+      clock: { floorSet: true, lastServerTimeAt: '2026-12-14T01:00:00Z' },
+    },
+    usb: {
+      ready: true,
+      baud: 19200,
+      usbVid: '1A86',
+      usbPid: '55D3',
+      rxBytes: 10,
+      txBytes: 20,
+      dropped: 0,
+      radio: { state: 'ok', profileVerified: true, lastResult: null },
+    },
+    ws: { url: 'wss://gate.example.com/api/bridge/v1', state: 'connected' },
     network: {
       link: 'ethernet',
       ethLinkUp: true,
@@ -69,11 +89,6 @@ function makeStatus(overrides: Partial<BridgeAdminStatus> = {}): BridgeAdminStat
       wifiSsid: 'SiteWifi',
       wifiRssi: -55,
     },
-    server: { url: 'wss://gate.example.com/api/bridge/v1', state: 'connected' },
-    serial: { ready: true, baud: 19200, usbVid: '1A86', usbPid: '55D3', rxBytes: 10, txBytes: 20, dropped: 0 },
-    radio: { state: 'ok', profileVerified: true, lastResult: null },
-    config: { configured: true, linked: true, lastChange: 'none' },
-    clock: { floorSet: true, lastServerTimeAt: '2026-12-14T01:00:00Z' },
     ...overrides,
   };
 }
@@ -81,7 +96,7 @@ function makeStatus(overrides: Partial<BridgeAdminStatus> = {}): BridgeAdminStat
 test('evaluateBridgeAdminState enforces offline, jobRunning, adminInFlight, missing features, readSupported, and stickUpdate', () => {
   const ready = evaluateBridgeAdminState({
     bridge: makeBridge(),
-    radioInfo: { readSupported: true, radioAtSupported: true },
+    radioInfo: { readSupported: true },
     jobRunning: false,
   });
   assert.equal(ready.readsDisabled, false);
@@ -128,7 +143,7 @@ test('evaluateBridgeAdminState enforces offline, jobRunning, adminInFlight, miss
 
   const noRead = evaluateBridgeAdminState({
     bridge: makeBridge(),
-    radioInfo: { readSupported: false, radioAtSupported: true },
+    radioInfo: { readSupported: false },
   });
   assert.equal(noRead.readSupported, false);
   assert.equal(noRead.readRadioDisabled, true);
@@ -189,6 +204,8 @@ test('RC-9 client-side AT command validator refuses unsafe commands and accepts 
     'AT+COMM=9N1',
     'AT+UNKNOWN=1',
     'AT+VER\nAT+HELP',
+    'AT+VER?',
+    'AT+HELP?',
     `AT+SF=${'7'.repeat(45)}`,
   ]) {
     const res = validateRc9AtCommand(bad);
@@ -210,9 +227,17 @@ test('RC-9 client-side AT command validator refuses unsafe commands and accepts 
     assert.equal(res.normalized, expected);
   }
 
-  const tooMany = validateRc9AtCommands(Array.from({ length: 9 }, () => 'AT+VER'));
+  const tooMany = validateRc9AtCommands(Array.from({ length: 9 }, () => 'AT+SF?'));
   assert.equal(tooMany.valid, false);
   assert.ok(tooMany.listError);
+
+  const tooManySlow = validateRc9AtCommands(Array.from({ length: 7 }, () => 'AT+VER'));
+  assert.equal(tooManySlow.valid, false);
+  assert.equal(tooManySlow.errors.length, 1);
+  assert.equal(tooManySlow.errors[0]?.index, 6);
+
+  const sixSlow = validateRc9AtCommands(Array.from({ length: 6 }, () => 'AT+HELP'));
+  assert.equal(sixSlow.valid, true);
 });
 
 test('buildRadioSettingsDiff sends only changed fields, caps at 8, and validateRadioSettings checks bounds', () => {
@@ -253,16 +278,14 @@ test('canSubmitRadioAction requires far-unit acknowledgement checkbox', () => {
   assert.equal(withAck.allowed, true);
 });
 
-test('validateBridgeConfigDraft and buildBridgeConfigDiff validate hostname, IPv4, wss:// URL, and changed fields', () => {
+test('validateBridgeConfigDraft, buildBridgeConfigDiff (including G-3 DHCP->Static), and timed_out trial status', () => {
   const base: BridgeAdminConfig = {
     hostname: 'gate-bridge-1',
-    ethUseStatic: false,
-    ethIp: '',
-    ethNetmask: '',
-    ethGateway: '',
-    ethDns: '',
-    wifiSsid: null,
-    wifiPassSet: false,
+    netMode: 'dhcp',
+    ip: '',
+    mask: '',
+    gw: '',
+    dns: '',
     serverUrl: 'wss://gate.example.com/api/bridge/v1',
     configured: true,
   };
@@ -271,14 +294,14 @@ test('validateBridgeConfigDraft and buildBridgeConfigDiff validate hostname, IPv
   const bad = validateBridgeConfigDraft({
     ...base,
     hostname: 'BAD_HOST',
-    ethUseStatic: true,
-    ethIp: '999.0.0.1',
-    ethNetmask: '',
+    netMode: 'static',
+    ip: '999.0.0.1',
+    mask: '',
     serverUrl: 'http://insecure.example.com',
   });
   assert.ok(bad.hostname);
-  assert.ok(bad.ethIp);
-  assert.ok(bad.ethNetmask);
+  assert.ok(bad.ip);
+  assert.ok(bad.mask);
   assert.ok(bad.serverUrl);
 
   const diff = buildBridgeConfigDiff(base, {
@@ -286,4 +309,28 @@ test('validateBridgeConfigDraft and buildBridgeConfigDiff validate hostname, IPv
     serverUrl: 'wss://new.example.com/api/bridge/v1',
   });
   assert.deepEqual(diff, { serverUrl: 'wss://new.example.com/api/bridge/v1' });
+
+  // G-3: switching from dhcp -> static must always include ip and mask (and non-empty gw/dns)
+  // even when those values match previously saved NVS fields.
+  const savedDhcpWithOldStatic: BridgeAdminConfig = {
+    ...base,
+    netMode: 'dhcp',
+    ip: '192.0.2.10',
+    mask: '255.255.255.0',
+    gw: '192.0.2.1',
+    dns: '',
+  };
+  const dhcpToStaticDiff = buildBridgeConfigDiff(savedDhcpWithOldStatic, {
+    ...savedDhcpWithOldStatic,
+    netMode: 'static',
+  });
+  assert.deepEqual(dhcpToStaticDiff, {
+    netMode: 'static',
+    ip: '192.0.2.10',
+    mask: '255.255.255.0',
+    gw: '192.0.2.1',
+  });
+
+  const trialStatus: BridgeConfigTrialStatus = { status: 'timed_out' };
+  assert.equal(trialStatus.status, 'timed_out');
 });

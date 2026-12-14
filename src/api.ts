@@ -134,18 +134,18 @@ export function bridgeAdminApi(phone: string, bridgeId: string) {
   const base = `/bridges/${encodeURIComponent(bridgeId)}`;
   const gapi = gateApi(phone);
   return {
-    getStatus: () => gapi<{ status: BridgeAdminStatus }>('GET', `${base}/status`),
-    getConfig: () => gapi<{ config: BridgeAdminConfig }>('GET', `${base}/config`),
+    getStatus: () => gapi<BridgeAdminStatus>('GET', `${base}/status`),
+    getConfig: () => gapi<BridgeAdminConfig>('GET', `${base}/config`),
     setConfig: (body: BridgeAdminConfigUpdate) =>
-      gapi<{ restarting: boolean; trialSeconds?: number }>('PUT', `${base}/config`, body),
+      gapi<{ ok: boolean; trialId: string | null; trialSeconds: number; restarting: boolean }>('PUT', `${base}/config`, body),
     getConfigTrial: () => gapi<BridgeConfigTrialStatus>('GET', `${base}/config/trial`),
-    getLogs: (since = 0, max = 2048) =>
+    getLogs: (since = 0, max = 50) =>
       gapi<BridgeLogsPage>('GET', `${base}/logs?since=${encodeURIComponent(String(since))}&max=${encodeURIComponent(String(max))}`),
-    restart: () => gapi<{ restarting: boolean }>('POST', `${base}/restart`, { confirm: true }),
-    getRadio: () => gapi<{ radio: BridgeRadioInfo }>('GET', `${base}/radio`),
-    setRadio: (body: BridgeRadioSettings & { acknowledgeFarUnit: true }) =>
+    restart: () => gapi<{ ok: boolean; restarting: boolean }>('POST', `${base}/restart`, { confirm: true }),
+    getRadio: () => gapi<BridgeRadioInfo>('GET', `${base}/radio`),
+    setRadio: (body: BridgeRadioSettings & { farUnitAcknowledged: true }) =>
       gapi<BridgeAtResult>('PUT', `${base}/radio`, body),
-    runRadioAt: (body: { commands: string[]; acknowledgeFarUnit: true }) =>
+    runRadioAt: (body: { commands: string[]; farUnitAcknowledged: true }) =>
       gapi<BridgeAtResult>('POST', `${base}/radio/at`, body),
     recoverRadio: () => gapi<BridgeAtResult>('POST', `${base}/radio/recover`, {}),
   };

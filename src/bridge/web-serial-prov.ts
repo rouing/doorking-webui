@@ -80,12 +80,15 @@ export async function openBridgeSerialProvisioner(
     bufferSize: 16384,
   });
 
+  let writer: WritableStreamDefaultWriter<Uint8Array> | null = null;
+
   // CRITICAL (C-10 / PC-3): De-assert DTR and RTS immediately after open() and before any read or write.
   try {
     await port.setSignals({ dataTerminalReady: false, requestToSend: false });
     if (!port.readable || !port.writable) {
       throw new Error('Serial port opened without readable/writable streams.');
     }
+    writer = port.writable.getWriter();
   } catch (err) {
     await port.close().catch(() => {});
     throw err;
@@ -103,7 +106,6 @@ export async function openBridgeSerialProvisioner(
   type LineWaiter = { resolve: (line: string) => void; reject: (err: Error) => void };
   let lineWaiter: LineWaiter | null = null;
   let activeReader: ReadableStreamDefaultReader<Uint8Array> | null = null;
-  let writer: WritableStreamDefaultWriter<Uint8Array> | null = port.writable.getWriter();
 
   const resolveWaiter = (line: string): boolean => {
     if (!lineWaiter) return false;

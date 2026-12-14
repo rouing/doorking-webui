@@ -1084,16 +1084,23 @@ export function BridgeProvisionDialog({
     }
   };
 
+  const effectiveBridgeUrl = useMemo(() => {
+    if (typeof window !== 'undefined' && window.location.protocol === 'https:' && window.location.host) {
+      return `wss://${window.location.host}/api/bridge/v1`;
+    }
+    return bridgeUrl?.trim() || null;
+  }, [bridgeUrl]);
+
   const lanHandoff = useMemo(() => {
     const host = lanHost.trim();
-    const url = bridgeUrl?.trim() ?? '';
+    const url = effectiveBridgeUrl ?? '';
     if (!host || !url) return { url: '', error: '' };
     try {
       return { url: buildLocalSetupHandoffUrl(host, url), error: '' };
     } catch (err) {
       return { url: '', error: errorText(err) };
     }
-  }, [lanHost, bridgeUrl]);
+  }, [lanHost, effectiveBridgeUrl]);
 
   const submitClaim = async (deviceId: string, name: string, claimCode: string, assign: boolean) => {
     const reply = await gapi<{ bridge: BridgeDeviceInfo }>('POST', '/bridges', {
@@ -1217,12 +1224,12 @@ export function BridgeProvisionDialog({
                 <code>http://</code> when the bridge is already linked.
               </Typography>
 
-              {bridgeUrl ? (
+              {effectiveBridgeUrl ? (
                 <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ alignItems: { sm: 'center' } }}>
                   <TextField
                     size="small"
                     label="Server Bridge URL"
-                    value={bridgeUrl}
+                    value={effectiveBridgeUrl}
                     fullWidth
                     slotProps={{ input: { readOnly: true } }}
                   />
@@ -1230,7 +1237,7 @@ export function BridgeProvisionDialog({
                     size="small"
                     variant="outlined"
                     startIcon={<ContentCopyIcon />}
-                    onClick={() => { void copyText('bridgeUrl', bridgeUrl); }}
+                    onClick={() => { void copyText('bridgeUrl', effectiveBridgeUrl); }}
                     sx={{ flexShrink: 0 }}
                   >
                     {copiedLabel === 'bridgeUrl' ? 'Copied' : 'Copy'}
@@ -1351,7 +1358,7 @@ export function BridgeProvisionDialog({
             reconnectLabel="Reconnect USB-C"
             carrierLabel="USB-C"
             gatePhone={gatePhone}
-            bridgeUrl={bridgeUrl}
+            bridgeUrl={effectiveBridgeUrl}
             onFeedback={setFeedback}
             submitClaim={submitClaim}
             onClaimed={onClaimed}
@@ -1366,21 +1373,21 @@ export function BridgeProvisionDialog({
             intro={(
               <Typography variant="body2" color="text.secondary">
                 Bluetooth provisioning is available on <strong>p4-wifi6</strong> and <strong>p4-nano</strong> bridges only.{' '}
-                <strong>p4-eth</strong> boards have no Bluetooth radio — use <strong>Provision over LAN</strong> or{' '}
-                <strong>Set up over USB-C</strong>.
+                <strong>p4-eth</strong> boards have no Bluetooth radio — use <strong>LAN</strong> or{' '}
+                <strong>USB (Serial)</strong>.
               </Typography>
             )}
             unsupportedMessage={(
               <>
                 Web Bluetooth is not supported in this browser. Use Chrome or Edge on desktop or Android over HTTPS,
-                or use the <strong>Provision over LAN</strong> tab.
+                or use the <strong>LAN</strong> tab.
               </>
             )}
             connectLabel="Connect Bluetooth Bridge"
             reconnectLabel="Reconnect Bluetooth"
             carrierLabel="Bluetooth"
             gatePhone={gatePhone}
-            bridgeUrl={bridgeUrl}
+            bridgeUrl={effectiveBridgeUrl}
             onFeedback={setFeedback}
             submitClaim={submitClaim}
             onClaimed={onClaimed}

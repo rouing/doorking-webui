@@ -35,11 +35,19 @@ import { useBackLayer } from '../back.ts';
 import { formatBoardVariant, formatClaimCode, formatKeySource } from '../lib/shared.ts';
 import { Field } from '../panes/fields.tsx';
 import {
+  BridgeProvisioningError,
   buildLocalSetupHandoffUrl,
   type BridgeConfigurePayload,
   type BridgeConfigureResponse,
   type BridgeProvisionInfo,
 } from '../bridge/provisioning.ts';
+
+function isSec2LockError(err: unknown): boolean {
+  const code = err instanceof BridgeProvisioningError
+    ? err.code
+    : (err as { code?: unknown } | null)?.code;
+  return typeof code === 'string' && (code === 'auth_required' || code.startsWith('sec2_'));
+}
 import {
   isWebSerialSupported,
   openBridgeSerialProvisioner,
@@ -160,6 +168,7 @@ type Feedback = { severity: 'success' | 'error' | 'info' | 'warning'; text: stri
 interface CarrierConnection {
   info: BridgeProvisionInfo;
   refresh?: () => Promise<BridgeProvisionInfo>;
+  authenticateSec2?: (username: string, password: string) => Promise<void>;
   identify: () => Promise<{ ok: true }>;
   configure: (payload: BridgeConfigurePayload, currentInfo: BridgeProvisionInfo) => Promise<BridgeConfigureResponse>;
   close: () => Promise<void>;
@@ -318,6 +327,9 @@ function CarrierProvisionSection({
   const [restartMsg, setRestartMsg] = useState('');
   const [claimName, setClaimName] = useState('');
   const [assign, setAssign] = useState(false);
+  const [sec2Unlocked, setSec2Unlocked] = useState(false);
+  const [sec2User, setSec2User] = useState('');
+  const [sec2Pass, setSec2Pass] = useState('');
 
   const closeConnection = useCallback(async () => {
     const conn = connRef.current;
@@ -326,6 +338,9 @@ function CarrierProvisionSection({
     setInfo(null);
     setDraft(null);
     setRestartMsg('');
+    setSec2Unlocked(false);
+    setSec2User('');
+    setSec2Pass('');
     if (conn) await conn.close().catch(() => {});
   }, []);
 
@@ -390,6 +405,7 @@ function CarrierProvisionSection({
       setDraft(makeInitialDraft(nextInfo, bridgeUrl));
     } catch (err) {
       if (openRef.current && gen === genRef.current) {
+        if (isSec2LockError(err)) setSec2Unlocked(false);
         onFeedback({ severity: 'error', text: errorText(err) });
       }
     } finally {
@@ -410,6 +426,31 @@ function CarrierProvisionSection({
       if (openRef.current && gen === genRef.current) {
         onFeedback({ severity: 'success', text: `Identify LED blink sent over ${carrierLabel}.` });
       }
+    } catch (err) {
+      if (openRef.current && gen === genRef.current) {
+        if (isSec2LockError(err)) setSec2Unlocked(false);
+        onFeedback({ severity: 'error', text: errorText(err) });
+      }
+    } finally {
+      if (openRef.current && gen === genRef.current) {
+        setBusy(false);
+      }
+    }
+  };
+
+  const handleSec2Unlock = async (event: FormEvent) => {
+    event.preventDefault();
+    const conn = connRef.current;
+    if (!conn?.authenticateSec2) return;
+    const gen = genRef.current;
+    setBusy(true);
+    onFeedback(null);
+    try {
+      await conn.authenticateSec2(sec2User.trim(), sec2Pass);
+      if (!openRef.current || gen !== genRef.current) return;
+      setSec2Unlocked(true);
+      setSec2Pass('');
+      onFeedback({ severity: 'success', text: `Security 2 session unlocked over ${carrierLabel}.` });
     } catch (err) {
       if (openRef.current && gen === genRef.current) {
         onFeedback({ severity: 'error', text: errorText(err) });
@@ -440,6 +481,7 @@ function CarrierProvisionSection({
       onFeedback({ severity: 'success', text: `Saved bridge settings over ${carrierLabel}.` });
     } catch (err) {
       if (openRef.current && gen === genRef.current) {
+        if (isSec2LockError(err)) setSec2Unlocked(false);
         onFeedback({ severity: 'error', text: errorText(err) });
       }
     } finally {
@@ -498,7 +540,7 @@ function CarrierProvisionSection({
                   Refresh info
                 </Button>
               )}
-              {info?.features.includes('identify_led') && !info.sec2Required && (
+              {info?.features.includes('identify_led') && (!info.sec2Required || sec2Unlocked) && (
                 <Button variant="outlined" disabled={busy} onClick={() => { void handleBlink(); }}>
                   Blink
                 </Button>
@@ -516,12 +558,51 @@ function CarrierProvisionSection({
       {info && (
         <Stack spacing={2}>
           <BridgeInfoSummary info={info} />
-          {info.sec2Required ? (
-            <Alert severity="warning">
-              This bridge is already linked and requires a Security 2 local credential or one-time grant to
-              change settings over {carrierLabel}. Use <strong>Provision over LAN</strong> (`http://&lt;host&gt;/`
-              with Security 2) or USB-C console/Web Serial.
-            </Alert>
+          {info.sec2Required && !sec2Unlocked ? (
+            connRef.current?.authenticateSec2 ? (
+              <form onSubmit={handleSec2Unlock} autoComplete="off">
+                <Stack spacing={1.5}>
+                  <Alert severity="info">
+                    This bridge is already linked. Enter a one-time local sign-in grant or offline break-glass
+                    credential to unlock Security 2 over {carrierLabel}.
+                  </Alert>
+                  <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} useFlexGap sx={{ alignItems: { sm: 'flex-end' }, flexWrap: 'wrap' }}>
+                    <Field label="Local username">
+                      <TextField
+                        size="small"
+                        value={sec2User}
+                        required
+                        disabled={busy}
+                        onChange={(e) => setSec2User(e.target.value)}
+                      />
+                    </Field>
+                    <Field label="Password / secret">
+                      <TextField
+                        size="small"
+                        type="password"
+                        value={sec2Pass}
+                        required
+                        disabled={busy}
+                        onChange={(e) => setSec2Pass(e.target.value)}
+                      />
+                    </Field>
+                    <Button
+                      type="submit"
+                      variant="contained"
+                      disabled={busy || !sec2User.trim() || !sec2Pass}
+                    >
+                      Unlock with Security 2
+                    </Button>
+                  </Stack>
+                </Stack>
+              </form>
+            ) : (
+              <Alert severity="warning">
+                This bridge is already linked and requires a Security 2 local credential or one-time grant to
+                change settings over {carrierLabel}. Use <strong>Provision over LAN</strong> (`http://&lt;host&gt;/`
+                with Security 2) or USB-C console/Web Serial.
+              </Alert>
+            )
           ) : (
             draft && (
               <>
@@ -727,6 +808,8 @@ export function BridgeProvisionDialog({
       }
       return {
         info: session.info,
+        authenticateSec2: (username, password) => session.authenticateSec2(username, password),
+        refresh: () => session.readInfo(),
         identify: () => session.identify(),
         configure: (payload) => session.configure(payload),
         close: () => session.close(),

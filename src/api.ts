@@ -9,8 +9,17 @@ import type {
   BridgeAdminConfigUpdate,
   BridgeAdminStatus,
   BridgeAtResult,
+  BridgeAuditPage,
+  BridgeBoardVariant,
   BridgeConfigTrialStatus,
+  BridgeConsoleAuthApproveResult,
+  BridgeConsoleAuthInfo,
+  BridgeLocalAuthGrant,
+  BridgeLocalUserReveal,
   BridgeLogsPage,
+  BridgeOtaRelease,
+  BridgeOtaStatus,
+  BridgeOtaUploadInput,
   BridgeRadioInfo,
   BridgeRadioSettings,
   GateRole,
@@ -148,7 +157,45 @@ export function bridgeAdminApi(phone: string, bridgeId: string) {
     runRadioAt: (body: { commands: string[]; farUnitAcknowledged: true }) =>
       gapi<BridgeAtResult>('POST', `${base}/radio/at`, body),
     recoverRadio: () => gapi<BridgeAtResult>('POST', `${base}/radio/recover`, {}),
+    issueLocalAuthGrant: (ttlS?: number) =>
+      gapi<BridgeLocalAuthGrant>('POST', `${base}/local-auth-grant`, ttlS !== undefined ? { ttlS } : {}),
+    revealLocalUser: () =>
+      gapi<BridgeLocalUserReveal>('POST', `${base}/local-user/reveal`, {}),
+    getAudit: (limit = 50, before?: number | null) => {
+      const params = new URLSearchParams({ limit: String(limit) });
+      if (before !== undefined && before !== null) params.set('before', String(before));
+      return gapi<BridgeAuditPage>('GET', `${base}/audit?${params.toString()}`);
+    },
+    startOta: (releaseId: string) =>
+      gapi<{ releaseId: string; boardVariant: BridgeBoardVariant; version: string; status: string }>(
+        'POST',
+        `${base}/ota/start`,
+        { releaseId, confirm: true },
+      ),
+    getOtaStatus: () => gapi<{ ota: BridgeOtaStatus | null }>('GET', `${base}/ota/status`),
+    abortOta: () => gapi<{ aborted: boolean }>('POST', `${base}/ota/abort`, {}),
   };
+}
+
+/** Lists bridge OTA firmware releases, optionally filtered by `boardVariant` (`AC-35`). */
+export function listBridgeOtaReleases(boardVariant?: BridgeBoardVariant | null) {
+  const qs = boardVariant ? `?boardVariant=${encodeURIComponent(boardVariant)}` : '';
+  return api<{ releases: BridgeOtaRelease[] }>('GET', `/api/admin/bridge-ota/releases${qs}`);
+}
+
+/** Uploads a bridge OTA firmware release (`AC-35`, system-admin + step-up). */
+export function uploadBridgeOtaRelease(body: BridgeOtaUploadInput) {
+  return api<{ release: BridgeOtaRelease }>('POST', '/api/admin/bridge-ota/releases', body);
+}
+
+/** Fetches bridge console sign-in approval details for a device code (`AC-33`). */
+export function getBridgeConsoleAuth(code: string) {
+  return api<BridgeConsoleAuthInfo>('GET', `/api/bridge/console-auth/${encodeURIComponent(code)}`);
+}
+
+/** Approves or denies a bridge console sign-in request (`AC-33`). */
+export function approveBridgeConsoleAuth(code: string, body: { approve: boolean; name?: string }) {
+  return api<BridgeConsoleAuthApproveResult>('POST', `/api/bridge/console-auth/${encodeURIComponent(code)}/approve`, body);
 }
 
 /**

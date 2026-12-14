@@ -21,6 +21,11 @@ import { UpdateNotice } from './UpdateNotice.tsx';
 import { OpenAppPage } from './OpenAppPage.tsx';
 import { isOpenAppPath } from './openAppLinks.ts';
 import { buildSessionUrl } from './lib/branding.ts';
+import { BridgeConsoleApprove } from './settings/BridgeConsoleApprove.tsx';
+
+function isBridgeApprovePath(pathname: string): boolean {
+  return pathname === '/approve' || pathname === '/approve/';
+}
 
 export type SignedIn = Extract<SessionReply, { loggedIn: true }>;
 
@@ -225,6 +230,16 @@ function MainApp() {
         );
     }
     if (session.mustChangePassword) return <ForcedPasswordChange user={session.user} onDone={reload} />;
+    if (isBridgeApprovePath(window.location.pathname)) {
+      return (
+        <BridgeConsoleApprove
+          onDone={() => {
+            window.history.replaceState(null, '', '/');
+            reload();
+          }}
+        />
+      );
+    }
     if (!session.gate) {
       return (
         <Gates

@@ -654,6 +654,101 @@ export interface BridgeAtResult {
   exitConfirmed: boolean;
   results: BridgeAtCommandResult[];
 }
+
+/** One-time Security 2 local sign-in grant returned by `POST .../local-auth-grant` (`AC-31`). */
+export interface BridgeLocalAuthGrant {
+  grantId: string;
+  username: string;
+  password: string;
+  ttlS: number;
+  expiresAt: string;
+}
+
+/** Offline break-glass credential returned by `POST .../local-user/reveal` (`AC-32`). */
+export interface BridgeLocalUserReveal {
+  username: string;
+  password: string;
+  generation: number;
+  revealedAt: string;
+}
+
+/** Audit log entry returned by `GET .../audit` (`AC-38`, `DB-7`). */
+export interface BridgeAuditEvent {
+  id: number;
+  action: string;
+  actor: string | null;
+  detail: string | Record<string, unknown> | null;
+  createdAt: string;
+}
+
+export interface BridgeAuditPage {
+  entries: BridgeAuditEvent[];
+  nextBefore: number | null;
+}
+
+/** Firmware OTA release metadata (`AC-35`, `DB-9`, `DB-10`). */
+export interface BridgeOtaRelease {
+  id: string;
+  version: string;
+  boardVariant: BridgeBoardVariant;
+  sha256: string;
+  sizeBytes: number;
+  notes: string | null;
+  pqSig?: { alg: string; keyId: string; sigB64: string } | null;
+  createdBy?: string | null;
+  createdAt: string;
+}
+
+export interface BridgeOtaUploadInput {
+  version: string;
+  boardVariant: BridgeBoardVariant;
+  binaryBase64: string;
+  sha256?: string;
+  notes?: string;
+}
+
+export type BridgeOtaStatusState =
+  | 'idle'
+  | 'starting'
+  | 'downloading'
+  | 'verifying'
+  | 'rebooting'
+  | 'succeeded'
+  | 'failed'
+  | 'aborted';
+
+/** Live bridge OTA status returned by `GET .../ota/status` (`AC-37`, `DC-25`). */
+export interface BridgeOtaStatus {
+  deviceId: string;
+  state: BridgeOtaStatusState;
+  releaseId: string | null;
+  version: string | null;
+  boardVariant: BridgeBoardVariant | null;
+  bytes: number;
+  total: number;
+  percent: number;
+  error: string | null;
+  restarting: boolean;
+  updatedAt: string;
+}
+
+/** Console sign-in device-code approval details (`AC-33`, `DB-8`). */
+export interface BridgeConsoleAuthInfo {
+  code: string;
+  deviceId: string;
+  deviceName: string | null;
+  boardVariant: BridgeBoardVariant | null;
+  linked: boolean;
+  gatePhone: string | null;
+  status: 'pending' | 'approved' | 'denied' | 'expired' | string;
+  expiresAt: string;
+}
+
+export interface BridgeConsoleAuthApproveResult {
+  status: 'approved' | 'denied';
+  claimed?: boolean;
+  gatesSent: number;
+}
 /** The direct links this server allows (staff sessions). */
 export interface TransportsInfo {
   networkEnabled: boolean;

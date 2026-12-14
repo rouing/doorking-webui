@@ -31,13 +31,25 @@ import type {
   BridgeAdminConfig,
   BridgeAdminStatus,
   BridgeAtCommandResult,
+  BridgeAuditEvent,
+  BridgeBoardVariant,
   BridgeConfigTrialStatus,
   BridgeDeviceInfo,
+  BridgeLocalAuthGrant,
+  BridgeLocalUserReveal,
   BridgeLogsPage,
+  BridgeOtaRelease,
+  BridgeOtaStatus,
+  BridgeOtaStatusState,
   BridgeRadioInfo,
   BridgeRadioSettings,
 } from '../types.ts';
-import { bridgeAdminApi, errorText } from '../api.ts';
+import {
+  bridgeAdminApi,
+  errorText,
+  listBridgeOtaReleases,
+  uploadBridgeOtaRelease,
+} from '../api.ts';
 import { useConfirm } from '../Confirm.tsx';
 import { formatBoardVariant, formatKeySource } from '../lib/shared.ts';
 import { Field } from '../panes/fields.tsx';
@@ -63,7 +75,37 @@ interface BridgeAdminProps {
   onChanged?: () => void;
 }
 
-type AdminTab = 'status' | 'logs' | 'network' | 'radio';
+type AdminTab = 'status' | 'logs' | 'network' | 'radio' | 'ota' | 'audit';
+
+const TERMINAL_OTA_STATUSES = new Set(['idle', 'none', 'completed', 'succeeded', 'failed', 'aborted', 'cancelled', 'error']);
+
+function formatAuditDetail(detail: BridgeAuditEvent['detail']): string {
+  if (detail === null || detail === undefined) return '—';
+  if (typeof detail === 'string') return detail || '—';
+  try {
+    return JSON.stringify(detail);
+  } catch {
+    return '—';
+  }
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let bin = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.byteLength; i += chunk) {
+    bin += String.fromCharCode(...bytes.subarray(i, Math.min(i + chunk, bytes.byteLength)));
+  }
+  return btoa(bin);
+}
+
+async function computeSha256Hex(bytes: Uint8Array): Promise<string | undefined> {
+  const subtle = globalThis.crypto?.subtle;
+  if (!subtle) return undefined;
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  const digest = await subtle.digest('SHA-256', copy.buffer);
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+}
 
 function formatUptime(seconds: number): string {
   const s = Math.max(0, Math.floor(seconds));
@@ -123,6 +165,32 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, onClose, onChan
   const [atResults, setAtResults] = useState<BridgeAtCommandResult[] | null>(null);
   const [restartBusy, setRestartBusy] = useState(false);
 
+  // Local sign-in grant & offline break-glass state (AC-31, AC-32)
+  const [grantTtlS, setGrantTtlS] = useState(300);
+  const [grantBusy, setGrantBusy] = useState(false);
+  const [grantResult, setGrantResult] = useState<BridgeLocalAuthGrant | null>(null);
+  const [breakGlassBusy, setBreakGlassBusy] = useState(false);
+  const [breakGlassResult, setBreakGlassResult] = useState<BridgeLocalUserReveal | null>(null);
+  const [copiedSecret, setCopiedSecret] = useState<string | null>(null);
+
+  // Firmware OTA state (AC-35..AC-37)
+  const [otaReleases, setOtaReleases] = useState<BridgeOtaRelease[] | null>(null);
+  const [otaReleasesLoading, setOtaReleasesLoading] = useState(false);
+  const [selectedReleaseId, setSelectedReleaseId] = useState('');
+  const [otaStatus, setOtaStatus] = useState<BridgeOtaStatus | null>(null);
+  const [otaBusy, setOtaBusy] = useState(false);
+  const [uploadVariant, setUploadVariant] = useState<BridgeBoardVariant>(bridge.boardVariant ?? 'p4-eth');
+  const [uploadVersion, setUploadVersion] = useState('');
+  const [uploadNotes, setUploadNotes] = useState('');
+  const [uploadFile, setUploadFile] = useState<File | null>(null);
+  const [uploadBusy, setUploadBusy] = useState(false);
+  const otaTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Audit log state (AC-38)
+  const [auditEvents, setAuditEvents] = useState<BridgeAuditEvent[] | null>(null);
+  const [auditNextBefore, setAuditNextBefore] = useState<number | null>(null);
+  const [auditLoading, setAuditLoading] = useState(false);
+
   const effectiveBridge = useMemo<BridgeDeviceInfo>(() => {
     if (!status) return bridge;
     return {
@@ -148,17 +216,26 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, onClose, onChan
     }
   }, []);
 
+  const stopOtaPolling = useCallback(() => {
+    if (otaTimerRef.current !== null) {
+      clearTimeout(otaTimerRef.current);
+      otaTimerRef.current = null;
+    }
+  }, []);
+
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
       stopTrialPolling();
+      stopOtaPolling();
     };
-  }, [stopTrialPolling]);
+  }, [stopOtaPolling, stopTrialPolling]);
 
   useEffect(() => {
     attemptedTabsRef.current.clear();
     stopTrialPolling();
+    stopOtaPolling();
     setStatus(null);
     setLogs(null);
     setConfig(null);
@@ -167,8 +244,16 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, onClose, onChan
     setRadioInfo(null);
     setRadioDraft({});
     setAtResults(null);
+    setGrantResult(null);
+    setBreakGlassResult(null);
+    setOtaReleases(null);
+    setSelectedReleaseId('');
+    setOtaStatus(null);
+    setUploadVariant(bridge.boardVariant ?? 'p4-eth');
+    setAuditEvents(null);
+    setAuditNextBefore(null);
     setFeedback(null);
-  }, [bridge.id, stopTrialPolling]);
+  }, [bridge.boardVariant, bridge.id, stopOtaPolling, stopTrialPolling]);
 
   const loadStatus = useCallback(async () => {
     setStatusLoading(true);
@@ -262,15 +347,98 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, onClose, onChan
     }
   }, [client, loadConfig, loadStatus, onChanged, stopTrialPolling]);
 
+  const loadAudit = useCallback(async (before?: number | null) => {
+    setAuditLoading(true);
+    try {
+      const reply = await client.getAudit(50, before);
+      if (!mountedRef.current) return;
+      setAuditEvents((prev) => (before !== undefined && before !== null && prev ? [...prev, ...reply.entries] : reply.entries));
+      setAuditNextBefore(reply.nextBefore);
+    } catch (err) {
+      if (!mountedRef.current) return;
+      setFeedback({ severity: 'error', text: `Could not load bridge audit log: ${errorText(err)}` });
+    } finally {
+      if (mountedRef.current) setAuditLoading(false);
+    }
+  }, [client]);
+
+  const loadOtaData = useCallback(async () => {
+    setOtaReleasesLoading(true);
+    try {
+      const [relReply, statusReply] = await Promise.all([
+        listBridgeOtaReleases(effectiveBridge.boardVariant),
+        client.getOtaStatus().catch(() => ({ ota: null })),
+      ]);
+      if (!mountedRef.current) return;
+      setOtaReleases(relReply.releases);
+      setOtaStatus(statusReply.ota);
+      if (relReply.releases.length > 0) {
+        setSelectedReleaseId((prev) =>
+          prev && relReply.releases.some((r) => r.id === prev) ? prev : relReply.releases[0]!.id,
+        );
+      }
+    } catch (err) {
+      if (!mountedRef.current) return;
+      setFeedback({ severity: 'error', text: `Could not load OTA releases: ${errorText(err)}` });
+    } finally {
+      if (mountedRef.current) setOtaReleasesLoading(false);
+    }
+  }, [client, effectiveBridge.boardVariant]);
+
+  const pollOtaStatus = useCallback(async () => {
+    try {
+      const reply = await client.getOtaStatus();
+      if (!mountedRef.current) return;
+      setOtaStatus(reply.ota);
+      if (reply.ota && !TERMINAL_OTA_STATUSES.has(reply.ota.state)) {
+        otaTimerRef.current = setTimeout(() => {
+          void pollOtaStatus();
+        }, 2000);
+      } else {
+        stopOtaPolling();
+        if (reply.ota?.state === 'succeeded') {
+          setFeedback({ severity: 'success', text: `Firmware ${reply.ota.version ?? ''} installed.`.trim() });
+          onChanged?.();
+          void loadStatus();
+        } else if (reply.ota?.state === 'failed') {
+          setFeedback({ severity: 'error', text: `OTA failed: ${reply.ota.error || 'unknown error'}` });
+        } else if (reply.ota?.state === 'aborted') {
+          setFeedback({ severity: 'warning', text: 'Bridge firmware update was aborted.' });
+        }
+      }
+    } catch {
+      if (mountedRef.current) {
+        otaTimerRef.current = setTimeout(() => {
+          void pollOtaStatus();
+        }, 3000);
+      }
+    }
+  }, [client, loadStatus, onChanged, stopOtaPolling]);
+
+  const startOtaPolling = useCallback(() => {
+    stopOtaPolling();
+    void pollOtaStatus();
+  }, [pollOtaStatus, stopOtaPolling]);
+
   const startTrialPolling = useCallback(() => {
     stopTrialPolling();
     void pollTrial();
   }, [pollTrial, stopTrialPolling]);
 
   useEffect(() => {
-    if (adminState.readsDisabled) return;
     const attemptKey = `${bridge.id}:${tab}`;
     if (attemptedTabsRef.current.has(attemptKey)) return;
+    if (tab === 'audit' && !auditEvents && !auditLoading) {
+      attemptedTabsRef.current.add(attemptKey);
+      void loadAudit();
+      return;
+    }
+    if (tab === 'ota' && !otaReleases && !otaReleasesLoading) {
+      attemptedTabsRef.current.add(attemptKey);
+      void loadOtaData();
+      return;
+    }
+    if (adminState.readsDisabled) return;
     if (tab === 'status' && !status && !statusLoading) {
       attemptedTabsRef.current.add(attemptKey);
       void loadStatus();
@@ -286,15 +454,21 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, onClose, onChan
     }
   }, [
     adminState.readsDisabled,
+    auditEvents,
+    auditLoading,
     bridge.id,
     config,
     configLoading,
+    loadAudit,
     loadConfig,
     loadLogs,
+    loadOtaData,
     loadRadio,
     loadStatus,
     logs,
     logsLoading,
+    otaReleases,
+    otaReleasesLoading,
     radioInfo,
     radioLoading,
     status,
@@ -470,6 +644,159 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, onClose, onChan
     }
   };
 
+  const copyCredential = async (label: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedSecret(label);
+      setTimeout(() => {
+        if (mountedRef.current) setCopiedSecret((cur) => (cur === label ? null : cur));
+      }, 2000);
+    } catch {
+      setFeedback({ severity: 'error', text: 'Could not copy to clipboard.' });
+    }
+  };
+
+  const handleIssueGrant = async () => {
+    if (grantBusy) return;
+    setGrantBusy(true);
+    setFeedback(null);
+    try {
+      const reply = await client.issueLocalAuthGrant(grantTtlS);
+      if (!mountedRef.current) return;
+      setGrantResult(reply);
+      setFeedback({ severity: 'success', text: `Issued one-time Security 2 grant (${reply.ttlS}s TTL).` });
+    } catch (err) {
+      if (mountedRef.current) {
+        setFeedback({ severity: 'error', text: `Could not issue local sign-in grant: ${errorText(err)}` });
+      }
+    } finally {
+      if (mountedRef.current) setGrantBusy(false);
+    }
+  };
+
+  const handleRevealBreakGlass = async () => {
+    if (breakGlassBusy || effectiveBridge.online) return;
+    const ok = await confirm({
+      title: `Reveal offline local password for "${bridge.name}"?`,
+      body: 'This action is recorded in the bridge audit log and gate history. The password automatically re-rolls the next time the bridge reconnects.',
+      action: 'Reveal password',
+    });
+    if (!ok) return;
+    setBreakGlassBusy(true);
+    setFeedback(null);
+    try {
+      const reply = await client.revealLocalUser();
+      if (!mountedRef.current) return;
+      setBreakGlassResult(reply);
+      setFeedback({ severity: 'warning', text: 'Offline break-glass password revealed and audit-logged.' });
+    } catch (err) {
+      if (mountedRef.current) {
+        setFeedback({ severity: 'error', text: `Could not reveal offline local user: ${errorText(err)}` });
+      }
+    } finally {
+      if (mountedRef.current) setBreakGlassBusy(false);
+    }
+  };
+
+  const handleStartOta = async () => {
+    const release = otaReleases?.find((r) => r.id === selectedReleaseId);
+    if (!release || otaBusy) return;
+    const ok = await confirm({
+      title: `Install firmware ${release.version} on "${bridge.name}"?`,
+      body: `Board variant: ${formatBoardVariant(release.boardVariant)}. The bridge downloads, verifies, and reboots; it rolls back automatically if it fails to reconnect.`,
+      action: 'Install update',
+    });
+    if (!ok) return;
+    setOtaBusy(true);
+    setFeedback(null);
+    try {
+      const reply = await client.startOta(release.id);
+      if (!mountedRef.current) return;
+      setOtaStatus({
+        deviceId: bridge.id,
+        state: (reply.status as BridgeOtaStatusState) || 'starting',
+        releaseId: reply.releaseId,
+        boardVariant: reply.boardVariant,
+        version: reply.version,
+        bytes: 0,
+        total: release.sizeBytes,
+        percent: 0,
+        error: null,
+        restarting: false,
+        updatedAt: new Date().toISOString(),
+      });
+      setFeedback({ severity: 'info', text: `Started OTA update to ${reply.version}…` });
+      startOtaPolling();
+    } catch (err) {
+      if (mountedRef.current) {
+        setFeedback({ severity: 'error', text: `Could not start OTA update: ${errorText(err)}` });
+      }
+    } finally {
+      if (mountedRef.current) setOtaBusy(false);
+    }
+  };
+
+  const handleAbortOta = async () => {
+    if (otaBusy) return;
+    setOtaBusy(true);
+    setFeedback(null);
+    try {
+      await client.abortOta();
+      if (!mountedRef.current) return;
+      setFeedback({ severity: 'warning', text: 'OTA abort requested.' });
+      void pollOtaStatus();
+    } catch (err) {
+      if (mountedRef.current) {
+        setFeedback({ severity: 'error', text: `Could not abort OTA: ${errorText(err)}` });
+      }
+    } finally {
+      if (mountedRef.current) setOtaBusy(false);
+    }
+  };
+
+  const handleUploadOtaRelease = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!uploadFile || !uploadVersion.trim() || uploadBusy) return;
+    if (uploadFile.size > 4 * 1024 * 1024) {
+      setFeedback({ severity: 'error', text: 'Firmware image must be 4 MiB or smaller.' });
+      return;
+    }
+    setUploadBusy(true);
+    setFeedback(null);
+    try {
+      const buf = new Uint8Array(await uploadFile.arrayBuffer());
+      const sha256 = await computeSha256Hex(buf);
+      const binaryBase64 = bytesToBase64(buf);
+      const reply = await uploadBridgeOtaRelease({
+        version: uploadVersion.trim(),
+        boardVariant: uploadVariant,
+        binaryBase64,
+        sha256,
+        notes: uploadNotes.trim() || undefined,
+      });
+      if (!mountedRef.current) return;
+      setUploadVersion('');
+      setUploadNotes('');
+      setUploadFile(null);
+      setFeedback({
+        severity: 'success',
+        text: `Uploaded ${reply.release.version} (${formatBoardVariant(reply.release.boardVariant)}).`,
+      });
+      void loadOtaData();
+    } catch (err) {
+      if (mountedRef.current) {
+        setFeedback({ severity: 'error', text: `Release upload failed: ${errorText(err)}` });
+      }
+    } finally {
+      if (mountedRef.current) setUploadBusy(false);
+    }
+  };
+
+  const localAuthSupported = (effectiveBridge.features ?? []).includes('local_auth');
+  const otaSupported = (effectiveBridge.features ?? []).includes('ota');
+  const otaActive = Boolean(otaStatus && !TERMINAL_OTA_STATUSES.has(otaStatus.state));
+  const selectedRelease = otaReleases?.find((r) => r.id === selectedReleaseId) ?? null;
+
   const statusDisplay = useMemo(
     () => (status ? getBridgeStatusDisplayModel(status) : null),
     [status],
@@ -562,6 +889,8 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, onClose, onChan
           <Tab value="logs" label="Logs" />
           <Tab value="network" label="Network & server" />
           <Tab value="radio" label="Radio & AT" />
+          <Tab value="ota" label="Firmware OTA" />
+          <Tab value="audit" label="Audit" />
         </Tabs>
 
         {tab === 'status' && (
@@ -634,6 +963,111 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, onClose, onChan
                 </Table>
               </Stack>
             )}
+
+            <Divider />
+
+            <Stack spacing={1.5}>
+              <Typography variant="subtitle2">Local sign-in & break-glass (Security 2)</Typography>
+              <Typography variant="caption" color="text.secondary">
+                Use a one-time grant while online or the break-glass password while offline to unlock LAN (`GET /`)
+                or Bluetooth (`p4-wifi6`) local settings.
+              </Typography>
+              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} useFlexGap sx={{ alignItems: { sm: 'center' }, flexWrap: 'wrap' }}>
+                <TextField
+                  select
+                  size="small"
+                  label="Grant TTL"
+                  value={grantTtlS}
+                  disabled={adminState.writesDisabled || !localAuthSupported || grantBusy}
+                  onChange={(e) => setGrantTtlS(Number(e.target.value))}
+                  sx={{ minWidth: 130 }}
+                >
+                  <MenuItem value={60}>1 min</MenuItem>
+                  <MenuItem value={300}>5 min</MenuItem>
+                  <MenuItem value={600}>10 min</MenuItem>
+                </TextField>
+                <Button
+                  size="small"
+                  variant="contained"
+                  disabled={adminState.writesDisabled || !localAuthSupported || grantBusy}
+                  onClick={() => { void handleIssueGrant(); }}
+                >
+                  Issue one-time local sign-in
+                </Button>
+                <Button
+                  size="small"
+                  variant="outlined"
+                  color="warning"
+                  disabled={effectiveBridge.online || breakGlassBusy}
+                  onClick={() => { void handleRevealBreakGlass(); }}
+                >
+                  Reveal offline local user
+                </Button>
+              </Stack>
+              {effectiveBridge.online && (
+                <Typography variant="caption" color="text.secondary">
+                  Offline break-glass reveal is disabled while the bridge is online. Use a one-time local sign-in grant instead.
+                </Typography>
+              )}
+              {grantResult && (
+                <Paper variant="outlined" sx={{ p: 1.5, borderRadius: 1.5 }}>
+                  <Stack spacing={1}>
+                    <Typography variant="caption" color="text.secondary">
+                      One-time grant ({grantResult.ttlS}s, expires {grantResult.expiresAt}) — shown once:
+                    </Typography>
+                    <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
+                      <Chip
+                        size="small"
+                        label={`User: ${grantResult.username}`}
+                        onClick={() => { void copyCredential('grant-user', grantResult.username); }}
+                      />
+                      <Chip
+                        size="small"
+                        color="primary"
+                        label={`Password: ${grantResult.password}`}
+                        onClick={() => { void copyCredential('grant-password', grantResult.password); }}
+                      />
+                      <Button
+                        size="small"
+                        variant="text"
+                        onClick={() => { void copyCredential('grant-password', grantResult.password); }}
+                      >
+                        {copiedSecret === 'grant-password' ? 'Copied' : 'Copy password'}
+                      </Button>
+                    </Stack>
+                  </Stack>
+                </Paper>
+              )}
+              {breakGlassResult && (
+                <Paper variant="outlined" sx={{ p: 1.5, borderRadius: 1.5 }}>
+                  <Stack spacing={1}>
+                    <Typography variant="caption" color="text.secondary">
+                      Break-glass credential (generation {breakGlassResult.generation}, revealed {breakGlassResult.revealedAt}) — re-rolls automatically on next reconnect:
+                    </Typography>
+                    <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
+                      <Chip
+                        size="small"
+                        label={`User: ${breakGlassResult.username}`}
+                        onClick={() => { void copyCredential('bg-user', breakGlassResult.username); }}
+                      />
+                      <Chip
+                        size="small"
+                        color="warning"
+                        label={`Password: ${breakGlassResult.password}`}
+                        onClick={() => { void copyCredential('bg-password', breakGlassResult.password); }}
+                      />
+                      <Button
+                        size="small"
+                        variant="text"
+                        onClick={() => { void copyCredential('bg-password', breakGlassResult.password); }}
+                      >
+                        {copiedSecret === 'bg-password' ? 'Copied' : 'Copy password'}
+                      </Button>
+                    </Stack>
+                  </Stack>
+                </Paper>
+              )}
+            </Stack>
           </Stack>
         )}
 
@@ -1015,6 +1449,226 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, onClose, onChan
                 </Table>
               )}
             </Stack>
+          </Stack>
+        )}
+
+        {tab === 'ota' && (
+          <Stack spacing={2}>
+            <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+              <Typography variant="body2">
+                Current firmware: <strong>{effectiveBridge.firmware || 'unknown'}</strong> · Board:{' '}
+                <strong>{formatBoardVariant(effectiveBridge.boardVariant)}</strong>
+              </Typography>
+              <Button
+                size="small"
+                variant="outlined"
+                disabled={otaReleasesLoading}
+                onClick={() => { void loadOtaData(); }}
+              >
+                Refresh releases
+              </Button>
+              {otaReleasesLoading && <CircularProgress size={16} />}
+            </Stack>
+
+            {!otaSupported && (
+              <Alert severity="info">
+                This bridge&apos;s firmware does not advertise network OTA (`ota` feature). Update over USB-C if needed.
+              </Alert>
+            )}
+
+            {otaStatus && (
+              <Paper variant="outlined" sx={{ p: 1.5, borderRadius: 1.5 }}>
+                <Stack spacing={1}>
+                  <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
+                    <Typography variant="subtitle2">
+                      OTA {otaStatus.version ?? '—'} ({formatBoardVariant(otaStatus.boardVariant)}): {otaStatus.state}
+                    </Typography>
+                    {otaActive && (
+                      <Button
+                        size="small"
+                        color="error"
+                        variant="outlined"
+                        disabled={otaBusy}
+                        onClick={() => { void handleAbortOta(); }}
+                      >
+                        Abort
+                      </Button>
+                    )}
+                  </Stack>
+                  <LinearProgress
+                    variant="determinate"
+                    value={Math.min(100, Math.max(0, otaStatus.percent))}
+                  />
+                  <Typography variant="caption" color="text.secondary">
+                    {otaStatus.percent}% ({formatBytes(otaStatus.bytes)} / {formatBytes(otaStatus.total)})
+                    {otaStatus.error ? ` · Error: ${otaStatus.error}` : ''}
+                  </Typography>
+                </Stack>
+              </Paper>
+            )}
+
+            <Stack spacing={1.5}>
+              <Typography variant="subtitle2">Available releases for {formatBoardVariant(effectiveBridge.boardVariant)}</Typography>
+              {otaReleases && otaReleases.length === 0 ? (
+                <Typography variant="body2" color="text.secondary">
+                  No firmware releases uploaded for {formatBoardVariant(effectiveBridge.boardVariant)}.
+                </Typography>
+              ) : (
+                <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} useFlexGap sx={{ alignItems: { sm: 'flex-end' }, flexWrap: 'wrap' }}>
+                  <Field label="Release">
+                    <TextField
+                      select
+                      size="small"
+                      value={selectedReleaseId}
+                      disabled={otaReleasesLoading || otaBusy}
+                      onChange={(e) => setSelectedReleaseId(e.target.value)}
+                      sx={{ minWidth: 260 }}
+                    >
+                      {(otaReleases ?? []).map((rel) => (
+                        <MenuItem key={rel.id} value={rel.id}>
+                          {rel.version} · {formatBoardVariant(rel.boardVariant)} ({formatBytes(rel.sizeBytes)})
+                        </MenuItem>
+                      ))}
+                    </TextField>
+                  </Field>
+                  <Button
+                    variant="contained"
+                    disabled={
+                      !otaSupported
+                      || adminState.writesDisabled
+                      || otaBusy
+                      || otaActive
+                      || !selectedRelease
+                      || selectedRelease.boardVariant !== effectiveBridge.boardVariant
+                    }
+                    onClick={() => { void handleStartOta(); }}
+                  >
+                    Install update
+                  </Button>
+                </Stack>
+              )}
+              {selectedRelease?.notes && (
+                <Typography variant="caption" color="text.secondary">
+                  Notes: {selectedRelease.notes}
+                </Typography>
+              )}
+              <Typography variant="caption" color="text.secondary">
+                The bridge verifies SHA-256 and Secure Boot v2 before booting and rolls back automatically if it fails to reach welcome.
+              </Typography>
+            </Stack>
+
+            <Divider />
+
+            <form onSubmit={handleUploadOtaRelease} autoComplete="off">
+              <Stack spacing={1.5}>
+                <Typography variant="subtitle2">Upload firmware release (.bin)</Typography>
+                <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} useFlexGap sx={{ alignItems: { sm: 'flex-end' }, flexWrap: 'wrap' }}>
+                  <Field label="Board variant">
+                    <TextField
+                      select
+                      size="small"
+                      value={uploadVariant}
+                      disabled={uploadBusy}
+                      onChange={(e) => setUploadVariant(e.target.value as BridgeBoardVariant)}
+                      sx={{ minWidth: 170 }}
+                    >
+                      <MenuItem value="p4-eth">ESP32-P4 Ethernet (p4-eth)</MenuItem>
+                      <MenuItem value="p4-wifi6">ESP32-P4 Wi-Fi 6 / BLE (p4-wifi6)</MenuItem>
+                    </TextField>
+                  </Field>
+                  <Field label="Version">
+                    <TextField
+                      size="small"
+                      required
+                      placeholder="1.10.0"
+                      value={uploadVersion}
+                      disabled={uploadBusy}
+                      onChange={(e) => setUploadVersion(e.target.value)}
+                    />
+                  </Field>
+                  <Field label="Notes (optional)">
+                    <TextField
+                      size="small"
+                      placeholder="Release notes"
+                      value={uploadNotes}
+                      disabled={uploadBusy}
+                      onChange={(e) => setUploadNotes(e.target.value)}
+                    />
+                  </Field>
+                </Stack>
+                <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} useFlexGap sx={{ alignItems: { sm: 'center' }, flexWrap: 'wrap' }}>
+                  <Button component="label" size="small" variant="outlined" disabled={uploadBusy}>
+                    {uploadFile ? `${uploadFile.name} (${formatBytes(uploadFile.size)})` : 'Choose .bin file'}
+                    <input
+                      hidden
+                      type="file"
+                      accept=".bin,application/octet-stream"
+                      onChange={(e) => setUploadFile(e.target.files?.[0] ?? null)}
+                    />
+                  </Button>
+                  <Button
+                    type="submit"
+                    variant="outlined"
+                    disabled={uploadBusy || !uploadFile || !uploadVersion.trim()}
+                  >
+                    {uploadBusy ? 'Uploading…' : 'Upload release'}
+                  </Button>
+                </Stack>
+              </Stack>
+            </form>
+          </Stack>
+        )}
+
+        {tab === 'audit' && (
+          <Stack spacing={1.5}>
+            <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+              <Button size="small" variant="outlined" disabled={auditLoading} onClick={() => { void loadAudit(); }}>
+                Refresh audit log
+              </Button>
+              {auditLoading && <CircularProgress size={16} />}
+            </Stack>
+            {auditEvents && auditEvents.length === 0 ? (
+              <Typography variant="body2" color="text.secondary">
+                No audit events recorded for this bridge yet.
+              </Typography>
+            ) : (
+              auditEvents && (
+                <Table size="small">
+                  <TableHead>
+                    <TableRow>
+                      <TableCell>Time</TableCell>
+                      <TableCell>Action</TableCell>
+                      <TableCell>Actor</TableCell>
+                      <TableCell>Detail</TableCell>
+                    </TableRow>
+                  </TableHead>
+                  <TableBody>
+                    {auditEvents.map((ev) => (
+                      <TableRow key={ev.id}>
+                        <TableCell sx={{ whiteSpace: 'nowrap' }}>{ev.createdAt}</TableCell>
+                        <TableCell sx={{ fontFamily: 'monospace' }}>{ev.action}</TableCell>
+                        <TableCell>{ev.actor || '—'}</TableCell>
+                        <TableCell sx={{ fontFamily: 'monospace', wordBreak: 'break-word' }}>
+                          {formatAuditDetail(ev.detail)}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              )
+            )}
+            {auditNextBefore !== null && (
+              <Box>
+                <Button
+                  size="small"
+                  variant="text"
+                  disabled={auditLoading}
+                  onClick={() => { void loadAudit(auditNextBefore); }}
+                >
+                  Load older events
+                </Button>
+              </Box>
+            )}
           </Stack>
         )}
       </Stack>

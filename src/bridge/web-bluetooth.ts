@@ -18,12 +18,20 @@ import {
   type BridgeConfigureResponse,
   type BridgeProvisionInfo,
 } from './provisioning.ts';
+import { createSec2ClientHandshake, type Sec2Cipher } from './sec2.ts';
 
 export const BRIDGE_BLE_NAME_PREFIX = 'DKS-Bridge-';
 export const BRIDGE_BLE_SERVICE_UUID = 'd9a40000-7b3c-4f2e-9a1d-6c8e5f102b00';
+export const BRIDGE_BLE_INFO_CHAR_UUID = 'd9a40001-7b3c-4f2e-9a1d-6c8e5f102b00';
 export const BRIDGE_BLE_CONTROL_CHAR_UUID = 'd9a40002-7b3c-4f2e-9a1d-6c8e5f102b00';
 export const BLE_PLAIN_CHUNK_BYTES = 20;
+export const BLE_CHAN_SEC2_SESSION = 0x01;
+export const BLE_CHAN_SEC2_CMD = 0x02;
+export const BLE_SEC2_MAX_FRAME_BYTES = 2048;
 export const DEFAULT_BLE_COMMAND_TIMEOUT_MS = 8000;
+
+const te = new TextEncoder();
+const td = new TextDecoder();
 
 export const BLE_PAIRING_ERROR_MESSAGE =
   'The bridge needs a secure Bluetooth connection. Accept the pairing request, or try again.';
@@ -65,7 +73,7 @@ export function chunkBlePlainWrite(
   if (maxChunkBytes < 1) {
     throw new RangeError('maxChunkBytes must be at least 1');
   }
-  const raw = typeof payload === 'string' ? new TextEncoder().encode(payload) : payload;
+  const raw = typeof payload === 'string' ? te.encode(payload) : payload;
   let bytes: Uint8Array;
   if (raw.byteLength === 0 || raw[raw.byteLength - 1] !== 0x0a) {
     bytes = new Uint8Array(raw.byteLength + 1);
@@ -75,11 +83,7 @@ export function chunkBlePlainWrite(
     bytes = raw;
   }
 
-  const chunks: Uint8Array[] = [];
-  for (let offset = 0; offset < bytes.byteLength; offset += maxChunkBytes) {
-    chunks.push(bytes.subarray(offset, Math.min(offset + maxChunkBytes, bytes.byteLength)));
-  }
-  return chunks;
+  return chunkBleBytes(bytes, maxChunkBytes);
 }
 
 function isPairingError(err: unknown): boolean {
@@ -99,14 +103,86 @@ async function writeCharacteristicChunk(
   }
 }
 
+export function encodeBleSec2Frame(channel: number, payload: Uint8Array): Uint8Array {
+  if (channel !== BLE_CHAN_SEC2_SESSION && channel !== BLE_CHAN_SEC2_CMD) {
+    throw new RangeError(`Invalid BLE Sec2 channel: ${channel}`);
+  }
+  if (3 + payload.byteLength > BLE_SEC2_MAX_FRAME_BYTES) {
+    throw new RangeError('BLE Sec2 frame exceeds BLE_SEC2_MAX_FRAME_BYTES');
+  }
+  const out = new Uint8Array(3 + payload.byteLength);
+  out[0] = channel;
+  out[1] = (payload.byteLength >>> 8) & 0xff;
+  out[2] = payload.byteLength & 0xff;
+  out.set(payload, 3);
+  return out;
+}
+
+export function chunkBleBytes(bytes: Uint8Array, maxChunkBytes = BLE_PLAIN_CHUNK_BYTES): Uint8Array[] {
+  if (maxChunkBytes < 1) {
+    throw new RangeError('maxChunkBytes must be at least 1');
+  }
+  const chunks: Uint8Array[] = [];
+  for (let offset = 0; offset < bytes.byteLength; offset += maxChunkBytes) {
+    chunks.push(bytes.subarray(offset, Math.min(offset + maxChunkBytes, bytes.byteLength)));
+  }
+  return chunks;
+}
+
+export interface BleSec2Frame {
+  channel: number;
+  payload: Uint8Array;
+}
+
+export class BleSec2FrameReassembler {
+  private buf = new Uint8Array(0);
+
+  get isEmpty(): boolean {
+    return this.buf.byteLength === 0;
+  }
+
+  reset(): void {
+    this.buf = new Uint8Array(0);
+  }
+
+  push(chunk: Uint8Array): BleSec2Frame[] {
+    if (chunk.byteLength === 0) return [];
+    const next = new Uint8Array(this.buf.byteLength + chunk.byteLength);
+    next.set(this.buf, 0);
+    next.set(chunk, this.buf.byteLength);
+    this.buf = next;
+
+    const frames: BleSec2Frame[] = [];
+    while (this.buf.byteLength >= 3) {
+      const channel = this.buf[0]!;
+      if (channel !== BLE_CHAN_SEC2_SESSION && channel !== BLE_CHAN_SEC2_CMD) {
+        this.reset();
+        throw new BridgeProvisioningError('sec2_invalid_payload');
+      }
+      const len = ((this.buf[1]! << 8) | this.buf[2]!) >>> 0;
+      if (len === 0 || 3 + len > BLE_SEC2_MAX_FRAME_BYTES) {
+        this.reset();
+        throw new BridgeProvisioningError('sec2_invalid_payload');
+      }
+      if (this.buf.byteLength < 3 + len) break;
+      frames.push({ channel, payload: this.buf.slice(3, 3 + len) });
+      this.buf = this.buf.slice(3 + len);
+    }
+    return frames;
+  }
+}
+
 export interface BridgeBluetoothOptions {
   commandTimeoutMs?: number;
+  chunkBytes?: number;
 }
 
 export interface BridgeBluetoothSession {
   readonly device: BluetoothDevice;
   readonly info: BridgeProvisionInfo;
   readonly sec2Required: boolean;
+  readonly sec2Authenticated: boolean;
+  authenticateSec2(username: string, password: string): Promise<void>;
   readInfo(): Promise<BridgeProvisionInfo>;
   configure(payload: BridgeConfigurePayload): Promise<BridgeConfigureResponse>;
   identify(seconds?: number): Promise<{ ok: true }>;
@@ -115,8 +191,8 @@ export interface BridgeBluetoothSession {
 
 /**
  * Connects to a `DKS-Bridge-*` BLE device, subscribes to Control notifications, reads `info`
- * via the Control characteristic first, and exposes plain NDJSON provisioning when `!sec2Required`.
- * When `sec2Required` is `true`, surfaces `sec2Required` cleanly for Wave 13 `sec2.ts` handoff.
+ * (via Info characteristic when present or plain Control `info` when unlinked), and supports
+ * both plain NDJSON provisioning (`!sec2Required`) and Protocomm Security 2 (`sec2Required`).
  */
 export async function connectBridgeBluetooth(
   device: BluetoothDevice,
@@ -126,12 +202,19 @@ export async function connectBridgeBluetooth(
     throw new Error('Selected Bluetooth device does not expose a GATT server.');
   }
   const commandTimeoutMs = opts.commandTimeoutMs ?? DEFAULT_BLE_COMMAND_TIMEOUT_MS;
+  const chunkBytes = opts.chunkBytes ?? BLE_PLAIN_CHUNK_BYTES;
 
   const gatt = await device.gatt.connect();
   let controlChar: BluetoothRemoteGATTCharacteristic;
+  let infoChar: BluetoothRemoteGATTCharacteristic | null = null;
   try {
     const service = await gatt.getPrimaryService(BRIDGE_BLE_SERVICE_UUID);
     controlChar = await service.getCharacteristic(BRIDGE_BLE_CONTROL_CHAR_UUID);
+    try {
+      infoChar = await service.getCharacteristic(BRIDGE_BLE_INFO_CHAR_UUID);
+    } catch {
+      infoChar = null;
+    }
   } catch (err) {
     try { gatt.disconnect(); } catch { /* ignore */ }
     throw err;
@@ -139,15 +222,28 @@ export async function connectBridgeBluetooth(
 
   let closed = false;
   let inFlight = false;
+  let sec2Cipher: Sec2Cipher | null = null;
+  let notifyMode: 'plain' | 'sec2' = 'plain';
+
   const reassembler = new NdjsonReassembler(MAX_NDJSON_LINE_BYTES);
   const lineQueue: string[] = [];
   let lineWaiter: { resolve: (line: string) => void; reject: (err: Error) => void } | null = null;
 
+  const frameReassembler = new BleSec2FrameReassembler();
+  const frameQueue: BleSec2Frame[] = [];
+  let frameWaiter: { resolve: (frame: BleSec2Frame) => void; reject: (err: Error) => void } | null = null;
+
   const failWaiter = (err: Error) => {
-    if (!lineWaiter) return;
-    const current = lineWaiter;
-    lineWaiter = null;
-    current.reject(err);
+    if (lineWaiter) {
+      const current = lineWaiter;
+      lineWaiter = null;
+      current.reject(err);
+    }
+    if (frameWaiter) {
+      const current = frameWaiter;
+      frameWaiter = null;
+      current.reject(err);
+    }
   };
 
   const onNotification = (event: Event) => {
@@ -156,6 +252,31 @@ export async function connectBridgeBluetooth(
     if (!view) return;
     const bytes = new Uint8Array(view.buffer, view.byteOffset, view.byteLength);
     try {
+      if (notifyMode === 'sec2') {
+        // If device sends plain JSON error (starts with '{'), surface it cleanly
+        if (frameReassembler.isEmpty && bytes[0] === 0x7b) {
+          const text = td.decode(bytes).trim();
+          try {
+            const parsed = JSON.parse(text) as { ok?: boolean; error?: string };
+            if (parsed.ok === false && parsed.error) {
+              failWaiter(new BridgeProvisioningError(parsed.error));
+              return;
+            }
+          } catch { /* fall through to frame parser */ }
+        }
+        const frames = frameReassembler.push(bytes);
+        for (const frame of frames) {
+          if (frameWaiter) {
+            const current = frameWaiter;
+            frameWaiter = null;
+            current.resolve(frame);
+          } else {
+            frameQueue.push(frame);
+          }
+        }
+        return;
+      }
+
       const lines = reassembler.push(bytes);
       for (const line of lines) {
         if (lineWaiter) {
@@ -178,6 +299,8 @@ export async function connectBridgeBluetooth(
 
   const onDisconnected = () => {
     closed = true;
+    sec2Cipher?.close();
+    sec2Cipher = null;
     detachListeners();
     failWaiter(new Error('Bluetooth connection to bridge was lost.'));
   };
@@ -218,25 +341,58 @@ export async function connectBridgeBluetooth(
     });
   }
 
+  function nextFrame(timeoutMs: number): Promise<BleSec2Frame> {
+    if (frameQueue.length > 0) {
+      return Promise.resolve(frameQueue.shift()!);
+    }
+    if (closed) {
+      return Promise.reject(new Error('Bluetooth session is closed.'));
+    }
+    return new Promise<BleSec2Frame>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        if (frameWaiter) frameWaiter = null;
+        reject(new Error(`Bluetooth Security 2 command timed out after ${timeoutMs} ms.`));
+      }, timeoutMs);
+      frameWaiter = {
+        resolve: (frame: BleSec2Frame) => {
+          clearTimeout(timer);
+          resolve(frame);
+        },
+        reject: (err: Error) => {
+          clearTimeout(timer);
+          reject(err);
+        },
+      };
+    });
+  }
+
+  async function writeChunks(chunks: Uint8Array[]): Promise<void> {
+    for (const chunk of chunks) {
+      try {
+        await writeCharacteristicChunk(controlChar, chunk);
+      } catch (err) {
+        if (isPairingError(err)) {
+          throw new Error(BLE_PAIRING_ERROR_MESSAGE);
+        }
+        throw err;
+      }
+    }
+  }
+
+  async function writeBytes(bytes: Uint8Array): Promise<void> {
+    await writeChunks(chunkBleBytes(bytes, chunkBytes));
+  }
+
   async function sendPlainNdjson(ndjson: string): Promise<unknown> {
     if (closed) throw new Error('Bluetooth session is closed.');
     if (inFlight) throw new BridgeProvisioningError('busy');
     inFlight = true;
+    notifyMode = 'plain';
     lineQueue.length = 0;
     reassembler.reset();
 
     try {
-      const chunks = chunkBlePlainWrite(ndjson, BLE_PLAIN_CHUNK_BYTES);
-      for (const chunk of chunks) {
-        try {
-          await writeCharacteristicChunk(controlChar, chunk);
-        } catch (err) {
-          if (isPairingError(err)) {
-            throw new Error(BLE_PAIRING_ERROR_MESSAGE);
-          }
-          throw err;
-        }
-      }
+      await writeChunks(chunkBlePlainWrite(ndjson, chunkBytes));
       const line = await nextLine(commandTimeoutMs);
       try {
         return JSON.parse(line);
@@ -248,8 +404,102 @@ export async function connectBridgeBluetooth(
     }
   }
 
+  function resetSec2Cipher(): void {
+    sec2Cipher?.close();
+    sec2Cipher = null;
+  }
+
+  function maybeThrowSec2JsonError(payload: Uint8Array): void {
+    if (payload.byteLength > 0 && payload[0] === 0x7b) {
+      try {
+        const parsed = JSON.parse(td.decode(payload)) as { ok?: boolean; error?: string };
+        if (parsed.ok === false && parsed.error) {
+          if (
+            parsed.error === 'sec2_session_expired'
+            || parsed.error === 'sec2_auth_failed'
+            || parsed.error === 'sec2_invalid_payload'
+          ) {
+            resetSec2Cipher();
+          }
+          throw new BridgeProvisioningError(parsed.error);
+        }
+      } catch (err) {
+        if (err instanceof BridgeProvisioningError) throw err;
+      }
+    }
+  }
+
+  async function sendSec2Frame(channel: number, payload: Uint8Array): Promise<Uint8Array> {
+    if (closed) throw new Error('Bluetooth session is closed.');
+    if (inFlight) throw new BridgeProvisioningError('busy');
+    inFlight = true;
+    notifyMode = 'sec2';
+    frameQueue.length = 0;
+    frameReassembler.reset();
+
+    try {
+      await writeBytes(encodeBleSec2Frame(channel, payload));
+      const reply = await nextFrame(commandTimeoutMs);
+      if (reply.channel !== channel) {
+        resetSec2Cipher();
+        throw new BridgeProvisioningError('sec2_invalid_payload');
+      }
+      maybeThrowSec2JsonError(reply.payload);
+      return reply.payload;
+    } catch (err) {
+      if (err instanceof BridgeProvisioningError && err.code === 'sec2_invalid_payload') {
+        resetSec2Cipher();
+      } else if (!(err instanceof BridgeProvisioningError)) {
+        resetSec2Cipher();
+      }
+      throw err;
+    } finally {
+      inFlight = false;
+    }
+  }
+
+  async function sendSec2Ndjson(ndjson: string): Promise<unknown> {
+    if (closed) throw new Error('Bluetooth session is closed.');
+    if (inFlight) throw new BridgeProvisioningError('busy');
+    if (!sec2Cipher) {
+      throw new BridgeProvisioningError('auth_required');
+    }
+    const clean = ndjson.endsWith('\n') ? ndjson.slice(0, -1) : ndjson;
+    let replyCt: Uint8Array;
+    try {
+      const ct = await sec2Cipher.encrypt(te.encode(clean));
+      replyCt = await sendSec2Frame(BLE_CHAN_SEC2_CMD, ct);
+      const pt = await sec2Cipher.decrypt(replyCt);
+      try {
+        return JSON.parse(td.decode(pt));
+      } catch {
+        throw new BridgeProvisioningError('invalid_json');
+      }
+    } catch (err) {
+      if (!(err instanceof BridgeProvisioningError && err.code === 'invalid_json')) {
+        resetSec2Cipher();
+      }
+      throw err;
+    }
+  }
+
+  async function readInfoFromGatt(): Promise<BridgeProvisionInfo> {
+    if (infoChar) {
+      try {
+        const view = await infoChar.readValue();
+        const text = td.decode(new Uint8Array(view.buffer, view.byteOffset, view.byteLength));
+        return parseBridgeInfoResponse(JSON.parse(text));
+      } catch {
+        // Fall through to plain Control `info` when Info char is absent or unreadable
+      }
+    }
+    return parseBridgeInfoResponse(await sendPlainNdjson(encodeInfoRequest()));
+  }
+
   const close = async (): Promise<void> => {
     detachListeners();
+    sec2Cipher?.close();
+    sec2Cipher = null;
     if (closed) return;
     closed = true;
     failWaiter(new Error('Bluetooth session closed.'));
@@ -263,30 +513,46 @@ export async function connectBridgeBluetooth(
 
   let currentInfo: BridgeProvisionInfo;
   try {
-    currentInfo = parseBridgeInfoResponse(await sendPlainNdjson(encodeInfoRequest()));
+    currentInfo = await readInfoFromGatt();
   } catch (err) {
     await close();
     throw err;
   }
 
+  const authenticateSec2 = async (username: string, password: string): Promise<void> => {
+    const hs = createSec2ClientHandshake(username, password);
+    const resp0 = await sendSec2Frame(BLE_CHAN_SEC2_SESSION, hs.buildCmd0());
+    const cmd1 = await hs.processResp0(resp0);
+    const resp1 = await sendSec2Frame(BLE_CHAN_SEC2_SESSION, cmd1);
+    const cipher = hs.processResp1(resp1);
+    sec2Cipher?.close();
+    sec2Cipher = cipher;
+  };
+
   const readInfo = async (): Promise<BridgeProvisionInfo> => {
-    currentInfo = parseBridgeInfoResponse(await sendPlainNdjson(encodeInfoRequest()));
+    if (sec2Cipher) {
+      currentInfo = parseBridgeInfoResponse(await sendSec2Ndjson(encodeInfoRequest()));
+      return currentInfo;
+    }
+    currentInfo = await readInfoFromGatt();
     return currentInfo;
   };
 
   const configure = async (payload: BridgeConfigurePayload): Promise<BridgeConfigureResponse> => {
-    if (currentInfo.sec2Required) {
-      throw new BridgeProvisioningError('auth_required');
-    }
     const line = encodeConfigureRequest(payload, 'ble', currentInfo.features);
+    if (currentInfo.sec2Required) {
+      if (!sec2Cipher) throw new BridgeProvisioningError('auth_required');
+      return parseConfigureResponse(await sendSec2Ndjson(line));
+    }
     return parseConfigureResponse(await sendPlainNdjson(line));
   };
 
   const identify = async (seconds?: number): Promise<{ ok: true }> => {
-    if (currentInfo.sec2Required) {
-      throw new BridgeProvisioningError('auth_required');
-    }
     const line = encodeIdentifyRequest(seconds);
+    if (currentInfo.sec2Required) {
+      if (!sec2Cipher) throw new BridgeProvisioningError('auth_required');
+      return parseOkResponse(await sendSec2Ndjson(line));
+    }
     return parseOkResponse(await sendPlainNdjson(line));
   };
 
@@ -294,6 +560,8 @@ export async function connectBridgeBluetooth(
     device,
     get info() { return currentInfo; },
     get sec2Required() { return currentInfo.sec2Required; },
+    get sec2Authenticated() { return sec2Cipher !== null; },
+    authenticateSec2,
     readInfo,
     configure,
     identify,

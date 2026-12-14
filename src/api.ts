@@ -198,6 +198,46 @@ export function getGithubLatestBridgeOta(refresh = false) {
   );
 }
 
+export interface GithubMergedBridgeFirmware {
+  bytes: Uint8Array;
+  version: string;
+  variant: string;
+  sha256: string;
+}
+
+/** Downloads a merged `*-merged.bin` firmware image from GitHub Releases via the API proxy. */
+export async function fetchGithubMergedBridgeFirmware(
+  variant: BridgeBoardVariant,
+  tag?: string,
+): Promise<GithubMergedBridgeFirmware> {
+  const qs = tag?.trim() ? `?tag=${encodeURIComponent(tag.trim())}` : '';
+  const url = `/api/bridge/ota-releases/github-merged/${encodeURIComponent(variant)}${qs}`;
+  const res = await fetch(url, { credentials: 'include' });
+  if (!res.ok) {
+    const json = await res.json().catch(() => ({})) as Record<string, unknown>;
+    if (res.status === 401) signedOut();
+    throw new ApiError(typeof json.error === 'string' ? json.error : `HTTP ${res.status}`, res.status, json);
+  }
+  const bytes = new Uint8Array(await res.arrayBuffer());
+  const version =
+    res.headers.get('x-bridge-version')
+    ?? res.headers.get('x-firmware-version')
+    ?? res.headers.get('x-version')
+    ?? tag?.trim()
+    ?? '';
+  const resolvedVariant =
+    res.headers.get('x-bridge-variant')
+    ?? res.headers.get('x-board-variant')
+    ?? res.headers.get('x-variant')
+    ?? variant;
+  const sha256 =
+    res.headers.get('x-bridge-sha256')
+    ?? res.headers.get('x-firmware-sha256')
+    ?? res.headers.get('x-sha256')
+    ?? '';
+  return { bytes, version, variant: resolvedVariant, sha256 };
+}
+
 /** Imports bridge OTA firmware release(s) from GitHub Releases onto the server (step-up passkey). */
 export function importGithubBridgeOta(body: { tag?: string; boardVariant?: string }) {
   return api<GithubBridgeOtaImportResult>('POST', '/api/bridge/ota-releases/github-import', body);

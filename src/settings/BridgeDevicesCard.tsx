@@ -331,13 +331,10 @@ export function BridgeDevicesCard({ phone, gapi, bridgeUrl, jobRunning = false, 
             const isRevoked = bridge.state === 'revoked' || bridge.revokedAt !== null;
             const isActive = Boolean(bridge.active);
             const hasIdentifyLed = Boolean(bridge.features?.includes('identify_led'));
-            const identifyDisabled = busy || !bridge.online || isRevoked || !hasIdentifyLed;
-            const identifyLabel = !bridge.online || hasIdentifyLed ? 'Identify' : 'Identify (console-only)';
+            const identifyDisabled = busy || !bridge.online;
             const identifyTitle = !bridge.online
               ? 'Bridge is offline'
-              : !hasIdentifyLed
-                ? 'This board has no onboard identify LED; identify via the USB-C console'
-                : 'Blink the bridge identify LED';
+              : 'Blink the bridge identify LED';
             const canUseForSerialBridge = !isActive && !isRevoked;
             const forgetBlocked = isActive && !isRevoked;
             const forgetTitle = forgetBlocked
@@ -457,18 +454,20 @@ export function BridgeDevicesCard({ phone, gapi, bridgeUrl, jobRunning = false, 
                       <Button size="small" variant="outlined" disabled={busy} onClick={() => setLabelBridge(bridge)}>
                         Label
                       </Button>
-                      <Tooltip title={identifyTitle}>
-                        <span>
-                          <Button
-                            size="small"
-                            variant="outlined"
-                            disabled={identifyDisabled}
-                            onClick={() => { void identifyBridge(bridge); }}
-                          >
-                            {identifyLabel}
-                          </Button>
-                        </span>
-                      </Tooltip>
+                      {hasIdentifyLed && !isRevoked && (
+                        <Tooltip title={identifyTitle}>
+                          <span>
+                            <Button
+                              size="small"
+                              variant="outlined"
+                              disabled={identifyDisabled}
+                              onClick={() => { void identifyBridge(bridge); }}
+                            >
+                              Identify
+                            </Button>
+                          </span>
+                        </Tooltip>
+                      )}
                       <Button
                         size="small"
                         variant="outlined"

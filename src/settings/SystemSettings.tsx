@@ -20,6 +20,7 @@ import { HelpTip } from '../HelpTip.tsx';
 import { usePhone } from '../phone.ts';
 import { liveRelaysSupported, serverInitiated } from '../lib/shared.ts';
 import { BrandingCard } from './BrandingCard.tsx';
+import { BridgeDevicesCard } from './BridgeDevicesCard.tsx';
 import { CameraForm } from './CameraForm.tsx';
 import { GateConfig } from './GateConfig.tsx';
 import { GateAlertsCard } from './GateAlertsCard.tsx';
@@ -350,6 +351,11 @@ export function SystemSettings({ gate, phone, gapi, prefs, defaults, list, camer
           onChange={onSessionChange}
         />
       </SettingsSection>
+      {transports?.bridgeEnabled && (
+        <SettingsSection title="Bridge devices">
+          <BridgeDevicesCard onChanged={onSessionChange} />
+        </SettingsSection>
+      )}
       <GateUsersCard
         gapi={gapi}
         me={user}

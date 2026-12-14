@@ -338,7 +338,7 @@ function AddGate({ session, onAdded }: AddGateProps) {
                 ) : bridgesError ? (
                   <Alert severity="error">{bridgesError}</Alert>
                 ) : bridges.length === 0 ? (
-                  <Alert severity="info">Register a bridge in Account → Bridge devices first.</Alert>
+                  <Alert severity="info">Register a bridge in System Settings → Bridge devices first.</Alert>
                 ) : (
                   <Select
                     size="small"

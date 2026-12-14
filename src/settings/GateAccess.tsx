@@ -420,7 +420,7 @@ export function GateLoginCard({ phone, gapi, transports, onJobStarted, onConnTyp
               />
               {bridgeChoices.length === 0 && (
                 <Typography variant="caption" color="text.secondary">
-                  Register a bridge in Account → Bridge devices first.
+                  Register a bridge in System Settings → Bridge devices first.
                 </Typography>
               )}
             </Field>

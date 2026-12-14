@@ -45,6 +45,7 @@ import type {
   BridgeRadioInfo,
   BridgeRadioSettings,
   GithubBridgeOtaLatest,
+  GithubBridgeOtaVariant,
 } from '../types.ts';
 import {
   bridgeAdminApi,
@@ -75,11 +76,12 @@ interface BridgeAdminProps {
   phone: string;
   bridge: BridgeDeviceInfo;
   jobRunning?: boolean;
+  initialTab?: AdminTab;
   onClose?: () => void;
   onChanged?: () => void;
 }
 
-type AdminTab = 'status' | 'logs' | 'network' | 'radio' | 'ota' | 'audit';
+export type AdminTab = 'status' | 'logs' | 'network' | 'radio' | 'ota' | 'audit';
 
 const TERMINAL_OTA_STATUSES = new Set(['idle', 'none', 'completed', 'succeeded', 'failed', 'aborted', 'cancelled', 'error']);
 
@@ -156,10 +158,10 @@ export function isNewerVersion(latest: string, current?: string | null): boolean
 /**
  * Capability-aware Bridge Admin panel for a selected `(gatePhone, bridge)`.
  */
-export function BridgeAdmin({ phone, bridge, jobRunning = false, onClose, onChanged }: BridgeAdminProps) {
+export function BridgeAdmin({ phone, bridge, jobRunning = false, initialTab = 'status', onClose, onChanged }: BridgeAdminProps) {
   const client = useMemo(() => bridgeAdminApi(phone, bridge.id), [phone, bridge.id]);
   const [dialog, confirm] = useConfirm();
-  const [tab, setTab] = useState<AdminTab>('status');
+  const [tab, setTab] = useState<AdminTab>(initialTab);
   const [feedback, setFeedback] = useState<{ severity: 'success' | 'error' | 'info' | 'warning'; text: string; offerStatus?: boolean } | null>(null);
 
   // Status state
@@ -262,6 +264,10 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, onClose, onChan
       stopOtaPolling();
     };
   }, [stopOtaPolling, stopTrialPolling]);
+
+  useEffect(() => {
+    setTab(initialTab);
+  }, [initialTab]);
 
   useEffect(() => {
     attemptedTabsRef.current.clear();
@@ -887,10 +893,14 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, onClose, onChan
   const otaActive = Boolean(otaStatus && !TERMINAL_OTA_STATUSES.has(otaStatus.state));
   const selectedRelease = otaReleases?.find((r) => r.id === selectedReleaseId) ?? null;
 
-  const ghVariant = useMemo(
-    () => ghLatest?.variants.find((v) => v.boardVariant === effectiveBridge.boardVariant) ?? null,
-    [ghLatest, effectiveBridge.boardVariant],
-  );
+  const ghVariant = useMemo(() => {
+    const list = Array.isArray(ghLatest?.variants)
+      ? ghLatest.variants
+      : ghLatest?.variants && typeof ghLatest.variants === 'object'
+        ? Object.values(ghLatest.variants as Record<string, GithubBridgeOtaVariant>)
+        : [];
+    return list.find((v) => v.boardVariant === effectiveBridge.boardVariant) ?? null;
+  }, [ghLatest, effectiveBridge.boardVariant]);
   const ghDisplayVersion = (ghVariant?.version ?? ghLatest?.version ?? '').replace(/^v/i, '');
   const ghUpdateAvailable = Boolean(
     ghLatest && ghVariant && ghDisplayVersion && isNewerVersion(ghDisplayVersion, effectiveBridge.firmware),

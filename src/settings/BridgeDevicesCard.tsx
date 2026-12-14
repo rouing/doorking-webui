@@ -4,16 +4,16 @@
  * Admin System Settings section for viewing, claiming, activating, renaming, identifying, revoking, and forgetting
  * Serial Bridge devices owned by the current gate.
  */
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   Alert, Box, Button, Checkbox, Chip, CircularProgress, Collapse, Divider, FormControlLabel, Paper, Stack, TextField, Tooltip, Typography,
 } from '@mui/material';
-import type { BridgeDeviceInfo, GateLogin } from '../types.ts';
+import type { BridgeDeviceInfo, GateLogin, GithubBridgeOtaLatest, GithubBridgeOtaVariant } from '../types.ts';
 import { formatBoardVariant, formatClaimCode, formatKeySource } from '../lib/shared.ts';
-import { errorText, type GateApi } from '../api.ts';
+import { errorText, getGithubLatestBridgeOta, type GateApi } from '../api.ts';
 import { useConfirm } from '../Confirm.tsx';
 import { Field } from '../panes/fields.tsx';
-import { BridgeAdmin } from './BridgeAdmin.tsx';
+import { BridgeAdmin, isNewerVersion, type AdminTab } from './BridgeAdmin.tsx';
 import { BridgeLabelDialog } from './BridgeLabelDialog.tsx';
 import { BridgeProvisionDialog } from './BridgeProvisionDialog.tsx';
 
@@ -43,6 +43,8 @@ export function BridgeDevicesCard({ phone, gapi, bridgeUrl, jobRunning = false, 
   const [bridgesFeedback, setBridgesFeedback] = useState<{ severity: 'success' | 'error'; text: string } | null>(null);
   const [bridgeBusyId, setBridgeBusyId] = useState('');
   const [managingBridgeId, setManagingBridgeId] = useState('');
+  const [managingInitialTab, setManagingInitialTab] = useState<AdminTab>('status');
+  const [ghLatest, setGhLatest] = useState<GithubBridgeOtaLatest | null>(null);
   const [provisionOpen, setProvisionOpen] = useState(false);
   const [labelBridge, setLabelBridge] = useState<BridgeDeviceInfo | null>(null);
   const [renamingBridgeId, setRenamingBridgeId] = useState('');
@@ -100,6 +102,29 @@ export function BridgeDevicesCard({ phone, gapi, bridgeUrl, jobRunning = false, 
       gateReqId.current++;
     };
   }, [loadBridges, loadGateLogin]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void getGithubLatestBridgeOta(false)
+      .then((reply) => {
+        if (!cancelled) setGhLatest(reply);
+      })
+      .catch(() => {
+        // Silently ignore GitHub release check errors on mount.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const ghVariants = useMemo(() => {
+    if (!ghLatest?.variants) return [];
+    if (Array.isArray(ghLatest.variants)) return ghLatest.variants;
+    if (typeof ghLatest.variants === 'object') {
+      return Object.values(ghLatest.variants as Record<string, GithubBridgeOtaVariant>);
+    }
+    return [];
+  }, [ghLatest]);
 
   useEffect(() => {
     if (!assignTouched && gateLogin) {
@@ -318,6 +343,11 @@ export function BridgeDevicesCard({ phone, gapi, bridgeUrl, jobRunning = false, 
             const forgetTitle = forgetBlocked
               ? 'Revoke or switch to another bridge before forgetting'
               : 'Remove this bridge registration';
+            const ghVariant = ghVariants.find((v) => v.boardVariant === bridge.boardVariant) ?? null;
+            const ghVersion = (ghVariant?.version ?? ghLatest?.version ?? '').replace(/^v/i, '');
+            const hasUpdate = Boolean(
+              ghLatest && ghVariant && ghVersion && isNewerVersion(ghVersion, bridge.firmware),
+            );
             return (
               <Paper key={bridge.id} elevation={0} sx={{ p: 1.5, borderRadius: 2, bgcolor: 'action.hover' }}>
                 <Stack spacing={1}>
@@ -384,13 +414,27 @@ export function BridgeDevicesCard({ phone, gapi, bridgeUrl, jobRunning = false, 
                         {bridge.serialBaud !== null ? ` · ${bridge.serialBaud} baud` : ''}
                       </Typography>
                     </Stack>
-                    <Stack direction="row" spacing={1} useFlexGap sx={{ flexShrink: 0, flexWrap: 'wrap' }}>
+                    <Stack direction="row" spacing={1} useFlexGap sx={{ flexShrink: 0, flexWrap: 'wrap', alignItems: 'center' }}>
+                      {phone && hasUpdate && (
+                        <Chip
+                          size="small"
+                          color="primary"
+                          label={`Update v${ghVersion}`}
+                          onClick={() => {
+                            setManagingInitialTab('ota');
+                            setManagingBridgeId(bridge.id);
+                          }}
+                        />
+                      )}
                       {phone && (
                         <Button
                           size="small"
                           variant={managingBridgeId === bridge.id ? 'contained' : 'outlined'}
                           disabled={busy}
-                          onClick={() => setManagingBridgeId((curr) => (curr === bridge.id ? '' : bridge.id))}
+                          onClick={() => {
+                            setManagingInitialTab('status');
+                            setManagingBridgeId((curr) => (curr === bridge.id ? '' : bridge.id));
+                          }}
                         >
                           {managingBridgeId === bridge.id ? 'Close' : 'Manage'}
                         </Button>
@@ -455,6 +499,7 @@ export function BridgeDevicesCard({ phone, gapi, bridgeUrl, jobRunning = false, 
                         phone={phone}
                         bridge={bridge}
                         jobRunning={jobRunning}
+                        initialTab={managingInitialTab}
                         onClose={() => setManagingBridgeId('')}
                         onChanged={() => {
                           void loadBridges();

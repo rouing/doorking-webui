@@ -353,7 +353,7 @@ export function SystemSettings({ gate, phone, gapi, prefs, defaults, list, camer
       </SettingsSection>
       {transports?.bridgeEnabled && (
         <SettingsSection title="Bridge devices">
-          <BridgeDevicesCard onChanged={onSessionChange} />
+          <BridgeDevicesCard phone={phone} gapi={gapi} onChanged={onSessionChange} />
         </SettingsSection>
       )}
       <GateUsersCard

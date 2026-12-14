@@ -137,9 +137,11 @@ export interface GateLinkForm {
   serialDevice: string;
   serialBaud: string;
   bridgeDevice?: string;
+  bridgeClaimCode?: string;
+  bridgeName?: string;
 }
 export const EMPTY_GATE_LINK_FORM: GateLinkForm = {
-  dksUser: '', dksPassword: '', dksPhone: '', netHost: '', netPort: String(DEFAULT_NET_PORT), serialDevice: '', serialBaud: String(DEFAULT_SERIAL_BAUD), bridgeDevice: '',
+  dksUser: '', dksPassword: '', dksPhone: '', netHost: '', netPort: String(DEFAULT_NET_PORT), serialDevice: '', serialBaud: String(DEFAULT_SERIAL_BAUD), bridgeDevice: '', bridgeClaimCode: '', bridgeName: '',
 };
 
 const portValue = (text: string): number | string | undefined => {
@@ -166,7 +168,14 @@ export function gateLinkFields(form: GateLinkForm, connType: ConnType): Record<s
     return { serialDevice: form.serialDevice.trim(), ...(baud && { serialBaud: /^\d+$/.test(baud) ? Number(baud) : baud }) };
   }
   if (connType === 'serial_bridge') {
-    return { bridgeDevice: (form.bridgeDevice ?? '').trim() };
+    const bridgeDevice = (form.bridgeDevice ?? '').trim();
+    const bridgeClaimCode = (form.bridgeClaimCode ?? '').trim();
+    const bridgeName = (form.bridgeName ?? '').trim();
+    return {
+      bridgeDevice,
+      ...(bridgeClaimCode && { bridgeClaimCode }),
+      ...(bridgeName && { bridgeName }),
+    };
   }
   if (connType === 'local_serial') {
     const baud = form.serialBaud.trim();

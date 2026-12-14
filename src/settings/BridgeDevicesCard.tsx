@@ -1,34 +1,40 @@
 /**
  * @module web/ui/settings/BridgeDevicesCard
  *
- * Admin System Settings section for viewing, claiming, renaming, identifying, and forgetting Serial Bridge devices.
+ * Admin System Settings section for viewing, claiming, activating, renaming, identifying, revoking, and forgetting
+ * Serial Bridge devices owned by the current gate.
  */
-import { useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import {
-  Alert, Box, Button, Chip, CircularProgress, Divider, Paper, Stack, TextField, Tooltip, Typography,
+  Alert, Box, Button, Checkbox, Chip, CircularProgress, Divider, FormControlLabel, Paper, Stack, TextField, Tooltip, Typography,
 } from '@mui/material';
-import type { BridgeDeviceInfo } from '../types.ts';
+import type { BridgeDeviceInfo, GateLogin } from '../types.ts';
 import { formatBoardVariant, formatClaimCode, formatKeySource } from '../lib/shared.ts';
-import { api, errorText } from '../api.ts';
+import { errorText, type GateApi } from '../api.ts';
 import { useConfirm } from '../Confirm.tsx';
 import { Field } from '../panes/fields.tsx';
 
 interface BridgeDevicesCardProps {
+  phone?: string;
+  gapi?: GateApi;
   onChanged?: () => void;
 }
 
 /**
- * Lists unassigned/owned Serial Bridge devices for the signed-in user and provides claim/register,
- * rename, capability-gated identify, and forget (with step-up confirmation) actions.
+ * Lists this gate's registered Serial Bridge devices (Active and Standby), providing 1-click Serial Bridge activation,
+ * gate-scoped claim/register, inline rename, capability-gated identify, revoke, and forget (with step-up confirmation).
  *
  * @param props - Component props.
- * @param [props.onChanged] - Optional callback invoked after a bridge is claimed, renamed, or forgotten.
+ * @param [props.phone] - Gate system phone number (digits or formatted).
+ * @param [props.gapi] - Gate-scoped API fetch helper.
+ * @param [props.onChanged] - Optional callback invoked after a bridge is activated, claimed, renamed, revoked, or forgotten.
  * @returns Rendered React element.
  */
-export function BridgeDevicesCard({ onChanged }: BridgeDevicesCardProps) {
+export function BridgeDevicesCard({ phone, gapi, onChanged }: BridgeDevicesCardProps) {
   const [bridges, setBridges] = useState<BridgeDeviceInfo[]>([]);
-  const [bridgesLoading, setBridgesLoading] = useState(true);
+  const [bridgesLoading, setBridgesLoading] = useState(Boolean(gapi));
   const [bridgesError, setBridgesError] = useState('');
+  const [gateLogin, setGateLogin] = useState<GateLogin | null>(null);
   const [bridgesFeedback, setBridgesFeedback] = useState<{ severity: 'success' | 'error'; text: string } | null>(null);
   const [bridgeBusyId, setBridgeBusyId] = useState('');
   const [renamingBridgeId, setRenamingBridgeId] = useState('');
@@ -36,22 +42,64 @@ export function BridgeDevicesCard({ onChanged }: BridgeDevicesCardProps) {
   const [bridgeDeviceId, setBridgeDeviceId] = useState('');
   const [bridgeName, setBridgeName] = useState('');
   const [bridgeClaimCode, setBridgeClaimCode] = useState('');
+  const [assignAfterRegister, setAssignAfterRegister] = useState(false);
+  const [assignTouched, setAssignTouched] = useState(false);
   const [claimingBridge, setClaimingBridge] = useState(false);
   const [dialog, confirm] = useConfirm();
+  const bridgesReqId = useRef(0);
+  const gateReqId = useRef(0);
 
-  useEffect(() => {
-    let alive = true;
+  const loadBridges = useCallback(async () => {
+    const id = ++bridgesReqId.current;
+    if (!gapi) {
+      setBridges([]);
+      setBridgesLoading(false);
+      setBridgesError('');
+      return;
+    }
     setBridgesLoading(true);
     setBridgesError('');
-    void api<{ bridges?: BridgeDeviceInfo[] }>('GET', '/api/me/bridges').then((reply) => {
-      if (alive) setBridges(reply.bridges || []);
-    }, (err) => {
-      if (alive) setBridgesError(`Could not load bridge devices: ${errorText(err)}`);
-    }).finally(() => {
-      if (alive) setBridgesLoading(false);
-    });
-    return () => { alive = false; };
-  }, []);
+    try {
+      const reply = await gapi<{ bridges?: BridgeDeviceInfo[] }>('GET', '/bridges');
+      if (bridgesReqId.current === id) setBridges(reply.bridges || []);
+    } catch (err) {
+      if (bridgesReqId.current === id) setBridgesError(`Could not load bridge devices: ${errorText(err)}`);
+    } finally {
+      if (bridgesReqId.current === id) setBridgesLoading(false);
+    }
+  }, [gapi]);
+
+  const loadGateLogin = useCallback(async () => {
+    const id = ++gateReqId.current;
+    if (!gapi) {
+      setGateLogin(null);
+      return;
+    }
+    try {
+      const login = await gapi<GateLogin>('GET', '/login');
+      if (gateReqId.current === id) setGateLogin(login);
+    } catch {
+      if (gateReqId.current === id) setGateLogin(null);
+    }
+  }, [gapi]);
+
+  useEffect(() => {
+    setAssignTouched(false);
+    void loadBridges();
+    void loadGateLogin();
+    return () => {
+      bridgesReqId.current++;
+      gateReqId.current++;
+    };
+  }, [loadBridges, loadGateLogin]);
+
+  useEffect(() => {
+    if (!assignTouched && gateLogin) {
+      setAssignAfterRegister(gateLogin.connType === 'serial_bridge' && !bridges.some((b) => b.active));
+    }
+  }, [assignTouched, bridges, gateLogin]);
+
+  if (!gapi) return null;
 
   const claimBridge = async (event: FormEvent) => {
     event.preventDefault();
@@ -59,21 +107,54 @@ export function BridgeDevicesCard({ onChanged }: BridgeDevicesCardProps) {
     setBridgesFeedback(null);
     setBridgesError('');
     try {
-      const reply = await api<{ bridge: BridgeDeviceInfo }>('POST', '/api/me/bridges', {
+      const reply = await gapi<{ bridge: BridgeDeviceInfo }>('POST', '/bridges', {
         deviceId: bridgeDeviceId.trim(),
         name: bridgeName.trim(),
         claimCode: bridgeClaimCode.trim(),
+        ...(assignAfterRegister && { assign: true }),
       });
-      setBridges((prev) => [...prev.filter((b) => b.id !== reply.bridge.id), reply.bridge]);
+      const created = reply.bridge;
       setBridgeDeviceId('');
       setBridgeName('');
       setBridgeClaimCode('');
-      setBridgesFeedback({ severity: 'success', text: `Registered bridge "${reply.bridge.name}".` });
+      setAssignTouched(false);
+      await Promise.all([loadBridges(), loadGateLogin()]);
+      setBridgesFeedback({
+        severity: 'success',
+        text: assignAfterRegister
+          ? `Registered bridge "${created.name}" and switched gate to Serial Bridge.`
+          : `Registered bridge "${created.name}".`,
+      });
       onChanged?.();
     } catch (err) {
       setBridgesFeedback({ severity: 'error', text: errorText(err) });
     } finally {
       setClaimingBridge(false);
+    }
+  };
+
+  const useBridgeForGate = async (bridge: BridgeDeviceInfo) => {
+    if (gateLogin?.connType !== 'serial_bridge') {
+      const gateLabel = phone ? `gate ${phone}` : 'this gate';
+      const ok = await confirm({
+        title: `Use "${bridge.name}" for Serial Bridge?`,
+        action: 'Switch & Use',
+        body: `This will switch ${gateLabel}'s connection type to Serial Bridge and select "${bridge.name}" (${bridge.displayId || bridge.id}).`,
+      });
+      if (!ok) return;
+    }
+    setBridgeBusyId(bridge.id);
+    setBridgesFeedback(null);
+    try {
+      await gapi('PUT', '/login', { connType: 'serial_bridge', bridgeDevice: bridge.id });
+      setAssignTouched(false);
+      await Promise.all([loadBridges(), loadGateLogin()]);
+      setBridgesFeedback({ severity: 'success', text: `Switched Serial Bridge to "${bridge.name}".` });
+      onChanged?.();
+    } catch (err) {
+      setBridgesFeedback({ severity: 'error', text: `Could not switch Serial Bridge: ${errorText(err)}` });
+    } finally {
+      setBridgeBusyId('');
     }
   };
 
@@ -89,7 +170,7 @@ export function BridgeDevicesCard({ onChanged }: BridgeDevicesCardProps) {
     setBridgeBusyId(bridge.id);
     setBridgesFeedback(null);
     try {
-      const reply = await api<{ bridge: BridgeDeviceInfo }>('PUT', `/api/me/bridges/${encodeURIComponent(bridge.id)}`, {
+      const reply = await gapi<{ bridge: BridgeDeviceInfo }>('PUT', `/bridges/${encodeURIComponent(bridge.id)}`, {
         name: nextName,
       });
       setBridges((prev) => prev.map((b) => (b.id === bridge.id ? reply.bridge : b)));
@@ -107,10 +188,31 @@ export function BridgeDevicesCard({ onChanged }: BridgeDevicesCardProps) {
     setBridgeBusyId(bridge.id);
     setBridgesFeedback(null);
     try {
-      await api('POST', `/api/me/bridges/${encodeURIComponent(bridge.id)}/identify`, {});
+      await gapi('POST', `/bridges/${encodeURIComponent(bridge.id)}/identify`, {});
       setBridgesFeedback({ severity: 'success', text: `Identify signal sent to "${bridge.name}".` });
     } catch (err) {
       setBridgesFeedback({ severity: 'error', text: `Could not identify bridge: ${errorText(err)}` });
+    } finally {
+      setBridgeBusyId('');
+    }
+  };
+
+  const revokeBridge = async (bridge: BridgeDeviceInfo) => {
+    if (!await confirm({
+      title: `Revoke "${bridge.name}"?`,
+      action: 'Revoke',
+      color: 'red',
+      body: 'Revoking immediately disconnects this bridge, stops any running job, and prevents it from reconnecting until it is forgotten and re-claimed.',
+    })) return;
+    setBridgeBusyId(bridge.id);
+    setBridgesFeedback(null);
+    try {
+      await gapi('POST', `/bridges/${encodeURIComponent(bridge.id)}/revoke`, { confirm: true });
+      await Promise.all([loadBridges(), loadGateLogin()]);
+      setBridgesFeedback({ severity: 'success', text: `Revoked bridge "${bridge.name}".` });
+      onChanged?.();
+    } catch (err) {
+      setBridgesFeedback({ severity: 'error', text: `Could not revoke bridge: ${errorText(err)}` });
     } finally {
       setBridgeBusyId('');
     }
@@ -121,13 +223,13 @@ export function BridgeDevicesCard({ onChanged }: BridgeDevicesCardProps) {
       title: `Forget "${bridge.name}"?`,
       action: 'Forget',
       color: 'red',
-      body: 'This removes the bridge registration from your account and disconnects it. You can claim it again later with a new claim code.',
+      body: 'This removes the bridge registration from this gate and disconnects it. You can claim it again later with a new claim code.',
     })) return;
     setBridgeBusyId(bridge.id);
     setBridgesFeedback(null);
     try {
-      const reply = await api<{ bridges?: BridgeDeviceInfo[] }>('DELETE', `/api/me/bridges/${encodeURIComponent(bridge.id)}`);
-      setBridges(reply.bridges || []);
+      await gapi('DELETE', `/bridges/${encodeURIComponent(bridge.id)}`);
+      await Promise.all([loadBridges(), loadGateLogin()]);
       setBridgesFeedback({ severity: 'success', text: `Forgot bridge "${bridge.name}".` });
       onChanged?.();
     } catch (err) {
@@ -141,7 +243,7 @@ export function BridgeDevicesCard({ onChanged }: BridgeDevicesCardProps) {
     <Stack spacing={2}>
       {dialog}
       <Typography variant="body2" color="text.secondary">
-        Point a new bridge at this server via its local setup page, USB-C Web Serial, native app, or console (bridges built with a default server URL dial out immediately on PoE Ethernet), then claim it with its 8-character claim code.
+        Point a new bridge at this server via its local setup page, USB-C Web Serial, native app, or console (bridges built with a default server URL dial out immediately on PoE Ethernet), then register it to this gate with its 8-character claim code.
       </Typography>
       {bridgesError && <Alert severity="error" role="alert">{bridgesError}</Alert>}
       {bridgesFeedback && (
@@ -155,20 +257,27 @@ export function BridgeDevicesCard({ onChanged }: BridgeDevicesCardProps) {
           <Typography variant="body2" color="text.secondary">Loading bridge devices…</Typography>
         </Stack>
       ) : bridges.length === 0 ? (
-        <Typography variant="body2" color="text.secondary">No unassigned bridge devices.</Typography>
+        <Typography variant="body2" color="text.secondary">No bridges registered for this gate.</Typography>
       ) : (
         <Stack spacing={1.25}>
           {bridges.map((bridge) => {
             const isRenaming = renamingBridgeId === bridge.id;
             const busy = bridgeBusyId === bridge.id;
+            const isRevoked = bridge.state === 'revoked' || bridge.revokedAt !== null;
+            const isActive = Boolean(bridge.active);
             const hasIdentifyLed = Boolean(bridge.features?.includes('identify_led'));
-            const identifyDisabled = busy || !bridge.online || bridge.state === 'revoked' || !hasIdentifyLed;
+            const identifyDisabled = busy || !bridge.online || isRevoked || !hasIdentifyLed;
             const identifyLabel = !bridge.online || hasIdentifyLed ? 'Identify' : 'Identify (console-only)';
             const identifyTitle = !bridge.online
               ? 'Bridge is offline'
               : !hasIdentifyLed
                 ? 'This board has no onboard identify LED; identify via the USB-C console'
                 : 'Blink the bridge identify LED';
+            const canUseForSerialBridge = !isActive && !isRevoked;
+            const forgetBlocked = isActive && !isRevoked;
+            const forgetTitle = forgetBlocked
+              ? 'Revoke or switch to another bridge before forgetting'
+              : 'Remove this bridge registration';
             return (
               <Paper key={bridge.id} elevation={0} sx={{ p: 1.5, borderRadius: 2, bgcolor: 'action.hover' }}>
                 <Stack spacing={1}>
@@ -206,11 +315,13 @@ export function BridgeDevicesCard({ onChanged }: BridgeDevicesCardProps) {
                         ) : (
                           <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>{bridge.name}</Typography>
                         )}
-                        <Chip
-                          size="small"
-                          color={bridge.state === 'revoked' ? 'error' : 'success'}
-                          label={bridge.state === 'revoked' ? 'Revoked' : 'Registered'}
-                        />
+                        {isRevoked ? (
+                          <Chip size="small" color="error" label="Revoked" />
+                        ) : isActive ? (
+                          <Chip size="small" color="success" label="Active" />
+                        ) : (
+                          <Chip size="small" variant="outlined" label="Standby" />
+                        )}
                         <Chip size="small" variant="outlined" label={formatBoardVariant(bridge.boardVariant)} />
                         <Chip
                           size="small"
@@ -218,13 +329,32 @@ export function BridgeDevicesCard({ onChanged }: BridgeDevicesCardProps) {
                           color={bridge.keySource === 'ecdsa_efuse' ? 'primary' : 'default'}
                           label={formatKeySource(bridge.keySource)}
                         />
+                        {bridge.serialReady !== null && (
+                          <Chip
+                            size="small"
+                            variant="outlined"
+                            color={bridge.serialReady ? 'success' : 'warning'}
+                            label={bridge.serialReady ? 'Serial ready' : 'Serial not ready'}
+                          />
+                        )}
                       </Stack>
                       <Typography variant="caption" color="text.secondary" sx={{ fontFamily: 'monospace' }}>
                         {bridge.displayId || bridge.id}
+                        {bridge.firmware ? ` · Firmware: ${bridge.firmware}` : ''}
                         {bridge.serialBaud !== null ? ` · ${bridge.serialBaud} baud` : ''}
                       </Typography>
                     </Stack>
                     <Stack direction="row" spacing={1} useFlexGap sx={{ flexShrink: 0, flexWrap: 'wrap' }}>
+                      {canUseForSerialBridge && (
+                        <Button
+                          size="small"
+                          variant="contained"
+                          disabled={busy}
+                          onClick={() => { void useBridgeForGate(bridge); }}
+                        >
+                          Use for Serial Bridge
+                        </Button>
+                      )}
                       {!isRenaming && (
                         <Button size="small" variant="outlined" disabled={busy} onClick={() => startRenameBridge(bridge)}>
                           Rename
@@ -246,11 +376,24 @@ export function BridgeDevicesCard({ onChanged }: BridgeDevicesCardProps) {
                         size="small"
                         variant="outlined"
                         color="error"
-                        disabled={busy}
-                        onClick={() => { void forgetBridge(bridge); }}
+                        disabled={busy || isRevoked}
+                        onClick={() => { void revokeBridge(bridge); }}
                       >
-                        Forget
+                        Revoke
                       </Button>
+                      <Tooltip title={forgetTitle}>
+                        <span>
+                          <Button
+                            size="small"
+                            variant="outlined"
+                            color="error"
+                            disabled={busy || forgetBlocked}
+                            onClick={() => { void forgetBridge(bridge); }}
+                          >
+                            Forget
+                          </Button>
+                        </span>
+                      </Tooltip>
                     </Stack>
                   </Stack>
                 </Stack>
@@ -303,6 +446,19 @@ export function BridgeDevicesCard({ onChanged }: BridgeDevicesCardProps) {
               Register bridge
             </Button>
           </Stack>
+          <FormControlLabel
+            control={
+              <Checkbox
+                size="small"
+                checked={assignAfterRegister}
+                onChange={(event) => {
+                  setAssignTouched(true);
+                  setAssignAfterRegister(event.target.checked);
+                }}
+              />
+            }
+            label="Switch gate to Serial Bridge after registering"
+          />
         </Stack>
       </form>
     </Stack>

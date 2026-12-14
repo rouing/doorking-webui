@@ -35,7 +35,7 @@ import CloseIcon from '@mui/icons-material/Close';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import type { ApiKeyInfo, BridgeDeviceInfo, ConnType, GateLogin, GateRole, GateSsoProvider, GateUser, SsoMode, TransportsInfo } from '../types.ts';
-import { api, ApiError, errorText, useIsAdmin, type GateApi } from '../api.ts';
+import { ApiError, errorText, useIsAdmin, type GateApi } from '../api.ts';
 import { useBackLayer } from '../back.ts';
 import { fmtDate, fmtIntlPhone, fmtTime, roleColor, roleLabel } from '../format.ts';
 import {
@@ -160,12 +160,12 @@ export function GateLoginCard({ phone, gapi, transports, onJobStarted, onConnTyp
   const loadAvailableBridges = useCallback(async () => {
     if (transports?.bridgeEnabled === false) return;
     try {
-      const reply = await api<{ bridges: BridgeDeviceInfo[] }>('GET', '/api/me/bridges');
+      const reply = await gapi<{ bridges: BridgeDeviceInfo[] }>('GET', '/bridges');
       setAvailableBridges(reply.bridges.filter((b) => b.state !== 'revoked' && b.revokedAt === null));
     } catch {
-      // Keep currently assigned bridge selectable even if unassigned list cannot be loaded.
+      // Keep currently assigned bridge selectable even if list cannot be loaded.
     }
-  }, [transports?.bridgeEnabled]);
+  }, [gapi, transports?.bridgeEnabled]);
   useEffect(() => {
     if (connType === 'serial_bridge') void loadAvailableBridges();
   }, [connType, loadAvailableBridges]);
@@ -183,7 +183,7 @@ export function GateLoginCard({ phone, gapi, transports, onJobStarted, onConnTyp
     ...availableBridges.filter((b) => b.id !== login?.bridge?.id && b.state !== 'revoked' && b.revokedAt === null),
   ];
   const bridgeSelectOptions: readonly (readonly [string, string])[] = bridgeChoices.length === 0
-    ? [['', 'No unassigned bridges available']]
+    ? [['', 'No bridges registered for this gate']]
     : [
         ...(!form.bridgeDevice ? [['', 'Select a bridge device…'] as const] : []),
         ...bridgeChoices.map((b) => [
@@ -201,7 +201,7 @@ export function GateLoginCard({ phone, gapi, transports, onJobStarted, onConnTyp
     setInfo('');
     setBridgeBusy(true);
     try {
-      await gapi<{ ok: boolean; ledSupported: boolean }>('POST', '/bridge/identify', {});
+      await gapi<{ ok: boolean; ledSupported?: boolean }>('POST', `/bridges/${encodeURIComponent(activeBridge.id)}/identify`, {});
       setInfo('Identify LED triggered on bridge.');
     } catch (err) {
       setError(errorText(err));
@@ -222,8 +222,11 @@ export function GateLoginCard({ phone, gapi, transports, onJobStarted, onConnTyp
     setInfo('');
     setBridgeBusy(true);
     try {
-      const reply = await gapi<{ bridge: BridgeDeviceInfo }>('POST', '/bridge/revoke', { confirm: true });
-      setBridgeStatus((prev) => ({ ...prev, bridge: reply.bridge }));
+      const reply = await gapi<{ ok?: boolean; bridge?: BridgeDeviceInfo }>('POST', `/bridges/${encodeURIComponent(activeBridge.id)}/revoke`, { confirm: true });
+      setBridgeStatus((prev) => ({
+        ...prev,
+        bridge: reply.bridge ?? { ...activeBridge, state: 'revoked', online: false },
+      }));
       setInfo('Bridge revoked.');
       await load();
       await loadAvailableBridges();
@@ -420,7 +423,7 @@ export function GateLoginCard({ phone, gapi, transports, onJobStarted, onConnTyp
               />
               {bridgeChoices.length === 0 && (
                 <Typography variant="caption" color="text.secondary">
-                  Register a bridge in System Settings → Bridge devices first.
+                  Register a bridge in System Settings → Bridge devices below.
                 </Typography>
               )}
             </Field>

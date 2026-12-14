@@ -1003,6 +1003,8 @@ test('addGatePayload sends only the chosen connection type\'s link fields', () =
   assert.deepEqual(addGatePayload(form, 'rs232', cfg).serialBaud, 19200);
   assert.deepEqual(addGatePayload(form, 'serial_bridge', cfg),
     { masterCode: '1234', connType: 'serial_bridge', bridgeDevice: '0123456789abcdef', gateConfig: cfg });
+  assert.deepEqual(addGatePayload({ ...form, bridgeClaimCode: ' ABCD-1234 ', bridgeName: ' Main Gate ' }, 'serial_bridge', cfg),
+    { masterCode: '1234', connType: 'serial_bridge', bridgeDevice: '0123456789abcdef', bridgeClaimCode: 'ABCD-1234', bridgeName: 'Main Gate', gateConfig: cfg });
   assert.deepEqual(addGatePayload({ ...form, phoneNumber: ' 5550100 ' }, 'dks_cellular', cfg),
     { phoneNumber: '5550100', masterCode: '1234', connType: 'dks_cellular', dksUser: 'user', dksPassword: 'secret', gateConfig: cfg });
   assert.equal(addGatePayload({ ...form, dksPhone: ' 5550199 ' }, 'dks_data_ip', cfg).dksPhone, '5550199');

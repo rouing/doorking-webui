@@ -491,6 +491,8 @@ export interface BridgeDeviceInfo {
   displayId: string;
   name: string;
   state: BridgeDeviceState;
+  active?: boolean;
+  gatePhone?: string | null;
   online: boolean;
   serialReady: boolean | null;
   boardVariant: BridgeBoardVariant | null;

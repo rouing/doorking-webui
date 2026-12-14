@@ -828,38 +828,43 @@ function FlashBlankBoardSection({
         if (autoConfigureServer && bridgeUrl && !controller.signal.aborted) {
           setProgress(null);
           setStage('Waiting for board to boot...');
-          appendLog('Waiting 2.5s for board to boot...');
-          await waitAbortable(2500, controller.signal);
+          appendLog('Waiting 4.5s for board to boot...');
+          await waitAbortable(4500, controller.signal);
 
           setStage('Configuring server URL over USB-C...');
           appendLog(`Configuring server URL (${bridgeUrl}) over USB-C...`);
 
           try {
-            let session: Awaited<ReturnType<typeof openBridgeSerialProvisioner>>;
-            try {
-              session = await openBridgeSerialProvisioner(port);
-            } catch (firstErr) {
-              if (controller.signal.aborted) throw firstErr;
-              appendLog(`Board still booting (${errorText(firstErr)}); retrying in 1.5s...`);
-              await waitAbortable(1500, controller.signal);
-              session = await openBridgeSerialProvisioner(port);
-            }
-
-            try {
-              const info = await session.info();
-              await session.configure({ serverUrl: bridgeUrl }, info.features);
-              appendLog(`Configured serverUrl: ${bridgeUrl}`);
-              appendLog(`Device ID: ${info.deviceId}`);
-              if (info.claimCode) {
-                appendLog(`Claim code: ${info.claimCode}`);
+            let configured = false;
+            let lastErr: unknown = null;
+            for (let attempt = 1; attempt <= 4 && !configured; attempt++) {
+              if (controller.signal.aborted) throw lastErr ?? new DOMException('Aborted', 'AbortError');
+              let session: Awaited<ReturnType<typeof openBridgeSerialProvisioner>> | null = null;
+              try {
+                session = await openBridgeSerialProvisioner(port);
+                const info = await session.info();
+                await session.configure({ serverUrl: bridgeUrl }, info.features);
+                appendLog(`Configured serverUrl: ${bridgeUrl}`);
+                appendLog(`Device ID: ${info.deviceId}`);
+                if (info.claimCode) {
+                  appendLog(`Claim code: ${info.claimCode}`);
+                }
+                setStage('Done.');
+                onFeedback({
+                  severity: 'success',
+                  text: `Flashed ${result.chip} and configured ${bridgeUrl}. Board is restarting to connect.`,
+                });
+                configured = true;
+              } catch (attemptErr) {
+                lastErr = attemptErr;
+                if (controller.signal.aborted || attempt >= 4) throw attemptErr;
+                appendLog(`Board still booting (attempt ${attempt}/4: ${errorText(attemptErr)}); retrying in 2.5s...`);
+                await waitAbortable(2500, controller.signal);
+              } finally {
+                if (session) {
+                  await session.close().catch(() => {});
+                }
               }
-              setStage('Done.');
-              onFeedback({
-                severity: 'success',
-                text: `Flashed ${result.chip} and configured ${bridgeUrl}. Board is restarting to connect.`,
-              });
-            } finally {
-              await session.close().catch(() => {});
             }
           } catch (cfgErr) {
             if (controller.signal.aborted) throw cfgErr;

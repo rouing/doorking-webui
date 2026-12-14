@@ -78,7 +78,7 @@
       4. **Web Bluetooth (`Set up over Bluetooth (p4-wifi6 only)`, Chromium / Edge)**: discovers `DKS-Bridge-*` over GATT service `d9a40000-7b3c-4f2e-9a1d-6c8e5f102b00` (`web-bluetooth.ts`), reads `info` (prefilling `deviceId` + unlinked `claimCode`), configures `serverUrl`, Ethernet, and Wi-Fi, and triggers claim; notes that `p4-eth` has no wireless radio and uses LAN or USB-C instead.
   - **Browser Provisioning Support Matrix & Hardware Variant Capabilities**:
 
-    | Provisioning Path | `p4-eth` (`ESP32-P4-POE-ETH`) | `p4-wifi6` (`ESP32-P4-NANO-WIFI6-DB`) | Desktop Chrome / Edge / Opera | Android Chrome / Edge | Firefox & Safari (macOS / iOS) |
+    | Provisioning Path | `p4-eth` (`ESP32-P4-ETH`) | `p4-wifi6` (`ESP32-P4-NANO-WIFI6-DB`) | Desktop Chrome / Edge / Opera | Android Chrome / Edge | Firefox & Safari (macOS / iOS) |
     |---|---|---|---|---|---|
     | **1. Local Setup Page (`GET /`) LAN Handoff** (`http://<bridge-ip-or-host>/?serverUrl=...`) | Supported (Ethernet / PoE) | Supported (Ethernet / PoE or Wi-Fi) | Supported (zero Mixed Content) | Supported (zero Mixed Content) | Supported (universal browser path) |
     | **2. USB-C Web Serial** (`115200` 8N1 over CH343P UART0, DTR/RTS de-asserted `C-10`) | Supported (Ethernet + `serverUrl`, 1-click claim) | Supported (Ethernet + Wi-Fi + `serverUrl`, 1-click claim) | Supported (`'serial' in navigator`) | Not supported | Not supported (use LAN `GET /`) |

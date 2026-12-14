@@ -675,7 +675,7 @@ function CarrierProvisionSection({
 }
 
 const BOARD_VARIANT_OPTIONS: { value: BridgeBoardVariant; label: string }[] = [
-  { value: 'p4-eth', label: 'ESP32-P4-POE-ETH (p4-eth)' },
+  { value: 'p4-eth', label: 'ESP32-P4-ETH (p4-eth)' },
   { value: 'p4-wifi6', label: 'ESP32-P4-NANO-WIFI6-DB (p4-wifi6)' },
   { value: 'p4-nano', label: 'ESP32-P4-NANO (p4-nano)' },
 ];

@@ -186,7 +186,7 @@ export function gateLinkFields(form: GateLinkForm, connType: ConnType): Record<s
 
 /** Formats an ESP32-P4 bridge board variant for display. */
 export function formatBoardVariant(variant?: string | null): string {
-  if (variant === 'p4-eth') return 'ESP32-P4-POE-ETH';
+  if (variant === 'p4-eth') return 'ESP32-P4-ETH';
   if (variant === 'p4-wifi6') return 'ESP32-P4-NANO-WIFI6-DB';
   if (variant === 'p4-nano') return 'ESP32-P4-NANO';
   const trimmed = variant?.trim();

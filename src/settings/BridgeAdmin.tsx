@@ -29,6 +29,7 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
+import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import type {
   BridgeAdminConfig,
   BridgeAdminStatus,
@@ -218,7 +219,6 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, initialTab = 's
   const [e220Loading, setE220Loading] = useState(false);
   const [e220Saving, setE220Saving] = useState(false);
   const [e220Error, setE220Error] = useState<string | null>(null);
-  const [e220Notice, setE220Notice] = useState<string | null>(null);
 
   // Local sign-in grant & offline break-glass state (AC-31, AC-32)
   const [grantTtlS, setGrantTtlS] = useState(300);
@@ -789,11 +789,22 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, initialTab = 's
     worCycleIdx: cfg.worCycleIdx,
   });
 
+  const e220MatchesPreset = Boolean(
+    e220Draft
+    && e220Draft.baudIdx === E220_DOORKING_PRESET.baudIdx
+    && e220Draft.parityIdx === E220_DOORKING_PRESET.parityIdx
+    && e220Draft.airRateIdx === E220_DOORKING_PRESET.airRateIdx
+    && e220Draft.packetSizeIdx === E220_DOORKING_PRESET.packetSizeIdx
+    && e220Draft.powerIdx === E220_DOORKING_PRESET.powerIdx
+    && e220Draft.rssiByte === E220_DOORKING_PRESET.rssiByte
+    && e220Draft.fixedMode === E220_DOORKING_PRESET.fixedMode
+    && e220Draft.channelRssi === E220_DOORKING_PRESET.channelRssi,
+  );
+
   const handleReadE220 = async () => {
     if (adminState.readsDisabled || e220Loading || e220Saving) return;
     setE220Loading(true);
     setE220Error(null);
-    setE220Notice(null);
     setFeedback(null);
     try {
       const cfg = await getBridgeE220Config(phone, bridge.id);
@@ -801,7 +812,6 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, initialTab = 's
       setE220Config(cfg);
       setE220Draft(toE220Draft(cfg));
       setE220KeyText('');
-      setFeedback({ severity: 'success', text: 'Read E220 radio configuration.' });
     } catch (err) {
       if (!mountedRef.current) return;
       if (isE220NoReplyError(err)) {
@@ -822,18 +832,12 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, initialTab = 's
       ...e220Draft,
       ...E220_DOORKING_PRESET,
     });
-    setE220Notice('DoorKing 19200 preset loaded into the form (19200 8N1, 19.2 Kbps air, 200 B packet, max power, Transparent, RSSI off). Click Save to Radio below to write it.');
-    setFeedback({
-      severity: 'info',
-      text: 'DoorKing 19200 preset applied to the form. Review settings and click Save to Radio.',
-    });
   };
 
   const handleSaveE220 = async () => {
     if (adminState.writesDisabled || e220Loading || e220Saving || !e220Draft || hasE220Errors) return;
     setE220Saving(true);
     setE220Error(null);
-    setE220Notice(null);
     setFeedback(null);
     const trimmedKey = e220KeyText.trim();
     const payload: BridgeE220WriteRequest = trimmedKey !== ''
@@ -1606,11 +1610,16 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, initialTab = 's
                     >
                       Apply DoorKing 19200 Preset
                     </Button>
+                    {e220MatchesPreset && (
+                      <CheckCircleIcon
+                        aria-label="DoorKing 19200 preset active"
+                        sx={{ fontSize: 22, color: 'success.main', flexShrink: 0 }}
+                      />
+                    )}
                     {(e220Loading || e220Saving) && <CircularProgress size={18} />}
                   </Stack>
 
                   {e220Error && <Alert severity="error">{e220Error}</Alert>}
-                  {e220Notice && <Alert severity="success">{e220Notice}</Alert>}
 
                   {e220Config && e220Draft && e220Band && (
                     <Stack spacing={2}>

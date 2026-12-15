@@ -14,16 +14,19 @@ import type {
   BridgeConfigTrialStatus,
   BridgeConsoleAuthApproveResult,
   BridgeConsoleAuthInfo,
+  BridgeCoredumpSummary,
   BridgeE220Config,
   BridgeE220WriteRequest,
   BridgeLocalAuthGrant,
   BridgeLocalUserReveal,
+  BridgeLogLevel,
   BridgeLogsPage,
   BridgeOtaRelease,
   BridgeOtaStatus,
   BridgeOtaUploadInput,
   BridgeRadioInfo,
   BridgeRadioSettings,
+  BridgeRtcInfo,
   GateRole,
   GithubBridgeOtaImportResult,
   GithubBridgeOtaLatest,
@@ -198,6 +201,99 @@ export async function setBridgeE220Config(gatePhone: string, bridgeId: string, b
     body,
   );
   return reply.e220;
+}
+
+/** Enables or disables Bluetooth provisioning (BLE) on the bridge (`POST .../admin/ble`). */
+export async function setBridgeBle(
+  gatePhone: string,
+  bridgeId: string,
+  enabled: boolean,
+): Promise<{ ok: boolean; bleActive: boolean }> {
+  const reply = await api<{ ble?: { enabled?: boolean }; bleActive?: boolean }>(
+    'POST',
+    gateUrl(gatePhone, `/bridges/${encodeURIComponent(bridgeId)}/admin/ble`),
+    { enabled },
+  );
+  return {
+    ok: true,
+    bleActive: reply.ble?.enabled ?? reply.bleActive ?? enabled,
+  };
+}
+
+/** Reads the bridge hardware clock (RTC) and SNTP sync state (`GET .../admin/rtc`). */
+export async function getBridgeRtc(gatePhone: string, bridgeId: string): Promise<BridgeRtcInfo> {
+  const reply = await api<{ rtc: BridgeRtcInfo }>(
+    'GET',
+    gateUrl(gatePhone, `/bridges/${encodeURIComponent(bridgeId)}/admin/rtc`),
+  );
+  return reply.rtc;
+}
+
+/** Sets the bridge hardware clock (RTC) from a Unix epoch in seconds (`PUT .../admin/rtc`). */
+export async function setBridgeRtc(gatePhone: string, bridgeId: string, epoch: number): Promise<BridgeRtcInfo> {
+  const reply = await api<{ rtc: BridgeRtcInfo }>(
+    'PUT',
+    gateUrl(gatePhone, `/bridges/${encodeURIComponent(bridgeId)}/admin/rtc`),
+    { epoch },
+  );
+  return reply.rtc;
+}
+
+/** Sets runtime ESP_LOG verbosity for a tag (or `*`) on the bridge (`POST .../admin/loglevel`). */
+export async function setBridgeLogLevel(
+  gatePhone: string,
+  bridgeId: string,
+  tag: string,
+  level: BridgeLogLevel,
+): Promise<{ tag: string; level: BridgeLogLevel }> {
+  const reply = await api<{ loglevel: { tag: string; level: BridgeLogLevel } }>(
+    'POST',
+    gateUrl(gatePhone, `/bridges/${encodeURIComponent(bridgeId)}/admin/loglevel`),
+    { tag, level },
+  );
+  return reply.loglevel;
+}
+
+/** Reads stored crash core dump summary metadata (`GET .../admin/coredump?format=json`). */
+export async function getBridgeCoredumpSummary(
+  gatePhone: string,
+  bridgeId: string,
+): Promise<BridgeCoredumpSummary> {
+  const reply = await api<{ coredump: BridgeCoredumpSummary }>(
+    'GET',
+    gateUrl(gatePhone, `/bridges/${encodeURIComponent(bridgeId)}/admin/coredump?format=json`),
+  );
+  return reply.coredump;
+}
+
+/** Downloads the stored crash core dump ELF binary and triggers browser download `coredump-<id>.elf`. */
+export async function downloadBridgeCoredump(gatePhone: string, bridgeId: string): Promise<Blob> {
+  const { blob } = await apiBlob(
+    'GET',
+    gateUrl(gatePhone, `/bridges/${encodeURIComponent(bridgeId)}/admin/coredump`),
+  );
+  if (typeof document !== 'undefined') {
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `coredump-${bridgeId}.elf`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+  return blob;
+}
+
+/** Erases the stored crash core dump from the bridge (`DELETE .../admin/coredump`). */
+export async function eraseBridgeCoredump(
+  gatePhone: string,
+  bridgeId: string,
+): Promise<{ ok?: boolean }> {
+  return api<{ ok?: boolean }>(
+    'DELETE',
+    gateUrl(gatePhone, `/bridges/${encodeURIComponent(bridgeId)}/admin/coredump`),
+  );
 }
 
 /** Lists bridge OTA firmware releases, optionally filtered by `boardVariant` (`AC-35`). */

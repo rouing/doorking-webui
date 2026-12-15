@@ -62,6 +62,19 @@ function isSec2LockError(err: unknown): boolean {
     : (err as { code?: unknown } | null)?.code;
   return typeof code === 'string' && (code === 'auth_required' || code.startsWith('sec2_'));
 }
+
+function isChooserCancelled(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const name = (err as { name?: unknown }).name;
+  const msg = String((err as { message?: unknown }).message ?? '').toLowerCase();
+  if (name === 'NotFoundError' || name === 'AbortError') return true;
+  return (
+    msg.includes('user cancelled')
+    || msg.includes('user canceled')
+    || msg.includes('no port selected')
+    || msg.includes('no device selected')
+  );
+}
 import {
   isWebSerialSupported,
   openBridgeSerialProvisioner,
@@ -474,7 +487,9 @@ function CarrierProvisionSection({
       } catch (err) {
         if (!isStale()) {
           await closeConnection();
-          onFeedback({ severity: 'error', text: errorText(err) });
+          if (!isChooserCancelled(err)) {
+            onFeedback({ severity: 'error', text: errorText(err) });
+          }
         }
       } finally {
         if (!isStale()) {
@@ -1295,8 +1310,9 @@ function FlashBlankBoardSection({
         }
       } catch (err) {
         if (controller.signal.aborted) return;
-        const text = errorText(err);
         setStage('');
+        if (isChooserCancelled(err)) return;
+        const text = errorText(err);
         appendLog(`ERROR: ${text}`);
         onFeedback({ severity: 'error', text });
       } finally {

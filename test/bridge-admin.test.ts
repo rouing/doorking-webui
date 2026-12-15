@@ -6,6 +6,8 @@ import {
   buildRadioSettingsDiff,
   canSubmitRadioAction,
   computeE220FreqKhz,
+  configDiffNeedsRestart,
+  diffBridgeConfig,
   E220_DOORKING_PRESET,
   evaluateBridgeAdminState,
   getBridgeStatusDisplayModel,
@@ -394,4 +396,94 @@ test('E220 LoRa Radio Config helpers compute bands, live MHz, power options, pre
 
   assert.equal(isE220NoReplyError(new ApiError('e220_no_reply', 504, { code: 'e220_no_reply' })), true);
   assert.equal(isE220NoReplyError(new Error('timeout')), false);
+});
+
+test('configDiffNeedsRestart, extended validateBridgeConfigDraft, and diffBridgeConfig for live vs restart fields', () => {
+  const base: BridgeAdminConfig = {
+    hostname: 'gate-bridge-1',
+    netMode: 'dhcp',
+    ip: '',
+    mask: '',
+    gw: '',
+    dns: '',
+    serverUrl: 'wss://gate.example.com/api/bridge/v1',
+    mdnsEnabled: true,
+    mdnsHostname: '',
+    dnsPrimary: '',
+    dnsBackup: '',
+    ethPhyMode: 0,
+    watchdogEnabled: true,
+    watchdogTimeoutS: 300,
+    ntpEnabled: true,
+    ntpServer: 'pool.ntp.org',
+    timezone: 'America/Chicago',
+    syslogEnabled: false,
+    syslogHost: '',
+    syslogPort: 514,
+  };
+
+  assert.deepEqual(validateBridgeConfigDraft(base), {});
+
+  const invalidExtended = validateBridgeConfigDraft({
+    ...base,
+    mdnsHostname: 'INVALID_MDNS',
+    dnsPrimary: '',
+    dnsBackup: '8.8.8.8',
+    ethPhyMode: 9,
+    watchdogTimeoutS: 60,
+    ntpServer: 'bad host',
+    timezone: 'America Chicago',
+    syslogEnabled: true,
+    syslogHost: '',
+    syslogPort: 70000,
+  });
+  assert.ok(invalidExtended.mdnsHostname);
+  assert.ok(invalidExtended.dnsBackup);
+  assert.ok(invalidExtended.ethPhyMode);
+  assert.ok(invalidExtended.watchdogTimeoutS);
+  assert.ok(invalidExtended.ntpServer);
+  assert.ok(invalidExtended.timezone);
+  assert.ok(invalidExtended.syslogHost);
+  assert.ok(invalidExtended.syslogPort);
+
+  const liveOnlyDiff = diffBridgeConfig(base, {
+    ...base,
+    dnsPrimary: '1.1.1.1',
+    dnsBackup: '8.8.8.8',
+    ethPhyMode: 1,
+    watchdogTimeoutS: 600,
+    ntpServer: 'time.nist.gov',
+    timezone: 'UTC0',
+    syslogEnabled: true,
+    syslogHost: '192.168.1.50',
+    syslogPort: 1514,
+  });
+  assert.deepEqual(liveOnlyDiff, {
+    dnsPrimary: '1.1.1.1',
+    dnsBackup: '8.8.8.8',
+    ethPhyMode: 1,
+    watchdogTimeoutS: 600,
+    ntpServer: 'time.nist.gov',
+    timezone: 'UTC0',
+    syslogEnabled: true,
+    syslogHost: '192.168.1.50',
+    syslogPort: 1514,
+  });
+  assert.equal(configDiffNeedsRestart(liveOnlyDiff), false);
+
+  for (const restartDiff of [
+    { hostname: 'new-host' },
+    { mdnsEnabled: false },
+    { mdnsHostname: 'custom-mdns' },
+    { netMode: 'static' as const },
+    { ipv4Mode: 'static' as const },
+    { ip: '192.0.2.20' },
+    { mask: '255.255.255.0' },
+    { gw: '192.0.2.1' },
+    { serverUrl: 'wss://other.example.com/api/bridge/v1' },
+    { wifiSsid: 'SiteWifi' },
+    { wifiPass: 'secret' },
+  ]) {
+    assert.equal(configDiffNeedsRestart(restartDiff), true, `Expected restart for ${JSON.stringify(restartDiff)}`);
+  }
 });

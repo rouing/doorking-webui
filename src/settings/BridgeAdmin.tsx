@@ -13,6 +13,7 @@ import {
   CircularProgress,
   Divider,
   FormControlLabel,
+  IconButton,
   LinearProgress,
   Link,
   MenuItem,
@@ -27,38 +28,51 @@ import {
   TableRow,
   Tabs,
   TextField,
+  Tooltip,
   Typography,
 } from '@mui/material';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
+import RefreshIcon from '@mui/icons-material/Refresh';
 import type {
   BridgeAdminConfig,
+  BridgeAdminConfigUpdate,
   BridgeAdminStatus,
   BridgeAtCommandResult,
   BridgeAuditEvent,
   BridgeBoardVariant,
   BridgeConfigTrialStatus,
+  BridgeCoredumpSummary,
   BridgeDeviceInfo,
   BridgeE220Config,
   BridgeE220WriteRequest,
   BridgeLocalAuthGrant,
   BridgeLocalUserReveal,
+  BridgeLogLevel,
   BridgeLogsPage,
   BridgeOtaRelease,
   BridgeOtaStatus,
   BridgeOtaStatusState,
   BridgeRadioInfo,
   BridgeRadioSettings,
+  BridgeRtcInfo,
   GithubBridgeOtaLatest,
   GithubBridgeOtaVariant,
 } from '../types.ts';
 import {
   bridgeAdminApi,
+  downloadBridgeCoredump,
+  eraseBridgeCoredump,
   errorText,
+  getBridgeCoredumpSummary,
   getBridgeE220Config,
+  getBridgeRtc,
   getGithubLatestBridgeOta,
   importGithubBridgeOta,
   listBridgeOtaReleases,
+  setBridgeBle,
   setBridgeE220Config,
+  setBridgeLogLevel,
+  setBridgeRtc,
   uploadBridgeOtaRelease,
 } from '../api.ts';
 import { useConfirm } from '../Confirm.tsx';
@@ -70,6 +84,7 @@ import {
   buildRadioSettingsDiff,
   canSubmitRadioAction,
   computeE220FreqKhz,
+  configDiffNeedsRestart,
   E220_AIR_RATE_OPTIONS,
   E220_BAUD_OPTIONS,
   E220_DOORKING_PRESET,
@@ -98,7 +113,7 @@ interface BridgeAdminProps {
   onChanged?: () => void;
 }
 
-export type AdminTab = 'status' | 'logs' | 'network' | 'radio' | 'ota' | 'audit';
+export type AdminTab = 'status' | 'logs' | 'network' | 'device' | 'radio' | 'ota' | 'audit';
 
 const TERMINAL_OTA_STATUSES = new Set(['idle', 'none', 'completed', 'succeeded', 'failed', 'aborted', 'cancelled', 'error']);
 
@@ -196,10 +211,25 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, initialTab = 's
   const [configDraft, setConfigDraft] = useState<BridgeAdminConfig | null>(null);
   const [configLoading, setConfigLoading] = useState(false);
   const [configSaving, setConfigSaving] = useState(false);
+  const [useMdnsOverride, setUseMdnsOverride] = useState(false);
+  const [bleBusy, setBleBusy] = useState(false);
   const [trial, setTrial] = useState<BridgeConfigTrialStatus | null>(null);
   const trialTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mountedRef = useRef(true);
   const attemptedTabsRef = useRef<Set<string>>(new Set());
+
+  // Device Settings (RTC, Syslog, Log Level, Core Dump) state
+  const [rtc, setRtc] = useState<BridgeRtcInfo | null>(null);
+  const [rtcLoading, setRtcLoading] = useState(false);
+  const [rtcBusy, setRtcBusy] = useState(false);
+  const [rtcInput, setRtcInput] = useState('');
+  const [syslogSaving, setSyslogSaving] = useState(false);
+  const [logLevelTag, setLogLevelTag] = useState('*');
+  const [logLevelValue, setLogLevelValue] = useState<BridgeLogLevel>('info');
+  const [logLevelBusy, setLogLevelBusy] = useState(false);
+  const [coredump, setCoredump] = useState<BridgeCoredumpSummary | null>(null);
+  const [coredumpLoading, setCoredumpLoading] = useState(false);
+  const [coredumpBusy, setCoredumpBusy] = useState(false);
 
   // Radio & AT state
   const [radioInfo, setRadioInfo] = useState<BridgeRadioInfo | null>(null);
@@ -303,7 +333,13 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, initialTab = 's
     setLogs(null);
     setConfig(null);
     setConfigDraft(null);
+    setUseMdnsOverride(false);
     setTrial(null);
+    setRtc(null);
+    setRtcInput('');
+    setLogLevelTag('*');
+    setLogLevelValue('info');
+    setCoredump(null);
     setRadioInfo(null);
     setRadioDraft({});
     setAtResults(null);
@@ -325,13 +361,14 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, initialTab = 's
       const reply = await client.getStatus();
       if (!mountedRef.current) return;
       setStatus(reply);
+      onChanged?.();
     } catch (err) {
       if (!mountedRef.current) return;
       setFeedback({ severity: 'error', text: `Could not load bridge status: ${errorText(err)}` });
     } finally {
       if (mountedRef.current) setStatusLoading(false);
     }
-  }, [client]);
+  }, [client, onChanged]);
 
   const loadLogs = useCallback(async (sinceOverride?: number) => {
     setLogsLoading(true);
@@ -357,6 +394,7 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, initialTab = 's
       if (!mountedRef.current) return;
       setConfig(reply);
       setConfigDraft({ ...reply });
+      setUseMdnsOverride(Boolean(reply.mdnsHostname));
     } catch (err) {
       if (!mountedRef.current) return;
       setFeedback({ severity: 'error', text: `Could not load bridge config: ${errorText(err)}`, offerStatus: true });
@@ -364,6 +402,34 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, initialTab = 's
       if (mountedRef.current) setConfigLoading(false);
     }
   }, [client]);
+
+  const loadRtc = useCallback(async () => {
+    setRtcLoading(true);
+    try {
+      const reply = await getBridgeRtc(phone, bridge.id);
+      if (!mountedRef.current) return;
+      setRtc(reply);
+    } catch (err) {
+      if (!mountedRef.current) return;
+      setFeedback({ severity: 'error', text: `Could not load bridge RTC: ${errorText(err)}`, offerStatus: true });
+    } finally {
+      if (mountedRef.current) setRtcLoading(false);
+    }
+  }, [bridge.id, phone]);
+
+  const loadCoredump = useCallback(async () => {
+    setCoredumpLoading(true);
+    try {
+      const reply = await getBridgeCoredumpSummary(phone, bridge.id);
+      if (!mountedRef.current) return;
+      setCoredump(reply);
+    } catch (err) {
+      if (!mountedRef.current) return;
+      setFeedback({ severity: 'error', text: `Could not check bridge core dump: ${errorText(err)}`, offerStatus: true });
+    } finally {
+      if (mountedRef.current) setCoredumpLoading(false);
+    }
+  }, [bridge.id, phone]);
 
   const loadRadio = useCallback(async () => {
     setRadioLoading(true);
@@ -559,9 +625,22 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, initialTab = 's
     } else if (tab === 'logs' && !logs && !logsLoading) {
       attemptedTabsRef.current.add(attemptKey);
       void loadLogs(0);
-    } else if (tab === 'network' && !config && !configLoading) {
+    } else if (tab === 'network') {
       attemptedTabsRef.current.add(attemptKey);
-      void loadConfig();
+      if (!config && !configLoading) void loadConfig();
+      if (
+        (effectiveBridge.features ?? []).includes('ble')
+        && (effectiveBridge.features ?? []).includes('device_admin')
+        && !status
+        && !statusLoading
+      ) {
+        void loadStatus();
+      }
+    } else if (tab === 'device') {
+      attemptedTabsRef.current.add(attemptKey);
+      if (!config && !configLoading) void loadConfig();
+      if (!rtc && !rtcLoading) void loadRtc();
+      if (!coredump && !coredumpLoading) void loadCoredump();
     } else if (tab === 'radio' && !radioInfo && !radioLoading && ((effectiveBridge.features ?? []).includes('radio_at') || !(effectiveBridge.features ?? []).includes('e220_config'))) {
       attemptedTabsRef.current.add(attemptKey);
       void loadRadio();
@@ -573,11 +652,16 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, initialTab = 's
     bridge.id,
     config,
     configLoading,
+    coredump,
+    coredumpLoading,
+    effectiveBridge.features,
     loadAudit,
     loadConfig,
+    loadCoredump,
     loadLogs,
     loadOtaData,
     loadRadio,
+    loadRtc,
     loadStatus,
     logs,
     logsLoading,
@@ -585,6 +669,8 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, initialTab = 's
     otaReleasesLoading,
     radioInfo,
     radioLoading,
+    rtc,
+    rtcLoading,
     status,
     statusLoading,
     tab,
@@ -622,15 +708,64 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, initialTab = 's
   );
   const configHasChanges = Object.keys(configDiff).length > 0;
   const configHasErrors = Object.keys(configErrors).length > 0;
+  const configNeedsRestart = useMemo(() => configDiffNeedsRestart(configDiff), [configDiff]);
+
+  const syslogDiff = useMemo<BridgeAdminConfigUpdate>(() => {
+    if (!config || !configDraft) return {};
+    const d: BridgeAdminConfigUpdate = {};
+    if (configDraft.syslogEnabled !== undefined && configDraft.syslogEnabled !== config.syslogEnabled) {
+      d.syslogEnabled = configDraft.syslogEnabled;
+    }
+    if (configDraft.syslogHost !== undefined) {
+      const nextHost = configDraft.syslogHost.trim();
+      const curHost = (config.syslogHost ?? '').trim();
+      if (nextHost !== curHost) d.syslogHost = nextHost;
+    }
+    if (configDraft.syslogPort !== undefined && configDraft.syslogPort !== config.syslogPort) {
+      d.syslogPort = configDraft.syslogPort;
+    }
+    return d;
+  }, [config, configDraft]);
+  const syslogHasChanges = Object.keys(syslogDiff).length > 0;
+  const syslogHasErrors = Boolean(configErrors.syslogHost || configErrors.syslogPort);
+
+  const bleFeatureSupported = useMemo(() => {
+    const feats = effectiveBridge.features ?? [];
+    return feats.includes('ble') && feats.includes('device_admin');
+  }, [effectiveBridge.features]);
+
+  const handleToggleBle = async (enabled: boolean) => {
+    if (adminState.writesDisabled || bleBusy) return;
+    setBleBusy(true);
+    setFeedback(null);
+    try {
+      const reply = await setBridgeBle(phone, bridge.id, enabled);
+      if (!mountedRef.current) return;
+      const nextActive = reply.bleActive ?? enabled;
+      setStatus((prev) => (prev ? { ...prev, bleActive: nextActive } : prev));
+      setFeedback({
+        severity: 'success',
+        text: `Bluetooth provisioning (BLE) ${nextActive ? 'enabled' : 'disabled'}.`,
+      });
+    } catch (err) {
+      if (mountedRef.current) {
+        setFeedback({ severity: 'error', text: `Could not toggle BLE: ${errorText(err)}`, offerStatus: true });
+      }
+    } finally {
+      if (mountedRef.current) setBleBusy(false);
+    }
+  };
 
   const handleSaveConfig = async () => {
     if (!configDraft || adminState.writesDisabled || configSaving || !configHasChanges || configHasErrors) return;
-    const ok = await confirm({
-      title: `Save network & server settings for "${bridge.name}"?`,
-      body: 'The bridge restarts. It keeps the new settings only if it completes welcome within 5 minutes; otherwise it goes back to the previous ones.',
-      action: 'Save & restart',
-    });
-    if (!ok) return;
+    if (configNeedsRestart) {
+      const ok = await confirm({
+        title: `Save network & server settings for "${bridge.name}"?`,
+        body: 'The bridge restarts. It keeps the new settings only if it completes welcome within 5 minutes; otherwise it goes back to the previous ones.',
+        action: 'Save & restart',
+      });
+      if (!ok) return;
+    }
     setConfigSaving(true);
     setFeedback(null);
     try {
@@ -640,7 +775,7 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, initialTab = 's
         setFeedback({ severity: 'info', text: 'Waiting for the bridge to reconnect within 5 minutes…' });
         startTrialPolling();
       } else {
-        setFeedback({ severity: 'success', text: 'Bridge configuration saved.' });
+        setFeedback({ severity: 'success', text: 'Live settings saved.' });
         void loadConfig();
       }
       onChanged?.();
@@ -648,6 +783,138 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, initialTab = 's
       setFeedback({ severity: 'error', text: `Could not save config: ${errorText(err)}`, offerStatus: true });
     } finally {
       setConfigSaving(false);
+    }
+  };
+
+  const handleSyncBrowserClock = async () => {
+    if (adminState.writesDisabled || rtcBusy) return;
+    setRtcBusy(true);
+    setFeedback(null);
+    try {
+      const epoch = Math.floor(Date.now() / 1000);
+      const reply = await setBridgeRtc(phone, bridge.id, epoch);
+      if (!mountedRef.current) return;
+      setRtc(reply);
+      setFeedback({ severity: 'success', text: `Bridge clock synced to ${reply.iso}.` });
+    } catch (err) {
+      if (mountedRef.current) {
+        setFeedback({ severity: 'error', text: `Could not sync bridge clock: ${errorText(err)}`, offerStatus: true });
+      }
+    } finally {
+      if (mountedRef.current) setRtcBusy(false);
+    }
+  };
+
+  const handleSetManualRtc = async () => {
+    if (adminState.writesDisabled || rtcBusy) return;
+    const raw = rtcInput.trim();
+    if (!raw) return;
+    let epoch = NaN;
+    if (/^\d+$/.test(raw)) {
+      epoch = Number(raw);
+    } else {
+      const parsedMs = Date.parse(raw);
+      if (Number.isFinite(parsedMs)) {
+        epoch = Math.floor(parsedMs / 1000);
+      }
+    }
+    if (!Number.isInteger(epoch) || epoch <= 0) {
+      setFeedback({ severity: 'error', text: 'Enter a valid Unix epoch (seconds) or ISO-8601 date/time.' });
+      return;
+    }
+    setRtcBusy(true);
+    setFeedback(null);
+    try {
+      const reply = await setBridgeRtc(phone, bridge.id, epoch);
+      if (!mountedRef.current) return;
+      setRtc(reply);
+      setRtcInput('');
+      setFeedback({ severity: 'success', text: `Bridge clock set to ${reply.iso}.` });
+    } catch (err) {
+      if (mountedRef.current) {
+        setFeedback({ severity: 'error', text: `Could not set bridge clock: ${errorText(err)}`, offerStatus: true });
+      }
+    } finally {
+      if (mountedRef.current) setRtcBusy(false);
+    }
+  };
+
+  const handleSaveSyslog = async () => {
+    if (adminState.writesDisabled || syslogSaving || !syslogHasChanges || syslogHasErrors) return;
+    setSyslogSaving(true);
+    setFeedback(null);
+    try {
+      await client.setConfig(syslogDiff);
+      if (!mountedRef.current) return;
+      setFeedback({ severity: 'success', text: 'Syslog settings applied live (no reboot).' });
+      void loadConfig();
+      onChanged?.();
+    } catch (err) {
+      if (mountedRef.current) {
+        setFeedback({ severity: 'error', text: `Could not save Syslog settings: ${errorText(err)}`, offerStatus: true });
+      }
+    } finally {
+      if (mountedRef.current) setSyslogSaving(false);
+    }
+  };
+
+  const handleApplyLogLevel = async () => {
+    if (adminState.writesDisabled || logLevelBusy) return;
+    const tag = logLevelTag.trim() || '*';
+    setLogLevelBusy(true);
+    setFeedback(null);
+    try {
+      const reply = await setBridgeLogLevel(phone, bridge.id, tag, logLevelValue);
+      if (!mountedRef.current) return;
+      setFeedback({ severity: 'success', text: `Log level for "${reply.tag}" set to ${reply.level}.` });
+    } catch (err) {
+      if (mountedRef.current) {
+        setFeedback({ severity: 'error', text: `Could not set log level: ${errorText(err)}`, offerStatus: true });
+      }
+    } finally {
+      if (mountedRef.current) setLogLevelBusy(false);
+    }
+  };
+
+  const handleDownloadCoredump = async () => {
+    if (adminState.readsDisabled || coredumpBusy || !coredump?.present) return;
+    setCoredumpBusy(true);
+    setFeedback(null);
+    try {
+      await downloadBridgeCoredump(phone, bridge.id);
+      if (!mountedRef.current) return;
+      setFeedback({ severity: 'success', text: `Downloaded coredump-${bridge.id}.elf.` });
+    } catch (err) {
+      if (mountedRef.current) {
+        setFeedback({ severity: 'error', text: `Could not download core dump: ${errorText(err)}`, offerStatus: true });
+      }
+    } finally {
+      if (mountedRef.current) setCoredumpBusy(false);
+    }
+  };
+
+  const handleEraseCoredump = async () => {
+    if (adminState.writesDisabled || coredumpBusy || !coredump?.present) return;
+    const ok = await confirm({
+      title: `Erase stored core dump on "${bridge.name}"?`,
+      body: 'This permanently removes the crash core dump from bridge flash.',
+      action: 'Erase core dump',
+      color: 'red',
+    });
+    if (!ok) return;
+    setCoredumpBusy(true);
+    setFeedback(null);
+    try {
+      await eraseBridgeCoredump(phone, bridge.id);
+      if (!mountedRef.current) return;
+      setCoredump({ present: false, totalBytes: 0, summary: null });
+      setFeedback({ severity: 'success', text: 'Stored core dump erased.' });
+    } catch (err) {
+      if (mountedRef.current) {
+        setFeedback({ severity: 'error', text: `Could not erase core dump: ${errorText(err)}`, offerStatus: true });
+      }
+    } finally {
+      if (mountedRef.current) setCoredumpBusy(false);
     }
   };
 
@@ -1118,34 +1385,6 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, initialTab = 's
             <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
               Manage: {bridge.name}
             </Typography>
-            <Chip
-              size="small"
-              color={effectiveBridge.online ? 'success' : 'default'}
-              variant={effectiveBridge.online ? 'filled' : 'outlined'}
-              label={effectiveBridge.online ? 'Online' : 'Offline'}
-            />
-            {statusDisplay ? (
-              <>
-                <Chip size="small" variant="outlined" label={statusDisplay.boardVariantLabel} />
-                {status?.chipRev && <Chip size="small" variant="outlined" label={`Rev ${status.chipRev}`} />}
-                <Chip
-                  size="small"
-                  variant="outlined"
-                  color={statusDisplay.keySourceColor}
-                  label={statusDisplay.keySourceLabel}
-                />
-              </>
-            ) : (
-              <>
-                <Chip size="small" variant="outlined" label={formatBoardVariant(effectiveBridge.boardVariant)} />
-                <Chip
-                  size="small"
-                  variant="outlined"
-                  color={effectiveBridge.keySource === 'ecdsa_efuse' ? 'primary' : 'default'}
-                  label={formatKeySource(effectiveBridge.keySource)}
-                />
-              </>
-            )}
             {ghUpdateAvailable && (
               <Chip
                 size="small"
@@ -1203,6 +1442,7 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, initialTab = 's
           <Tab value="status" label="Status" />
           <Tab value="logs" label="Logs" />
           <Tab value="network" label="Network & server" />
+          <Tab value="device" label="Device Settings" />
           <Tab value="radio" label="Radio & AT" />
           <Tab value="ota" label="Firmware OTA" />
           <Tab value="audit" label="Audit" />
@@ -1451,7 +1691,7 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, initialTab = 's
         )}
 
         {tab === 'network' && (
-          <Stack spacing={1.5}>
+          <Stack spacing={2}>
             {trial && trial.status === 'pending' && (
               <Alert severity="info">
                 <Stack spacing={0.5}>
@@ -1464,7 +1704,7 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, initialTab = 's
             )}
             {configLoading && <CircularProgress size={20} />}
             {configDraft && (
-              <Stack spacing={1.5}>
+              <Stack spacing={2}>
                 <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} useFlexGap sx={{ flexWrap: 'wrap' }}>
                   <Field label="Hostname">
                     <TextField
@@ -1490,6 +1730,24 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, initialTab = 's
                       <MenuItem value="static">Static IPv4</MenuItem>
                     </TextField>
                   </Field>
+                  <Field label="Ethernet PHY mode">
+                    <TextField
+                      select
+                      size="small"
+                      value={configDraft.ethPhyMode ?? 0}
+                      disabled={adminState.writesDisabled || configSaving}
+                      error={Boolean(configErrors.ethPhyMode)}
+                      helperText={configErrors.ethPhyMode}
+                      sx={{ width: { xs: '100%', sm: 'auto' }, minWidth: { sm: 150 } }}
+                      onChange={(e) => setConfigDraft({ ...configDraft, ethPhyMode: Number(e.target.value) })}
+                    >
+                      <MenuItem value={0}>Auto</MenuItem>
+                      <MenuItem value={4}>10M Half</MenuItem>
+                      <MenuItem value={3}>10M Full</MenuItem>
+                      <MenuItem value={2}>100M Half</MenuItem>
+                      <MenuItem value={1}>100M Full</MenuItem>
+                    </TextField>
+                  </Field>
                   <Field label="Server URL (wss://)">
                     <TextField
                       size="small"
@@ -1502,6 +1760,7 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, initialTab = 's
                     />
                   </Field>
                 </Stack>
+
                 {configDraft.netMode === 'static' && (
                   <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} useFlexGap sx={{ flexWrap: 'wrap' }}>
                     <Field label="IP address">
@@ -1550,6 +1809,195 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, initialTab = 's
                     </Field>
                   </Stack>
                 )}
+
+                <Divider />
+
+                <Stack spacing={1.25}>
+                  <Typography variant="subtitle2">DNS</Typography>
+                  <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} useFlexGap sx={{ flexWrap: 'wrap' }}>
+                    <Field label="Primary DNS">
+                      <TextField
+                        size="small"
+                        placeholder="Blank = DHCP"
+                        value={configDraft.dnsPrimary ?? ''}
+                        disabled={adminState.writesDisabled || configSaving}
+                        error={Boolean(configErrors.dnsPrimary)}
+                        helperText={configErrors.dnsPrimary}
+                        sx={{ width: { xs: '100%', sm: 'auto' } }}
+                        onChange={(e) => setConfigDraft({ ...configDraft, dnsPrimary: e.target.value })}
+                      />
+                    </Field>
+                    <Field label="Backup DNS">
+                      <TextField
+                        size="small"
+                        placeholder="Blank = DHCP"
+                        value={configDraft.dnsBackup ?? ''}
+                        disabled={adminState.writesDisabled || configSaving}
+                        error={Boolean(configErrors.dnsBackup)}
+                        helperText={configErrors.dnsBackup}
+                        sx={{ width: { xs: '100%', sm: 'auto' } }}
+                        onChange={(e) => setConfigDraft({ ...configDraft, dnsBackup: e.target.value })}
+                      />
+                    </Field>
+                  </Stack>
+                </Stack>
+
+                <Divider />
+
+                <Stack spacing={1.25}>
+                  <Typography variant="subtitle2">mDNS</Typography>
+                  <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} useFlexGap sx={{ alignItems: { sm: 'center' }, flexWrap: 'wrap' }}>
+                    <FormControlLabel
+                      control={
+                        <Switch
+                          size="small"
+                          checked={configDraft.mdnsEnabled ?? true}
+                          disabled={adminState.writesDisabled || configSaving}
+                          onChange={(e) => setConfigDraft({ ...configDraft, mdnsEnabled: e.target.checked })}
+                        />
+                      }
+                      label="Enable mDNS"
+                    />
+                    <FormControlLabel
+                      control={
+                        <Switch
+                          size="small"
+                          checked={useMdnsOverride}
+                          disabled={adminState.writesDisabled || configSaving}
+                          onChange={(e) => {
+                            const checked = e.target.checked;
+                            setUseMdnsOverride(checked);
+                            if (!checked) {
+                              setConfigDraft({ ...configDraft, mdnsHostname: '' });
+                            }
+                          }}
+                        />
+                      }
+                      label="Override mDNS hostname"
+                    />
+                  </Stack>
+                  {useMdnsOverride && (
+                    <Box>
+                      <Field label="mDNS hostname">
+                        <TextField
+                          size="small"
+                          placeholder="doorking-bridge"
+                          value={configDraft.mdnsHostname ?? ''}
+                          disabled={adminState.writesDisabled || configSaving}
+                          error={Boolean(configErrors.mdnsHostname)}
+                          helperText={configErrors.mdnsHostname}
+                          sx={{ width: { xs: '100%', sm: 'auto' } }}
+                          onChange={(e) => setConfigDraft({ ...configDraft, mdnsHostname: e.target.value })}
+                        />
+                      </Field>
+                    </Box>
+                  )}
+                </Stack>
+
+                <Divider />
+
+                <Stack spacing={1.25}>
+                  <Typography variant="subtitle2">NTP &amp; Timezone</Typography>
+                  <FormControlLabel
+                    control={
+                      <Switch
+                        size="small"
+                        checked={configDraft.ntpEnabled ?? true}
+                        disabled={adminState.writesDisabled || configSaving}
+                        onChange={(e) => setConfigDraft({ ...configDraft, ntpEnabled: e.target.checked })}
+                      />
+                    }
+                    label="Enable SNTP"
+                  />
+                  <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} useFlexGap sx={{ flexWrap: 'wrap' }}>
+                    <Field label="NTP Server">
+                      <TextField
+                        size="small"
+                        placeholder="pool.ntp.org"
+                        value={configDraft.ntpServer ?? ''}
+                        disabled={adminState.writesDisabled || configSaving}
+                        error={Boolean(configErrors.ntpServer)}
+                        helperText={configErrors.ntpServer}
+                        sx={{ width: { xs: '100%', sm: 'auto' } }}
+                        onChange={(e) => setConfigDraft({ ...configDraft, ntpServer: e.target.value })}
+                      />
+                    </Field>
+                    <Field label="Timezone">
+                      <TextField
+                        size="small"
+                        placeholder="America/Chicago"
+                        value={configDraft.timezone ?? ''}
+                        disabled={adminState.writesDisabled || configSaving}
+                        error={Boolean(configErrors.timezone)}
+                        helperText={configErrors.timezone ?? 'IANA name (America/Chicago) or POSIX TZ'}
+                        sx={{ width: { xs: '100%', sm: 'auto' }, minWidth: { sm: 220 } }}
+                        onChange={(e) => setConfigDraft({ ...configDraft, timezone: e.target.value })}
+                      />
+                    </Field>
+                  </Stack>
+                </Stack>
+
+                <Divider />
+
+                <Stack spacing={1.25}>
+                  <Typography variant="subtitle2">Network Watchdog</Typography>
+                  <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} useFlexGap sx={{ alignItems: { sm: 'center' }, flexWrap: 'wrap' }}>
+                    <FormControlLabel
+                      control={
+                        <Switch
+                          size="small"
+                          checked={configDraft.watchdogEnabled ?? false}
+                          disabled={adminState.writesDisabled || configSaving}
+                          onChange={(e) => setConfigDraft({ ...configDraft, watchdogEnabled: e.target.checked })}
+                        />
+                      }
+                      label="Enable Watchdog"
+                    />
+                    <Field label="Timeout (seconds)">
+                      <TextField
+                        size="small"
+                        type="number"
+                        value={configDraft.watchdogTimeoutS ?? 300}
+                        disabled={adminState.writesDisabled || configSaving}
+                        error={Boolean(configErrors.watchdogTimeoutS)}
+                        helperText={configErrors.watchdogTimeoutS ?? '120–3600 seconds'}
+                        sx={{ width: { xs: '100%', sm: 'auto' }, minWidth: { sm: 150 } }}
+                        slotProps={{ htmlInput: { min: 120, max: 3600 } }}
+                        onChange={(e) => {
+                          const raw = e.target.value.trim();
+                          setConfigDraft({
+                            ...configDraft,
+                            watchdogTimeoutS: raw === '' ? undefined : Number(raw),
+                          });
+                        }}
+                      />
+                    </Field>
+                  </Stack>
+                </Stack>
+
+                {bleFeatureSupported && (
+                  <>
+                    <Divider />
+                    <Stack spacing={0.5}>
+                      <Typography variant="subtitle2">Bluetooth (BLE)</Typography>
+                      <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center' }}>
+                        <FormControlLabel
+                          control={
+                            <Switch
+                              size="small"
+                              checked={Boolean(status?.bleActive)}
+                              disabled={adminState.writesDisabled || bleBusy}
+                              onChange={(e) => { void handleToggleBle(e.target.checked); }}
+                            />
+                          }
+                          label="Bluetooth provisioning (BLE)"
+                        />
+                        {bleBusy && <CircularProgress size={16} />}
+                      </Stack>
+                    </Stack>
+                  </>
+                )}
+
                 {adminState.hasWifi && (
                   <Paper variant="outlined" sx={{ p: 1.5, bgcolor: 'action.hover' }}>
                     <Stack spacing={0.5}>
@@ -1562,13 +2010,14 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, initialTab = 's
                     </Stack>
                   </Paper>
                 )}
+
                 <Stack direction="row" spacing={1.5} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
                   <Button
                     variant="contained"
                     disabled={adminState.writesDisabled || configSaving || !configHasChanges || configHasErrors}
                     onClick={() => { void handleSaveConfig(); }}
                   >
-                    Save & test (300s auto-revert)
+                    {configNeedsRestart ? 'Save & test (300s auto-revert)' : 'Save live settings'}
                   </Button>
                   <Button
                     size="small"
@@ -1581,6 +2030,234 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, initialTab = 's
                 </Stack>
               </Stack>
             )}
+          </Stack>
+        )}
+
+        {tab === 'device' && (
+          <Stack spacing={2}>
+            <Paper variant="outlined" sx={{ p: { xs: 1.5, sm: 2 }, minWidth: 0, maxWidth: '100%', overflow: 'hidden' }}>
+              <Stack spacing={1.5}>
+                <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
+                  <Typography variant="subtitle2">RTC / Hardware Clock</Typography>
+                  <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+                    {(rtcLoading || rtcBusy) && <CircularProgress size={16} />}
+                    <Button
+                      size="small"
+                      variant="outlined"
+                      disabled={adminState.readsDisabled || rtcLoading || rtcBusy}
+                      onClick={() => { void loadRtc(); }}
+                    >
+                      Refresh
+                    </Button>
+                    <Button
+                      size="small"
+                      variant="contained"
+                      disabled={adminState.writesDisabled || rtcLoading || rtcBusy}
+                      onClick={() => { void handleSyncBrowserClock(); }}
+                    >
+                      Sync from Browser Clock
+                    </Button>
+                  </Stack>
+                </Stack>
+                {rtc && (
+                  <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+                    <Chip size="small" variant="outlined" label={`UTC: ${rtc.iso}`} />
+                    <Chip size="small" variant="outlined" label={`Epoch: ${rtc.epoch}`} />
+                    <Chip
+                      size="small"
+                      color={rtc.sntpSynced ? 'success' : 'default'}
+                      variant={rtc.sntpSynced ? 'filled' : 'outlined'}
+                      label={rtc.sntpSynced ? 'SNTP synced' : 'Not SNTP synced'}
+                    />
+                    <Chip size="small" variant="outlined" label={`TZ: ${rtc.timezone || 'UTC'}`} />
+                  </Stack>
+                )}
+                <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} useFlexGap sx={{ alignItems: { sm: 'flex-end' }, flexWrap: 'wrap' }}>
+                  <Field label="Manual Epoch or ISO-8601">
+                    <TextField
+                      size="small"
+                      placeholder="1765756800 or 2026-12-15T12:00:00Z"
+                      value={rtcInput}
+                      disabled={adminState.writesDisabled || rtcBusy}
+                      sx={{ width: { xs: '100%', sm: 'auto' }, minWidth: { sm: 260 } }}
+                      onChange={(e) => setRtcInput(e.target.value)}
+                    />
+                  </Field>
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    disabled={adminState.writesDisabled || rtcBusy || !rtcInput.trim()}
+                    onClick={() => { void handleSetManualRtc(); }}
+                  >
+                    Set Clock
+                  </Button>
+                </Stack>
+              </Stack>
+            </Paper>
+
+            <Paper variant="outlined" sx={{ p: { xs: 1.5, sm: 2 }, minWidth: 0, maxWidth: '100%', overflow: 'hidden' }}>
+              <Stack spacing={1.5}>
+                <Typography variant="subtitle2">Syslog (UDP)</Typography>
+                {configLoading && <CircularProgress size={16} />}
+                {configDraft && (
+                  <>
+                    <FormControlLabel
+                      control={
+                        <Switch
+                          size="small"
+                          checked={configDraft.syslogEnabled ?? false}
+                          disabled={adminState.writesDisabled || syslogSaving}
+                          onChange={(e) => setConfigDraft({ ...configDraft, syslogEnabled: e.target.checked })}
+                        />
+                      }
+                      label="Enable Syslog"
+                    />
+                    <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} useFlexGap sx={{ flexWrap: 'wrap' }}>
+                      <Field label="Syslog Host">
+                        <TextField
+                          size="small"
+                          placeholder="logs.example.com or 192.168.1.50"
+                          value={configDraft.syslogHost ?? ''}
+                          disabled={adminState.writesDisabled || syslogSaving}
+                          error={Boolean(configErrors.syslogHost)}
+                          helperText={configErrors.syslogHost}
+                          sx={{ width: { xs: '100%', sm: 'auto' }, minWidth: { sm: 220 } }}
+                          onChange={(e) => setConfigDraft({ ...configDraft, syslogHost: e.target.value })}
+                        />
+                      </Field>
+                      <Field label="Syslog Port">
+                        <TextField
+                          size="small"
+                          type="number"
+                          value={configDraft.syslogPort ?? 514}
+                          disabled={adminState.writesDisabled || syslogSaving}
+                          error={Boolean(configErrors.syslogPort)}
+                          helperText={configErrors.syslogPort}
+                          sx={{ width: { xs: '100%', sm: 'auto' }, minWidth: { sm: 120 } }}
+                          slotProps={{ htmlInput: { min: 1, max: 65535 } }}
+                          onChange={(e) => {
+                            const raw = e.target.value.trim();
+                            setConfigDraft({
+                              ...configDraft,
+                              syslogPort: raw === '' ? undefined : Number(raw),
+                            });
+                          }}
+                        />
+                      </Field>
+                    </Stack>
+                    <Box>
+                      <Button
+                        size="small"
+                        variant="contained"
+                        disabled={adminState.writesDisabled || syslogSaving || !syslogHasChanges || syslogHasErrors}
+                        onClick={() => { void handleSaveSyslog(); }}
+                      >
+                        Save Syslog
+                      </Button>
+                    </Box>
+                  </>
+                )}
+              </Stack>
+            </Paper>
+
+            <Paper variant="outlined" sx={{ p: { xs: 1.5, sm: 2 }, minWidth: 0, maxWidth: '100%', overflow: 'hidden' }}>
+              <Stack spacing={1.5}>
+                <Typography variant="subtitle2">Runtime Log Level</Typography>
+                <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
+                  {(['*', 'ws_link', 'ota_mgr', 'wifi_mgr', 'eh_host_feat_rpc'] as const).map((tagChip) => (
+                    <Chip
+                      key={tagChip}
+                      size="small"
+                      label={tagChip}
+                      variant={logLevelTag.trim() === tagChip ? 'filled' : 'outlined'}
+                      color={logLevelTag.trim() === tagChip ? 'primary' : 'default'}
+                      onClick={() => setLogLevelTag(tagChip)}
+                    />
+                  ))}
+                </Stack>
+                <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} useFlexGap sx={{ alignItems: { sm: 'flex-end' }, flexWrap: 'wrap' }}>
+                  <Field label="Tag">
+                    <TextField
+                      size="small"
+                      placeholder="*"
+                      value={logLevelTag}
+                      disabled={adminState.writesDisabled || logLevelBusy}
+                      sx={{ width: { xs: '100%', sm: 'auto' }, minWidth: { sm: 180 } }}
+                      onChange={(e) => setLogLevelTag(e.target.value)}
+                    />
+                  </Field>
+                  <Field label="Level">
+                    <TextField
+                      select
+                      size="small"
+                      value={logLevelValue}
+                      disabled={adminState.writesDisabled || logLevelBusy}
+                      sx={{ width: { xs: '100%', sm: 'auto' }, minWidth: { sm: 140 } }}
+                      onChange={(e) => setLogLevelValue(e.target.value as BridgeLogLevel)}
+                    >
+                      <MenuItem value="none">none</MenuItem>
+                      <MenuItem value="error">error</MenuItem>
+                      <MenuItem value="warn">warn</MenuItem>
+                      <MenuItem value="info">info</MenuItem>
+                      <MenuItem value="debug">debug</MenuItem>
+                      <MenuItem value="verbose">verbose</MenuItem>
+                    </TextField>
+                  </Field>
+                  <Button
+                    size="small"
+                    variant="contained"
+                    disabled={adminState.writesDisabled || logLevelBusy}
+                    onClick={() => { void handleApplyLogLevel(); }}
+                  >
+                    Apply Log Level
+                  </Button>
+                  {logLevelBusy && <CircularProgress size={16} />}
+                </Stack>
+              </Stack>
+            </Paper>
+
+            <Paper variant="outlined" sx={{ p: { xs: 1.5, sm: 2 }, minWidth: 0, maxWidth: '100%', overflow: 'hidden' }}>
+              <Stack spacing={1.5}>
+                <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+                  <Typography variant="subtitle2">Crash / Core Dump</Typography>
+                  {(coredumpLoading || coredumpBusy) && <CircularProgress size={16} />}
+                </Stack>
+                <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
+                  {coredump === null
+                    ? 'Not checked yet.'
+                    : !coredump.present
+                      ? 'None stored'
+                      : `Present · ${(coredump.totalBytes / 1024).toFixed(1)} KB${coredump.summary ? ` · ${coredump.summary.task} @ ${coredump.summary.pc}` : ''}`}
+                </Typography>
+                <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} useFlexGap sx={{ flexWrap: 'wrap' }}>
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    disabled={adminState.readsDisabled || coredumpLoading || coredumpBusy}
+                    onClick={() => { void loadCoredump(); }}
+                  >
+                    Check
+                  </Button>
+                  <Button
+                    size="small"
+                    variant="contained"
+                    disabled={adminState.readsDisabled || coredumpLoading || coredumpBusy || !coredump?.present}
+                    onClick={() => { void handleDownloadCoredump(); }}
+                  >
+                    Download Core Dump (.elf)
+                  </Button>
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    color="error"
+                    disabled={adminState.writesDisabled || coredumpLoading || coredumpBusy || !coredump?.present}
+                    onClick={() => { void handleEraseCoredump(); }}
+                  >
+                    Erase Core Dump
+                  </Button>
+                </Stack>
+              </Stack>
+            </Paper>
           </Stack>
         )}
 
@@ -2067,22 +2744,23 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, initialTab = 's
                 Current firmware: <strong>{effectiveBridge.firmware || 'unknown'}</strong> · Board:{' '}
                 <strong>{formatBoardVariant(effectiveBridge.boardVariant)}</strong>
               </Typography>
-              <Button
-                size="small"
-                variant="outlined"
-                disabled={otaReleasesLoading}
-                onClick={() => { void loadOtaData(); }}
-              >
-                Refresh releases
-              </Button>
-              {otaReleasesLoading && <CircularProgress size={16} />}
+              <Tooltip title="Refresh releases & check for updates">
+                <span>
+                  <IconButton
+                    size="small"
+                    aria-label="Refresh releases and check for updates"
+                    disabled={otaReleasesLoading || ghLoading || ghImporting}
+                    onClick={() => {
+                      void Promise.all([loadOtaData(), loadGithubLatest(true, false)]);
+                    }}
+                  >
+                    {otaReleasesLoading || ghLoading
+                      ? <CircularProgress size={16} />
+                      : <RefreshIcon fontSize="small" />}
+                  </IconButton>
+                </span>
+              </Tooltip>
             </Stack>
-
-            {!otaSupported && (
-              <Alert severity="info">
-                This bridge&apos;s firmware does not advertise network OTA (`ota` feature). Update over USB-C if needed.
-              </Alert>
-            )}
 
             {otaStatus && (
               <Paper variant="outlined" sx={{ p: 1.5, borderRadius: 1.5 }}>
@@ -2161,17 +2839,7 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, initialTab = 's
 
             <Paper variant="outlined" sx={{ p: 1.5, borderRadius: 1.5 }}>
               <Stack spacing={1.25}>
-                <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ alignItems: { sm: 'center' }, justifyContent: 'space-between' }}>
-                  <Typography variant="subtitle2">GitHub Releases</Typography>
-                  <Button
-                    size="small"
-                    variant="outlined"
-                    disabled={ghLoading || ghImporting}
-                    onClick={() => { void loadGithubLatest(true, false); }}
-                  >
-                    {ghLoading ? 'Checking…' : 'Check for updates'}
-                  </Button>
-                </Stack>
+                <Typography variant="subtitle2">GitHub Releases</Typography>
                 {ghLatest ? (
                   <Stack spacing={1}>
                     <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
@@ -2230,7 +2898,7 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, initialTab = 's
                   <Typography variant="caption" color="text.secondary">
                     {ghLoading
                       ? 'Checking GitHub for the latest bridge firmware release…'
-                      : 'GitHub release info unavailable. Click Check for updates to query GitHub.'}
+                      : 'GitHub release info unavailable. Click the refresh icon above to query GitHub.'}
                   </Typography>
                 )}
               </Stack>

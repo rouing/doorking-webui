@@ -416,6 +416,47 @@ export function validateBridgeConfigDraft(draft: BridgeAdminConfig): Record<stri
       errors.dns = 'Enter an IPv4 address such as 192.0.2.10.';
     }
   }
+  const mdnsHostname = (draft.mdnsHostname ?? '').trim();
+  if (mdnsHostname && !/^[a-z0-9-]{1,32}$/.test(mdnsHostname)) {
+    errors.mdnsHostname = 'Use 1 to 32 characters: lowercase letters, digits and hyphens.';
+  }
+  const dnsPrimary = (draft.dnsPrimary ?? '').trim();
+  const dnsBackup = (draft.dnsBackup ?? '').trim();
+  if (dnsPrimary && !isValidIpv4(dnsPrimary)) {
+    errors.dnsPrimary = 'Enter an IPv4 address such as 1.1.1.1.';
+  }
+  if (dnsBackup && !isValidIpv4(dnsBackup)) {
+    errors.dnsBackup = 'Enter an IPv4 address such as 8.8.8.8.';
+  } else if (dnsBackup && !dnsPrimary) {
+    errors.dnsBackup = 'Backup DNS requires a primary DNS address.';
+  }
+  if (draft.ethPhyMode !== undefined && (!Number.isInteger(draft.ethPhyMode) || draft.ethPhyMode < 0 || draft.ethPhyMode > 4)) {
+    errors.ethPhyMode = 'Select a valid Ethernet PHY mode.';
+  }
+  if (draft.watchdogTimeoutS !== undefined) {
+    if (!Number.isInteger(draft.watchdogTimeoutS) || draft.watchdogTimeoutS < 120 || draft.watchdogTimeoutS > 3600) {
+      errors.watchdogTimeoutS = 'Watchdog timeout must be from 120 to 3600 seconds.';
+    }
+  }
+  const ntpServer = (draft.ntpServer ?? '').trim();
+  if (ntpServer && (/\s/.test(ntpServer) || ntpServer.length > 64)) {
+    errors.ntpServer = 'Enter a valid NTP server hostname or IP.';
+  }
+  const timezone = (draft.timezone ?? '').trim();
+  if (timezone && (/\s/.test(timezone) || timezone.length > 64)) {
+    errors.timezone = 'Enter a valid timezone (e.g. America/Chicago or POSIX TZ).';
+  }
+  const syslogHost = (draft.syslogHost ?? '').trim();
+  if (draft.syslogEnabled && !syslogHost) {
+    errors.syslogHost = 'Syslog host is required when Syslog is enabled.';
+  } else if (syslogHost && (/\s/.test(syslogHost) || syslogHost.length > 64)) {
+    errors.syslogHost = 'Enter a valid Syslog host or IP.';
+  }
+  if (draft.syslogPort !== undefined) {
+    if (!Number.isInteger(draft.syslogPort) || draft.syslogPort < 1 || draft.syslogPort > 65535) {
+      errors.syslogPort = 'Syslog port must be from 1 to 65535.';
+    }
+  }
   return errors;
 }
 
@@ -443,7 +484,80 @@ export function buildBridgeConfigDiff(
   }
   const nextServerUrl = draft.serverUrl.trim();
   if (nextServerUrl !== current.serverUrl) diff.serverUrl = nextServerUrl;
+
+  if (draft.mdnsEnabled !== undefined && draft.mdnsEnabled !== current.mdnsEnabled) {
+    diff.mdnsEnabled = draft.mdnsEnabled;
+  }
+  if (draft.mdnsHostname !== undefined) {
+    const nextMdnsHost = draft.mdnsHostname.trim();
+    const curMdnsHost = (current.mdnsHostname ?? '').trim();
+    if (nextMdnsHost !== curMdnsHost) diff.mdnsHostname = nextMdnsHost;
+  }
+  if (draft.dnsPrimary !== undefined) {
+    const nextDnsPrimary = draft.dnsPrimary.trim();
+    const curDnsPrimary = (current.dnsPrimary ?? '').trim();
+    if (nextDnsPrimary !== curDnsPrimary) diff.dnsPrimary = nextDnsPrimary;
+  }
+  if (draft.dnsBackup !== undefined) {
+    const nextDnsBackup = draft.dnsBackup.trim();
+    const curDnsBackup = (current.dnsBackup ?? '').trim();
+    if (nextDnsBackup !== curDnsBackup) diff.dnsBackup = nextDnsBackup;
+  }
+  if (draft.ethPhyMode !== undefined && draft.ethPhyMode !== current.ethPhyMode) {
+    diff.ethPhyMode = draft.ethPhyMode;
+  }
+  if (draft.watchdogEnabled !== undefined && draft.watchdogEnabled !== current.watchdogEnabled) {
+    diff.watchdogEnabled = draft.watchdogEnabled;
+  }
+  if (draft.watchdogTimeoutS !== undefined && draft.watchdogTimeoutS !== current.watchdogTimeoutS) {
+    diff.watchdogTimeoutS = draft.watchdogTimeoutS;
+  }
+  if (draft.ntpEnabled !== undefined && draft.ntpEnabled !== current.ntpEnabled) {
+    diff.ntpEnabled = draft.ntpEnabled;
+  }
+  if (draft.ntpServer !== undefined) {
+    const nextNtp = draft.ntpServer.trim();
+    const curNtp = (current.ntpServer ?? '').trim();
+    if (nextNtp !== curNtp) diff.ntpServer = nextNtp;
+  }
+  if (draft.timezone !== undefined) {
+    const nextTz = draft.timezone.trim();
+    const curTz = (current.timezone ?? '').trim();
+    if (nextTz !== curTz) diff.timezone = nextTz;
+  }
+  if (draft.syslogEnabled !== undefined && draft.syslogEnabled !== current.syslogEnabled) {
+    diff.syslogEnabled = draft.syslogEnabled;
+  }
+  if (draft.syslogHost !== undefined) {
+    const nextSyslogHost = draft.syslogHost.trim();
+    const curSyslogHost = (current.syslogHost ?? '').trim();
+    if (nextSyslogHost !== curSyslogHost) diff.syslogHost = nextSyslogHost;
+  }
+  if (draft.syslogPort !== undefined && draft.syslogPort !== current.syslogPort) {
+    diff.syslogPort = draft.syslogPort;
+  }
   return diff;
+}
+
+export const diffBridgeConfig = buildBridgeConfigDiff;
+
+const RESTART_CONFIG_KEYS = new Set([
+  'hostname',
+  'mdnsEnabled',
+  'mdnsHostname',
+  'netMode',
+  'ipv4Mode',
+  'ip',
+  'mask',
+  'gw',
+  'serverUrl',
+  'wifiSsid',
+  'wifiPass',
+]);
+
+/** Returns true when a config diff contains any field that requires a bridge restart + 300 s auto-revert trial. */
+export function configDiffNeedsRestart(diff: BridgeAdminConfigUpdate): boolean {
+  return Object.keys(diff).some((key) => RESTART_CONFIG_KEYS.has(key));
 }
 
 export const E220_BAUD_OPTIONS = [1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200] as const;

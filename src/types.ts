@@ -525,6 +525,7 @@ export interface BridgeAdminStatus {
   features: string[];
   flashEncryptionEnabled: boolean;
   nvsEncrypted: boolean;
+  bleActive?: boolean;
   uptimeS: number;
   resetReason: string;
   crash: { task: string; pc: string } | null;
@@ -585,17 +586,64 @@ export interface BridgeAdminConfig {
   configured?: boolean;
   wifiSsid?: string;
   wifiPassSet?: boolean;
+  mdnsEnabled?: boolean;
+  mdnsHostname?: string;
+  dnsPrimary?: string;
+  dnsBackup?: string;
+  ethPhyMode?: number;
+  watchdogEnabled?: boolean;
+  watchdogTimeoutS?: number;
+  ntpEnabled?: boolean;
+  ntpServer?: string;
+  timezone?: string;
+  syslogEnabled?: boolean;
+  syslogHost?: string;
+  syslogPort?: number;
 }
 
 /** Partial configuration payload accepted by `PUT /api/gates/:phone/bridges/:id/config` (`AC-21`). */
 export interface BridgeAdminConfigUpdate {
   hostname?: string;
   netMode?: 'dhcp' | 'static';
+  ipv4Mode?: 'dhcp' | 'static';
   ip?: string;
   mask?: string;
   gw?: string;
   dns?: string;
   serverUrl?: string;
+  wifiSsid?: string;
+  wifiPass?: string;
+  mdnsEnabled?: boolean;
+  mdnsHostname?: string;
+  dnsPrimary?: string;
+  dnsBackup?: string;
+  ethPhyMode?: number;
+  watchdogEnabled?: boolean;
+  watchdogTimeoutS?: number;
+  ntpEnabled?: boolean;
+  ntpServer?: string;
+  timezone?: string;
+  syslogEnabled?: boolean;
+  syslogHost?: string;
+  syslogPort?: number;
+}
+
+/** Bridge hardware clock (RTC) status returned by `GET/PUT .../admin/rtc`. */
+export interface BridgeRtcInfo {
+  epoch: number;
+  iso: string;
+  sntpSynced: boolean;
+  timezone: string;
+}
+
+/** Runtime ESP_LOG verbosity level for `POST .../admin/loglevel`. */
+export type BridgeLogLevel = 'none' | 'error' | 'warn' | 'info' | 'debug' | 'verbose';
+
+/** Stored crash core dump summary returned by `GET .../admin/coredump?format=json`. */
+export interface BridgeCoredumpSummary {
+  present: boolean;
+  totalBytes: number;
+  summary: { task: string; pc: string } | null;
 }
 
 /** Auto-revert config trial status returned by `GET /api/gates/:phone/bridges/:id/config/trial`. */

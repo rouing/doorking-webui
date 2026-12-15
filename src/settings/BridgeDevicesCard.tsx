@@ -233,6 +233,11 @@ export function BridgeDevicesCard({ phone, gapi, bridgeUrl, jobRunning = false, 
   };
 
   const [updatingBridgeId, setUpdatingBridgeId] = useState('');
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
 
   const oneClickUpdateBridge = async (
     bridge: BridgeDeviceInfo,

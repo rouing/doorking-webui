@@ -189,7 +189,7 @@ function waitAbortable(ms: number, signal: AbortSignal): Promise<void> {
 
 function BridgeInfoSummary({ info }: { info: BridgeProvisionInfo }) {
   return (
-    <Paper elevation={0} sx={{ p: 1.5, borderRadius: 2, bgcolor: 'var(--md-surface-low)' }}>
+    <Paper elevation={0} sx={{ p: 1.5, borderRadius: 2, bgcolor: 'var(--md-stack-3)' }}>
       <Stack spacing={0.75}>
         <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
           <Typography variant="subtitle2" sx={{ fontFamily: 'monospace', fontWeight: 700, overflowWrap: 'anywhere' }}>
@@ -982,7 +982,7 @@ function CarrierProvisionSection({
                 {connRef.current?.flashOta && (
                   <>
                     <Divider />
-                    <Paper elevation={0} sx={{ p: 1.5, borderRadius: 2, bgcolor: 'var(--md-surface-low)' }}>
+                    <Paper elevation={0} sx={{ p: 1.5, borderRadius: 2, bgcolor: 'var(--md-stack-3)' }}>
                       <Stack spacing={1.25}>
                         <Typography variant="subtitle2">Bluetooth Firmware Update (BLE OTA)</Typography>
                         <RadioGroup
@@ -1344,7 +1344,7 @@ function FlashBlankBoardSection({
         </Alert>
       )}
 
-      <Paper elevation={0} sx={{ p: 1.5, borderRadius: 2, bgcolor: 'var(--md-surface-low)' }}>
+      <Paper elevation={0} sx={{ p: 1.5, borderRadius: 2, bgcolor: 'var(--md-stack-3)' }}>
         <Stack spacing={1}>
           <Typography variant="subtitle2">Flash mode</Typography>
           <ToggleButtonGroup
@@ -1391,7 +1391,7 @@ function FlashBlankBoardSection({
         ))}
       </TextField>
 
-      <Paper elevation={0} sx={{ p: 1.5, borderRadius: 2, bgcolor: 'var(--md-surface-low)' }}>
+      <Paper elevation={0} sx={{ p: 1.5, borderRadius: 2, bgcolor: 'var(--md-stack-3)' }}>
         <Stack spacing={1}>
           <Typography variant="subtitle2">Firmware source</Typography>
           <RadioGroup
@@ -1587,7 +1587,7 @@ function FlashBlankBoardSection({
             maxWidth: '100%',
             overflow: 'auto',
             borderRadius: 1.5,
-            bgcolor: 'var(--md-surface-lowest)',
+            bgcolor: 'var(--md-surface-low)',
             fontFamily: 'monospace',
             fontSize: '0.75rem',
             lineHeight: 1.45,

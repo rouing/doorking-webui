@@ -97,7 +97,7 @@ export function BridgeConsoleApprove({ onDone }: BridgeConsoleApproveProps) {
 
   return (
     <Box sx={{ maxWidth: 520, mx: 'auto', p: { xs: 2, sm: 4 } }}>
-      <Paper elevation={0} sx={{ p: { xs: 2, sm: 3 }, borderRadius: 2, bgcolor: 'var(--md-surface-low)' }}>
+      <Paper elevation={0} sx={{ p: { xs: 2, sm: 3 }, borderRadius: 2, bgcolor: 'var(--md-stack-1)' }}>
         <Stack spacing={2.5}>
           <Stack spacing={0.5}>
             <Typography variant="h6" sx={{ fontWeight: 600 }}>
@@ -143,7 +143,7 @@ export function BridgeConsoleApprove({ onDone }: BridgeConsoleApproveProps) {
           )}
 
           {info && (
-            <Paper elevation={0} sx={{ p: 2, borderRadius: 2, bgcolor: 'var(--md-surface-high)' }}>
+            <Paper elevation={0} sx={{ p: 2, borderRadius: 2, bgcolor: 'var(--md-stack-2)' }}>
               <Stack spacing={1.5}>
                 <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
                   <Typography variant="subtitle2" sx={{ fontFamily: 'monospace', fontWeight: 700 }}>

@@ -48,14 +48,14 @@ const MD3_LIGHT = {
 } as const;
 
 const MD3_DARK = {
-  primary: '#96CCFF',
-  onPrimary: '#003353',
-  primaryContainer: '#004A76',
-  onPrimaryContainer: '#CEE5FF',
-  secondary: '#B9C8DA',
-  onSecondary: '#233240',
-  secondaryContainer: '#3A4857',
-  onSecondaryContainer: '#D5E4F7',
+  primary: '#94B8FF',
+  onPrimary: '#0B1E3D',
+  primaryContainer: '#3F465F',
+  onPrimaryContainer: '#DCE4FF',
+  secondary: '#B8C4E0',
+  onSecondary: '#222B40',
+  secondaryContainer: '#3F465F',
+  onSecondaryContainer: '#DCE4FF',
   tertiary: '#D2BFE7',
   onTertiary: '#382A4A',
   tertiaryContainer: '#4F4061',
@@ -68,20 +68,20 @@ const MD3_DARK = {
   onWarning: '#4F2B00',
   warningContainer: '#703F00',
   onWarningContainer: '#FFE0B5',
-  error: '#FFB4AB',
-  onError: '#690005',
-  errorContainer: '#93000A',
-  onErrorContainer: '#FFDAD6',
-  surface: '#101418',
-  onSurface: '#E0E2E8',
-  onSurfaceVariant: '#C2C7CF',
-  surfaceLowest: '#0B0E12',
-  surfaceLow: '#181C20',
-  surfaceContainer: '#1C2024',
-  surfaceHigh: '#262A2F',
-  surfaceHighest: '#31353A',
-  outline: '#8C9199',
-  outlineVariant: '#42474E',
+  error: '#EE675C',
+  onError: '#1D1D20',
+  errorContainer: '#F2B8B5',
+  onErrorContainer: '#601410',
+  surface: '#1D1D20',
+  onSurface: '#E6E6EA',
+  onSurfaceVariant: '#B5B5BC',
+  surfaceLowest: '#252528',
+  surfaceLow: '#343437',
+  surfaceContainer: '#252528',
+  surfaceHigh: '#343437',
+  surfaceHighest: '#3E3E42',
+  outline: '#6E6E75',
+  outlineVariant: '#444449',
 } as const;
 
 const M3_EASE = 'cubic-bezier(0.2, 0, 0, 1)';
@@ -135,6 +135,10 @@ export function createAppTheme(dark: boolean) {
             '--md-surface-container': c.surfaceContainer,
             '--md-surface-high': c.surfaceHigh,
             '--md-surface-highest': c.surfaceHighest,
+            '--md-stack-1': dark ? '#252528' : '#FFFFFF',
+            '--md-stack-1-hover': dark ? '#2E2E32' : '#F7F9FC',
+            '--md-stack-2': dark ? '#343437' : '#F1F4F9',
+            '--md-stack-3': dark ? '#252528' : '#FFFFFF',
             '--md-primary-container': c.primaryContainer,
             '--md-on-primary-container': c.onPrimaryContainer,
             '--md-secondary-container': c.secondaryContainer,
@@ -204,7 +208,7 @@ export function createAppTheme(dark: boolean) {
         styleOverrides: {
           root: {
             '& .MuiCard-root': {
-              backgroundColor: c.surfaceHigh,
+              backgroundColor: dark ? c.surfaceContainer : c.surfaceHigh,
             },
           },
         },
@@ -311,6 +315,30 @@ export function createAppTheme(dark: boolean) {
                   },
                 },
               },
+              ...(dark ? [
+                {
+                  props: { variant: 'contained' as const, color: 'warning' as const },
+                  style: {
+                    backgroundColor: c.warningContainer,
+                    color: c.onWarningContainer,
+                    '&:hover': {
+                      backgroundColor: c.warningContainer,
+                      filter: 'brightness(1.12)',
+                    },
+                  },
+                },
+                {
+                  props: { variant: 'contained' as const, color: 'success' as const },
+                  style: {
+                    backgroundColor: c.successContainer,
+                    color: c.onSuccessContainer,
+                    '&:hover': {
+                      backgroundColor: c.successContainer,
+                      filter: 'brightness(1.12)',
+                    },
+                  },
+                },
+              ] : []),
             ],
           },
         },
@@ -340,7 +368,10 @@ export function createAppTheme(dark: boolean) {
               },
               {
                 props: { color: 'error' },
-                style: { backgroundColor: c.errorContainer, color: c.onErrorContainer },
+                style: {
+                  backgroundColor: dark ? '#5C2320' : c.errorContainer,
+                  color: dark ? '#FFDAD6' : c.onErrorContainer,
+                },
               },
               {
                 props: { variant: 'outlined' },
@@ -360,7 +391,11 @@ export function createAppTheme(dark: boolean) {
               },
               {
                 props: { variant: 'outlined', color: 'error' },
-                style: { border: 'none', backgroundColor: c.errorContainer, color: c.onErrorContainer },
+                style: {
+                  border: 'none',
+                  backgroundColor: dark ? '#5C2320' : c.errorContainer,
+                  color: dark ? '#FFDAD6' : c.onErrorContainer,
+                },
               },
             ],
           },
@@ -371,7 +406,13 @@ export function createAppTheme(dark: boolean) {
           root: {
             borderRadius: 12,
             variants: [
-              { props: { severity: 'error' }, style: { backgroundColor: c.errorContainer, color: c.onErrorContainer } },
+              {
+                props: { severity: 'error' },
+                style: {
+                  backgroundColor: dark ? '#5C2320' : c.errorContainer,
+                  color: dark ? '#FFDAD6' : c.onErrorContainer,
+                },
+              },
               { props: { severity: 'warning' }, style: { backgroundColor: c.warningContainer, color: c.onWarningContainer } },
               { props: { severity: 'success' }, style: { backgroundColor: c.successContainer, color: c.onSuccessContainer } },
               { props: { severity: 'info' }, style: { backgroundColor: c.primaryContainer, color: c.onPrimaryContainer } },
@@ -386,17 +427,19 @@ export function createAppTheme(dark: boolean) {
             '& .MuiOutlinedInput-root': {
               borderRadius: 12,
               [DESKTOP_MQ]: { borderRadius: 8 },
-              backgroundColor: c.surfaceLowest,
-              transition: `background-color 150ms ${M3_EASE}, border-color 150ms ${M3_EASE}`,
+              backgroundColor: dark ? '#3E3E42' : '#E6E8EE',
+              transition: `background-color 150ms ${M3_EASE}, box-shadow 150ms ${M3_EASE}`,
+              '& fieldset': { borderColor: 'transparent' },
+              '&:hover fieldset': { borderColor: 'transparent' },
+              '&:hover': { backgroundColor: dark ? '#46464B' : '#DFE2E9' },
+              '&.Mui-focused fieldset': { borderColor: c.primary, borderWidth: 1.5 },
+              '&.Mui-error fieldset': { borderColor: c.error, borderWidth: 1.5 },
             },
             // M3 contained borderless pill search bar on mobile, crisp rounded-square on desktop.
             '&:has(input[type="search"]) .MuiOutlinedInput-root': {
               borderRadius: 999,
               [DESKTOP_MQ]: { borderRadius: 8 },
-              backgroundColor: c.surfaceHigh,
-              '& fieldset': { borderColor: 'transparent' },
-              '&:hover fieldset': { borderColor: 'transparent' },
-              '&.Mui-focused fieldset': { borderColor: c.primary, borderWidth: 1.5 },
+              backgroundColor: dark ? '#343437' : '#E6E8EE',
             },
           },
         },
@@ -407,7 +450,13 @@ export function createAppTheme(dark: boolean) {
           root: {
             borderRadius: 12,
             [DESKTOP_MQ]: { borderRadius: 8 },
-            backgroundColor: c.surfaceLowest,
+            backgroundColor: dark ? '#3E3E42' : '#E6E8EE',
+            transition: `background-color 150ms ${M3_EASE}, box-shadow 150ms ${M3_EASE}`,
+            '& .MuiOutlinedInput-notchedOutline': { borderColor: 'transparent' },
+            '&:hover .MuiOutlinedInput-notchedOutline': { borderColor: 'transparent' },
+            '&:hover': { backgroundColor: dark ? '#46464B' : '#DFE2E9' },
+            '&.Mui-focused .MuiOutlinedInput-notchedOutline': { borderColor: c.primary, borderWidth: 1.5 },
+            '&.Mui-error .MuiOutlinedInput-notchedOutline': { borderColor: c.error, borderWidth: 1.5 },
           },
         },
       },

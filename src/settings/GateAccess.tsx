@@ -519,7 +519,7 @@ export function GateLoginCard({ phone, gapi, transports, onJobStarted, onConnTyp
           {serialBaudWarning && (
             <Alert severity="warning">{serialBaudWarning}</Alert>
           )}
-          <Paper elevation={0} sx={{ p: 2, borderRadius: 2, bgcolor: 'var(--md-surface-high)' }}>
+          <Paper elevation={0} sx={{ p: 2, borderRadius: 2, bgcolor: 'var(--md-stack-1)' }}>
             <Stack spacing={1.5}>
               <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
                 <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>
@@ -1325,7 +1325,7 @@ export function GateUsersCard({ gapi, me, emailEnabled, ssoProviders = [], refre
                   ? ssoProviders.find((p) => p.id === user.ssoProviderId)
                   : undefined;
                 return (
-                  <Paper key={user.username} elevation={0} sx={{ p: 1.5, borderRadius: 2, bgcolor: 'var(--md-surface-high)' }}>
+                  <Paper key={user.username} elevation={0} sx={{ p: 1.5, borderRadius: 2, bgcolor: 'var(--md-stack-1)' }}>
                     <Stack spacing={1}>
                       <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
                         <Stack direction="row" spacing={0.75} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap', minWidth: 0 }}>
@@ -1689,7 +1689,7 @@ export function ApiKeysCard({ phone, gapi }: ApiKeysCardProps) {
               {keys.map((apiKey) => {
                 const expired = Boolean(apiKey.expiresAt && new Date(apiKey.expiresAt).getTime() <= Date.now());
                 return (
-                  <Paper key={apiKey.id} elevation={0} sx={{ p: 1.5, borderRadius: 2, bgcolor: 'var(--md-surface-high)' }}>
+                  <Paper key={apiKey.id} elevation={0} sx={{ p: 1.5, borderRadius: 2, bgcolor: 'var(--md-stack-1)' }}>
                     <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
                       <Stack spacing={0.75} sx={{ flex: 1, minWidth: 0 }}>
                         <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>{apiKey.name}</Typography>

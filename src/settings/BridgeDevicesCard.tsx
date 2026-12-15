@@ -512,6 +512,13 @@ export function BridgeDevicesCard({ phone, gapi, bridgeUrl, jobRunning = false, 
                         jobRunning={jobRunning}
                         initialTab={managingInitialTab}
                         onClose={() => setManagingBridgeId('')}
+                        onStatusSynced={(patch) => {
+                          setBridges((prev) => prev.map((b) => (
+                            b.id === bridge.id
+                              ? { ...b, serialReady: patch.serialReady, firmware: patch.firmware || b.firmware }
+                              : b
+                          )));
+                        }}
                         onChanged={() => {
                           void loadBridges();
                           onChanged?.();

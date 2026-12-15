@@ -111,6 +111,7 @@ interface BridgeAdminProps {
   initialTab?: AdminTab;
   onClose?: () => void;
   onChanged?: () => void;
+  onStatusSynced?: (patch: { serialReady: boolean; firmware: string }) => void;
 }
 
 export type AdminTab = 'status' | 'logs' | 'network' | 'device' | 'radio' | 'ota' | 'audit';
@@ -190,8 +191,18 @@ export function isNewerVersion(latest: string, current?: string | null): boolean
 /**
  * Capability-aware Bridge Admin panel for a selected `(gatePhone, bridge)`.
  */
-export function BridgeAdmin({ phone, bridge, jobRunning = false, initialTab = 'status', onClose, onChanged }: BridgeAdminProps) {
+export function BridgeAdmin({
+  phone,
+  bridge,
+  jobRunning = false,
+  initialTab = 'status',
+  onClose,
+  onChanged,
+  onStatusSynced,
+}: BridgeAdminProps) {
   const client = useMemo(() => bridgeAdminApi(phone, bridge.id), [phone, bridge.id]);
+  const onStatusSyncedRef = useRef(onStatusSynced);
+  onStatusSyncedRef.current = onStatusSynced;
   const [dialog, confirm] = useConfirm();
   const [tab, setTab] = useState<AdminTab>(initialTab);
   const [feedback, setFeedback] = useState<{ severity: 'success' | 'error' | 'info' | 'warning'; text: string; offerStatus?: boolean } | null>(null);
@@ -361,14 +372,17 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, initialTab = 's
       const reply = await client.getStatus();
       if (!mountedRef.current) return;
       setStatus(reply);
-      onChanged?.();
+      onStatusSyncedRef.current?.({
+        serialReady: reply.serial.ready,
+        firmware: reply.firmware,
+      });
     } catch (err) {
       if (!mountedRef.current) return;
       setFeedback({ severity: 'error', text: `Could not load bridge status: ${errorText(err)}` });
     } finally {
       if (mountedRef.current) setStatusLoading(false);
     }
-  }, [client, onChanged]);
+  }, [client]);
 
   const loadLogs = useCallback(async (sinceOverride?: number) => {
     setLogsLoading(true);

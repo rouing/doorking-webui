@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  api, ApiError, consumeInitialHash, fetchGithubBridgeAppBinary, formatSocialLinkedNotice, getPendingBridgeStatus,
-  mapSocialError, mapSsoError, onSignedOut, onStepUp, SOCIAL_GENERIC_ERROR, SSO_GENERIC_ERROR,
+  api, ApiError, consumeInitialHash, fetchGithubBridgeAppBinary, formatSocialLinkedNotice, getBridgeE220Config,
+  getPendingBridgeStatus, mapSocialError, mapSsoError, onSignedOut, onStepUp, setBridgeE220Config,
+  SOCIAL_GENERIC_ERROR, SSO_GENERIC_ERROR,
 } from '../src/api.ts';
 
 function jsonResponse(status: number, body: Record<string, unknown>): Response {
@@ -380,5 +381,69 @@ test('fetchGithubBridgeAppBinary fetches app-bin with variant/version and reads 
     assert.equal(res.version, '1.18.0');
     assert.equal(res.sha256, 'deadbeef01234567');
     assert.equal(res.filename, 'dks-bridge-p4-wifi6-v1.18.0.bin');
+  });
+});
+
+test('getBridgeE220Config and setBridgeE220Config hit /admin/e220 with step-up retry', async () => {
+  const calls: Array<{ method: string; url: string; body: string | undefined }> = [];
+  let putAttempts = 0;
+  const sampleConfig = {
+    address: 0,
+    baudIdx: 4,
+    parityIdx: 0,
+    airRateIdx: 5,
+    packetSizeIdx: 0,
+    channelRssi: false,
+    powerIdx: 0,
+    channel: 23,
+    rssiByte: false,
+    fixedMode: false,
+    lbt: false,
+    worTx: false,
+    worCycleIdx: 3,
+    keySet: false,
+    verMajor: 1,
+    verMinor: 2,
+    bandCode: 433,
+    capDbm: 22,
+    fwCode: 10,
+    devType: 220,
+    freqKhz: 433125,
+  };
+  await withMockFetch(async (url, init) => {
+    calls.push({ method: init?.method ?? 'GET', url, body: typeof init?.body === 'string' ? init.body : undefined });
+    if (init?.method === 'PUT') {
+      putAttempts++;
+      if (putAttempts === 1) return jsonResponse(403, { error: 'Passkey required', stepUp: true });
+    }
+    return jsonResponse(200, sampleConfig);
+  }, async () => {
+    onStepUp(async () => true);
+    const cfg = await getBridgeE220Config('555-0100', 'bridge-1');
+    assert.equal(cfg.freqKhz, 433125);
+
+    const saved = await setBridgeE220Config('555-0100', 'bridge-1', {
+      address: 1,
+      baudIdx: 4,
+      parityIdx: 0,
+      airRateIdx: 5,
+      packetSizeIdx: 0,
+      channelRssi: false,
+      powerIdx: 0,
+      channel: 24,
+      rssiByte: false,
+      fixedMode: false,
+      lbt: false,
+      worTx: false,
+      worCycleIdx: 3,
+      key: 1234,
+    });
+    assert.equal(saved.channel, 23);
+    assert.equal(calls[0]?.method, 'GET');
+    assert.equal(calls[0]?.url, '/api/gates/555-0100/bridges/bridge-1/admin/e220');
+    assert.equal(calls[1]?.method, 'PUT');
+    assert.equal(calls[1]?.url, '/api/gates/555-0100/bridges/bridge-1/admin/e220');
+    assert.equal(calls[2]?.method, 'PUT');
+    assert.equal(putAttempts, 2);
   });
 });

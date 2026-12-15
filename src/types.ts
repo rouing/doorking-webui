@@ -655,6 +655,49 @@ export interface BridgeAtResult {
   results: BridgeAtCommandResult[];
 }
 
+/** E220 LoRa Radio configuration read from DSD TECH SH-L1A (`GET .../admin/e220`). */
+export interface BridgeE220Config {
+  address: number;
+  baudIdx: number;
+  parityIdx: number;
+  airRateIdx: number;
+  packetSizeIdx: number;
+  channelRssi: boolean;
+  powerIdx: number;
+  channel: number;
+  rssiByte: boolean;
+  fixedMode: boolean;
+  lbt: boolean;
+  worTx: boolean;
+  worCycleIdx: number;
+  keySet: boolean;
+  verMajor: number;
+  verMinor: number;
+  bandCode: number;
+  capDbm: number;
+  fwCode: number;
+  devType: number;
+  freqKhz: number;
+}
+
+/** Writable E220 LoRa Radio configuration (`PUT .../admin/e220`). */
+export interface BridgeE220WriteRequest {
+  address: number;
+  baudIdx: number;
+  parityIdx: number;
+  airRateIdx: number;
+  packetSizeIdx: number;
+  channelRssi: boolean;
+  powerIdx: number;
+  channel: number;
+  rssiByte: boolean;
+  fixedMode: boolean;
+  lbt: boolean;
+  worTx: boolean;
+  worCycleIdx: number;
+  key?: number;
+}
+
 /** One-time Security 2 local sign-in grant returned by `POST .../local-auth-grant` (`AC-31`). */
 export interface BridgeLocalAuthGrant {
   grantId: string;

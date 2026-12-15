@@ -14,6 +14,8 @@ import type {
   BridgeConfigTrialStatus,
   BridgeConsoleAuthApproveResult,
   BridgeConsoleAuthInfo,
+  BridgeE220Config,
+  BridgeE220WriteRequest,
   BridgeLocalAuthGrant,
   BridgeLocalUserReveal,
   BridgeLogsPage,
@@ -177,6 +179,23 @@ export function bridgeAdminApi(phone: string, bridgeId: string) {
     getOtaStatus: () => gapi<{ ota: BridgeOtaStatus | null }>('GET', `${base}/ota/status`),
     abortOta: () => gapi<{ aborted: boolean }>('POST', `${base}/ota/abort`, {}),
   };
+}
+
+/** Reads E220 LoRa radio configuration from a DSD TECH SH-L1A attached to the bridge. */
+export function getBridgeE220Config(gatePhone: string, bridgeId: string) {
+  return api<BridgeE220Config>(
+    'GET',
+    gateUrl(gatePhone, `/bridges/${encodeURIComponent(bridgeId)}/admin/e220`),
+  );
+}
+
+/** Writes E220 LoRa radio configuration to a DSD TECH SH-L1A attached to the bridge (step-up passkey). */
+export function setBridgeE220Config(gatePhone: string, bridgeId: string, body: BridgeE220WriteRequest) {
+  return api<BridgeE220Config>(
+    'PUT',
+    gateUrl(gatePhone, `/bridges/${encodeURIComponent(bridgeId)}/admin/e220`),
+    body,
+  );
 }
 
 /** Lists bridge OTA firmware releases, optionally filtered by `boardVariant` (`AC-35`). */

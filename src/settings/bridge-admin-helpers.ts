@@ -4,6 +4,7 @@
  * Pure state-evaluation, RC-9 AT command validation, radio-diff, config-validation, and capability-gating helpers
  * for the Serial Bridge remote administration panel (`BridgeAdmin.tsx`).
  */
+import { ApiError } from '../api.ts';
 import { isValidIpv4, isValidWssUrl } from '../bridge/provisioning.ts';
 import { formatBoardVariant, formatKeySource } from '../lib/shared.ts';
 import type {
@@ -11,6 +12,8 @@ import type {
   BridgeAdminConfigUpdate,
   BridgeAdminStatus,
   BridgeDeviceInfo,
+  BridgeE220Config,
+  BridgeE220WriteRequest,
   BridgeRadioInfo,
   BridgeRadioSettings,
 } from '../types.ts';
@@ -441,4 +444,78 @@ export function buildBridgeConfigDiff(
   const nextServerUrl = draft.serverUrl.trim();
   if (nextServerUrl !== current.serverUrl) diff.serverUrl = nextServerUrl;
   return diff;
+}
+
+export const E220_BAUD_OPTIONS = [1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200] as const;
+export const E220_PARITY_OPTIONS = ['8N1', '8O1', '8E1'] as const;
+export const E220_AIR_RATE_OPTIONS = ['0.3 Kbps', '1.2 Kbps', '2.4 Kbps', '4.8 Kbps', '9.6 Kbps', '19.2 Kbps', '38.4 Kbps', '62.5 Kbps'] as const;
+export const E220_PACKET_SIZE_OPTIONS = [200, 128, 64, 32] as const;
+export const E220_WOR_CYCLE_OPTIONS = [500, 1000, 1500, 2000, 2500, 3000, 3500, 4000] as const;
+
+export const E220_DOORKING_PRESET: Omit<BridgeE220WriteRequest, 'address' | 'channel' | 'lbt' | 'worTx' | 'worCycleIdx' | 'key'> = {
+  baudIdx: 4,
+  parityIdx: 0,
+  airRateIdx: 5,
+  packetSizeIdx: 0,
+  powerIdx: 0,
+  rssiByte: false,
+  fixedMode: false,
+  channelRssi: false,
+};
+
+export function getE220PowerOptions(capDbm: number): readonly [number, number, number, number] {
+  return capDbm >= 30 ? [30, 27, 24, 21] : [22, 17, 13, 10];
+}
+
+export interface E220BandInfo {
+  label: string;
+  maxChannel: number;
+}
+
+export function getE220BandInfo(bandCode: number, freqKhz?: number): E220BandInfo {
+  if ((freqKhz !== undefined && freqKhz >= 800000) || bandCode === 915 || bandCode === 868 || bandCode === 900 || bandCode === 3) {
+    return { label: '915 MHz', maxChannel: 81 };
+  }
+  if ((freqKhz !== undefined && freqKhz >= 200000 && freqKhz < 350000) || bandCode === 230 || bandCode === 2) {
+    return { label: '230 MHz', maxChannel: 64 };
+  }
+  return { label: '433/470 MHz', maxChannel: 83 };
+}
+
+export function computeE220FreqKhz(
+  config: Pick<BridgeE220Config, 'freqKhz' | 'channel'>,
+  channel: number,
+): number {
+  const baseKhz = config.freqKhz - config.channel * 1000;
+  return baseKhz + channel * 1000;
+}
+
+export function validateE220Draft(
+  draft: BridgeE220WriteRequest,
+  maxChannel: number,
+  keyText: string,
+): { address?: string; channel?: string; key?: string } {
+  const errors: { address?: string; channel?: string; key?: string } = {};
+  if (!Number.isInteger(draft.address) || draft.address < 0 || draft.address > 65535) {
+    errors.address = 'Address must be from 0 to 65535.';
+  }
+  if (!Number.isInteger(draft.channel) || draft.channel < 0 || draft.channel > maxChannel) {
+    errors.channel = `Channel must be from 0 to ${maxChannel}.`;
+  }
+  const trimmedKey = keyText.trim();
+  if (trimmedKey !== '') {
+    const parsedKey = Number(trimmedKey);
+    if (!/^\d+$/.test(trimmedKey) || !Number.isInteger(parsedKey) || parsedKey < 0 || parsedKey > 65535) {
+      errors.key = 'Key must be from 0 to 65535.';
+    }
+  }
+  return errors;
+}
+
+export function isE220NoReplyError(err: unknown): boolean {
+  if (err instanceof ApiError) {
+    if (err.body.code === 'e220_no_reply' || err.body.reason === 'e220_no_reply') return true;
+    if (err.message.includes('e220_no_reply')) return true;
+  }
+  return err instanceof Error ? err.message.includes('e220_no_reply') : String(err).includes('e220_no_reply');
 }

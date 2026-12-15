@@ -18,6 +18,7 @@ import {
   MenuItem,
   Paper,
   Stack,
+  Switch,
   Tab,
   Table,
   TableBody,
@@ -36,6 +37,8 @@ import type {
   BridgeBoardVariant,
   BridgeConfigTrialStatus,
   BridgeDeviceInfo,
+  BridgeE220Config,
+  BridgeE220WriteRequest,
   BridgeLocalAuthGrant,
   BridgeLocalUserReveal,
   BridgeLogsPage,
@@ -50,9 +53,11 @@ import type {
 import {
   bridgeAdminApi,
   errorText,
+  getBridgeE220Config,
   getGithubLatestBridgeOta,
   importGithubBridgeOta,
   listBridgeOtaReleases,
+  setBridgeE220Config,
   uploadBridgeOtaRelease,
 } from '../api.ts';
 import { useConfirm } from '../Confirm.tsx';
@@ -63,11 +68,22 @@ import {
   buildBridgeConfigDiff,
   buildRadioSettingsDiff,
   canSubmitRadioAction,
+  computeE220FreqKhz,
+  E220_AIR_RATE_OPTIONS,
+  E220_BAUD_OPTIONS,
+  E220_DOORKING_PRESET,
+  E220_PACKET_SIZE_OPTIONS,
+  E220_PARITY_OPTIONS,
+  E220_WOR_CYCLE_OPTIONS,
   evaluateBridgeAdminState,
   getBridgeStatusDisplayModel,
+  getE220BandInfo,
+  getE220PowerOptions,
+  isE220NoReplyError,
   MAX_RADIO_CHANGES,
   RADIO_FIELD_SPECS,
   validateBridgeConfigDraft,
+  validateE220Draft,
   validateRadioSettings,
   validateRc9AtCommands,
 } from './bridge-admin-helpers.ts';
@@ -194,6 +210,14 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, initialTab = 's
   const [atAck, setAtAck] = useState(false);
   const [atResults, setAtResults] = useState<BridgeAtCommandResult[] | null>(null);
   const [restartBusy, setRestartBusy] = useState(false);
+
+  // E220 LoRa Radio Config (DSD TECH SH-L1A) state
+  const [e220Config, setE220Config] = useState<BridgeE220Config | null>(null);
+  const [e220Draft, setE220Draft] = useState<BridgeE220WriteRequest | null>(null);
+  const [e220KeyText, setE220KeyText] = useState('');
+  const [e220Loading, setE220Loading] = useState(false);
+  const [e220Saving, setE220Saving] = useState(false);
+  const [e220Error, setE220Error] = useState<string | null>(null);
 
   // Local sign-in grant & offline break-glass state (AC-31, AC-32)
   const [grantTtlS, setGrantTtlS] = useState(300);
@@ -730,6 +754,118 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, initialTab = 's
       setFeedback({ severity: 'error', text: `Radio recovery failed: ${errorText(err)}`, offerStatus: true });
     } finally {
       setRadioBusy(false);
+    }
+  };
+
+  const e220Supported = (effectiveBridge.features ?? []).includes('e220_config');
+  const e220Band = useMemo(
+    () => (e220Config ? getE220BandInfo(e220Config.bandCode, e220Config.freqKhz) : null),
+    [e220Config],
+  );
+  const e220LiveFreqKhz = useMemo(
+    () => (e220Config && e220Draft ? computeE220FreqKhz(e220Config, e220Draft.channel) : null),
+    [e220Config, e220Draft],
+  );
+  const e220Errors = useMemo(
+    () => (e220Draft && e220Band ? validateE220Draft(e220Draft, e220Band.maxChannel, e220KeyText) : {}),
+    [e220Band, e220Draft, e220KeyText],
+  );
+  const hasE220Errors = Object.keys(e220Errors).length > 0;
+
+  const toE220Draft = (cfg: BridgeE220Config): BridgeE220WriteRequest => ({
+    address: cfg.address,
+    baudIdx: cfg.baudIdx,
+    parityIdx: cfg.parityIdx,
+    airRateIdx: cfg.airRateIdx,
+    packetSizeIdx: cfg.packetSizeIdx,
+    channelRssi: cfg.channelRssi,
+    powerIdx: cfg.powerIdx,
+    channel: cfg.channel,
+    rssiByte: cfg.rssiByte,
+    fixedMode: cfg.fixedMode,
+    lbt: cfg.lbt,
+    worTx: cfg.worTx,
+    worCycleIdx: cfg.worCycleIdx,
+  });
+
+  const handleReadE220 = async () => {
+    if (adminState.readsDisabled || e220Loading || e220Saving) return;
+    setE220Loading(true);
+    setE220Error(null);
+    setFeedback(null);
+    try {
+      const cfg = await getBridgeE220Config(phone, bridge.id);
+      if (!mountedRef.current) return;
+      setE220Config(cfg);
+      setE220Draft(toE220Draft(cfg));
+      setE220KeyText('');
+      setFeedback({ severity: 'success', text: 'Read E220 radio configuration.' });
+    } catch (err) {
+      if (!mountedRef.current) return;
+      if (isE220NoReplyError(err)) {
+        setE220Error(
+          'No reply from E220 radio (e220_no_reply). Check that the SH-L1A slide switch is flipped to Config and the stick is plugged into the bridge.',
+        );
+      } else {
+        setE220Error(`Could not read E220 radio: ${errorText(err)}`);
+      }
+    } finally {
+      if (mountedRef.current) setE220Loading(false);
+    }
+  };
+
+  const handleApplyDoorkingPreset = () => {
+    if (!e220Draft) return;
+    setE220Draft({
+      ...e220Draft,
+      ...E220_DOORKING_PRESET,
+    });
+    setFeedback({
+      severity: 'info',
+      text: 'DoorKing 19200 preset applied to the form. Review settings and click Save to Radio.',
+    });
+  };
+
+  const handleSaveE220 = async () => {
+    if (adminState.writesDisabled || e220Loading || e220Saving || !e220Draft || hasE220Errors) return;
+    setE220Saving(true);
+    setE220Error(null);
+    setFeedback(null);
+    const trimmedKey = e220KeyText.trim();
+    const payload: BridgeE220WriteRequest = trimmedKey !== ''
+      ? { ...e220Draft, key: Number(trimmedKey) }
+      : { ...e220Draft };
+    try {
+      const saved = await setBridgeE220Config(phone, bridge.id, payload);
+      if (!mountedRef.current) return;
+      if (saved && typeof saved.address === 'number') {
+        setE220Config(saved);
+        setE220Draft(toE220Draft(saved));
+      } else if (e220Config) {
+        setE220Config({
+          ...e220Config,
+          ...e220Draft,
+          keySet: trimmedKey !== '' ? Number(trimmedKey) !== 0 : e220Config.keySet,
+          freqKhz: e220LiveFreqKhz ?? e220Config.freqKhz,
+        });
+      }
+      setE220KeyText('');
+      setFeedback({
+        severity: 'success',
+        text: 'Saved E220 radio configuration. Flip the SH-L1A slide switch back to Data.',
+      });
+      onChanged?.();
+    } catch (err) {
+      if (!mountedRef.current) return;
+      if (isE220NoReplyError(err)) {
+        setE220Error(
+          'No reply from E220 radio (e220_no_reply). Check that the SH-L1A slide switch is still in Config mode.',
+        );
+      } else {
+        setE220Error(`Could not save E220 radio: ${errorText(err)}`);
+      }
+    } finally {
+      if (mountedRef.current) setE220Saving(false);
     }
   };
 
@@ -1418,6 +1554,262 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, initialTab = 's
 
         {tab === 'radio' && (
           <Stack spacing={2}>
+            {e220Supported && (
+              <Paper variant="outlined" sx={{ p: 2 }}>
+                <Stack spacing={2}>
+                  <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
+                    E220 LoRa Radio Config (DSD TECH SH-L1A)
+                  </Typography>
+                  <Alert severity="info">
+                    Flip the SH-L1A slide switch to <strong>Config</strong>, click <strong>Read Radio</strong>, adjust settings, click <strong>Save to Radio</strong>, then flip the switch back to <strong>Data</strong>.
+                  </Alert>
+                  <Stack direction="row" spacing={1.5} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+                    <Button
+                      variant="contained"
+                      disabled={adminState.readsDisabled || e220Loading || e220Saving}
+                      onClick={() => { void handleReadE220(); }}
+                    >
+                      Read Radio
+                    </Button>
+                    <Button
+                      variant="outlined"
+                      disabled={adminState.writesDisabled || !e220Draft || e220Loading || e220Saving}
+                      onClick={handleApplyDoorkingPreset}
+                    >
+                      Apply DoorKing 19200 Preset
+                    </Button>
+                    {(e220Loading || e220Saving) && <CircularProgress size={18} />}
+                  </Stack>
+
+                  {e220Error && <Alert severity="error">{e220Error}</Alert>}
+
+                  {e220Config && e220Draft && e220Band && (
+                    <Stack spacing={2}>
+                      <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
+                        <Chip size="small" variant="outlined" label={`Model: ${e220Config.devType}`} />
+                        <Chip size="small" variant="outlined" label={`Firmware: v${e220Config.verMajor}.${e220Config.verMinor} (${e220Config.fwCode})`} />
+                        <Chip size="small" variant="outlined" label={`Band: ${e220Band.label}`} />
+                        <Chip
+                          size="small"
+                          variant="outlined"
+                          color="primary"
+                          label={`Frequency: ${e220LiveFreqKhz !== null ? `${(e220LiveFreqKhz / 1000).toFixed(3)} MHz` : '—'}`}
+                        />
+                        <Chip size="small" variant="outlined" label={`Key: ${e220Config.keySet ? 'Set' : 'Default (0)'}`} />
+                      </Stack>
+
+                      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} useFlexGap sx={{ flexWrap: 'wrap' }}>
+                        <Field label="UART Baud">
+                          <TextField
+                            select
+                            size="small"
+                            value={e220Draft.baudIdx}
+                            disabled={adminState.writesDisabled || e220Loading || e220Saving}
+                            helperText={e220Draft.baudIdx !== 4 ? 'DoorKing requires 19200 bps.' : 'Matches DoorKing 19200'}
+                            onChange={(e) => setE220Draft({ ...e220Draft, baudIdx: Number(e.target.value) })}
+                          >
+                            {E220_BAUD_OPTIONS.map((baud, idx) => (
+                              <MenuItem key={baud} value={idx}>
+                                {baud === 19200 ? '19200 bps (DoorKing)' : `${baud} bps`}
+                              </MenuItem>
+                            ))}
+                          </TextField>
+                        </Field>
+
+                        <Field label="Parity">
+                          <TextField
+                            select
+                            size="small"
+                            value={e220Draft.parityIdx}
+                            disabled={adminState.writesDisabled || e220Loading || e220Saving}
+                            onChange={(e) => setE220Draft({ ...e220Draft, parityIdx: Number(e.target.value) })}
+                          >
+                            {E220_PARITY_OPTIONS.map((parity, idx) => (
+                              <MenuItem key={parity} value={idx}>{parity}</MenuItem>
+                            ))}
+                          </TextField>
+                        </Field>
+
+                        <Field label="Air Rate">
+                          <TextField
+                            select
+                            size="small"
+                            value={e220Draft.airRateIdx}
+                            disabled={adminState.writesDisabled || e220Loading || e220Saving}
+                            error={e220Draft.airRateIdx < 5}
+                            helperText={e220Draft.airRateIdx < 5 ? 'Air rate below 19.2 Kbps may throttle DoorKing 19200 traffic.' : undefined}
+                            onChange={(e) => setE220Draft({ ...e220Draft, airRateIdx: Number(e.target.value) })}
+                          >
+                            {E220_AIR_RATE_OPTIONS.map((rate, idx) => (
+                              <MenuItem key={rate} value={idx}>{rate}</MenuItem>
+                            ))}
+                          </TextField>
+                        </Field>
+
+                        <Field label="Packet Size">
+                          <TextField
+                            select
+                            size="small"
+                            value={e220Draft.packetSizeIdx}
+                            disabled={adminState.writesDisabled || e220Loading || e220Saving}
+                            onChange={(e) => setE220Draft({ ...e220Draft, packetSizeIdx: Number(e.target.value) })}
+                          >
+                            {E220_PACKET_SIZE_OPTIONS.map((bytes, idx) => (
+                              <MenuItem key={bytes} value={idx}>{bytes} B</MenuItem>
+                            ))}
+                          </TextField>
+                        </Field>
+
+                        <Field label="TX Power">
+                          <TextField
+                            select
+                            size="small"
+                            value={e220Draft.powerIdx}
+                            disabled={adminState.writesDisabled || e220Loading || e220Saving}
+                            onChange={(e) => setE220Draft({ ...e220Draft, powerIdx: Number(e.target.value) })}
+                          >
+                            {getE220PowerOptions(e220Config.capDbm).map((dbm, idx) => (
+                              <MenuItem key={dbm} value={idx}>{dbm} dBm{idx === 0 ? ' (Max)' : ''}</MenuItem>
+                            ))}
+                          </TextField>
+                        </Field>
+
+                        <Field label="WOR Cycle">
+                          <TextField
+                            select
+                            size="small"
+                            value={e220Draft.worCycleIdx}
+                            disabled={adminState.writesDisabled || e220Loading || e220Saving}
+                            onChange={(e) => setE220Draft({ ...e220Draft, worCycleIdx: Number(e.target.value) })}
+                          >
+                            {E220_WOR_CYCLE_OPTIONS.map((ms, idx) => (
+                              <MenuItem key={ms} value={idx}>{ms} ms</MenuItem>
+                            ))}
+                          </TextField>
+                        </Field>
+
+                        <Field label="Address (0–65535)">
+                          <TextField
+                            size="small"
+                            type="number"
+                            value={e220Draft.address}
+                            disabled={adminState.writesDisabled || e220Loading || e220Saving}
+                            error={Boolean(e220Errors.address)}
+                            helperText={e220Errors.address}
+                            slotProps={{ htmlInput: { min: 0, max: 65535 } }}
+                            onChange={(e) => setE220Draft({ ...e220Draft, address: Number(e.target.value) })}
+                          />
+                        </Field>
+
+                        <Field label={`Channel (0–${e220Band.maxChannel})`}>
+                          <TextField
+                            size="small"
+                            type="number"
+                            value={e220Draft.channel}
+                            disabled={adminState.writesDisabled || e220Loading || e220Saving}
+                            error={Boolean(e220Errors.channel)}
+                            helperText={
+                              e220Errors.channel
+                              ?? (e220LiveFreqKhz !== null ? `${(e220LiveFreqKhz / 1000).toFixed(3)} MHz` : undefined)
+                            }
+                            slotProps={{ htmlInput: { min: 0, max: e220Band.maxChannel } }}
+                            onChange={(e) => setE220Draft({ ...e220Draft, channel: Number(e.target.value) })}
+                          />
+                        </Field>
+
+                        <Field label="Encryption Key (0–65535)">
+                          <TextField
+                            size="small"
+                            type="number"
+                            placeholder="Blank = keep existing"
+                            value={e220KeyText}
+                            disabled={adminState.writesDisabled || e220Loading || e220Saving}
+                            error={Boolean(e220Errors.key)}
+                            helperText={e220Errors.key ?? 'Leave blank to keep existing key'}
+                            slotProps={{ htmlInput: { min: 0, max: 65535 } }}
+                            onChange={(e) => setE220KeyText(e.target.value)}
+                          />
+                        </Field>
+                      </Stack>
+
+                      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} useFlexGap sx={{ flexWrap: 'wrap' }}>
+                        <FormControlLabel
+                          control={
+                            <Switch
+                              size="small"
+                              checked={e220Draft.fixedMode}
+                              disabled={adminState.writesDisabled || e220Loading || e220Saving}
+                              onChange={(e) => setE220Draft({ ...e220Draft, fixedMode: e.target.checked })}
+                            />
+                          }
+                          label="Fixed Transmit Mode (off = Transparent)"
+                        />
+                        <FormControlLabel
+                          control={
+                            <Switch
+                              size="small"
+                              checked={e220Draft.rssiByte}
+                              disabled={adminState.writesDisabled || e220Loading || e220Saving}
+                              onChange={(e) => setE220Draft({ ...e220Draft, rssiByte: e.target.checked })}
+                            />
+                          }
+                          label="Append RSSI Byte"
+                        />
+                        <FormControlLabel
+                          control={
+                            <Switch
+                              size="small"
+                              checked={e220Draft.channelRssi}
+                              disabled={adminState.writesDisabled || e220Loading || e220Saving}
+                              onChange={(e) => setE220Draft({ ...e220Draft, channelRssi: e.target.checked })}
+                            />
+                          }
+                          label="Channel RSSI"
+                        />
+                        <FormControlLabel
+                          control={
+                            <Switch
+                              size="small"
+                              checked={e220Draft.lbt}
+                              disabled={adminState.writesDisabled || e220Loading || e220Saving}
+                              onChange={(e) => setE220Draft({ ...e220Draft, lbt: e.target.checked })}
+                            />
+                          }
+                          label="LBT"
+                        />
+                        <FormControlLabel
+                          control={
+                            <Switch
+                              size="small"
+                              checked={e220Draft.worTx}
+                              disabled={adminState.writesDisabled || e220Loading || e220Saving}
+                              onChange={(e) => setE220Draft({ ...e220Draft, worTx: e.target.checked })}
+                            />
+                          }
+                          label="WOR TX Mode"
+                        />
+                      </Stack>
+
+                      {e220Draft.rssiByte && (
+                        <Alert severity="error">
+                          Must be OFF for DoorKing — breaks RS-232 checksums
+                        </Alert>
+                      )}
+
+                      <Box>
+                        <Button
+                          variant="contained"
+                          disabled={adminState.writesDisabled || e220Loading || e220Saving || hasE220Errors}
+                          onClick={() => { void handleSaveE220(); }}
+                        >
+                          Save to Radio
+                        </Button>
+                      </Box>
+                    </Stack>
+                  )}
+                </Stack>
+              </Paper>
+            )}
             {adminState.radioDisabledReason && (
               <Alert severity="warning">{adminState.radioDisabledReason}</Alert>
             )}

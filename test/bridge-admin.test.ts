@@ -5,13 +5,20 @@ import {
   buildBridgeConfigDiff,
   buildRadioSettingsDiff,
   canSubmitRadioAction,
+  computeE220FreqKhz,
+  E220_DOORKING_PRESET,
   evaluateBridgeAdminState,
   getBridgeStatusDisplayModel,
+  getE220BandInfo,
+  getE220PowerOptions,
+  isE220NoReplyError,
   validateBridgeConfigDraft,
+  validateE220Draft,
   validateRadioSettings,
   validateRc9AtCommand,
   validateRc9AtCommands,
 } from '../src/settings/bridge-admin-helpers.ts';
+import { ApiError } from '../src/api.ts';
 import type {
   BridgeAdminConfig,
   BridgeAdminStatus,
@@ -331,4 +338,59 @@ test('validateBridgeConfigDraft, buildBridgeConfigDiff (including G-3 DHCP->Stat
 
   const trialStatus: BridgeConfigTrialStatus = { status: 'timed_out' };
   assert.equal(trialStatus.status, 'timed_out');
+});
+
+test('E220 LoRa Radio Config helpers compute bands, live MHz, power options, presets, and validation', () => {
+  assert.deepEqual(E220_DOORKING_PRESET, {
+    baudIdx: 4,
+    parityIdx: 0,
+    airRateIdx: 5,
+    packetSizeIdx: 0,
+    powerIdx: 0,
+    rssiByte: false,
+    fixedMode: false,
+    channelRssi: false,
+  });
+
+  assert.deepEqual(getE220PowerOptions(22), [22, 17, 13, 10]);
+  assert.deepEqual(getE220PowerOptions(30), [30, 27, 24, 21]);
+
+  assert.deepEqual(getE220BandInfo(433, 433125), { label: '433/470 MHz', maxChannel: 83 });
+  assert.deepEqual(getE220BandInfo(230, 225125), { label: '230 MHz', maxChannel: 64 });
+  assert.deepEqual(getE220BandInfo(915, 915125), { label: '915 MHz', maxChannel: 81 });
+
+  assert.equal(computeE220FreqKhz({ freqKhz: 433125, channel: 23 }, 25), 435125);
+
+  const valid = validateE220Draft(
+    {
+      address: 0,
+      ...E220_DOORKING_PRESET,
+      channel: 23,
+      lbt: false,
+      worTx: false,
+      worCycleIdx: 3,
+    },
+    83,
+    '',
+  );
+  assert.deepEqual(valid, {});
+
+  const invalid = validateE220Draft(
+    {
+      address: 70000,
+      ...E220_DOORKING_PRESET,
+      channel: 90,
+      lbt: false,
+      worTx: false,
+      worCycleIdx: 3,
+    },
+    83,
+    '99999',
+  );
+  assert.ok(invalid.address);
+  assert.ok(invalid.channel);
+  assert.ok(invalid.key);
+
+  assert.equal(isE220NoReplyError(new ApiError('e220_no_reply', 504, { code: 'e220_no_reply' })), true);
+  assert.equal(isE220NoReplyError(new Error('timeout')), false);
 });

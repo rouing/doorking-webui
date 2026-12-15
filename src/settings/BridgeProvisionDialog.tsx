@@ -179,7 +179,7 @@ function BridgeInfoSummary({ info }: { info: BridgeProvisionInfo }) {
     <Paper variant="outlined" sx={{ p: 1.5, borderRadius: 2 }}>
       <Stack spacing={0.75}>
         <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-          <Typography variant="subtitle2" sx={{ fontFamily: 'monospace', fontWeight: 700 }}>
+          <Typography variant="subtitle2" sx={{ fontFamily: 'monospace', fontWeight: 700, overflowWrap: 'anywhere' }}>
             {info.deviceId}
           </Typography>
           <Chip size="small" variant="outlined" label={formatBoardVariant(info.boardVariant)} />
@@ -275,7 +275,7 @@ function ConfigFields({
             value={draft.serverUrl}
             disabled={busy}
             placeholder="wss://example.com/bridge/ws"
-            sx={{ minWidth: { sm: 280 } }}
+            sx={{ width: { xs: '100%', sm: 'auto' }, minWidth: { sm: 280 } }}
             onChange={(e) => setDraft({ ...draft, serverUrl: e.target.value })}
           />
         </Field>
@@ -285,6 +285,7 @@ function ConfigFields({
             value={draft.hostname}
             disabled={busy}
             placeholder="dks-bridge-01"
+            sx={{ width: { xs: '100%', sm: 'auto' } }}
             onChange={(e) => setDraft({ ...draft, hostname: e.target.value })}
           />
         </Field>
@@ -306,18 +307,22 @@ function ConfigFields({
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} useFlexGap sx={{ flexWrap: 'wrap' }}>
           <Field label="IP address">
             <TextField size="small" value={draft.ethIp} disabled={busy} placeholder="192.168.1.50"
+              sx={{ width: { xs: '100%', sm: 'auto' } }}
               onChange={(e) => setDraft({ ...draft, ethIp: e.target.value })} />
           </Field>
           <Field label="Netmask">
             <TextField size="small" value={draft.ethNetmask} disabled={busy} placeholder="255.255.255.0"
+              sx={{ width: { xs: '100%', sm: 'auto' } }}
               onChange={(e) => setDraft({ ...draft, ethNetmask: e.target.value })} />
           </Field>
           <Field label="Gateway">
             <TextField size="small" value={draft.ethGateway} disabled={busy} placeholder="192.168.1.1"
+              sx={{ width: { xs: '100%', sm: 'auto' } }}
               onChange={(e) => setDraft({ ...draft, ethGateway: e.target.value })} />
           </Field>
           <Field label="DNS">
             <TextField size="small" value={draft.ethDns} disabled={busy} placeholder="1.1.1.1"
+              sx={{ width: { xs: '100%', sm: 'auto' } }}
               onChange={(e) => setDraft({ ...draft, ethDns: e.target.value })} />
           </Field>
         </Stack>
@@ -333,6 +338,7 @@ function ConfigFields({
                 value={draft.wifiSsid}
                 disabled={busy || draft.wifiClear}
                 placeholder="Site-WiFi"
+                sx={{ width: { xs: '100%', sm: 'auto' } }}
                 onChange={(e) => setDraft({ ...draft, wifiSsid: e.target.value })}
               />
             </Field>
@@ -343,6 +349,7 @@ function ConfigFields({
                 value={draft.wifiPass}
                 disabled={busy || draft.wifiClear}
                 placeholder="8–63 characters"
+                sx={{ width: { xs: '100%', sm: 'auto' } }}
                 onChange={(e) => setDraft({ ...draft, wifiPass: e.target.value })}
               />
             </Field>
@@ -852,6 +859,7 @@ function CarrierProvisionSection({
                         value={sec2User}
                         required
                         disabled={busy}
+                        sx={{ width: { xs: '100%', sm: 'auto' } }}
                         onChange={(e) => setSec2User(e.target.value)}
                       />
                     </Field>
@@ -862,6 +870,7 @@ function CarrierProvisionSection({
                         value={sec2Pass}
                         required
                         disabled={busy}
+                        sx={{ width: { xs: '100%', sm: 'auto' } }}
                         onChange={(e) => setSec2Pass(e.target.value)}
                       />
                     </Field>
@@ -914,6 +923,7 @@ function CarrierProvisionSection({
                             required
                             disabled={busy}
                             placeholder="Main Gate Bridge"
+                            sx={{ width: { xs: '100%', sm: 'auto' } }}
                             slotProps={{ htmlInput: { maxLength: 64 } }}
                             onChange={(e) => setClaimName(e.target.value)}
                           />
@@ -925,6 +935,7 @@ function CarrierProvisionSection({
                             required
                             disabled={busy}
                             placeholder="XXXX-XXXX"
+                            sx={{ width: { xs: '100%', sm: 'auto' } }}
                             slotProps={{ htmlInput: { maxLength: 9 } }}
                             onChange={(e) => setClaimCode(formatClaimCode(e.target.value))}
                           />
@@ -1000,7 +1011,7 @@ function CarrierProvisionSection({
                                 }}
                               />
                             </Button>
-                            <Typography variant="caption" color="text.secondary">
+                            <Typography variant="caption" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
                               {otaLocalFile
                                 ? `${otaLocalFile.name} (${(otaLocalFile.size / 1024).toFixed(0)} KB)`
                                 : 'No file selected'}
@@ -1031,8 +1042,8 @@ function CarrierProvisionSection({
 
                         {(otaBusy || otaStage || otaProgress) && (
                           <Stack spacing={0.75}>
-                            <Stack direction="row" spacing={1} sx={{ justifyContent: 'space-between', alignItems: 'center' }}>
-                              <Typography variant="body2" color="text.secondary">
+                            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ justifyContent: 'space-between', alignItems: { sm: 'center' } }}>
+                              <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
                                 {otaStage || 'Updating...'}
                               </Typography>
                               {otaProgress && (
@@ -1326,6 +1337,7 @@ function FlashBlankBoardSection({
             fullWidth
             value={flashMode}
             disabled={flashing}
+            sx={{ flexDirection: { xs: 'column', sm: 'row' } }}
             onChange={(_, next: BridgeFlashMode | null) => {
               if (!next) return;
               setFlashMode(next);
@@ -1435,7 +1447,7 @@ function FlashBlankBoardSection({
                   }}
                 />
               </Button>
-              <Typography variant="caption" color="text.secondary">
+              <Typography variant="caption" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
                 {localFile
                   ? `${localFile.name} (${(localFile.size / (1024 * 1024)).toFixed(2)} MB)`
                   : 'No file selected'}
@@ -1474,6 +1486,10 @@ function FlashBlankBoardSection({
 
       {flashMode === 'merged' && (
         <FormControlLabel
+          sx={{
+            alignItems: 'flex-start',
+            '& .MuiFormControlLabel-label': { overflowWrap: 'anywhere', minWidth: 0 },
+          }}
           control={
             <Checkbox
               size="small"
@@ -1552,6 +1568,7 @@ function FlashBlankBoardSection({
             m: 0,
             p: 1.5,
             maxHeight: 220,
+            maxWidth: '100%',
             overflow: 'auto',
             borderRadius: 1.5,
             bgcolor: 'action.hover',
@@ -1560,6 +1577,7 @@ function FlashBlankBoardSection({
             lineHeight: 1.45,
             whiteSpace: 'pre-wrap',
             wordBreak: 'break-word',
+            overflowWrap: 'anywhere',
           }}
         >
           {logs.join('\n')}
@@ -1729,12 +1747,12 @@ export function BridgeProvisionDialog({
   };
 
   return (
-    <Dialog open={open} onClose={onClose} maxWidth="md" fullWidth>
-      <DialogTitle>
+    <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth>
+      <DialogTitle sx={{ px: { xs: 1.5, sm: 2 }, py: 1.5 }}>
         Set up a Serial Bridge{gatePhone ? ` for ${gatePhone}` : ''}
       </DialogTitle>
-      <DialogContent dividers>
-        <Stack spacing={2}>
+      <DialogContent dividers sx={{ p: { xs: 1.5, sm: 2 }, overflowX: 'hidden' }}>
+        <Stack spacing={2} sx={{ minWidth: 0, maxWidth: '100%' }}>
           <Tabs
             value={tab}
             onChange={(_, next: number) => {
@@ -1743,6 +1761,8 @@ export function BridgeProvisionDialog({
             }}
             variant="scrollable"
             scrollButtons="auto"
+            allowScrollButtonsMobile
+            sx={{ maxWidth: '100%', borderBottom: 1, borderColor: 'divider' }}
           >
             <Tab label="LAN" />
             <Tab label="USB (Serial)" />
@@ -1800,7 +1820,7 @@ export function BridgeProvisionDialog({
                   fullWidth
                   onChange={(e) => setLanHost(e.target.value)}
                 />
-                <Stack direction="row" spacing={1} sx={{ flexShrink: 0, pt: { sm: 0.25 } }}>
+                <Stack direction="row" spacing={1} useFlexGap sx={{ flexShrink: 0, flexWrap: 'wrap', pt: { sm: 0.25 } }}>
                   <Button
                     variant="contained"
                     endIcon={<OpenInNewIcon />}
@@ -1835,6 +1855,7 @@ export function BridgeProvisionDialog({
                         value={lanDeviceId}
                         required
                         placeholder="0123456789ABCDEF"
+                        sx={{ width: { xs: '100%', sm: 'auto' } }}
                         slotProps={{ htmlInput: { maxLength: 24 } }}
                         onChange={(e) => setLanDeviceId(e.target.value)}
                       />
@@ -1845,6 +1866,7 @@ export function BridgeProvisionDialog({
                         value={lanName}
                         required
                         placeholder="Main Gate Bridge"
+                        sx={{ width: { xs: '100%', sm: 'auto' } }}
                         slotProps={{ htmlInput: { maxLength: 64 } }}
                         onChange={(e) => setLanName(e.target.value)}
                       />
@@ -1855,6 +1877,7 @@ export function BridgeProvisionDialog({
                         value={lanClaimCode}
                         required
                         placeholder="XXXX-XXXX"
+                        sx={{ width: { xs: '100%', sm: 'auto' } }}
                         slotProps={{ htmlInput: { maxLength: 9 } }}
                         onChange={(e) => setLanClaimCode(formatClaimCode(e.target.value))}
                       />
@@ -1948,7 +1971,7 @@ export function BridgeProvisionDialog({
           />
         </Stack>
       </DialogContent>
-      <DialogActions sx={{ px: 3, py: 1.5 }}>
+      <DialogActions sx={{ px: { xs: 1.5, sm: 2 }, py: 1.5 }}>
         <Button color="inherit" onClick={onClose}>Close</Button>
       </DialogActions>
     </Dialog>

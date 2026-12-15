@@ -1096,9 +1096,19 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, initialTab = 's
   const activeBanner = adminState.readsDisabledReason ?? adminState.writesDisabledReason;
 
   return (
-    <Paper variant="outlined" sx={{ p: 2, mt: 1.5, borderRadius: 2 }}>
+    <Paper
+      variant="outlined"
+      sx={{
+        p: { xs: 1.5, sm: 2 },
+        mt: 1.5,
+        borderRadius: 2,
+        minWidth: 0,
+        maxWidth: '100%',
+        overflow: 'hidden',
+      }}
+    >
       {dialog}
-      <Stack spacing={2}>
+      <Stack spacing={2} sx={{ minWidth: 0, maxWidth: '100%' }}>
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ alignItems: { sm: 'center' }, justifyContent: 'space-between' }}>
           <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
             <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
@@ -1183,6 +1193,8 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, initialTab = 's
           onChange={(_e, next: AdminTab) => setTab(next)}
           variant="scrollable"
           scrollButtons="auto"
+          allowScrollButtonsMobile
+          sx={{ maxWidth: '100%', borderBottom: 1, borderColor: 'divider' }}
         >
           <Tab value="status" label="Status" />
           <Tab value="logs" label="Logs" />
@@ -1212,54 +1224,56 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, initialTab = 's
                   <Chip size="small" variant="outlined" color={status.nvsEncrypted ? 'success' : 'default'} label={statusDisplay.nvsEncryptionLabel} />
                   <Chip size="small" variant="outlined" label={`Config: ${status.config.lastChange}`} />
                 </Stack>
-                <Table size="small">
-                  <TableBody>
-                    <TableRow>
-                      <TableCell sx={{ fontWeight: 600 }}>Firmware / IDF</TableCell>
-                      <TableCell>{status.firmware} · {status.idf}</TableCell>
-                    </TableRow>
-                    <TableRow>
-                      <TableCell sx={{ fontWeight: 600 }}>Uptime / Reset reason</TableCell>
-                      <TableCell>{formatUptime(status.uptimeS)} · {status.resetReason}</TableCell>
-                    </TableRow>
-                    <TableRow>
-                      <TableCell sx={{ fontWeight: 600 }}>Network</TableCell>
-                      <TableCell>
-                        Link: {status.network.link} · Ethernet: {status.network.ethLinkUp ? 'up' : 'down'} · IPv4 ({status.network.ipv4Mode}): {status.network.ipv4 || '—'} · GW: {status.network.gateway || '—'} · DNS: {status.network.dns || '—'}
-                      </TableCell>
-                    </TableRow>
-                    {statusDisplay.showWifi && (
+                <Box sx={{ width: '100%', overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>
+                  <Table size="small">
+                    <TableBody>
                       <TableRow>
-                        <TableCell sx={{ fontWeight: 600 }}>Wi-Fi</TableCell>
-                        <TableCell>
-                          SSID: {statusDisplay.wifiSsid || '—'} · RSSI: {statusDisplay.wifiRssi !== null ? `${statusDisplay.wifiRssi} dBm` : '—'}
+                        <TableCell sx={{ fontWeight: 600 }}>Firmware / IDF</TableCell>
+                        <TableCell sx={{ overflowWrap: 'anywhere' }}>{status.firmware} · {status.idf}</TableCell>
+                      </TableRow>
+                      <TableRow>
+                        <TableCell sx={{ fontWeight: 600 }}>Uptime / Reset reason</TableCell>
+                        <TableCell sx={{ overflowWrap: 'anywhere' }}>{formatUptime(status.uptimeS)} · {status.resetReason}</TableCell>
+                      </TableRow>
+                      <TableRow>
+                        <TableCell sx={{ fontWeight: 600 }}>Network</TableCell>
+                        <TableCell sx={{ overflowWrap: 'anywhere' }}>
+                          Link: {status.network.link} · Ethernet: {status.network.ethLinkUp ? 'up' : 'down'} · IPv4 ({status.network.ipv4Mode}): {status.network.ipv4 || '—'} · GW: {status.network.gateway || '—'} · DNS: {status.network.dns || '—'}
                         </TableCell>
                       </TableRow>
-                    )}
-                    <TableRow>
-                      <TableCell sx={{ fontWeight: 600 }}>Server</TableCell>
-                      <TableCell>{status.server.url || '—'} ({status.server.state || '—'})</TableCell>
-                    </TableRow>
-                    <TableRow>
-                      <TableCell sx={{ fontWeight: 600 }}>USB Serial</TableCell>
-                      <TableCell>
-                        {status.serial.ready ? 'Ready' : 'Not ready'} · {status.serial.baud} baud · USB {status.serial.usbVid ?? '—'}:{status.serial.usbPid ?? '—'} · RX {formatBytes(status.serial.rxBytes)} / TX {formatBytes(status.serial.txBytes)} / Dropped {status.serial.dropped}
-                      </TableCell>
-                    </TableRow>
-                    <TableRow>
-                      <TableCell sx={{ fontWeight: 600 }}>Radio</TableCell>
-                      <TableCell>
-                        State: {status.radio.state} · Profile verified: {status.radio.profileVerified ? 'Yes' : 'No'} · Last result: {status.radio.lastResult || '—'}
-                      </TableCell>
-                    </TableRow>
-                    <TableRow>
-                      <TableCell sx={{ fontWeight: 600 }}>Heap & Clock</TableCell>
-                      <TableCell>
-                        Internal free: {formatBytes(status.heap.internalFree)} (min {formatBytes(status.heap.internalMinFree)}) · PSRAM free: {formatBytes(status.heap.psramFree)} · Clock floor: {status.clock.floorSet ? 'Set' : 'Unset'}
-                      </TableCell>
-                    </TableRow>
-                  </TableBody>
-                </Table>
+                      {statusDisplay.showWifi && (
+                        <TableRow>
+                          <TableCell sx={{ fontWeight: 600 }}>Wi-Fi</TableCell>
+                          <TableCell sx={{ overflowWrap: 'anywhere' }}>
+                            SSID: {statusDisplay.wifiSsid || '—'} · RSSI: {statusDisplay.wifiRssi !== null ? `${statusDisplay.wifiRssi} dBm` : '—'}
+                          </TableCell>
+                        </TableRow>
+                      )}
+                      <TableRow>
+                        <TableCell sx={{ fontWeight: 600 }}>Server</TableCell>
+                        <TableCell sx={{ overflowWrap: 'anywhere' }}>{status.server.url || '—'} ({status.server.state || '—'})</TableCell>
+                      </TableRow>
+                      <TableRow>
+                        <TableCell sx={{ fontWeight: 600 }}>USB Serial</TableCell>
+                        <TableCell sx={{ overflowWrap: 'anywhere' }}>
+                          {status.serial.ready ? 'Ready' : 'Not ready'} · {status.serial.baud} baud · USB {status.serial.usbVid ?? '—'}:{status.serial.usbPid ?? '—'} · RX {formatBytes(status.serial.rxBytes)} / TX {formatBytes(status.serial.txBytes)} / Dropped {status.serial.dropped}
+                        </TableCell>
+                      </TableRow>
+                      <TableRow>
+                        <TableCell sx={{ fontWeight: 600 }}>Radio</TableCell>
+                        <TableCell sx={{ overflowWrap: 'anywhere' }}>
+                          State: {status.radio.state} · Profile verified: {status.radio.profileVerified ? 'Yes' : 'No'} · Last result: {status.radio.lastResult || '—'}
+                        </TableCell>
+                      </TableRow>
+                      <TableRow>
+                        <TableCell sx={{ fontWeight: 600 }}>Heap & Clock</TableCell>
+                        <TableCell sx={{ overflowWrap: 'anywhere' }}>
+                          Internal free: {formatBytes(status.heap.internalFree)} (min {formatBytes(status.heap.internalMinFree)}) · PSRAM free: {formatBytes(status.heap.psramFree)} · Clock floor: {status.clock.floorSet ? 'Set' : 'Unset'}
+                        </TableCell>
+                      </TableRow>
+                    </TableBody>
+                  </Table>
+                </Box>
               </Stack>
             )}
 
@@ -1279,7 +1293,7 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, initialTab = 's
                   value={grantTtlS}
                   disabled={adminState.writesDisabled || !localAuthSupported || grantBusy}
                   onChange={(e) => setGrantTtlS(Number(e.target.value))}
-                  sx={{ minWidth: 130 }}
+                  sx={{ width: { xs: '100%', sm: 'auto' }, minWidth: { sm: 130 } }}
                 >
                   <MenuItem value={60}>1 min</MenuItem>
                   <MenuItem value={300}>5 min</MenuItem>
@@ -1372,12 +1386,13 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, initialTab = 's
 
         {tab === 'logs' && (
           <Stack spacing={1.5}>
-            <Stack direction="row" spacing={1.5} useFlexGap sx={{ alignItems: 'flex-end', flexWrap: 'wrap' }}>
+            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} useFlexGap sx={{ alignItems: { sm: 'flex-end' }, flexWrap: 'wrap' }}>
               <Field label="Since byte">
                 <TextField
                   size="small"
                   value={logsSince}
                   onChange={(e) => setLogsSince(e.target.value)}
+                  sx={{ width: { xs: '100%', sm: 'auto' } }}
                   slotProps={{ htmlInput: { 'aria-label': 'Logs since byte' } }}
                 />
               </Field>
@@ -1387,6 +1402,7 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, initialTab = 's
                   type="number"
                   value={logsMax}
                   onChange={(e) => setLogsMax(e.target.value)}
+                  sx={{ width: { xs: '100%', sm: 'auto' } }}
                   slotProps={{ htmlInput: { min: 1, max: 2048, 'aria-label': 'Logs max bytes' } }}
                 />
               </Field>
@@ -1418,9 +1434,11 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, initialTab = 's
                 fontFamily: 'monospace',
                 fontSize: '0.75rem',
                 maxHeight: 320,
+                maxWidth: '100%',
                 overflow: 'auto',
                 whiteSpace: 'pre-wrap',
                 wordBreak: 'break-word',
+                overflowWrap: 'anywhere',
               }}
             >
               {logs ? (logs.lines.length > 0 ? logs.lines.join('\n') : 'No log output.') : 'No log output loaded.'}
@@ -1451,6 +1469,7 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, initialTab = 's
                       disabled={adminState.writesDisabled || configSaving}
                       error={Boolean(configErrors.hostname)}
                       helperText={configErrors.hostname}
+                      sx={{ width: { xs: '100%', sm: 'auto' } }}
                       onChange={(e) => setConfigDraft({ ...configDraft, hostname: e.target.value })}
                     />
                   </Field>
@@ -1460,6 +1479,7 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, initialTab = 's
                       size="small"
                       value={configDraft.netMode}
                       disabled={adminState.writesDisabled || configSaving}
+                      sx={{ width: { xs: '100%', sm: 'auto' } }}
                       onChange={(e) => setConfigDraft({ ...configDraft, netMode: e.target.value === 'static' ? 'static' : 'dhcp' })}
                     >
                       <MenuItem value="dhcp">DHCP</MenuItem>
@@ -1469,7 +1489,7 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, initialTab = 's
                   <Field label="Server URL (wss://)">
                     <TextField
                       size="small"
-                      sx={{ minWidth: 260 }}
+                      sx={{ width: { xs: '100%', sm: 'auto' }, minWidth: { sm: 260 } }}
                       value={configDraft.serverUrl}
                       disabled={adminState.writesDisabled || configSaving}
                       error={Boolean(configErrors.serverUrl)}
@@ -1487,6 +1507,7 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, initialTab = 's
                         disabled={adminState.writesDisabled || configSaving}
                         error={Boolean(configErrors.ip)}
                         helperText={configErrors.ip}
+                        sx={{ width: { xs: '100%', sm: 'auto' } }}
                         onChange={(e) => setConfigDraft({ ...configDraft, ip: e.target.value })}
                       />
                     </Field>
@@ -1497,6 +1518,7 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, initialTab = 's
                         disabled={adminState.writesDisabled || configSaving}
                         error={Boolean(configErrors.mask)}
                         helperText={configErrors.mask}
+                        sx={{ width: { xs: '100%', sm: 'auto' } }}
                         onChange={(e) => setConfigDraft({ ...configDraft, mask: e.target.value })}
                       />
                     </Field>
@@ -1507,6 +1529,7 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, initialTab = 's
                         disabled={adminState.writesDisabled || configSaving}
                         error={Boolean(configErrors.gw)}
                         helperText={configErrors.gw}
+                        sx={{ width: { xs: '100%', sm: 'auto' } }}
                         onChange={(e) => setConfigDraft({ ...configDraft, gw: e.target.value })}
                       />
                     </Field>
@@ -1517,6 +1540,7 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, initialTab = 's
                         disabled={adminState.writesDisabled || configSaving}
                         error={Boolean(configErrors.dns)}
                         helperText={configErrors.dns}
+                        sx={{ width: { xs: '100%', sm: 'auto' } }}
                         onChange={(e) => setConfigDraft({ ...configDraft, dns: e.target.value })}
                       />
                     </Field>
@@ -1534,7 +1558,7 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, initialTab = 's
                     </Stack>
                   </Paper>
                 )}
-                <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center' }}>
+                <Stack direction="row" spacing={1.5} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
                   <Button
                     variant="contained"
                     disabled={adminState.writesDisabled || configSaving || !configHasChanges || configHasErrors}
@@ -1559,10 +1583,10 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, initialTab = 's
         {tab === 'radio' && (
           <Stack spacing={2}>
             {e220Supported && (
-              <Paper variant="outlined" sx={{ p: 2 }}>
+              <Paper variant="outlined" sx={{ p: { xs: 1.5, sm: 2 }, minWidth: 0, maxWidth: '100%', overflow: 'hidden' }}>
                 <Stack spacing={2}>
                   <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
-                    E220 LoRa Radio Config (DSD TECH SH-L1A)
+                    SH-L1A (USB) Radio Config
                   </Typography>
                   <Alert severity="info">
                     Flip the SH-L1A slide switch to <strong>Config</strong>, click <strong>Read Radio</strong>, adjust settings, click <strong>Save to Radio</strong>, then flip the switch back to <strong>Data</strong>.
@@ -1611,6 +1635,7 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, initialTab = 's
                             value={e220Draft.baudIdx}
                             disabled={adminState.writesDisabled || e220Loading || e220Saving}
                             helperText={e220Draft.baudIdx !== 4 ? 'DoorKing requires 19200 bps.' : 'Matches DoorKing 19200'}
+                            sx={{ width: { xs: '100%', sm: 'auto' } }}
                             onChange={(e) => setE220Draft({ ...e220Draft, baudIdx: Number(e.target.value) })}
                           >
                             {E220_BAUD_OPTIONS.map((baud, idx) => (
@@ -1627,6 +1652,7 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, initialTab = 's
                             size="small"
                             value={e220Draft.parityIdx}
                             disabled={adminState.writesDisabled || e220Loading || e220Saving}
+                            sx={{ width: { xs: '100%', sm: 'auto' } }}
                             onChange={(e) => setE220Draft({ ...e220Draft, parityIdx: Number(e.target.value) })}
                           >
                             {E220_PARITY_OPTIONS.map((parity, idx) => (
@@ -1643,6 +1669,7 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, initialTab = 's
                             disabled={adminState.writesDisabled || e220Loading || e220Saving}
                             error={e220Draft.airRateIdx < 5}
                             helperText={e220Draft.airRateIdx < 5 ? 'Air rate below 19.2 Kbps may throttle DoorKing 19200 traffic.' : undefined}
+                            sx={{ width: { xs: '100%', sm: 'auto' } }}
                             onChange={(e) => setE220Draft({ ...e220Draft, airRateIdx: Number(e.target.value) })}
                           >
                             {E220_AIR_RATE_OPTIONS.map((rate, idx) => (
@@ -1657,6 +1684,7 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, initialTab = 's
                             size="small"
                             value={e220Draft.packetSizeIdx}
                             disabled={adminState.writesDisabled || e220Loading || e220Saving}
+                            sx={{ width: { xs: '100%', sm: 'auto' } }}
                             onChange={(e) => setE220Draft({ ...e220Draft, packetSizeIdx: Number(e.target.value) })}
                           >
                             {E220_PACKET_SIZE_OPTIONS.map((bytes, idx) => (
@@ -1671,6 +1699,7 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, initialTab = 's
                             size="small"
                             value={e220Draft.powerIdx}
                             disabled={adminState.writesDisabled || e220Loading || e220Saving}
+                            sx={{ width: { xs: '100%', sm: 'auto' } }}
                             onChange={(e) => setE220Draft({ ...e220Draft, powerIdx: Number(e.target.value) })}
                           >
                             {getE220PowerOptions(e220Config.capDbm).map((dbm, idx) => (
@@ -1685,6 +1714,7 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, initialTab = 's
                             size="small"
                             value={e220Draft.worCycleIdx}
                             disabled={adminState.writesDisabled || e220Loading || e220Saving}
+                            sx={{ width: { xs: '100%', sm: 'auto' } }}
                             onChange={(e) => setE220Draft({ ...e220Draft, worCycleIdx: Number(e.target.value) })}
                           >
                             {E220_WOR_CYCLE_OPTIONS.map((ms, idx) => (
@@ -1701,6 +1731,7 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, initialTab = 's
                             disabled={adminState.writesDisabled || e220Loading || e220Saving}
                             error={Boolean(e220Errors.address)}
                             helperText={e220Errors.address}
+                            sx={{ width: { xs: '100%', sm: 'auto' } }}
                             slotProps={{ htmlInput: { min: 0, max: 65535 } }}
                             onChange={(e) => setE220Draft({ ...e220Draft, address: Number(e.target.value) })}
                           />
@@ -1717,6 +1748,7 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, initialTab = 's
                               e220Errors.channel
                               ?? (e220LiveFreqKhz !== null ? `${(e220LiveFreqKhz / 1000).toFixed(3)} MHz` : undefined)
                             }
+                            sx={{ width: { xs: '100%', sm: 'auto' } }}
                             slotProps={{ htmlInput: { min: 0, max: e220Band.maxChannel } }}
                             onChange={(e) => setE220Draft({ ...e220Draft, channel: Number(e.target.value) })}
                           />
@@ -1731,6 +1763,7 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, initialTab = 's
                             disabled={adminState.writesDisabled || e220Loading || e220Saving}
                             error={Boolean(e220Errors.key)}
                             helperText={e220Errors.key ?? 'E220 keys are write-only (read returns 0). Re-enter your key on every Save, or leave blank for 0.'}
+                            sx={{ width: { xs: '100%', sm: 'auto' } }}
                             slotProps={{ htmlInput: { min: 0, max: 65535 } }}
                             onChange={(e) => setE220KeyText(e.target.value)}
                           />
@@ -1873,6 +1906,7 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, initialTab = 's
                           size="small"
                           value={val ?? ''}
                           disabled={adminState.radioDisabled || radioBusy}
+                          sx={{ width: { xs: '100%', sm: 'auto' }, minWidth: { sm: 140 } }}
                           onChange={(e) => {
                             const raw = e.target.value;
                             setRadioDraft({ ...radioDraft, bw: raw === '' ? undefined : Number(raw) });
@@ -1894,6 +1928,7 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, initialTab = 's
                           size="small"
                           value={val ?? ''}
                           disabled={adminState.radioDisabled || radioBusy}
+                          sx={{ width: { xs: '100%', sm: 'auto' }, minWidth: { sm: 120 } }}
                           onChange={(e) => {
                             const raw = e.target.value;
                             setRadioDraft({ ...radioDraft, lbt: raw === '' ? undefined : Number(raw) });
@@ -1915,6 +1950,7 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, initialTab = 's
                         disabled={adminState.radioDisabled || radioBusy}
                         error={Boolean(errText)}
                         helperText={errText}
+                        sx={{ width: { xs: '100%', sm: 'auto' } }}
                         slotProps={{ htmlInput: { min: spec.min, max: spec.max } }}
                         onChange={(e) => {
                           const raw = e.target.value.trim();
@@ -1953,6 +1989,7 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, initialTab = 's
               <Typography variant="subtitle2">Advanced AT commands (max 8)</Typography>
               <TextField
                 multiline
+                fullWidth
                 minRows={3}
                 maxRows={8}
                 placeholder={'AT+VER\nAT+SF?'}
@@ -1987,24 +2024,26 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, initialTab = 's
                 </Button>
               </Box>
               {atResults && atResults.length > 0 && (
-                <Table size="small">
-                  <TableHead>
-                    <TableRow>
-                      <TableCell>Command</TableCell>
-                      <TableCell>Reply</TableCell>
-                      <TableCell>OK</TableCell>
-                    </TableRow>
-                  </TableHead>
-                  <TableBody>
-                    {atResults.map((row, idx) => (
-                      <TableRow key={`${row.command}-${idx}`}>
-                        <TableCell sx={{ fontFamily: 'monospace' }}>{row.command}</TableCell>
-                        <TableCell sx={{ fontFamily: 'monospace' }}>{row.reply || '—'}</TableCell>
-                        <TableCell>{row.ok ? 'Yes' : 'No'}</TableCell>
+                <Box sx={{ width: '100%', overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>
+                  <Table size="small">
+                    <TableHead>
+                      <TableRow>
+                        <TableCell>Command</TableCell>
+                        <TableCell>Reply</TableCell>
+                        <TableCell>OK</TableCell>
                       </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
+                    </TableHead>
+                    <TableBody>
+                      {atResults.map((row, idx) => (
+                        <TableRow key={`${row.command}-${idx}`}>
+                          <TableCell sx={{ fontFamily: 'monospace' }}>{row.command}</TableCell>
+                          <TableCell sx={{ fontFamily: 'monospace', overflowWrap: 'anywhere' }}>{row.reply || '—'}</TableCell>
+                          <TableCell>{row.ok ? 'Yes' : 'No'}</TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </Box>
               )}
             </Stack>
               </>
@@ -2082,7 +2121,7 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, initialTab = 's
                       value={selectedReleaseId}
                       disabled={otaReleasesLoading || otaBusy}
                       onChange={(e) => setSelectedReleaseId(e.target.value)}
-                      sx={{ minWidth: 260 }}
+                      sx={{ width: { xs: '100%', sm: 'auto' }, minWidth: { sm: 260 } }}
                     >
                       {(otaReleases ?? []).map((rel) => (
                         <MenuItem key={rel.id} value={rel.id}>
@@ -2107,14 +2146,6 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, initialTab = 's
                   </Button>
                 </Stack>
               )}
-              {selectedRelease?.notes && (
-                <Typography variant="caption" color="text.secondary">
-                  Notes: {selectedRelease.notes}
-                </Typography>
-              )}
-              <Typography variant="caption" color="text.secondary">
-                The bridge verifies SHA-256 and Secure Boot v2 before booting and rolls back automatically if it fails to reach welcome.
-              </Typography>
             </Stack>
 
             <Divider />
@@ -2176,7 +2207,7 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, initialTab = 's
                             {ghImporting ? 'Pulling…' : `Pull v${ghDisplayVersion} from GitHub`}
                           </Button>
                         )}
-                        <Typography variant="caption" color="text.secondary">
+                        <Typography variant="caption" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
                           {ghVariant.filename} ({formatBytes(ghVariant.size)})
                         </Typography>
                       </Stack>
@@ -2209,7 +2240,7 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, initialTab = 's
                       value={uploadVariant}
                       disabled={uploadBusy}
                       onChange={(e) => setUploadVariant(e.target.value as BridgeBoardVariant)}
-                      sx={{ minWidth: 170 }}
+                      sx={{ width: { xs: '100%', sm: 'auto' }, minWidth: { sm: 170 } }}
                     >
                       <MenuItem value="p4-eth">ESP32-P4-ETH (p4-eth)</MenuItem>
                       <MenuItem value="p4-wifi6">ESP32-P4-NANO-WIFI6-DB (p4-wifi6)</MenuItem>
@@ -2223,6 +2254,7 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, initialTab = 's
                       placeholder="1.10.0"
                       value={uploadVersion}
                       disabled={uploadBusy}
+                      sx={{ width: { xs: '100%', sm: 'auto' } }}
                       onChange={(e) => setUploadVersion(e.target.value)}
                     />
                   </Field>
@@ -2232,6 +2264,7 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, initialTab = 's
                       placeholder="Release notes"
                       value={uploadNotes}
                       disabled={uploadBusy}
+                      sx={{ width: { xs: '100%', sm: 'auto' } }}
                       onChange={(e) => setUploadNotes(e.target.value)}
                     />
                   </Field>
@@ -2273,28 +2306,30 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, initialTab = 's
               </Typography>
             ) : (
               auditEvents && (
-                <Table size="small">
-                  <TableHead>
-                    <TableRow>
-                      <TableCell>Time</TableCell>
-                      <TableCell>Action</TableCell>
-                      <TableCell>Actor</TableCell>
-                      <TableCell>Detail</TableCell>
-                    </TableRow>
-                  </TableHead>
-                  <TableBody>
-                    {auditEvents.map((ev) => (
-                      <TableRow key={ev.id}>
-                        <TableCell sx={{ whiteSpace: 'nowrap' }}>{ev.createdAt}</TableCell>
-                        <TableCell sx={{ fontFamily: 'monospace' }}>{ev.action}</TableCell>
-                        <TableCell>{ev.actor || '—'}</TableCell>
-                        <TableCell sx={{ fontFamily: 'monospace', wordBreak: 'break-word' }}>
-                          {formatAuditDetail(ev.detail)}
-                        </TableCell>
+                <Box sx={{ width: '100%', overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>
+                  <Table size="small">
+                    <TableHead>
+                      <TableRow>
+                        <TableCell>Time</TableCell>
+                        <TableCell>Action</TableCell>
+                        <TableCell>Actor</TableCell>
+                        <TableCell>Detail</TableCell>
                       </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
+                    </TableHead>
+                    <TableBody>
+                      {auditEvents.map((ev) => (
+                        <TableRow key={ev.id}>
+                          <TableCell sx={{ whiteSpace: 'nowrap' }}>{ev.createdAt}</TableCell>
+                          <TableCell sx={{ fontFamily: 'monospace' }}>{ev.action}</TableCell>
+                          <TableCell>{ev.actor || '—'}</TableCell>
+                          <TableCell sx={{ fontFamily: 'monospace', wordBreak: 'break-word', overflowWrap: 'anywhere' }}>
+                            {formatAuditDetail(ev.detail)}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </Box>
               )
             )}
             {auditNextBefore !== null && (

@@ -304,7 +304,7 @@ export function BridgeDevicesCard({ phone, gapi, bridgeUrl, jobRunning = false, 
         <Button
           variant="contained"
           size="small"
-          sx={{ flexShrink: 0 }}
+          sx={{ flexShrink: 0, alignSelf: { xs: 'flex-start', sm: 'center' } }}
           onClick={() => setProvisionOpen(true)}
         >
           Set up bridge
@@ -346,7 +346,18 @@ export function BridgeDevicesCard({ phone, gapi, bridgeUrl, jobRunning = false, 
               ghLatest && ghVariant && ghVersion && isNewerVersion(ghVersion, bridge.firmware),
             );
             return (
-              <Paper key={bridge.id} elevation={0} sx={{ p: 1.5, borderRadius: 2, bgcolor: 'action.hover' }}>
+              <Paper
+                key={bridge.id}
+                elevation={0}
+                sx={{
+                  p: 1.5,
+                  borderRadius: 2,
+                  bgcolor: 'action.hover',
+                  minWidth: 0,
+                  maxWidth: '100%',
+                  overflow: 'hidden',
+                }}
+              >
                 <Stack spacing={1}>
                   <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.25} sx={{ alignItems: { sm: 'center' }, justifyContent: 'space-between' }}>
                     <Stack spacing={0.5} sx={{ minWidth: 0, flex: 1 }}>
@@ -365,11 +376,12 @@ export function BridgeDevicesCard({ phone, gapi, bridgeUrl, jobRunning = false, 
                           />
                         </Tooltip>
                         {isRenaming ? (
-                          <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+                          <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap', width: { xs: '100%', sm: 'auto' } }}>
                             <TextField
                               size="small"
                               value={renameBridgeValue}
                               onChange={(event) => setRenameBridgeValue(event.target.value)}
+                              sx={{ width: { xs: '100%', sm: 'auto' } }}
                               slotProps={{ htmlInput: { maxLength: 64, 'aria-label': 'Bridge name' } }}
                             />
                             <Button size="small" variant="contained" disabled={busy || !renameBridgeValue.trim()} onClick={() => { void saveRenameBridge(bridge); }}>
@@ -405,13 +417,13 @@ export function BridgeDevicesCard({ phone, gapi, bridgeUrl, jobRunning = false, 
                           />
                         )}
                       </Stack>
-                      <Typography variant="caption" color="text.secondary" sx={{ fontFamily: 'monospace' }}>
+                      <Typography variant="caption" color="text.secondary" sx={{ fontFamily: 'monospace', overflowWrap: 'anywhere' }}>
                         {bridge.displayId || bridge.id}
                         {bridge.firmware ? ` · Firmware: ${bridge.firmware}` : ''}
                         {bridge.serialBaud !== null ? ` · ${bridge.serialBaud} baud` : ''}
                       </Typography>
                     </Stack>
-                    <Stack direction="row" spacing={1} useFlexGap sx={{ flexShrink: 0, flexWrap: 'wrap', alignItems: 'center' }}>
+                    <Stack direction="row" spacing={1} useFlexGap sx={{ flexShrink: 0, flexWrap: 'wrap', alignItems: 'center', maxWidth: '100%' }}>
                       {phone && hasUpdate && (
                         <Chip
                           size="small"
@@ -524,6 +536,7 @@ export function BridgeDevicesCard({ phone, gapi, bridgeUrl, jobRunning = false, 
                 value={bridgeDeviceId}
                 required
                 placeholder="0123456789ABCDEF"
+                sx={{ width: { xs: '100%', sm: 'auto' } }}
                 slotProps={{ htmlInput: { maxLength: 24, 'aria-label': 'Bridge device ID' } }}
                 onChange={(event) => setBridgeDeviceId(event.target.value)}
               />
@@ -534,6 +547,7 @@ export function BridgeDevicesCard({ phone, gapi, bridgeUrl, jobRunning = false, 
                 value={bridgeName}
                 required
                 placeholder="Main Gate Bridge"
+                sx={{ width: { xs: '100%', sm: 'auto' } }}
                 slotProps={{ htmlInput: { maxLength: 64, 'aria-label': 'Bridge name' } }}
                 onChange={(event) => setBridgeName(event.target.value)}
               />
@@ -544,6 +558,7 @@ export function BridgeDevicesCard({ phone, gapi, bridgeUrl, jobRunning = false, 
                 value={bridgeClaimCode}
                 required
                 placeholder="XXXX-XXXX"
+                sx={{ width: { xs: '100%', sm: 'auto' } }}
                 slotProps={{ htmlInput: { maxLength: 9, 'aria-label': 'Bridge claim code' } }}
                 onChange={(event) => setBridgeClaimCode(formatClaimCode(event.target.value))}
               />

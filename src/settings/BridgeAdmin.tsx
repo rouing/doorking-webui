@@ -561,7 +561,7 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, initialTab = 's
     } else if (tab === 'network' && !config && !configLoading) {
       attemptedTabsRef.current.add(attemptKey);
       void loadConfig();
-    } else if (tab === 'radio' && !radioInfo && !radioLoading) {
+    } else if (tab === 'radio' && !radioInfo && !radioLoading && ((effectiveBridge.features ?? []).includes('radio_at') || !(effectiveBridge.features ?? []).includes('e220_config'))) {
       attemptedTabsRef.current.add(attemptKey);
       void loadRadio();
     }
@@ -1810,6 +1810,8 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, initialTab = 's
                 </Stack>
               </Paper>
             )}
+            {((effectiveBridge.features ?? []).includes('radio_at') || !e220Supported) && (
+              <>
             {adminState.radioDisabledReason && (
               <Alert severity="warning">{adminState.radioDisabledReason}</Alert>
             )}
@@ -2000,6 +2002,8 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, initialTab = 's
                 </Table>
               )}
             </Stack>
+              </>
+            )}
           </Stack>
         )}
 

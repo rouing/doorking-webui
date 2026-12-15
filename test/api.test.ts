@@ -416,7 +416,7 @@ test('getBridgeE220Config and setBridgeE220Config hit /admin/e220 with step-up r
       putAttempts++;
       if (putAttempts === 1) return jsonResponse(403, { error: 'Passkey required', stepUp: true });
     }
-    return jsonResponse(200, sampleConfig);
+    return jsonResponse(200, { e220: sampleConfig });
   }, async () => {
     onStepUp(async () => true);
     const cfg = await getBridgeE220Config('555-0100', 'bridge-1');

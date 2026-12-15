@@ -182,20 +182,22 @@ export function bridgeAdminApi(phone: string, bridgeId: string) {
 }
 
 /** Reads E220 LoRa radio configuration from a DSD TECH SH-L1A attached to the bridge. */
-export function getBridgeE220Config(gatePhone: string, bridgeId: string) {
-  return api<BridgeE220Config>(
+export async function getBridgeE220Config(gatePhone: string, bridgeId: string): Promise<BridgeE220Config> {
+  const reply = await api<{ e220: BridgeE220Config }>(
     'GET',
     gateUrl(gatePhone, `/bridges/${encodeURIComponent(bridgeId)}/admin/e220`),
   );
+  return reply.e220;
 }
 
 /** Writes E220 LoRa radio configuration to a DSD TECH SH-L1A attached to the bridge (step-up passkey). */
-export function setBridgeE220Config(gatePhone: string, bridgeId: string, body: BridgeE220WriteRequest) {
-  return api<BridgeE220Config>(
+export async function setBridgeE220Config(gatePhone: string, bridgeId: string, body: BridgeE220WriteRequest): Promise<BridgeE220Config> {
+  const reply = await api<{ e220: BridgeE220Config }>(
     'PUT',
     gateUrl(gatePhone, `/bridges/${encodeURIComponent(bridgeId)}/admin/e220`),
     body,
   );
+  return reply.e220;
 }
 
 /** Lists bridge OTA firmware releases, optionally filtered by `boardVariant` (`AC-35`). */

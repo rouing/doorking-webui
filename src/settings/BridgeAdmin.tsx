@@ -112,6 +112,11 @@ interface BridgeAdminProps {
   onClose?: () => void;
   onChanged?: () => void;
   onStatusSynced?: (patch: { serialReady: boolean; firmware: string }) => void;
+  onRevoke?: () => void;
+  onForget?: () => void;
+  actionBusy?: boolean;
+  forgetBlocked?: boolean;
+  forgetTitle?: string;
 }
 
 export type AdminTab = 'status' | 'logs' | 'network' | 'device' | 'radio' | 'ota' | 'audit';
@@ -199,6 +204,11 @@ export function BridgeAdmin({
   onClose,
   onChanged,
   onStatusSynced,
+  onRevoke,
+  onForget,
+  actionBusy = false,
+  forgetBlocked = false,
+  forgetTitle = 'Remove this bridge registration',
 }: BridgeAdminProps) {
   const client = useMemo(() => bridgeAdminApi(phone, bridge.id), [phone, bridge.id]);
   const onStatusSyncedRef = useRef(onStatusSynced);
@@ -1385,7 +1395,7 @@ export function BridgeAdmin({
       variant="outlined"
       sx={{
         p: { xs: 1.5, sm: 2 },
-        mt: 1.5,
+        mt: 1,
         borderRadius: 2,
         minWidth: 0,
         maxWidth: '100%',
@@ -1394,30 +1404,46 @@ export function BridgeAdmin({
     >
       {dialog}
       <Stack spacing={2} sx={{ minWidth: 0, maxWidth: '100%' }}>
-        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ alignItems: { sm: 'center' }, justifyContent: 'space-between' }}>
-          <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-            <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
-              Manage: {bridge.name}
-            </Typography>
-            {ghUpdateAvailable && (
-              <Chip
-                size="small"
-                color="primary"
-                label={`Update v${ghDisplayVersion} available`}
-                onClick={() => setTab('ota')}
-              />
-            )}
-          </Stack>
-          <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
-            <Button
-              size="small"
-              variant="outlined"
-              color="error"
-              disabled={adminState.restartDisabled || restartBusy}
-              onClick={() => { void handleRestart(); }}
-            >
-              Restart
-            </Button>
+        <Stack
+          direction="row"
+          spacing={1}
+          sx={{
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            borderBottom: 1,
+            borderColor: 'divider',
+            minWidth: 0,
+          }}
+        >
+          <Tabs
+            value={tab}
+            onChange={(_e, next: AdminTab) => setTab(next)}
+            variant="scrollable"
+            scrollButtons="auto"
+            allowScrollButtonsMobile
+            sx={{ flex: 1, minWidth: 0 }}
+          >
+            <Tab value="status" label="Status" />
+            <Tab value="logs" label="Logs" />
+            <Tab value="network" label="Network & server" />
+            <Tab value="device" label="Device Settings" />
+            <Tab value="radio" label="Radio & AT" />
+            <Tab value="ota" label="Firmware OTA" />
+            <Tab value="audit" label="Audit" />
+          </Tabs>
+          <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center', flexShrink: 0 }}>
+            <Tooltip title="Refresh status">
+              <span>
+                <IconButton
+                  size="small"
+                  aria-label="Refresh status"
+                  disabled={adminState.readsDisabled || statusLoading}
+                  onClick={() => { void loadStatus(); }}
+                >
+                  {statusLoading ? <CircularProgress size={16} /> : <RefreshIcon fontSize="small" />}
+                </IconButton>
+              </span>
+            </Tooltip>
             {onClose && (
               <Button size="small" variant="text" onClick={onClose}>
                 Close
@@ -1445,31 +1471,8 @@ export function BridgeAdmin({
           </Alert>
         )}
 
-        <Tabs
-          value={tab}
-          onChange={(_e, next: AdminTab) => setTab(next)}
-          variant="scrollable"
-          scrollButtons="auto"
-          allowScrollButtonsMobile
-          sx={{ maxWidth: '100%', borderBottom: 1, borderColor: 'divider' }}
-        >
-          <Tab value="status" label="Status" />
-          <Tab value="logs" label="Logs" />
-          <Tab value="network" label="Network & server" />
-          <Tab value="device" label="Device Settings" />
-          <Tab value="radio" label="Radio & AT" />
-          <Tab value="ota" label="Firmware OTA" />
-          <Tab value="audit" label="Audit" />
-        </Tabs>
-
         {tab === 'status' && (
           <Stack spacing={1.5}>
-            <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-              <Button size="small" variant="outlined" disabled={adminState.readsDisabled || statusLoading} onClick={() => { void loadStatus(); }}>
-                Refresh status
-              </Button>
-              {statusLoading && <CircularProgress size={16} />}
-            </Stack>
             {status && statusDisplay && (
               <Stack spacing={1.5}>
                 {status.crash && (
@@ -1477,11 +1480,6 @@ export function BridgeAdmin({
                     The bridge restarted after a crash in {status.crash.task} ({status.crash.pc}).
                   </Alert>
                 )}
-                <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
-                  <Chip size="small" variant="outlined" color={status.flashEncryptionEnabled ? 'success' : 'default'} label={statusDisplay.flashEncryptionLabel} />
-                  <Chip size="small" variant="outlined" color={status.nvsEncrypted ? 'success' : 'default'} label={statusDisplay.nvsEncryptionLabel} />
-                  <Chip size="small" variant="outlined" label={`Config: ${status.config.lastChange}`} />
-                </Stack>
                 <Box sx={{ width: '100%', overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>
                   <Table size="small">
                     <TableBody>
@@ -1527,6 +1525,12 @@ export function BridgeAdmin({
                         <TableCell sx={{ fontWeight: 600 }}>Heap & Clock</TableCell>
                         <TableCell sx={{ overflowWrap: 'anywhere' }}>
                           Internal free: {formatBytes(status.heap.internalFree)} (min {formatBytes(status.heap.internalMinFree)}) · PSRAM free: {formatBytes(status.heap.psramFree)} · Clock floor: {status.clock.floorSet ? 'Set' : 'Unset'}
+                        </TableCell>
+                      </TableRow>
+                      <TableRow>
+                        <TableCell sx={{ fontWeight: 600 }}>Security & Config</TableCell>
+                        <TableCell sx={{ overflowWrap: 'anywhere' }}>
+                          {statusDisplay.flashEncryptionLabel} · {statusDisplay.nvsEncryptionLabel} · Config: {status.config.lastChange}
                         </TableCell>
                       </TableRow>
                     </TableBody>
@@ -1860,8 +1864,9 @@ export function BridgeAdmin({
 
                 <Stack spacing={1.25}>
                   <Typography variant="subtitle2">mDNS</Typography>
-                  <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} useFlexGap sx={{ alignItems: { sm: 'center' }, flexWrap: 'wrap' }}>
+                  <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} useFlexGap sx={{ alignItems: { sm: 'center' }, flexWrap: 'wrap' }}>
                     <FormControlLabel
+                      sx={{ ml: 0, mr: 0 }}
                       control={
                         <Switch
                           size="small"
@@ -1873,6 +1878,7 @@ export function BridgeAdmin({
                       label="Enable mDNS"
                     />
                     <FormControlLabel
+                      sx={{ ml: 0, mr: 0 }}
                       control={
                         <Switch
                           size="small"
@@ -1913,6 +1919,7 @@ export function BridgeAdmin({
                 <Stack spacing={1.25}>
                   <Typography variant="subtitle2">NTP &amp; Timezone</Typography>
                   <FormControlLabel
+                    sx={{ ml: 0, mr: 0 }}
                     control={
                       <Switch
                         size="small"
@@ -1955,18 +1962,19 @@ export function BridgeAdmin({
 
                 <Stack spacing={1.25}>
                   <Typography variant="subtitle2">Network Watchdog</Typography>
-                  <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} useFlexGap sx={{ alignItems: { sm: 'center' }, flexWrap: 'wrap' }}>
-                    <FormControlLabel
-                      control={
-                        <Switch
-                          size="small"
-                          checked={configDraft.watchdogEnabled ?? false}
-                          disabled={adminState.writesDisabled || configSaving}
-                          onChange={(e) => setConfigDraft({ ...configDraft, watchdogEnabled: e.target.checked })}
-                        />
-                      }
-                      label="Enable Watchdog"
-                    />
+                  <FormControlLabel
+                    sx={{ ml: 0, mr: 0 }}
+                    control={
+                      <Switch
+                        size="small"
+                        checked={configDraft.watchdogEnabled ?? false}
+                        disabled={adminState.writesDisabled || configSaving}
+                        onChange={(e) => setConfigDraft({ ...configDraft, watchdogEnabled: e.target.checked })}
+                      />
+                    }
+                    label="Enable Watchdog"
+                  />
+                  <Box>
                     <Field label="Timeout (seconds)">
                       <TextField
                         size="small"
@@ -1986,16 +1994,17 @@ export function BridgeAdmin({
                         }}
                       />
                     </Field>
-                  </Stack>
+                  </Box>
                 </Stack>
 
                 {bleFeatureSupported && (
                   <>
                     <Divider />
-                    <Stack spacing={0.5}>
+                    <Stack spacing={1}>
                       <Typography variant="subtitle2">Bluetooth (BLE)</Typography>
                       <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center' }}>
                         <FormControlLabel
+                          sx={{ ml: 0, mr: 0 }}
                           control={
                             <Switch
                               size="small"
@@ -2027,6 +2036,7 @@ export function BridgeAdmin({
 
                 <Stack direction="row" spacing={1.5} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
                   <Button
+                    size="small"
                     variant="contained"
                     disabled={adminState.writesDisabled || configSaving || !configHasChanges || configHasErrors}
                     onClick={() => { void handleSaveConfig(); }}
@@ -2116,6 +2126,7 @@ export function BridgeAdmin({
                 {configDraft && (
                   <>
                     <FormControlLabel
+                      sx={{ ml: 0, mr: 0 }}
                       control={
                         <Switch
                           size="small"
@@ -2272,6 +2283,59 @@ export function BridgeAdmin({
                 </Stack>
               </Stack>
             </Paper>
+
+            {(onRevoke || onForget) && (
+              <Paper variant="outlined" sx={{ p: { xs: 1.5, sm: 2 }, borderColor: 'error.main', minWidth: 0, maxWidth: '100%', overflow: 'hidden' }}>
+                <Stack spacing={1.5}>
+                  <Typography variant="subtitle2" color="error">Bridge Registration</Typography>
+                  {onRevoke && (
+                    <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ alignItems: { sm: 'center' }, justifyContent: 'space-between' }}>
+                      <Box sx={{ minWidth: 0 }}>
+                        <Typography variant="body2" sx={{ fontWeight: 600 }}>Revoke bridge</Typography>
+                        <Typography variant="caption" color="text.secondary">
+                          Immediately disconnects this bridge, stops any running job, and blocks it from reconnecting until it is forgotten and re-claimed.
+                        </Typography>
+                      </Box>
+                      <Button
+                        size="small"
+                        variant="outlined"
+                        color="error"
+                        sx={{ flexShrink: 0, alignSelf: { xs: 'flex-start', sm: 'center' } }}
+                        disabled={actionBusy || effectiveBridge.state === 'revoked' || effectiveBridge.revokedAt !== null}
+                        onClick={onRevoke}
+                      >
+                        Revoke
+                      </Button>
+                    </Stack>
+                  )}
+                  {onRevoke && onForget && <Divider />}
+                  {onForget && (
+                    <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ alignItems: { sm: 'center' }, justifyContent: 'space-between' }}>
+                      <Box sx={{ minWidth: 0 }}>
+                        <Typography variant="body2" sx={{ fontWeight: 600 }}>Forget bridge</Typography>
+                        <Typography variant="caption" color="text.secondary">
+                          Permanently removes this bridge registration from this gate. Active bridges must be revoked or switched to another bridge first.
+                        </Typography>
+                      </Box>
+                      <Tooltip title={forgetTitle}>
+                        <span>
+                          <Button
+                            size="small"
+                            variant="outlined"
+                            color="error"
+                            sx={{ flexShrink: 0 }}
+                            disabled={actionBusy || forgetBlocked}
+                            onClick={onForget}
+                          >
+                            Forget
+                          </Button>
+                        </span>
+                      </Tooltip>
+                    </Stack>
+                  )}
+                </Stack>
+              </Paper>
+            )}
           </Stack>
         )}
 
@@ -2288,6 +2352,7 @@ export function BridgeAdmin({
                   </Alert>
                   <Stack direction="row" spacing={1.5} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
                     <Button
+                      size="small"
                       variant="contained"
                       disabled={adminState.readsDisabled || e220Loading || e220Saving}
                       onClick={() => { void handleReadE220(); }}
@@ -2295,6 +2360,7 @@ export function BridgeAdmin({
                       Read Radio
                     </Button>
                     <Button
+                      size="small"
                       variant="outlined"
                       disabled={adminState.writesDisabled || !e220Draft || e220Loading || e220Saving}
                       onClick={handleApplyDoorkingPreset}
@@ -2472,6 +2538,7 @@ export function BridgeAdmin({
 
                       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} useFlexGap sx={{ flexWrap: 'wrap' }}>
                         <FormControlLabel
+                          sx={{ ml: 0, mr: 0 }}
                           control={
                             <Switch
                               size="small"
@@ -2483,6 +2550,7 @@ export function BridgeAdmin({
                           label="Fixed Transmit Mode (off = Transparent)"
                         />
                         <FormControlLabel
+                          sx={{ ml: 0, mr: 0 }}
                           control={
                             <Switch
                               size="small"
@@ -2494,6 +2562,7 @@ export function BridgeAdmin({
                           label="Append RSSI Byte"
                         />
                         <FormControlLabel
+                          sx={{ ml: 0, mr: 0 }}
                           control={
                             <Switch
                               size="small"
@@ -2505,6 +2574,7 @@ export function BridgeAdmin({
                           label="Channel RSSI"
                         />
                         <FormControlLabel
+                          sx={{ ml: 0, mr: 0 }}
                           control={
                             <Switch
                               size="small"
@@ -2516,6 +2586,7 @@ export function BridgeAdmin({
                           label="LBT"
                         />
                         <FormControlLabel
+                          sx={{ ml: 0, mr: 0 }}
                           control={
                             <Switch
                               size="small"
@@ -2536,6 +2607,7 @@ export function BridgeAdmin({
 
                       <Box>
                         <Button
+                          size="small"
                           variant="contained"
                           disabled={adminState.writesDisabled || e220Loading || e220Saving || hasE220Errors}
                           onClick={() => { void handleSaveE220(); }}
@@ -2832,6 +2904,7 @@ export function BridgeAdmin({
                     </TextField>
                   </Field>
                   <Button
+                    size="small"
                     variant="contained"
                     disabled={
                       !otaSupported

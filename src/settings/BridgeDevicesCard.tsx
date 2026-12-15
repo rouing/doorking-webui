@@ -6,8 +6,10 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
-  Alert, Box, Button, Checkbox, Chip, CircularProgress, Collapse, Divider, FormControlLabel, Paper, Stack, TextField, Tooltip, Typography,
+  Alert, Box, Button, Checkbox, Chip, CircularProgress, Collapse, Divider, FormControlLabel, IconButton, Paper, Stack, TextField, Tooltip, Typography,
 } from '@mui/material';
+import AddIcon from '@mui/icons-material/Add';
+import SystemUpdateAltIcon from '@mui/icons-material/SystemUpdateAlt';
 import type { BridgeDeviceInfo, GateLogin, GithubBridgeOtaLatest, GithubBridgeOtaVariant } from '../types.ts';
 import { formatBoardVariant, formatClaimCode, formatKeySource } from '../lib/shared.ts';
 import { errorText, getGithubLatestBridgeOta, type GateApi } from '../api.ts';
@@ -230,6 +232,26 @@ export function BridgeDevicesCard({ phone, gapi, bridgeUrl, jobRunning = false, 
     }
   };
 
+  const restartBridge = async (bridge: BridgeDeviceInfo) => {
+    if (!await confirm({
+      title: `Restart "${bridge.name}"?`,
+      action: 'Restart',
+      color: 'red',
+      body: 'The bridge will disconnect for a few seconds and reconnect automatically.',
+    })) return;
+    setBridgeBusyId(bridge.id);
+    setBridgesFeedback(null);
+    try {
+      await gapi('POST', `/bridges/${encodeURIComponent(bridge.id)}/restart`, {});
+      setBridgesFeedback({ severity: 'success', text: `Restart requested for "${bridge.name}". Waiting for reconnect…` });
+      await loadBridges();
+    } catch (err) {
+      setBridgesFeedback({ severity: 'error', text: `Could not restart bridge: ${errorText(err)}` });
+    } finally {
+      setBridgeBusyId('');
+    }
+  };
+
   const revokeBridge = async (bridge: BridgeDeviceInfo) => {
     if (!await confirm({
       title: `Revoke "${bridge.name}"?`,
@@ -297,19 +319,9 @@ export function BridgeDevicesCard({ phone, gapi, bridgeUrl, jobRunning = false, 
         gatePhone={phone}
         onClose={() => setLabelBridge(null)}
       />
-      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ alignItems: { sm: 'center' }, justifyContent: 'space-between' }}>
-        <Typography variant="body2" color="text.secondary">
-          Point a new bridge at this server via its local setup page, USB-C Web Serial, Bluetooth, or console (bridges built with a default server URL dial out immediately on PoE Ethernet), then register it to this gate with its 8-character claim code.
-        </Typography>
-        <Button
-          variant="contained"
-          size="small"
-          sx={{ flexShrink: 0, alignSelf: { xs: 'flex-start', sm: 'center' } }}
-          onClick={() => setProvisionOpen(true)}
-        >
-          Set up bridge
-        </Button>
-      </Stack>
+      <Typography variant="body2" color="text.secondary">
+        Point a new bridge at this server via its local setup page, USB-C Web Serial, Bluetooth, or console (bridges built with a default server URL dial out immediately on PoE Ethernet), then register it to this gate with its 8-character claim code.
+      </Typography>
       {bridgesError && <Alert severity="error" role="alert">{bridgesError}</Alert>}
       {bridgesFeedback && (
         <Alert severity={bridgesFeedback.severity} role={bridgesFeedback.severity === 'error' ? 'alert' : undefined}>
@@ -345,6 +357,13 @@ export function BridgeDevicesCard({ phone, gapi, bridgeUrl, jobRunning = false, 
             const hasUpdate = Boolean(
               ghLatest && ghVariant && ghVersion && isNewerVersion(ghVersion, bridge.firmware),
             );
+            const isManaging = managingBridgeId === bridge.id;
+            const toggleManage = () => {
+              if (!phone || isRenaming) return;
+              setManagingInitialTab('status');
+              setManagingBridgeId((curr) => (curr === bridge.id ? '' : bridge.id));
+            };
+            const restartDisabled = busy || !bridge.online || isRevoked || jobRunning;
             return (
               <Paper
                 key={bridge.id}
@@ -359,7 +378,31 @@ export function BridgeDevicesCard({ phone, gapi, bridgeUrl, jobRunning = false, 
                 }}
               >
                 <Stack spacing={1}>
-                  <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.25} sx={{ alignItems: { sm: 'center' }, justifyContent: 'space-between' }}>
+                  <Stack
+                    direction={{ xs: 'column', sm: 'row' }}
+                    spacing={1.25}
+                    role={phone ? 'button' : undefined}
+                    tabIndex={phone ? 0 : undefined}
+                    aria-expanded={phone ? isManaging : undefined}
+                    onClick={toggleManage}
+                    onKeyDown={(e) => {
+                      if (!phone || isRenaming) return;
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        toggleManage();
+                      }
+                    }}
+                    sx={{
+                      alignItems: { sm: 'center' },
+                      justifyContent: 'space-between',
+                      cursor: phone && !isRenaming ? 'pointer' : 'default',
+                      borderRadius: 1,
+                      p: 0.5,
+                      m: -0.5,
+                      transition: 'background-color 120ms ease',
+                      '&:hover': phone && !isRenaming ? { bgcolor: 'action.selected' } : undefined,
+                    }}
+                  >
                     <Stack spacing={0.5} sx={{ minWidth: 0, flex: 1 }}>
                       <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
                         <Tooltip title={bridge.online ? 'Online' : 'Offline'}>
@@ -376,7 +419,13 @@ export function BridgeDevicesCard({ phone, gapi, bridgeUrl, jobRunning = false, 
                           />
                         </Tooltip>
                         {isRenaming ? (
-                          <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap', width: { xs: '100%', sm: 'auto' } }}>
+                          <Stack
+                            direction="row"
+                            spacing={1}
+                            useFlexGap
+                            onClick={(e) => e.stopPropagation()}
+                            sx={{ alignItems: 'center', flexWrap: 'wrap', width: { xs: '100%', sm: 'auto' } }}
+                          >
                             <TextField
                               size="small"
                               value={renameBridgeValue}
@@ -423,30 +472,27 @@ export function BridgeDevicesCard({ phone, gapi, bridgeUrl, jobRunning = false, 
                         {bridge.serialBaud !== null ? ` · ${bridge.serialBaud} baud` : ''}
                       </Typography>
                     </Stack>
-                    <Stack direction="row" spacing={1} useFlexGap sx={{ flexShrink: 0, flexWrap: 'wrap', alignItems: 'center', maxWidth: '100%' }}>
+                    <Stack
+                      direction="row"
+                      spacing={1}
+                      useFlexGap
+                      onClick={(e) => e.stopPropagation()}
+                      sx={{ flexShrink: 0, flexWrap: 'wrap', alignItems: 'center', maxWidth: '100%' }}
+                    >
                       {phone && hasUpdate && (
-                        <Chip
-                          size="small"
-                          color="primary"
-                          label={`Update v${ghVersion}`}
-                          onClick={() => {
-                            setManagingInitialTab('ota');
-                            setManagingBridgeId(bridge.id);
-                          }}
-                        />
-                      )}
-                      {phone && (
-                        <Button
-                          size="small"
-                          variant={managingBridgeId === bridge.id ? 'contained' : 'outlined'}
-                          disabled={busy}
-                          onClick={() => {
-                            setManagingInitialTab('status');
-                            setManagingBridgeId((curr) => (curr === bridge.id ? '' : bridge.id));
-                          }}
-                        >
-                          {managingBridgeId === bridge.id ? 'Close' : 'Manage'}
-                        </Button>
+                        <Tooltip title={`Update available: v${ghVersion}`}>
+                          <IconButton
+                            size="small"
+                            color="primary"
+                            aria-label={`Update available: v${ghVersion}`}
+                            onClick={() => {
+                              setManagingInitialTab('ota');
+                              setManagingBridgeId(bridge.id);
+                            }}
+                          >
+                            <SystemUpdateAltIcon fontSize="small" />
+                          </IconButton>
+                        </Tooltip>
                       )}
                       {canUseForSerialBridge && (
                         <Button
@@ -484,34 +530,26 @@ export function BridgeDevicesCard({ phone, gapi, bridgeUrl, jobRunning = false, 
                         size="small"
                         variant="outlined"
                         color="error"
-                        disabled={busy || isRevoked}
-                        onClick={() => { void revokeBridge(bridge); }}
+                        disabled={restartDisabled}
+                        onClick={() => { void restartBridge(bridge); }}
                       >
-                        Revoke
+                        Restart
                       </Button>
-                      <Tooltip title={forgetTitle}>
-                        <span>
-                          <Button
-                            size="small"
-                            variant="outlined"
-                            color="error"
-                            disabled={busy || forgetBlocked}
-                            onClick={() => { void forgetBridge(bridge); }}
-                          >
-                            Forget
-                          </Button>
-                        </span>
-                      </Tooltip>
                     </Stack>
                   </Stack>
                   {phone && (
-                    <Collapse in={managingBridgeId === bridge.id} unmountOnExit>
+                    <Collapse in={isManaging} unmountOnExit>
                       <BridgeAdmin
                         phone={phone}
                         bridge={bridge}
                         jobRunning={jobRunning}
                         initialTab={managingInitialTab}
                         onClose={() => setManagingBridgeId('')}
+                        onRevoke={() => { void revokeBridge(bridge); }}
+                        onForget={() => { void forgetBridge(bridge); }}
+                        actionBusy={busy}
+                        forgetBlocked={forgetBlocked}
+                        forgetTitle={forgetTitle}
                         onStatusSynced={(patch) => {
                           setBridges((prev) => prev.map((b) => (
                             b.id === bridge.id
@@ -580,6 +618,7 @@ export function BridgeDevicesCard({ phone, gapi, bridgeUrl, jobRunning = false, 
             </Button>
           </Stack>
           <FormControlLabel
+            sx={{ ml: 0, mr: 0 }}
             control={
               <Checkbox
                 size="small"
@@ -594,6 +633,16 @@ export function BridgeDevicesCard({ phone, gapi, bridgeUrl, jobRunning = false, 
           />
         </Stack>
       </form>
+      <Stack direction="row" sx={{ justifyContent: 'flex-end', pt: 0.5 }}>
+        <Button
+          variant="contained"
+          size="large"
+          startIcon={<AddIcon sx={{ fontSize: '1.5rem !important' }} />}
+          onClick={() => setProvisionOpen(true)}
+        >
+          Set up bridge
+        </Button>
+      </Stack>
     </Stack>
   );
 }

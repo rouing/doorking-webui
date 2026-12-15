@@ -24,10 +24,14 @@ export const BRIDGE_BLE_NAME_PREFIX = 'DKS-Bridge-';
 export const BRIDGE_BLE_SERVICE_UUID = 'd9a40000-7b3c-4f2e-9a1d-6c8e5f102b00';
 export const BRIDGE_BLE_INFO_CHAR_UUID = 'd9a40001-7b3c-4f2e-9a1d-6c8e5f102b00';
 export const BRIDGE_BLE_CONTROL_CHAR_UUID = 'd9a40002-7b3c-4f2e-9a1d-6c8e5f102b00';
+export const BRIDGE_BLE_OTA_CHAR_UUID = 'd9a40003-7b3c-4f2e-9a1d-6c8e5f102b00';
 export const BLE_PLAIN_CHUNK_BYTES = 20;
 export const BLE_CHAN_SEC2_SESSION = 0x01;
 export const BLE_CHAN_SEC2_CMD = 0x02;
 export const BLE_SEC2_MAX_FRAME_BYTES = 2048;
+export const BLE_OTA_WINDOW_BYTES = 16384;
+export const BLE_OTA_MAX_CHUNK_BYTES = 496;
+export const BLE_OTA_ACK_TIMEOUT_MS = 10000;
 export const DEFAULT_BLE_COMMAND_TIMEOUT_MS = 8000;
 
 const te = new TextEncoder();
@@ -103,6 +107,49 @@ async function writeCharacteristicChunk(
   }
 }
 
+async function writeOtaCharacteristicPacket(
+  char: BluetoothRemoteGATTCharacteristic,
+  packet: Uint8Array,
+): Promise<void> {
+  const copy = new Uint8Array(packet);
+  if (char.writeValueWithoutResponse) {
+    try {
+      await char.writeValueWithoutResponse(copy);
+      return;
+    } catch (err) {
+      const name = (err as { name?: string } | null)?.name ?? '';
+      if (name !== 'NotSupportedError') throw err;
+    }
+  }
+  if (char.writeValueWithResponse) {
+    await char.writeValueWithResponse(copy);
+  } else {
+    await char.writeValue(copy);
+  }
+}
+
+export function encodeBleOtaPacket(offset: number, payload: Uint8Array): Uint8Array {
+  const out = new Uint8Array(4 + payload.byteLength);
+  out[0] = offset & 0xff;
+  out[1] = (offset >>> 8) & 0xff;
+  out[2] = (offset >>> 16) & 0xff;
+  out[3] = (offset >>> 24) & 0xff;
+  out.set(payload, 4);
+  return out;
+}
+
+async function sha256HexBytes(bytes: Uint8Array): Promise<string> {
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  const digest = await globalThis.crypto.subtle.digest('SHA-256', copy);
+  const out = new Uint8Array(digest);
+  let hex = '';
+  for (let i = 0; i < out.length; i++) {
+    hex += out[i]!.toString(16).padStart(2, '0');
+  }
+  return hex;
+}
+
 export function encodeBleSec2Frame(channel: number, payload: Uint8Array): Uint8Array {
   if (channel !== BLE_CHAN_SEC2_SESSION && channel !== BLE_CHAN_SEC2_CMD) {
     throw new RangeError(`Invalid BLE Sec2 channel: ${channel}`);
@@ -172,6 +219,13 @@ export class BleSec2FrameReassembler {
   }
 }
 
+export interface BleOtaProgress {
+  bytes: number;
+  total: number;
+  percent: number;
+  kbps: number;
+}
+
 export interface BridgeBluetoothOptions {
   commandTimeoutMs?: number;
   chunkBytes?: number;
@@ -186,8 +240,17 @@ export interface BridgeBluetoothSession {
   readInfo(): Promise<BridgeProvisionInfo>;
   configure(payload: BridgeConfigurePayload): Promise<BridgeConfigureResponse>;
   identify(seconds?: number): Promise<{ ok: true }>;
+  flashOta(
+    bytes: Uint8Array,
+    boardVariant: string,
+    onProgress?: (p: BleOtaProgress) => void,
+    opts?: { signal?: AbortSignal },
+  ): Promise<void>;
+  abortOta(): Promise<{ ok: true }>;
   close(): Promise<void>;
 }
+
+export type WebBluetoothBridgeClient = BridgeBluetoothSession;
 
 /**
  * Connects to a `DKS-Bridge-*` BLE device, subscribes to Control notifications, reads `info`
@@ -223,6 +286,7 @@ export async function connectBridgeBluetooth(
   }
   let controlChar: BluetoothRemoteGATTCharacteristic;
   let infoChar: BluetoothRemoteGATTCharacteristic | null = null;
+  let otaChar: BluetoothRemoteGATTCharacteristic | null = null;
   try {
     const service = await gatt.getPrimaryService(BRIDGE_BLE_SERVICE_UUID);
     controlChar = await service.getCharacteristic(BRIDGE_BLE_CONTROL_CHAR_UUID);
@@ -230,6 +294,11 @@ export async function connectBridgeBluetooth(
       infoChar = await service.getCharacteristic(BRIDGE_BLE_INFO_CHAR_UUID);
     } catch {
       infoChar = null;
+    }
+    try {
+      otaChar = await service.getCharacteristic(BRIDGE_BLE_OTA_CHAR_UUID);
+    } catch {
+      otaChar = null;
     }
   } catch (err) {
     try { gatt.disconnect(); } catch { /* ignore */ }
@@ -249,6 +318,17 @@ export async function connectBridgeBluetooth(
   const frameQueue: BleSec2Frame[] = [];
   let frameWaiter: { resolve: (frame: BleSec2Frame) => void; reject: (err: Error) => void } | null = null;
 
+  interface BleOtaAck {
+    ok: boolean;
+    offset?: number;
+    error?: string;
+    expectedOffset?: number;
+  }
+  const otaAckQueue: BleOtaAck[] = [];
+  let otaAckWaiter: { resolve: (ack: BleOtaAck) => void; reject: (err: Error) => void } | null = null;
+  let otaInProgress = false;
+  let otaAborted = false;
+
   const failWaiter = (err: Error) => {
     if (lineWaiter) {
       const current = lineWaiter;
@@ -258,6 +338,11 @@ export async function connectBridgeBluetooth(
     if (frameWaiter) {
       const current = frameWaiter;
       frameWaiter = null;
+      current.reject(err);
+    }
+    if (otaAckWaiter) {
+      const current = otaAckWaiter;
+      otaAckWaiter = null;
       current.reject(err);
     }
   };
@@ -572,6 +657,212 @@ export async function connectBridgeBluetooth(
     return parseOkResponse(await sendPlainNdjson(line));
   };
 
+  const sendControl = async (cmd: Record<string, unknown>): Promise<unknown> => {
+    const line = `${JSON.stringify(cmd)}\n`;
+    if (currentInfo.sec2Required) {
+      if (!sec2Cipher) throw new BridgeProvisioningError('auth_required');
+      return sendSec2Ndjson(line);
+    }
+    return sendPlainNdjson(line);
+  };
+
+  const nextOtaAck = (timeoutMs: number): Promise<BleOtaAck> => {
+    if (otaAckQueue.length > 0) {
+      return Promise.resolve(otaAckQueue.shift()!);
+    }
+    if (closed) {
+      return Promise.reject(new Error('Bluetooth session is closed.'));
+    }
+    if (otaAborted) {
+      return Promise.reject(new DOMException('Bluetooth OTA aborted.', 'AbortError'));
+    }
+    return new Promise<BleOtaAck>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        if (otaAckWaiter) otaAckWaiter = null;
+        reject(new Error(`Bluetooth OTA timed out waiting for bridge acknowledgement after ${timeoutMs} ms.`));
+      }, timeoutMs);
+      otaAckWaiter = {
+        resolve: (ack: BleOtaAck) => {
+          clearTimeout(timer);
+          resolve(ack);
+        },
+        reject: (err: Error) => {
+          clearTimeout(timer);
+          reject(err);
+        },
+      };
+    });
+  };
+
+  const abortOta = async (): Promise<{ ok: true }> => {
+    otaAborted = true;
+    if (otaAckWaiter) {
+      const current = otaAckWaiter;
+      otaAckWaiter = null;
+      current.reject(new DOMException('Bluetooth OTA aborted.', 'AbortError'));
+    }
+    if (otaInProgress || closed) {
+      return { ok: true };
+    }
+    return parseOkResponse(await sendControl({ op: 'ota_abort' }));
+  };
+
+  const flashOta = async (
+    bytes: Uint8Array,
+    boardVariant: string,
+    onProgress?: (p: BleOtaProgress) => void,
+    otaOpts?: { signal?: AbortSignal },
+  ): Promise<void> => {
+    if (closed) throw new Error('Bluetooth session is closed.');
+    if (!otaChar) {
+      throw new BridgeProvisioningError(
+        'unknown_op',
+        undefined,
+        'This bridge firmware does not support Bluetooth OTA.',
+      );
+    }
+    if (otaInProgress) {
+      throw new BridgeProvisioningError('busy');
+    }
+    if (!bytes || bytes.byteLength === 0) {
+      throw new Error('Firmware image is empty.');
+    }
+    if (currentInfo.sec2Required && !sec2Cipher) {
+      throw new BridgeProvisioningError('auth_required');
+    }
+    if (otaOpts?.signal?.aborted) {
+      throw new DOMException('Bluetooth OTA aborted.', 'AbortError');
+    }
+
+    otaInProgress = true;
+    otaAborted = false;
+    otaAckQueue.length = 0;
+
+    const onSignalAbort = () => {
+      otaAborted = true;
+      if (otaAckWaiter) {
+        const current = otaAckWaiter;
+        otaAckWaiter = null;
+        current.reject(new DOMException('Bluetooth OTA aborted.', 'AbortError'));
+      }
+    };
+    otaOpts?.signal?.addEventListener('abort', onSignalAbort, { once: true });
+
+    const onOtaNotification = (event: Event) => {
+      const target = event.target as BluetoothRemoteGATTCharacteristic | null;
+      const view = target?.value ?? otaChar?.value;
+      if (!view) return;
+      const text = td.decode(new Uint8Array(view.buffer, view.byteOffset, view.byteLength)).trim();
+      if (!text) return;
+      try {
+        const ack = JSON.parse(text) as BleOtaAck;
+        if (otaAckWaiter) {
+          const current = otaAckWaiter;
+          otaAckWaiter = null;
+          current.resolve(ack);
+        } else {
+          otaAckQueue.push(ack);
+        }
+      } catch {
+        if (otaAckWaiter) {
+          const current = otaAckWaiter;
+          otaAckWaiter = null;
+          current.reject(new BridgeProvisioningError('invalid_json'));
+        }
+      }
+    };
+
+    let otaBegun = false;
+    let otaFinished = false;
+    otaChar.addEventListener('characteristicvaluechanged', onOtaNotification);
+
+    try {
+      const sha256 = await sha256HexBytes(bytes);
+      if (otaAborted || otaOpts?.signal?.aborted) {
+        throw new DOMException('Bluetooth OTA aborted.', 'AbortError');
+      }
+
+      const beginRaw = await sendControl({
+        op: 'ota_begin',
+        boardVariant,
+        size: bytes.byteLength,
+        sha256,
+      });
+      const beginObj = (beginRaw && typeof beginRaw === 'object' ? beginRaw : null) as
+        | { ok?: boolean; error?: string; maxChunk?: number }
+        | null;
+      if (!beginObj || beginObj.ok !== true) {
+        throw new BridgeProvisioningError(
+          typeof beginObj?.error === 'string' && beginObj.error ? beginObj.error : 'internal_error',
+        );
+      }
+      otaBegun = true;
+
+      const maxChunk =
+        typeof beginObj.maxChunk === 'number' && beginObj.maxChunk > 0
+          ? Math.min(beginObj.maxChunk, BLE_OTA_MAX_CHUNK_BYTES)
+          : BLE_OTA_MAX_CHUNK_BYTES;
+
+      await otaChar.startNotifications();
+
+      const startedAt = Date.now();
+      let offset = 0;
+      let lastAckedWindow = 0;
+
+      while (offset < bytes.byteLength) {
+        if (otaAborted || otaOpts?.signal?.aborted) {
+          throw new DOMException('Bluetooth OTA aborted.', 'AbortError');
+        }
+        const chunkLen = Math.min(maxChunk, bytes.byteLength - offset);
+        const pkt = encodeBleOtaPacket(offset, bytes.subarray(offset, offset + chunkLen));
+        try {
+          await writeOtaCharacteristicPacket(otaChar, pkt);
+        } catch (err) {
+          if (isPairingError(err)) {
+            throw new Error(BLE_PAIRING_ERROR_MESSAGE);
+          }
+          throw err;
+        }
+        offset += chunkLen;
+
+        const elapsedSec = Math.max(0.001, (Date.now() - startedAt) / 1000);
+        onProgress?.({
+          bytes: offset,
+          total: bytes.byteLength,
+          percent: Math.min(100, Math.round((offset / bytes.byteLength) * 100)),
+          kbps: (offset / 1024) / elapsedSec,
+        });
+
+        const nextWindow = Math.floor(offset / BLE_OTA_WINDOW_BYTES);
+        if (nextWindow !== lastAckedWindow || offset >= bytes.byteLength) {
+          const ack = await nextOtaAck(BLE_OTA_ACK_TIMEOUT_MS);
+          if (!ack.ok) {
+            throw new BridgeProvisioningError(
+              typeof ack.error === 'string' && ack.error ? ack.error : 'internal_error',
+            );
+          }
+          lastAckedWindow = nextWindow;
+        }
+      }
+
+      if (otaAborted || otaOpts?.signal?.aborted) {
+        throw new DOMException('Bluetooth OTA aborted.', 'AbortError');
+      }
+      parseOkResponse(await sendControl({ op: 'ota_finish' }));
+      otaFinished = true;
+    } catch (err) {
+      if (otaBegun && !otaFinished && !closed) {
+        await sendControl({ op: 'ota_abort' }).catch(() => {});
+      }
+      throw err;
+    } finally {
+      otaInProgress = false;
+      otaOpts?.signal?.removeEventListener('abort', onSignalAbort);
+      otaChar.removeEventListener('characteristicvaluechanged', onOtaNotification);
+      await otaChar.stopNotifications().catch(() => {});
+    }
+  };
+
   return {
     device,
     get info() { return currentInfo; },
@@ -581,6 +872,8 @@ export async function connectBridgeBluetooth(
     readInfo,
     configure,
     identify,
+    flashOta,
+    abortOta,
     close,
   };
 }

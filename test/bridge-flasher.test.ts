@@ -2,11 +2,13 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  APP_PARTITION_OFFSET,
   bytesToBinaryString,
   isEsp32P4Chip,
   MAX_MERGED_IMAGE_BYTES,
   MIN_MERGED_IMAGE_BYTES,
   sha256Hex,
+  validateAppImage,
   validateMergedImage,
 } from '../src/bridge/web-flasher.ts';
 
@@ -72,4 +74,11 @@ test('sha256Hex computes standard lowercase hex SHA-256 digests', async () => {
     await sha256Hex(abc),
     'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',
   );
+});
+
+test('APP_PARTITION_OFFSET is 0x30000 and validateAppImage enforces bounds', () => {
+  assert.equal(APP_PARTITION_OFFSET, 0x30000);
+  assert.equal(validateAppImage(new Uint8Array(0)).ok, false);
+  assert.equal(validateAppImage(new Uint8Array(MIN_MERGED_IMAGE_BYTES - 1)).ok, false);
+  assert.deepEqual(validateAppImage(new Uint8Array(MIN_MERGED_IMAGE_BYTES)), { ok: true });
 });

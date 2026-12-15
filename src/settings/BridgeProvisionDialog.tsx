@@ -30,6 +30,8 @@ import {
   Tab,
   Tabs,
   TextField,
+  ToggleButton,
+  ToggleButtonGroup,
   Typography,
 } from '@mui/material';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
@@ -37,6 +39,7 @@ import OpenInNewIcon from '@mui/icons-material/OpenInNew';
 import type { BridgeBoardVariant, BridgeDeviceInfo, GithubBridgeOtaLatest } from '../types.ts';
 import {
   errorText,
+  fetchGithubBridgeAppBinary,
   fetchGithubMergedBridgeFirmware,
   getGithubLatestBridgeOta,
   getPendingBridgeStatus,
@@ -64,11 +67,15 @@ import {
   openBridgeSerialProvisioner,
   requestBridgeSerialPort,
 } from '../bridge/web-serial-prov.ts';
-import { flashEsp32P4OverWebSerial } from '../bridge/web-flasher.ts';
+import {
+  flashEsp32P4OverWebSerial,
+  type BridgeFlashMode,
+} from '../bridge/web-flasher.ts';
 import {
   connectBridgeBluetooth,
   isWebBluetoothSupported,
   requestBridgeBluetoothDevice,
+  type BleOtaProgress,
 } from '../bridge/web-bluetooth.ts';
 
 interface BridgeProvisionDialogProps {
@@ -220,6 +227,13 @@ interface CarrierConnection {
   authenticateSec2?: (username: string, password: string) => Promise<void>;
   identify: () => Promise<{ ok: true }>;
   configure: (payload: BridgeConfigurePayload, currentInfo: BridgeProvisionInfo) => Promise<BridgeConfigureResponse>;
+  flashOta?: (
+    bytes: Uint8Array,
+    boardVariant: string,
+    onProgress?: (p: BleOtaProgress) => void,
+    opts?: { signal?: AbortSignal },
+  ) => Promise<void>;
+  abortOta?: () => Promise<{ ok: true }>;
   close: () => Promise<void>;
 }
 
@@ -383,7 +397,17 @@ function CarrierProvisionSection({
   const [sec2User, setSec2User] = useState('');
   const [sec2Pass, setSec2Pass] = useState('');
 
+  // BLE OTA state
+  const otaAbortRef = useRef<AbortController | null>(null);
+  const [otaSource, setOtaSource] = useState<'github' | 'local'>('github');
+  const [otaLocalFile, setOtaLocalFile] = useState<File | null>(null);
+  const [otaBusy, setOtaBusy] = useState(false);
+  const [otaStage, setOtaStage] = useState('');
+  const [otaProgress, setOtaProgress] = useState<BleOtaProgress | null>(null);
+
   const closeConnection = useCallback(async () => {
+    otaAbortRef.current?.abort();
+    otaAbortRef.current = null;
     pollAbortRef.current?.abort();
     pollAbortRef.current = null;
     const conn = connRef.current;
@@ -397,6 +421,10 @@ function CarrierProvisionSection({
     setSec2Unlocked(false);
     setSec2User('');
     setSec2Pass('');
+    setOtaBusy(false);
+    setOtaStage('');
+    setOtaProgress(null);
+    setOtaLocalFile(null);
     if (conn) await conn.close().catch(() => {});
   }, []);
 
@@ -690,6 +718,84 @@ function CarrierProvisionSection({
     }
   };
 
+  const handleBleOta = () => {
+    const conn = connRef.current;
+    if (!conn?.flashOta || !info || otaBusy || busy) return;
+    if (otaSource === 'github' && !gatePhone) {
+      onFeedback({ severity: 'error', text: 'Select a local .bin file when no gate is selected.' });
+      return;
+    }
+    if (otaSource === 'local' && !otaLocalFile) {
+      onFeedback({ severity: 'error', text: 'Select a local .bin firmware file first.' });
+      return;
+    }
+
+    const gen = genRef.current;
+    const isStale = () => !openRef.current || gen !== genRef.current;
+    const controller = new AbortController();
+    otaAbortRef.current = controller;
+
+    void (async () => {
+      setOtaBusy(true);
+      setOtaProgress(null);
+      setOtaStage(otaSource === 'github' ? 'Downloading firmware from GitHub...' : 'Reading local firmware file...');
+      onFeedback(null);
+
+      try {
+        let bytes: Uint8Array;
+        let label = '';
+        if (otaSource === 'github') {
+          const fetched = await fetchGithubBridgeAppBinary(gatePhone!, info.boardVariant);
+          if (isStale() || controller.signal.aborted) return;
+          bytes = fetched.bytes;
+          label = fetched.version ? `${fetched.filename} (${fetched.version})` : fetched.filename;
+        } else {
+          bytes = new Uint8Array(await otaLocalFile!.arrayBuffer());
+          if (isStale() || controller.signal.aborted) return;
+          label = otaLocalFile!.name;
+        }
+
+        setOtaStage(`Streaming ${label} over Bluetooth...`);
+        await conn.flashOta!(
+          bytes,
+          info.boardVariant,
+          (p) => {
+            if (!isStale()) setOtaProgress(p);
+          },
+          { signal: controller.signal },
+        );
+        if (isStale()) return;
+        setOtaStage('Complete — bridge is restarting with new firmware.');
+        onFeedback({
+          severity: 'success',
+          text: `Bluetooth firmware update (${label}) installed. The bridge is restarting.`,
+        });
+      } catch (err) {
+        if (isStale()) return;
+        if (controller.signal.aborted || (err as { name?: string } | null)?.name === 'AbortError') {
+          setOtaStage('Aborted.');
+          onFeedback({ severity: 'info', text: 'Bluetooth firmware update aborted.' });
+        } else {
+          if (isSec2LockError(err)) setSec2Unlocked(false);
+          setOtaStage('');
+          onFeedback({ severity: 'error', text: errorText(err) });
+        }
+      } finally {
+        if (otaAbortRef.current === controller) {
+          otaAbortRef.current = null;
+        }
+        if (!isStale()) {
+          setOtaBusy(false);
+        }
+      }
+    })();
+  };
+
+  const handleAbortBleOta = () => {
+    otaAbortRef.current?.abort();
+    void connRef.current?.abortOta?.().catch(() => {});
+  };
+
   return (
     <Stack spacing={2} sx={{ display: visible ? 'flex' : 'none' }}>
       {intro}
@@ -700,7 +806,7 @@ function CarrierProvisionSection({
         <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
           <Button
             variant="contained"
-            disabled={busy}
+            disabled={busy || otaBusy}
             startIcon={busy ? <CircularProgress size={16} color="inherit" /> : undefined}
             onClick={handleConnect}
           >
@@ -709,16 +815,16 @@ function CarrierProvisionSection({
           {connected && (
             <>
               {connRef.current?.refresh && (
-                <Button variant="outlined" disabled={busy} onClick={() => { void handleRefresh(); }}>
+                <Button variant="outlined" disabled={busy || otaBusy} onClick={() => { void handleRefresh(); }}>
                   Refresh info
                 </Button>
               )}
               {info?.features.includes('identify_led') && (!info.sec2Required || sec2Unlocked) && (
-                <Button variant="outlined" disabled={busy} onClick={() => { void handleBlink(); }}>
+                <Button variant="outlined" disabled={busy || otaBusy} onClick={() => { void handleBlink(); }}>
                   Blink
                 </Button>
               )}
-              <Button variant="text" disabled={busy} onClick={() => { void closeConnection(); }}>
+              <Button variant="text" disabled={busy || otaBusy} onClick={() => { void closeConnection(); }}>
                 Disconnect
               </Button>
             </>
@@ -846,6 +952,105 @@ function CarrierProvisionSection({
                     </Stack>
                   </>
                 )}
+
+                {connRef.current?.flashOta && (
+                  <>
+                    <Divider />
+                    <Paper variant="outlined" sx={{ p: 1.5, borderRadius: 2 }}>
+                      <Stack spacing={1.25}>
+                        <Typography variant="subtitle2">Bluetooth Firmware Update (BLE OTA)</Typography>
+                        <RadioGroup
+                          value={otaSource}
+                          onChange={(e) => setOtaSource(e.target.value as 'github' | 'local')}
+                        >
+                          <FormControlLabel
+                            value="github"
+                            disabled={otaBusy || busy || !gatePhone}
+                            control={<Radio size="small" />}
+                            label={
+                              gatePhone
+                                ? `Latest from GitHub (${info.boardVariant})`
+                                : 'Latest from GitHub (open from a gate to fetch)'
+                            }
+                          />
+                          <FormControlLabel
+                            value="local"
+                            disabled={otaBusy || busy}
+                            control={<Radio size="small" />}
+                            label="Local app .bin file"
+                          />
+                        </RadioGroup>
+
+                        {otaSource === 'local' && (
+                          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ alignItems: { sm: 'center' } }}>
+                            <Button
+                              variant="outlined"
+                              component="label"
+                              size="small"
+                              disabled={otaBusy || busy}
+                            >
+                              Choose .bin
+                              <input
+                                type="file"
+                                hidden
+                                accept=".bin,application/octet-stream"
+                                onChange={(e) => {
+                                  const file = e.target.files?.[0] ?? null;
+                                  setOtaLocalFile(file);
+                                }}
+                              />
+                            </Button>
+                            <Typography variant="caption" color="text.secondary">
+                              {otaLocalFile
+                                ? `${otaLocalFile.name} (${(otaLocalFile.size / 1024).toFixed(0)} KB)`
+                                : 'No file selected'}
+                            </Typography>
+                          </Stack>
+                        )}
+
+                        <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+                          <Button
+                            variant="contained"
+                            disabled={
+                              otaBusy
+                              || busy
+                              || (otaSource === 'github' && !gatePhone)
+                              || (otaSource === 'local' && !otaLocalFile)
+                            }
+                            startIcon={otaBusy ? <CircularProgress size={16} color="inherit" /> : undefined}
+                            onClick={handleBleOta}
+                          >
+                            {otaBusy ? 'Installing...' : 'Install over Bluetooth'}
+                          </Button>
+                          {otaBusy && (
+                            <Button variant="outlined" color="error" onClick={handleAbortBleOta}>
+                              Abort
+                            </Button>
+                          )}
+                        </Stack>
+
+                        {(otaBusy || otaStage || otaProgress) && (
+                          <Stack spacing={0.75}>
+                            <Stack direction="row" spacing={1} sx={{ justifyContent: 'space-between', alignItems: 'center' }}>
+                              <Typography variant="body2" color="text.secondary">
+                                {otaStage || 'Updating...'}
+                              </Typography>
+                              {otaProgress && (
+                                <Typography variant="caption" sx={{ fontFamily: 'monospace', fontWeight: 600 }}>
+                                  {otaProgress.percent}% · {(otaProgress.bytes / 1024).toFixed(0)} / {(otaProgress.total / 1024).toFixed(0)} KB · {otaProgress.kbps.toFixed(1)} KB/s
+                                </Typography>
+                              )}
+                            </Stack>
+                            <LinearProgress
+                              variant={otaProgress ? 'determinate' : 'indeterminate'}
+                              value={otaProgress ? otaProgress.percent : undefined}
+                            />
+                          </Stack>
+                        )}
+                      </Stack>
+                    </Paper>
+                  </>
+                )}
               </>
             )
           )}
@@ -865,6 +1070,7 @@ function FlashBlankBoardSection({
   visible,
   open,
   supported,
+  gatePhone,
   bridgeUrl,
   onFeedback,
   onSwitchToUsbProv,
@@ -872,10 +1078,12 @@ function FlashBlankBoardSection({
   visible: boolean;
   open: boolean;
   supported: boolean;
+  gatePhone?: string;
   bridgeUrl?: string | null;
   onFeedback: (feedback: Feedback | null) => void;
   onSwitchToUsbProv: () => void;
 }) {
+  const [flashMode, setFlashMode] = useState<BridgeFlashMode>('merged');
   const [variant, setVariant] = useState<BridgeBoardVariant>('p4-eth');
   const [source, setSource] = useState<'github' | 'local'>('github');
   const [eraseAll, setEraseAll] = useState(false);
@@ -933,8 +1141,17 @@ function FlashBlankBoardSection({
 
   const handleFlash = () => {
     if (!supported || flashing) return;
+    if (flashMode === 'app' && source === 'github' && !gatePhone) {
+      onFeedback({ severity: 'error', text: 'Select a local .bin file when no gate is selected.' });
+      return;
+    }
     if (source === 'local' && !localFile) {
-      onFeedback({ severity: 'error', text: 'Select a local *-merged.bin file first.' });
+      onFeedback({
+        severity: 'error',
+        text: flashMode === 'app'
+          ? 'Select a local app .bin file first.'
+          : 'Select a local *-merged.bin file first.',
+      });
       return;
     }
 
@@ -959,16 +1176,29 @@ function FlashBlankBoardSection({
         let expectedSha256: string | undefined;
 
         if (source === 'github') {
-          setStage(`Downloading dks-bridge-${variant}-merged.bin...`);
-          appendLog(`Downloading merged firmware for ${variant}${ghLatest?.tag ? ` (${ghLatest.tag})` : ''}...`);
-          const fetched = await fetchGithubMergedBridgeFirmware(variant, ghLatest?.tag);
-          image = fetched.bytes;
-          expectedSha256 = fetched.sha256 || undefined;
-          appendLog(
-            `Downloaded ${image.byteLength.toLocaleString()} bytes` +
-              (fetched.version ? ` (version ${fetched.version})` : '') +
-              '.',
-          );
+          if (flashMode === 'app') {
+            setStage(`Downloading app-only firmware for ${variant}...`);
+            appendLog(`Downloading app-only firmware for ${variant}${ghLatest?.tag ? ` (${ghLatest.tag})` : ''}...`);
+            const fetched = await fetchGithubBridgeAppBinary(gatePhone!, variant, ghLatest?.tag);
+            image = fetched.bytes;
+            expectedSha256 = fetched.sha256 || undefined;
+            appendLog(
+              `Downloaded ${fetched.filename} (${image.byteLength.toLocaleString()} bytes` +
+                (fetched.version ? `, version ${fetched.version}` : '') +
+                ').',
+            );
+          } else {
+            setStage(`Downloading dks-bridge-${variant}-merged.bin...`);
+            appendLog(`Downloading merged firmware for ${variant}${ghLatest?.tag ? ` (${ghLatest.tag})` : ''}...`);
+            const fetched = await fetchGithubMergedBridgeFirmware(variant, ghLatest?.tag);
+            image = fetched.bytes;
+            expectedSha256 = fetched.sha256 || undefined;
+            appendLog(
+              `Downloaded ${image.byteLength.toLocaleString()} bytes` +
+                (fetched.version ? ` (version ${fetched.version})` : '') +
+                '.',
+            );
+          }
         } else {
           setStage('Reading local firmware file...');
           image = new Uint8Array(await localFile!.arrayBuffer());
@@ -977,9 +1207,10 @@ function FlashBlankBoardSection({
 
         const result = await flashEsp32P4OverWebSerial({
           image,
+          mode: flashMode,
           expectedSha256,
           before: manualBootMode ? 'no_reset' : 'default_reset',
-          eraseAll,
+          eraseAll: flashMode === 'merged' && eraseAll,
           port,
           signal: controller.signal,
           onStage: (nextStage) => setStage(nextStage),
@@ -989,7 +1220,7 @@ function FlashBlankBoardSection({
 
         setFlashedResult(result);
 
-        if (autoConfigureServer && bridgeUrl && !controller.signal.aborted) {
+        if (flashMode === 'merged' && autoConfigureServer && bridgeUrl && !controller.signal.aborted) {
           setProgress(null);
           setStage('Waiting for board to boot...');
           appendLog('Waiting 4.5s for board to boot...');
@@ -1040,6 +1271,11 @@ function FlashBlankBoardSection({
               text: `Flashed ${result.chip}${result.mac ? ` (${result.mac})` : ''} cleanly, but automatic server configuration failed (${cfgText}). Click "Provision over USB-C" to set the server URL.`,
             });
           }
+        } else if (flashMode === 'app') {
+          onFeedback({
+            severity: 'success',
+            text: `Updated app firmware on ${result.chip}${result.mac ? ` (${result.mac})` : ''} at 0x30000 (Wi-Fi, NVS & Security 2 keys preserved).`,
+          });
         } else {
           onFeedback({
             severity: 'success',
@@ -1081,6 +1317,36 @@ function FlashBlankBoardSection({
         </Alert>
       )}
 
+      <Paper variant="outlined" sx={{ p: 1.5, borderRadius: 2 }}>
+        <Stack spacing={1}>
+          <Typography variant="subtitle2">Flash mode</Typography>
+          <ToggleButtonGroup
+            exclusive
+            size="small"
+            fullWidth
+            value={flashMode}
+            disabled={flashing}
+            onChange={(_, next: BridgeFlashMode | null) => {
+              if (!next) return;
+              setFlashMode(next);
+              setLocalFile(null);
+            }}
+          >
+            <ToggleButton value="merged">
+              Full Flash (0x0, Factory / Blank Board)
+            </ToggleButton>
+            <ToggleButton value="app">
+              App-Only Update (0x30000, Preserves Wi-Fi &amp; NVS)
+            </ToggleButton>
+          </ToggleButtonGroup>
+          <Typography variant="caption" color="text.secondary">
+            {flashMode === 'app'
+              ? 'Flashes only ota_0 at 0x30000 with eraseAll disabled — preserves NVS, deviceId, Wi-Fi credentials, server URL, and Security 2 keys.'
+              : 'Flashes the full merged image (bootloader, partition table, and app) at 0x0 for blank or factory boards.'}
+          </Typography>
+        </Stack>
+      </Paper>
+
       <TextField
         select
         size="small"
@@ -1106,11 +1372,15 @@ function FlashBlankBoardSection({
           >
             <FormControlLabel
               value="github"
-              disabled={flashing}
+              disabled={flashing || (flashMode === 'app' && !gatePhone)}
               control={<Radio size="small" />}
               label={(
                 <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-                  <span>Latest GitHub Release</span>
+                  <span>
+                    {flashMode === 'app' && !gatePhone
+                      ? 'Latest GitHub Release (open from a gate to fetch app-bin)'
+                      : 'Latest GitHub Release'}
+                  </span>
                   {ghLoading && <CircularProgress size={14} />}
                   {ghLatest && (
                     <Chip size="small" variant="outlined" label={`${ghLatest.tag || ghLatest.version}`} />
@@ -1135,7 +1405,7 @@ function FlashBlankBoardSection({
               value="local"
               disabled={flashing}
               control={<Radio size="small" />}
-              label="Local *-merged.bin file"
+              label={flashMode === 'app' ? 'Local app .bin file' : 'Local *-merged.bin file'}
             />
           </RadioGroup>
 
@@ -1154,7 +1424,7 @@ function FlashBlankBoardSection({
                 size="small"
                 disabled={flashing}
               >
-                Choose *-merged.bin
+                {flashMode === 'app' ? 'Choose .bin' : 'Choose *-merged.bin'}
                 <input
                   type="file"
                   hidden
@@ -1176,17 +1446,19 @@ function FlashBlankBoardSection({
       </Paper>
 
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
-        <FormControlLabel
-          control={
-            <Checkbox
-              size="small"
-              checked={eraseAll}
-              disabled={flashing}
-              onChange={(e) => setEraseAll(e.target.checked)}
-            />
-          }
-          label="Erase flash before writing"
-        />
+        {flashMode === 'merged' && (
+          <FormControlLabel
+            control={
+              <Checkbox
+                size="small"
+                checked={eraseAll}
+                disabled={flashing}
+                onChange={(e) => setEraseAll(e.target.checked)}
+              />
+            }
+            label="Erase flash before writing"
+          />
+        )}
         <FormControlLabel
           control={
             <Checkbox
@@ -1200,30 +1472,41 @@ function FlashBlankBoardSection({
         />
       </Stack>
 
-      <FormControlLabel
-        control={
-          <Checkbox
-            size="small"
-            checked={Boolean(bridgeUrl) && autoConfigureServer}
-            disabled={flashing || !bridgeUrl}
-            onChange={(e) => setAutoConfigureServer(e.target.checked)}
-          />
-        }
-        label={
-          bridgeUrl
-            ? `Configure this server URL (${bridgeUrl}) after flashing`
-            : 'Configure this server URL after flashing'
-        }
-      />
+      {flashMode === 'merged' && (
+        <FormControlLabel
+          control={
+            <Checkbox
+              size="small"
+              checked={Boolean(bridgeUrl) && autoConfigureServer}
+              disabled={flashing || !bridgeUrl}
+              onChange={(e) => setAutoConfigureServer(e.target.checked)}
+            />
+          }
+          label={
+            bridgeUrl
+              ? `Configure this server URL (${bridgeUrl}) after flashing`
+              : 'Configure this server URL after flashing'
+          }
+        />
+      )}
 
       <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
         <Button
           variant="contained"
-          disabled={!supported || flashing || (source === 'local' && !localFile)}
+          disabled={
+            !supported
+            || flashing
+            || (flashMode === 'app' && source === 'github' && !gatePhone)
+            || (source === 'local' && !localFile)
+          }
           startIcon={flashing ? <CircularProgress size={16} color="inherit" /> : undefined}
           onClick={handleFlash}
         >
-          {flashing ? 'Flashing...' : 'Connect & Flash (USB-C)'}
+          {flashing
+            ? 'Flashing...'
+            : flashMode === 'app'
+              ? 'Connect & Update App (0x30000)'
+              : 'Connect & Flash (USB-C)'}
         </Button>
 
         {flashedResult && (
@@ -1437,6 +1720,9 @@ export function BridgeProvisionDialog({
         refresh: () => session.readInfo(),
         identify: () => session.identify(),
         configure: (payload) => session.configure(payload),
+        flashOta: (bytes, boardVariant, onProgress, opts) =>
+          session.flashOta(bytes, boardVariant, onProgress, opts),
+        abortOta: () => session.abortOta(),
         close: () => session.close(),
       };
     };
@@ -1652,6 +1938,7 @@ export function BridgeProvisionDialog({
             visible={tab === 3}
             open={open}
             supported={serialSupported}
+            gatePhone={gatePhone}
             bridgeUrl={effectiveBridgeUrl}
             onFeedback={setFeedback}
             onSwitchToUsbProv={() => {

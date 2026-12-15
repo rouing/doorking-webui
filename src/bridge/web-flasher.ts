@@ -12,8 +12,11 @@ export { isWebSerialSupported };
 
 export const MIN_MERGED_IMAGE_BYTES = 0x10000; // 64 KB
 export const MAX_MERGED_IMAGE_BYTES = 16 * 1024 * 1024; // 16 MB
+export const APP_PARTITION_OFFSET = 0x30000;
 export const DEFAULT_FLASH_BAUDRATE = 115200;
 export const DEFAULT_ROM_BAUDRATE = 115200;
+
+export type BridgeFlashMode = 'merged' | 'app';
 
 /**
  * Case-insensitive check for ESP32-P4 chip names reported by `esptool-js` (`ESP32-P4` / `esp32p4`).
@@ -72,8 +75,32 @@ export async function sha256Hex(bytes: Uint8Array): Promise<string> {
   return hex;
 }
 
+/**
+ * Validates that a buffer looks like an app-only `.bin` image (`64 KB .. 16 MB`).
+ */
+export function validateAppImage(bytes: Uint8Array): { ok: true } | { ok: false; error: string } {
+  if (!bytes || bytes.byteLength === 0) {
+    return { ok: false, error: 'Firmware image is empty.' };
+  }
+  if (bytes.byteLength < MIN_MERGED_IMAGE_BYTES) {
+    return {
+      ok: false,
+      error: 'Firmware image is smaller than 64 KB.',
+    };
+  }
+  if (bytes.byteLength > MAX_MERGED_IMAGE_BYTES) {
+    return {
+      ok: false,
+      error: 'Firmware image exceeds 16 MB maximum flash size.',
+    };
+  }
+  return { ok: true };
+}
+
 export interface FlashEsp32P4Options {
   image: Uint8Array;
+  mode?: BridgeFlashMode;
+  address?: number;
   expectedSha256?: string;
   baudrate?: number;
   before?: Before;
@@ -101,6 +128,9 @@ export async function flashEsp32P4OverWebSerial(
 ): Promise<{ chip: string; mac?: string }> {
   throwIfAborted(opts.signal);
 
+  const mode: BridgeFlashMode = opts.mode ?? 'merged';
+  const flashAddress = opts.address ?? (mode === 'app' ? APP_PARTITION_OFFSET : 0x0);
+
   const expected = opts.expectedSha256?.trim().toLowerCase();
   if (expected) {
     opts.onStage?.('Verifying firmware checksum...');
@@ -110,7 +140,7 @@ export async function flashEsp32P4OverWebSerial(
     }
   }
 
-  const validation = validateMergedImage(opts.image);
+  const validation = mode === 'app' ? validateAppImage(opts.image) : validateMergedImage(opts.image);
   if (!validation.ok) {
     throw new Error(validation.error);
   }
@@ -166,15 +196,19 @@ export async function flashEsp32P4OverWebSerial(
     }
 
     throwIfAborted(opts.signal);
-    if (opts.eraseAll) {
+    if (opts.eraseAll && mode !== 'app') {
       opts.onStage?.('Erasing flash...');
       await loader.eraseFlash();
     }
 
     throwIfAborted(opts.signal);
-    opts.onStage?.('Flashing merged firmware...');
+    opts.onStage?.(
+      mode === 'app'
+        ? `Flashing app-only update at 0x${flashAddress.toString(16)}...`
+        : 'Flashing merged firmware...',
+    );
     await loader.writeFlash({
-      fileArray: [{ data: opts.image, address: 0x0 }],
+      fileArray: [{ data: opts.image, address: flashAddress }],
       flashSize: 'keep',
       flashMode: 'dio',
       flashFreq: 'keep',

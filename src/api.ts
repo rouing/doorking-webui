@@ -205,6 +205,13 @@ export interface GithubMergedBridgeFirmware {
   sha256: string;
 }
 
+export interface GithubBridgeAppBinary {
+  bytes: Uint8Array;
+  version: string;
+  sha256: string;
+  filename: string;
+}
+
 /** Downloads a merged `*-merged.bin` firmware image from GitHub Releases via the API proxy. */
 export async function fetchGithubMergedBridgeFirmware(
   variant: BridgeBoardVariant,
@@ -236,6 +243,39 @@ export async function fetchGithubMergedBridgeFirmware(
     ?? res.headers.get('x-sha256')
     ?? '';
   return { bytes, version, variant: resolvedVariant, sha256 };
+}
+
+/** Downloads an app-only `.bin` firmware image from GitHub Releases for a gate's bridge OTA/USB update. */
+export async function fetchGithubBridgeAppBinary(
+  gatePhone: string,
+  variant: BridgeBoardVariant | string,
+  version?: string,
+): Promise<GithubBridgeAppBinary> {
+  const params = new URLSearchParams({ variant: String(variant) });
+  if (version?.trim()) params.set('version', version.trim());
+  const url = `${gateUrl(gatePhone, '/bridges/github-ota/app-bin')}?${params.toString()}`;
+  const res = await fetch(url, { credentials: 'include' });
+  if (!res.ok) {
+    const json = await res.json().catch(() => ({})) as Record<string, unknown>;
+    if (res.status === 401) signedOut();
+    throw new ApiError(typeof json.error === 'string' ? json.error : `HTTP ${res.status}`, res.status, json);
+  }
+  const bytes = new Uint8Array(await res.arrayBuffer());
+  const resolvedVersion =
+    res.headers.get('x-bridge-version')
+    ?? res.headers.get('x-firmware-version')
+    ?? res.headers.get('x-version')
+    ?? version?.trim()
+    ?? '';
+  const sha256 =
+    res.headers.get('x-bridge-sha256')
+    ?? res.headers.get('x-firmware-sha256')
+    ?? res.headers.get('x-sha256')
+    ?? '';
+  const disposition = res.headers.get('content-disposition') ?? '';
+  const filenameMatch = /filename="?([^";\r\n]+)"?/i.exec(disposition);
+  const filename = filenameMatch?.[1]?.trim() || `dks-bridge-${variant}.bin`;
+  return { bytes, version: resolvedVersion, sha256, filename };
 }
 
 /** Imports bridge OTA firmware release(s) from GitHub Releases onto the server (step-up passkey). */

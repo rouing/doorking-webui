@@ -17,12 +17,15 @@ import {
   parseConfigureResponse,
 } from '../src/bridge/provisioning.ts';
 import {
+  BLE_OTA_WINDOW_BYTES,
   BLE_PAIRING_ERROR_MESSAGE,
   BRIDGE_BLE_CONTROL_CHAR_UUID,
   BRIDGE_BLE_NAME_PREFIX,
+  BRIDGE_BLE_OTA_CHAR_UUID,
   BRIDGE_BLE_SERVICE_UUID,
   chunkBlePlainWrite,
   connectBridgeBluetooth,
+  encodeBleOtaPacket,
   requestBridgeBluetoothDevice,
 } from '../src/bridge/web-bluetooth.ts';
 import {
@@ -580,4 +583,145 @@ test('web-serial-prov opens 115200 8N1, de-asserts DTR/RTS before any read/write
   assert.equal(readerLocked, false);
   assert.equal(writerLocked, false);
   assert.equal(opLog[opLog.length - 1], 'close');
+});
+
+test('BLE GATT OTA streams uint32_le offset packets, awaits 16KB window acks, and calls ota_finish', async () => {
+  assert.equal(BRIDGE_BLE_OTA_CHAR_UUID, 'd9a40003-7b3c-4f2e-9a1d-6c8e5f102b00');
+
+  const samplePkt = encodeBleOtaPacket(0x01020304, new Uint8Array([0xaa, 0xbb]));
+  assert.deepEqual(samplePkt, new Uint8Array([0x04, 0x03, 0x02, 0x01, 0xaa, 0xbb]));
+
+  const te = new TextEncoder();
+  const td = new TextDecoder();
+  const ctrlListeners = new Set<(e: Event) => void>();
+  const otaListeners = new Set<(e: Event) => void>();
+  let ctrlRx = '';
+  const controlOps: Record<string, unknown>[] = [];
+  const otaPackets: Uint8Array[] = [];
+  let otaNotificationsStarted = false;
+
+  const emitCtrlJson = (obj: Record<string, unknown>) => {
+    const bytes = te.encode(`${JSON.stringify(obj)}\n`);
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    for (const fn of ctrlListeners) fn({ target: { value: view } } as unknown as Event);
+  };
+
+  const emitOtaJson = (obj: Record<string, unknown>) => {
+    const bytes = te.encode(JSON.stringify(obj));
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    for (const fn of otaListeners) fn({ target: { value: view } } as unknown as Event);
+  };
+
+  const controlChar: BluetoothRemoteGATTCharacteristic = {
+    uuid: BRIDGE_BLE_CONTROL_CHAR_UUID,
+    addEventListener(type: string, fn: EventListenerOrEventListenerObject) {
+      if (type === 'characteristicvaluechanged' && typeof fn === 'function') ctrlListeners.add(fn as (e: Event) => void);
+    },
+    removeEventListener(type: string, fn: EventListenerOrEventListenerObject) {
+      if (type === 'characteristicvaluechanged' && typeof fn === 'function') ctrlListeners.delete(fn as (e: Event) => void);
+    },
+    dispatchEvent: () => true,
+    async startNotifications() { return controlChar; },
+    async stopNotifications() { return controlChar; },
+    async readValue() { return new DataView(new ArrayBuffer(0)); },
+    async writeValue() {},
+    async writeValueWithResponse(buf: BufferSource) {
+      const u8 = buf instanceof ArrayBuffer ? new Uint8Array(buf) : new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
+      ctrlRx += td.decode(u8);
+      if (ctrlRx.endsWith('\n')) {
+        const cmd = JSON.parse(ctrlRx.trim()) as Record<string, unknown>;
+        ctrlRx = '';
+        controlOps.push(cmd);
+        if (cmd.op === 'info') {
+          emitCtrlJson(makeInfoSample({ boardVariant: 'p4-wifi6', features: ['wifi', 'ble'] }));
+        } else if (cmd.op === 'ota_begin') {
+          emitCtrlJson({ ok: true, uploadToken: 'tok1', maxChunk: 496 });
+        } else if (cmd.op === 'ota_finish') {
+          emitCtrlJson({ ok: true, restarting: true });
+        } else if (cmd.op === 'ota_abort') {
+          emitCtrlJson({ ok: true });
+        }
+      }
+    },
+  };
+
+  let receivedBytes = 0;
+  let lastWindow = 0;
+  const totalImageBytes = BLE_OTA_WINDOW_BYTES + 100; // forces 1st window ack + EOF ack
+
+  const otaChar: BluetoothRemoteGATTCharacteristic = {
+    uuid: BRIDGE_BLE_OTA_CHAR_UUID,
+    addEventListener(type: string, fn: EventListenerOrEventListenerObject) {
+      if (type === 'characteristicvaluechanged' && typeof fn === 'function') otaListeners.add(fn as (e: Event) => void);
+    },
+    removeEventListener(type: string, fn: EventListenerOrEventListenerObject) {
+      if (type === 'characteristicvaluechanged' && typeof fn === 'function') otaListeners.delete(fn as (e: Event) => void);
+    },
+    dispatchEvent: () => true,
+    async startNotifications() { otaNotificationsStarted = true; return otaChar; },
+    async stopNotifications() { otaNotificationsStarted = false; return otaChar; },
+    async readValue() { return new DataView(new ArrayBuffer(0)); },
+    async writeValue() {},
+    async writeValueWithoutResponse(buf: BufferSource) {
+      const u8 = buf instanceof ArrayBuffer ? new Uint8Array(buf) : new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
+      otaPackets.push(new Uint8Array(u8));
+      const offset = (u8[0]! | (u8[1]! << 8) | (u8[2]! << 16) | (u8[3]! << 24)) >>> 0;
+      assert.equal(offset, receivedBytes);
+      receivedBytes += u8.byteLength - 4;
+      const nextWindow = Math.floor(receivedBytes / BLE_OTA_WINDOW_BYTES);
+      if (nextWindow !== lastWindow || receivedBytes >= totalImageBytes) {
+        lastWindow = nextWindow;
+        queueMicrotask(() => emitOtaJson({ ok: true, offset: receivedBytes }));
+      }
+    },
+  };
+
+  const gattServer: BluetoothRemoteGATTServer = {
+    device: null as unknown as BluetoothDevice,
+    connected: true,
+    async connect() { return gattServer; },
+    disconnect() {},
+    async getPrimaryService() {
+      return {
+        uuid: BRIDGE_BLE_SERVICE_UUID,
+        async getCharacteristic(uuid: string) {
+          if (uuid === BRIDGE_BLE_CONTROL_CHAR_UUID) return controlChar;
+          if (uuid === BRIDGE_BLE_OTA_CHAR_UUID) return otaChar;
+          throw new Error(`Unknown char ${uuid}`);
+        },
+      };
+    },
+  };
+
+  const device: BluetoothDevice = {
+    id: 'ble-ota-1',
+    name: `${BRIDGE_BLE_NAME_PREFIX}wifi6`,
+    gatt: gattServer,
+    addEventListener() {},
+    removeEventListener() {},
+    dispatchEvent: () => true,
+  };
+  (gattServer as { device: BluetoothDevice }).device = device;
+
+  const session = await connectBridgeBluetooth(device, { commandTimeoutMs: 1000, chunkBytes: 256 });
+  const image = new Uint8Array(totalImageBytes);
+  for (let i = 0; i < image.length; i++) image[i] = i & 0xff;
+
+  const progressUpdates: number[] = [];
+  await session.flashOta(image, 'p4-wifi6', (p) => progressUpdates.push(p.percent));
+
+  assert.equal(otaNotificationsStarted, false);
+  assert.equal(receivedBytes, totalImageBytes);
+  assert.ok(otaPackets.length > 1);
+  assert.equal(progressUpdates[progressUpdates.length - 1], 100);
+  assert.equal(controlOps[1]?.op, 'ota_begin');
+  assert.equal(controlOps[1]?.boardVariant, 'p4-wifi6');
+  assert.equal(controlOps[1]?.size, totalImageBytes);
+  assert.equal(typeof controlOps[1]?.sha256, 'string');
+  assert.equal((controlOps[1]?.sha256 as string).length, 64);
+  assert.equal(controlOps[2]?.op, 'ota_finish');
+
+  await session.abortOta();
+  assert.equal(controlOps[3]?.op, 'ota_abort');
+  await session.close();
 });

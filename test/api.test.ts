@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  api, ApiError, consumeInitialHash, formatSocialLinkedNotice, getPendingBridgeStatus, mapSocialError, mapSsoError,
-  onSignedOut, onStepUp, SOCIAL_GENERIC_ERROR, SSO_GENERIC_ERROR,
+  api, ApiError, consumeInitialHash, fetchGithubBridgeAppBinary, formatSocialLinkedNotice, getPendingBridgeStatus,
+  mapSocialError, mapSsoError, onSignedOut, onStepUp, SOCIAL_GENERIC_ERROR, SSO_GENERIC_ERROR,
 } from '../src/api.ts';
 
 function jsonResponse(status: number, body: Record<string, unknown>): Response {
@@ -353,5 +353,32 @@ test('getPendingBridgeStatus requests encoded gatePhone and deviceId and returns
       boardVariant: 'p4-wifi6',
       firmware: '1.16.0',
     });
+  });
+});
+
+test('fetchGithubBridgeAppBinary fetches app-bin with variant/version and reads X-Bridge-* headers', async () => {
+  let requestedUrl = '';
+  const payload = new Uint8Array([0xe9, 0x01, 0x02, 0x03]);
+  await withMockFetch(async (url) => {
+    requestedUrl = url;
+    return new Response(payload, {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/octet-stream',
+        'Content-Disposition': 'attachment; filename="dks-bridge-p4-wifi6-v1.18.0.bin"',
+        'X-Bridge-Version': '1.18.0',
+        'X-Bridge-Sha256': 'deadbeef01234567',
+      },
+    });
+  }, async () => {
+    const res = await fetchGithubBridgeAppBinary('555-0100', 'p4-wifi6', 'v1.18.0');
+    assert.equal(
+      requestedUrl,
+      '/api/gates/555-0100/bridges/github-ota/app-bin?variant=p4-wifi6&version=v1.18.0',
+    );
+    assert.deepEqual(res.bytes, payload);
+    assert.equal(res.version, '1.18.0');
+    assert.equal(res.sha256, 'deadbeef01234567');
+    assert.equal(res.filename, 'dks-bridge-p4-wifi6-v1.18.0.bin');
   });
 });

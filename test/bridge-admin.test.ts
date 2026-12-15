@@ -355,11 +355,12 @@ test('E220 LoRa Radio Config helpers compute bands, live MHz, power options, pre
   assert.deepEqual(getE220PowerOptions(22), [22, 17, 13, 10]);
   assert.deepEqual(getE220PowerOptions(30), [30, 27, 24, 21]);
 
-  assert.deepEqual(getE220BandInfo(433, 433125), { label: '433/470 MHz', maxChannel: 83 });
-  assert.deepEqual(getE220BandInfo(230, 225125), { label: '230 MHz', maxChannel: 64 });
-  assert.deepEqual(getE220BandInfo(915, 915125), { label: '915 MHz', maxChannel: 81 });
+  assert.deepEqual(getE220BandInfo(10, 433125), { label: '433/470 MHz', maxChannel: 83, stepKhz: 1000 });
+  assert.deepEqual(getE220BandInfo(230, 225125), { label: '230 MHz', maxChannel: 64, stepKhz: 250 });
+  assert.deepEqual(getE220BandInfo(11, 915125), { label: '915 MHz', maxChannel: 81, stepKhz: 1000 });
 
   assert.equal(computeE220FreqKhz({ freqKhz: 433125, channel: 23 }, 25), 435125);
+  assert.equal(computeE220FreqKhz({ freqKhz: 230125, channel: 40 }, 44), 231125);
 
   const valid = validateE220Draft(
     {

@@ -447,8 +447,8 @@ export function buildBridgeConfigDiff(
 }
 
 export const E220_BAUD_OPTIONS = [1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200] as const;
-export const E220_PARITY_OPTIONS = ['8N1', '8O1', '8E1'] as const;
-export const E220_AIR_RATE_OPTIONS = ['0.3 Kbps', '1.2 Kbps', '2.4 Kbps', '4.8 Kbps', '9.6 Kbps', '19.2 Kbps', '38.4 Kbps', '62.5 Kbps'] as const;
+export const E220_PARITY_OPTIONS = ['8N1', '8O1', '8E1', '8N1 (alt)'] as const;
+export const E220_AIR_RATE_OPTIONS = ['2.4 Kbps (0)', '2.4 Kbps (1)', '2.4 Kbps', '4.8 Kbps', '9.6 Kbps', '19.2 Kbps', '38.4 Kbps', '62.5 Kbps'] as const;
 export const E220_PACKET_SIZE_OPTIONS = [200, 128, 64, 32] as const;
 export const E220_WOR_CYCLE_OPTIONS = [500, 1000, 1500, 2000, 2500, 3000, 3500, 4000] as const;
 
@@ -470,24 +470,26 @@ export function getE220PowerOptions(capDbm: number): readonly [number, number, n
 export interface E220BandInfo {
   label: string;
   maxChannel: number;
+  stepKhz: number;
 }
 
 export function getE220BandInfo(bandCode: number, freqKhz?: number): E220BandInfo {
-  if ((freqKhz !== undefined && freqKhz >= 800000) || bandCode === 915 || bandCode === 868 || bandCode === 900 || bandCode === 3) {
-    return { label: '915 MHz', maxChannel: 81 };
+  if ((freqKhz !== undefined && freqKhz >= 800000) || bandCode === 11 || bandCode === 915 || bandCode === 868 || bandCode === 900 || bandCode === 3) {
+    return { label: '915 MHz', maxChannel: 81, stepKhz: 1000 };
   }
   if ((freqKhz !== undefined && freqKhz >= 200000 && freqKhz < 350000) || bandCode === 230 || bandCode === 2) {
-    return { label: '230 MHz', maxChannel: 64 };
+    return { label: '230 MHz', maxChannel: 64, stepKhz: 250 };
   }
-  return { label: '433/470 MHz', maxChannel: 83 };
+  return { label: '433/470 MHz', maxChannel: 83, stepKhz: 1000 };
 }
 
 export function computeE220FreqKhz(
-  config: Pick<BridgeE220Config, 'freqKhz' | 'channel'>,
+  config: Pick<BridgeE220Config, 'freqKhz' | 'channel'> & { bandCode?: number },
   channel: number,
 ): number {
-  const baseKhz = config.freqKhz - config.channel * 1000;
-  return baseKhz + channel * 1000;
+  const stepKhz = getE220BandInfo(config.bandCode ?? 0, config.freqKhz).stepKhz;
+  const baseKhz = config.freqKhz - config.channel * stepKhz;
+  return baseKhz + channel * stepKhz;
 }
 
 export function validateE220Draft(

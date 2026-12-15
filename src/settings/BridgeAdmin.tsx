@@ -1721,11 +1721,11 @@ export function BridgeAdmin({ phone, bridge, jobRunning = false, initialTab = 's
                           <TextField
                             size="small"
                             type="number"
-                            placeholder="Blank = keep existing"
+                            placeholder="0 = unencrypted (write-only)"
                             value={e220KeyText}
                             disabled={adminState.writesDisabled || e220Loading || e220Saving}
                             error={Boolean(e220Errors.key)}
-                            helperText={e220Errors.key ?? 'Leave blank to keep existing key'}
+                            helperText={e220Errors.key ?? 'E220 keys are write-only (read returns 0). Re-enter your key on every Save, or leave blank for 0.'}
                             slotProps={{ htmlInput: { min: 0, max: 65535 } }}
                             onChange={(e) => setE220KeyText(e.target.value)}
                           />

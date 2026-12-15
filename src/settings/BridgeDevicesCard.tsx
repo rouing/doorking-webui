@@ -12,7 +12,7 @@ import AddIcon from '@mui/icons-material/Add';
 import SystemUpdateAltIcon from '@mui/icons-material/SystemUpdateAlt';
 import type { BridgeDeviceInfo, GateLogin, GithubBridgeOtaLatest, GithubBridgeOtaVariant } from '../types.ts';
 import { formatBoardVariant, formatClaimCode, formatKeySource } from '../lib/shared.ts';
-import { errorText, getGithubLatestBridgeOta, type GateApi } from '../api.ts';
+import { bridgeAdminApi, errorText, getGithubLatestBridgeOta, importGithubBridgeOta, type GateApi } from '../api.ts';
 import { useConfirm } from '../Confirm.tsx';
 import { Field } from '../panes/fields.tsx';
 import { BridgeAdmin, isNewerVersion, type AdminTab } from './BridgeAdmin.tsx';
@@ -229,6 +229,57 @@ export function BridgeDevicesCard({ phone, gapi, bridgeUrl, jobRunning = false, 
       setBridgesFeedback({ severity: 'error', text: `Could not identify bridge: ${errorText(err)}` });
     } finally {
       setBridgeBusyId('');
+    }
+  };
+
+  const [updatingBridgeId, setUpdatingBridgeId] = useState('');
+
+  const oneClickUpdateBridge = async (
+    bridge: BridgeDeviceInfo,
+    ghVariant: GithubBridgeOtaVariant,
+    ghVersion: string,
+  ) => {
+    if (!phone || !ghLatest || !bridge.boardVariant) return;
+    if (!await confirm({
+      title: `Update "${bridge.name}" to v${ghVersion}?`,
+      action: 'Update now',
+      color: 'blue',
+      body: `This will pull firmware v${ghVersion} (${formatBoardVariant(bridge.boardVariant)}) from GitHub if needed, flash it to "${bridge.name}", and reboot the bridge automatically.`,
+    })) return;
+    setUpdatingBridgeId(bridge.id);
+    setBridgesFeedback(null);
+    try {
+      let releaseId = ghVariant.alreadyImported ? ghVariant.releaseId : null;
+      if (!releaseId) {
+        const imported = await importGithubBridgeOta({
+          tag: ghLatest.tag,
+          boardVariant: bridge.boardVariant,
+        });
+        const target =
+          imported.imported.find((r) => r.boardVariant === bridge.boardVariant)
+          ?? imported.skipped.find((r) => r.boardVariant === bridge.boardVariant)
+          ?? imported.imported[0]
+          ?? imported.skipped[0]
+          ?? null;
+        releaseId = target?.id ?? null;
+      }
+      if (!releaseId) {
+        throw new Error(`Could not resolve release ID for v${ghVersion} (${bridge.boardVariant}).`);
+      }
+      await bridgeAdminApi(phone, bridge.id).startOta(releaseId);
+      setManagingInitialTab('ota');
+      setManagingBridgeId(bridge.id);
+      setBridgesFeedback({
+        severity: 'success',
+        text: `Started firmware update to v${ghVersion} on "${bridge.name}".`,
+      });
+      void getGithubLatestBridgeOta(true).then((latest) => {
+        if (mountedRef.current) setGhLatest(latest);
+      }).catch(() => {});
+    } catch (err) {
+      setBridgesFeedback({ severity: 'error', text: `Could not update bridge: ${errorText(err)}` });
+    } finally {
+      if (mountedRef.current) setUpdatingBridgeId('');
     }
   };
 
@@ -479,19 +530,27 @@ export function BridgeDevicesCard({ phone, gapi, bridgeUrl, jobRunning = false, 
                       onClick={(e) => e.stopPropagation()}
                       sx={{ flexShrink: 0, flexWrap: 'wrap', alignItems: 'center', maxWidth: '100%' }}
                     >
-                      {phone && hasUpdate && (
-                        <Tooltip title={`Update available: v${ghVersion}`}>
-                          <IconButton
-                            size="small"
-                            color="primary"
-                            aria-label={`Update available: v${ghVersion}`}
-                            onClick={() => {
-                              setManagingInitialTab('ota');
-                              setManagingBridgeId(bridge.id);
-                            }}
-                          >
-                            <SystemUpdateAltIcon fontSize="small" />
-                          </IconButton>
+                      {phone && hasUpdate && ghVariant && (
+                        <Tooltip title={
+                          !bridge.online
+                            ? `Update available: v${ghVersion} (bridge offline)`
+                            : `Update available: v${ghVersion} — click to download & install`
+                        }>
+                          <span>
+                            <IconButton
+                              size="small"
+                              color="primary"
+                              aria-label={`Update available: v${ghVersion}`}
+                              disabled={busy || updatingBridgeId === bridge.id || !bridge.online || isRevoked || jobRunning}
+                              onClick={() => {
+                                void oneClickUpdateBridge(bridge, ghVariant, ghVersion);
+                              }}
+                            >
+                              {updatingBridgeId === bridge.id
+                                ? <CircularProgress size={16} />
+                                : <SystemUpdateAltIcon fontSize="small" />}
+                            </IconButton>
+                          </span>
                         </Tooltip>
                       )}
                       {canUseForSerialBridge && (

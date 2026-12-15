@@ -1585,7 +1585,7 @@ export function BridgeAdmin({
                 </Typography>
               )}
               {grantResult && (
-                <Paper variant="outlined" sx={{ p: 1.5, borderRadius: 1.5 }}>
+                <Paper elevation={0} sx={{ p: 1.5, borderRadius: 2, bgcolor: 'var(--md-surface-low)' }}>
                   <Stack spacing={1}>
                     <Typography variant="caption" color="text.secondary">
                       One-time grant ({grantResult.ttlS}s, expires {grantResult.expiresAt}) — shown once:
@@ -1614,7 +1614,7 @@ export function BridgeAdmin({
                 </Paper>
               )}
               {breakGlassResult && (
-                <Paper variant="outlined" sx={{ p: 1.5, borderRadius: 1.5 }}>
+                <Paper elevation={0} sx={{ p: 1.5, borderRadius: 2, bgcolor: 'var(--md-surface-low)' }}>
                   <Stack spacing={1}>
                     <Typography variant="caption" color="text.secondary">
                       Break-glass credential (generation {breakGlassResult.generation}, revealed {breakGlassResult.revealedAt}) — re-rolls automatically on next reconnect:
@@ -1690,7 +1690,7 @@ export function BridgeAdmin({
                 p: 1.5,
                 m: 0,
                 borderRadius: 1,
-                bgcolor: 'background.default',
+                bgcolor: 'var(--md-surface-high)',
                 border: 1,
                 borderColor: 'divider',
                 fontFamily: 'monospace',
@@ -2022,7 +2022,7 @@ export function BridgeAdmin({
                 )}
 
                 {adminState.hasWifi && (
-                  <Paper variant="outlined" sx={{ p: 1.5, bgcolor: 'action.hover' }}>
+                  <Paper elevation={0} sx={{ p: 1.5, borderRadius: 2, bgcolor: 'var(--md-surface-low)' }}>
                     <Stack spacing={0.5}>
                       <Typography variant="body2">
                         Wi-Fi SSID (read-only): <strong>{configDraft.wifiSsid || 'Not configured'}</strong>
@@ -2059,7 +2059,7 @@ export function BridgeAdmin({
 
         {tab === 'device' && (
           <Stack spacing={2}>
-            <Paper variant="outlined" sx={{ p: { xs: 1.5, sm: 2 }, minWidth: 0, maxWidth: '100%', overflow: 'hidden' }}>
+            <Paper elevation={0} sx={{ p: { xs: 1.5, sm: 2 }, borderRadius: 2, bgcolor: 'var(--md-surface-low)', minWidth: 0, maxWidth: '100%', overflow: 'hidden' }}>
               <Stack spacing={1.5}>
                 <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
                   <Typography variant="subtitle2">RTC / Hardware Clock</Typography>
@@ -2119,7 +2119,7 @@ export function BridgeAdmin({
               </Stack>
             </Paper>
 
-            <Paper variant="outlined" sx={{ p: { xs: 1.5, sm: 2 }, minWidth: 0, maxWidth: '100%', overflow: 'hidden' }}>
+            <Paper elevation={0} sx={{ p: { xs: 1.5, sm: 2 }, borderRadius: 2, bgcolor: 'var(--md-surface-low)', minWidth: 0, maxWidth: '100%', overflow: 'hidden' }}>
               <Stack spacing={1.5}>
                 <Typography variant="subtitle2">Syslog (UDP)</Typography>
                 {configLoading && <CircularProgress size={16} />}
@@ -2185,7 +2185,7 @@ export function BridgeAdmin({
               </Stack>
             </Paper>
 
-            <Paper variant="outlined" sx={{ p: { xs: 1.5, sm: 2 }, minWidth: 0, maxWidth: '100%', overflow: 'hidden' }}>
+            <Paper elevation={0} sx={{ p: { xs: 1.5, sm: 2 }, borderRadius: 2, bgcolor: 'var(--md-surface-low)', minWidth: 0, maxWidth: '100%', overflow: 'hidden' }}>
               <Stack spacing={1.5}>
                 <Typography variant="subtitle2">Runtime Log Level</Typography>
                 <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
@@ -2241,7 +2241,7 @@ export function BridgeAdmin({
               </Stack>
             </Paper>
 
-            <Paper variant="outlined" sx={{ p: { xs: 1.5, sm: 2 }, minWidth: 0, maxWidth: '100%', overflow: 'hidden' }}>
+            <Paper elevation={0} sx={{ p: { xs: 1.5, sm: 2 }, borderRadius: 2, bgcolor: 'var(--md-surface-low)', minWidth: 0, maxWidth: '100%', overflow: 'hidden' }}>
               <Stack spacing={1.5}>
                 <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
                   <Typography variant="subtitle2">Crash / Core Dump</Typography>
@@ -2285,7 +2285,7 @@ export function BridgeAdmin({
             </Paper>
 
             {(onRevoke || onForget) && (
-              <Paper variant="outlined" sx={{ p: { xs: 1.5, sm: 2 }, borderColor: 'error.main', minWidth: 0, maxWidth: '100%', overflow: 'hidden' }}>
+              <Paper elevation={0} sx={{ p: { xs: 1.5, sm: 2 }, borderRadius: 2, bgcolor: 'var(--md-surface-high)', border: '1px solid', borderColor: 'error.main', minWidth: 0, maxWidth: '100%', overflow: 'hidden' }}>
                 <Stack spacing={1.5}>
                   <Typography variant="subtitle2" color="error">Bridge Registration</Typography>
                   {onRevoke && (
@@ -2342,7 +2342,7 @@ export function BridgeAdmin({
         {tab === 'radio' && (
           <Stack spacing={2}>
             {e220Supported && (
-              <Paper variant="outlined" sx={{ p: { xs: 1.5, sm: 2 }, minWidth: 0, maxWidth: '100%', overflow: 'hidden' }}>
+              <Paper elevation={0} sx={{ p: { xs: 1.5, sm: 2 }, borderRadius: 2, bgcolor: 'var(--md-surface-low)', minWidth: 0, maxWidth: '100%', overflow: 'hidden' }}>
                 <Stack spacing={2}>
                   <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
                     SH-L1A (USB) Radio Config
@@ -2849,7 +2849,7 @@ export function BridgeAdmin({
             </Stack>
 
             {otaStatus && (
-              <Paper variant="outlined" sx={{ p: 1.5, borderRadius: 1.5 }}>
+              <Paper elevation={0} sx={{ p: 1.5, borderRadius: 2, bgcolor: 'var(--md-surface-low)' }}>
                 <Stack spacing={1}>
                   <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
                     <Typography variant="subtitle2">
@@ -2924,7 +2924,7 @@ export function BridgeAdmin({
 
             <Divider />
 
-            <Paper variant="outlined" sx={{ p: 1.5, borderRadius: 1.5 }}>
+            <Paper elevation={0} sx={{ p: 1.5, borderRadius: 2, bgcolor: 'var(--md-surface-low)' }}>
               <Stack spacing={1.25}>
                 <Typography variant="subtitle2">GitHub Releases</Typography>
                 {ghLatest ? (

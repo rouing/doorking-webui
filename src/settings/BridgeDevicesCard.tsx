@@ -427,7 +427,7 @@ export function BridgeDevicesCard({ phone, gapi, bridgeUrl, jobRunning = false, 
                 sx={{
                   p: 1.5,
                   borderRadius: 2,
-                  bgcolor: 'action.hover',
+                  bgcolor: 'var(--md-surface-high)',
                   minWidth: 0,
                   maxWidth: '100%',
                   overflow: 'hidden',
@@ -456,7 +456,7 @@ export function BridgeDevicesCard({ phone, gapi, bridgeUrl, jobRunning = false, 
                       p: 0.5,
                       m: -0.5,
                       transition: 'background-color 120ms ease',
-                      '&:hover': phone && !isRenaming ? { bgcolor: 'action.selected' } : undefined,
+                      '&:hover': phone && !isRenaming ? { bgcolor: 'var(--md-surface-highest)' } : undefined,
                     }}
                   >
                     <Stack spacing={0.5} sx={{ minWidth: 0, flex: 1 }}>

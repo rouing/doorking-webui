@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  api, ApiError, consumeInitialHash, formatSocialLinkedNotice, mapSocialError, mapSsoError,
+  api, ApiError, consumeInitialHash, formatSocialLinkedNotice, getPendingBridgeStatus, mapSocialError, mapSsoError,
   onSignedOut, onStepUp, SOCIAL_GENERIC_ERROR, SSO_GENERIC_ERROR,
 } from '../src/api.ts';
 
@@ -327,4 +327,31 @@ test('mapSsoError maps allowlisted reasons and never echoes arbitrary attacker-c
     mapSsoError('Call%20support%20at%20evil.example%20immediately'),
     SSO_GENERIC_ERROR,
   );
+});
+
+test('getPendingBridgeStatus requests encoded gatePhone and deviceId and returns status payload', async () => {
+  let requestedUrl = '';
+  let requestedMethod = '';
+  await withMockFetch(async (url, init) => {
+    requestedUrl = url;
+    requestedMethod = init?.method ?? '';
+    return jsonResponse(200, {
+      deviceId: '0123456789abcdef',
+      ready: true,
+      alreadyRegistered: false,
+      boardVariant: 'p4-wifi6',
+      firmware: '1.16.0',
+    });
+  }, async () => {
+    const status = await getPendingBridgeStatus('555-0100', '0123456789abcdef');
+    assert.equal(requestedMethod, 'GET');
+    assert.equal(requestedUrl, '/api/gates/555-0100/bridges/pending/0123456789abcdef');
+    assert.deepEqual(status, {
+      deviceId: '0123456789abcdef',
+      ready: true,
+      alreadyRegistered: false,
+      boardVariant: 'p4-wifi6',
+      firmware: '1.16.0',
+    });
+  });
 });

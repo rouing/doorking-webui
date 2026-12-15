@@ -253,6 +253,22 @@ export function approveBridgeConsoleAuth(code: string, body: { approve: boolean;
   return api<BridgeConsoleAuthApproveResult>('POST', `/api/bridge/console-auth/${encodeURIComponent(code)}/approve`, body);
 }
 
+export interface PendingBridgeStatus {
+  deviceId: string;
+  ready: boolean;
+  alreadyRegistered?: boolean;
+  boardVariant?: string | null;
+  firmware?: string | null;
+}
+
+/** Checks whether an unlinked bridge has connected to the server and is ready to be claimed. */
+export function getPendingBridgeStatus(gatePhone: string, deviceId: string) {
+  return api<PendingBridgeStatus>(
+    'GET',
+    `/api/gates/${encodeURIComponent(gatePhone)}/bridges/pending/${encodeURIComponent(deviceId)}`,
+  );
+}
+
 /**
  * Error text.
  *

@@ -35,7 +35,13 @@ import {
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import OpenInNewIcon from '@mui/icons-material/OpenInNew';
 import type { BridgeBoardVariant, BridgeDeviceInfo, GithubBridgeOtaLatest } from '../types.ts';
-import { errorText, fetchGithubMergedBridgeFirmware, getGithubLatestBridgeOta, type GateApi } from '../api.ts';
+import {
+  errorText,
+  fetchGithubMergedBridgeFirmware,
+  getGithubLatestBridgeOta,
+  getPendingBridgeStatus,
+  type GateApi,
+} from '../api.ts';
 import { useBackLayer } from '../back.ts';
 import { formatBoardVariant, formatClaimCode, formatKeySource } from '../lib/shared.ts';
 import { Field } from '../panes/fields.tsx';
@@ -122,6 +128,43 @@ function buildPayloadFromDraft(draft: ConfigDraft, hasWifi: boolean): BridgeConf
     }
   }
   return payload;
+}
+
+function hasConfigChanges(draft: ConfigDraft, info: BridgeProvisionInfo, hasWifi: boolean): boolean {
+  const currentServerUrl = (info.server.url || '').trim();
+  const nextServerUrl = draft.serverUrl.trim();
+  if (!currentServerUrl || nextServerUrl !== currentServerUrl) return true;
+  if (draft.hostname.trim() !== (info.network.hostname || '').trim()) return true;
+  if (draft.ethUseStatic !== (info.network.ipv4Mode === 'static')) return true;
+  if (draft.ethUseStatic && (
+    draft.ethIp.trim() !== ''
+    || draft.ethNetmask.trim() !== ''
+    || draft.ethGateway.trim() !== ''
+    || draft.ethDns.trim() !== ''
+  )) {
+    return true;
+  }
+  if (hasWifi && (draft.wifiClear || draft.wifiSsid.trim() !== '' || draft.wifiPass !== '')) {
+    return true;
+  }
+  return false;
+}
+
+function waitAbortable(ms: number, signal: AbortSignal): Promise<void> {
+  if (signal.aborted) {
+    return Promise.reject(new DOMException('Operation aborted.', 'AbortError'));
+  }
+  return new Promise<void>((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new DOMException('Operation aborted.', 'AbortError'));
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
 }
 
 function BridgeInfoSummary({ info }: { info: BridgeProvisionInfo }) {
@@ -326,24 +369,31 @@ function CarrierProvisionSection({
 }: CarrierProvisionSectionProps) {
   const connRef = useRef<CarrierConnection | null>(null);
   const genRef = useRef(0);
+  const pollAbortRef = useRef<AbortController | null>(null);
   const [connected, setConnected] = useState(false);
   const [busy, setBusy] = useState(false);
   const [info, setInfo] = useState<BridgeProvisionInfo | null>(null);
   const [draft, setDraft] = useState<ConfigDraft | null>(null);
+  const [lastSavedPayloadJson, setLastSavedPayloadJson] = useState<string | null>(null);
   const [restartMsg, setRestartMsg] = useState('');
   const [claimName, setClaimName] = useState('');
+  const [claimCode, setClaimCode] = useState('');
   const [assign, setAssign] = useState(false);
   const [sec2Unlocked, setSec2Unlocked] = useState(false);
   const [sec2User, setSec2User] = useState('');
   const [sec2Pass, setSec2Pass] = useState('');
 
   const closeConnection = useCallback(async () => {
+    pollAbortRef.current?.abort();
+    pollAbortRef.current = null;
     const conn = connRef.current;
     connRef.current = null;
     setConnected(false);
     setInfo(null);
     setDraft(null);
+    setLastSavedPayloadJson(null);
     setRestartMsg('');
+    setClaimCode('');
     setSec2Unlocked(false);
     setSec2User('');
     setSec2Pass('');
@@ -383,7 +433,9 @@ function CarrierProvisionSection({
         setConnected(true);
         setInfo(conn.info);
         setDraft(makeInitialDraft(conn.info, bridgeUrl));
+        setLastSavedPayloadJson(null);
         setClaimName((prev) => prev || (gatePhone ? `Bridge ${gatePhone}` : 'Main Gate Bridge'));
+        setClaimCode(conn.info.claimCode ? formatClaimCode(conn.info.claimCode) : '');
       } catch (err) {
         if (!isStale()) {
           await closeConnection();
@@ -409,6 +461,10 @@ function CarrierProvisionSection({
       conn.info = nextInfo;
       setInfo(nextInfo);
       setDraft(makeInitialDraft(nextInfo, bridgeUrl));
+      setLastSavedPayloadJson(null);
+      if (nextInfo.claimCode) {
+        setClaimCode(formatClaimCode(nextInfo.claimCode));
+      }
     } catch (err) {
       if (openRef.current && gen === genRef.current) {
         if (isSec2LockError(err)) setSec2Unlocked(false);
@@ -481,6 +537,7 @@ function CarrierProvisionSection({
       const payload = buildPayloadFromDraft(draft, hasWifi);
       const reply = await conn.configure(payload, info);
       if (!openRef.current || gen !== genRef.current) return;
+      setLastSavedPayloadJson(JSON.stringify(payload));
       if (reply.restart) {
         setRestartMsg('The bridge restarts to apply the change.');
       }
@@ -497,14 +554,120 @@ function CarrierProvisionSection({
     }
   };
 
-  const handleClaim = async () => {
-    if (!info || !info.claimCode) return;
+  const needsConfigure = useMemo(() => {
+    if (!info || !draft) return false;
+    const hasWifi = info.features.includes('wifi');
+    const payload = buildPayloadFromDraft(draft, hasWifi);
+    if (lastSavedPayloadJson !== null && lastSavedPayloadJson === JSON.stringify(payload)) {
+      return false;
+    }
+    return hasConfigChanges(draft, info, hasWifi);
+  }, [info, draft, lastSavedPayloadJson]);
+
+  const pollUntilReady = async (
+    phone: string,
+    deviceId: string,
+    maxWaitMs: number,
+    checkImmediately: boolean,
+    signal: AbortSignal,
+    isStale: () => boolean,
+  ): Promise<'ready' | 'already_registered' | 'timeout' | 'aborted'> => {
+    const startedAt = Date.now();
+    if (checkImmediately) {
+      try {
+        const status = await getPendingBridgeStatus(phone, deviceId);
+        if (isStale() || signal.aborted) return 'aborted';
+        if (status.ready) return 'ready';
+        if (status.alreadyRegistered) return 'already_registered';
+      } catch {
+        if (isStale() || signal.aborted) return 'aborted';
+      }
+      onFeedback({ severity: 'info', text: 'Waiting for bridge to connect to server… (0s)' });
+    }
+
+    while (Date.now() - startedAt < maxWaitMs) {
+      try {
+        await waitAbortable(2000, signal);
+      } catch {
+        return 'aborted';
+      }
+      if (isStale() || signal.aborted) return 'aborted';
+      const elapsedSec = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
+      onFeedback({ severity: 'info', text: `Waiting for bridge to connect to server… (${elapsedSec}s)` });
+      try {
+        const status = await getPendingBridgeStatus(phone, deviceId);
+        if (isStale() || signal.aborted) return 'aborted';
+        if (status.ready) return 'ready';
+        if (status.alreadyRegistered) return 'already_registered';
+      } catch {
+        if (isStale() || signal.aborted) return 'aborted';
+      }
+    }
+    return 'timeout';
+  };
+
+  const handleSaveAndClaim = async () => {
+    const conn = connRef.current;
+    if (!info || !draft || !claimName.trim() || !claimCode.trim()) return;
     const gen = genRef.current;
+    const isStale = () => !openRef.current || gen !== genRef.current;
+    pollAbortRef.current?.abort();
+    const controller = new AbortController();
+    pollAbortRef.current = controller;
+
     setBusy(true);
     onFeedback(null);
+    setRestartMsg('');
+
     try {
-      const created = await submitClaim(info.deviceId, claimName, info.claimCode, assign);
-      if (!openRef.current || gen !== genRef.current) return;
+      const hasWifi = info.features.includes('wifi');
+      const shouldConfigure = needsConfigure;
+
+      if (shouldConfigure) {
+        if (!conn) {
+          onFeedback({ severity: 'error', text: 'Not connected to the bridge.' });
+          return;
+        }
+        const payload = buildPayloadFromDraft(draft, hasWifi);
+        await conn.configure(payload, info);
+        if (isStale() || controller.signal.aborted) return;
+        setLastSavedPayloadJson(JSON.stringify(payload));
+        onFeedback({
+          severity: 'info',
+          text: 'Saved settings — waiting for bridge to restart and connect to server...',
+        });
+      }
+
+      if (gatePhone) {
+        const maxWaitSec = shouldConfigure ? 45 : 30;
+        const pollResult = await pollUntilReady(
+          gatePhone,
+          info.deviceId,
+          maxWaitSec * 1000,
+          !shouldConfigure,
+          controller.signal,
+          isStale,
+        );
+        if (pollResult === 'aborted' || isStale() || controller.signal.aborted) return;
+        if (pollResult === 'already_registered') {
+          onFeedback({
+            severity: 'warning',
+            text: 'This bridge is already registered to a gate.',
+          });
+          return;
+        }
+        if (pollResult === 'timeout') {
+          onFeedback({
+            severity: 'warning',
+            text: `Bridge did not connect to the server within ${maxWaitSec}s — check Wi-Fi/Ethernet and click Claim again once it's online.`,
+          });
+          return;
+        }
+      }
+
+      if (isStale() || controller.signal.aborted) return;
+      const created = await submitClaim(info.deviceId, claimName, claimCode, assign);
+      if (isStale() || controller.signal.aborted) return;
       onFeedback({
         severity: 'success',
         text: assign
@@ -513,11 +676,15 @@ function CarrierProvisionSection({
       });
       onClaimed?.(created, assign);
     } catch (err) {
-      if (openRef.current && gen === genRef.current) {
+      if (!isStale() && !controller.signal.aborted) {
+        if (isSec2LockError(err)) setSec2Unlocked(false);
         onFeedback({ severity: 'error', text: errorText(err) });
       }
     } finally {
-      if (openRef.current && gen === genRef.current) {
+      if (pollAbortRef.current === controller) {
+        pollAbortRef.current = null;
+      }
+      if (!isStale()) {
         setBusy(false);
       }
     }
@@ -628,7 +795,7 @@ function CarrierProvisionSection({
                   </Stack>
                 </form>
 
-                {!info.linked && info.claimCode && (
+                {!info.linked && (
                   <>
                     <Divider />
                     <Stack spacing={1.5}>
@@ -639,17 +806,30 @@ function CarrierProvisionSection({
                             size="small"
                             value={claimName}
                             required
+                            disabled={busy}
                             placeholder="Main Gate Bridge"
                             slotProps={{ htmlInput: { maxLength: 64 } }}
                             onChange={(e) => setClaimName(e.target.value)}
                           />
                         </Field>
+                        <Field label="Claim code">
+                          <TextField
+                            size="small"
+                            value={claimCode}
+                            required
+                            disabled={busy}
+                            placeholder="XXXX-XXXX"
+                            slotProps={{ htmlInput: { maxLength: 9 } }}
+                            onChange={(e) => setClaimCode(formatClaimCode(e.target.value))}
+                          />
+                        </Field>
                         <Button
                           variant="contained"
-                          disabled={busy || !claimName.trim()}
-                          onClick={() => { void handleClaim(); }}
+                          disabled={busy || !claimName.trim() || !claimCode.trim()}
+                          startIcon={busy ? <CircularProgress size={16} color="inherit" /> : undefined}
+                          onClick={() => { void handleSaveAndClaim(); }}
                         >
-                          Claim bridge
+                          {needsConfigure ? 'Save & Claim' : 'Claim bridge'}
                         </Button>
                       </Stack>
                       <FormControlLabel
@@ -657,6 +837,7 @@ function CarrierProvisionSection({
                           <Checkbox
                             size="small"
                             checked={assign}
+                            disabled={busy}
                             onChange={(e) => setAssign(e.target.checked)}
                           />
                         }
@@ -679,23 +860,6 @@ const BOARD_VARIANT_OPTIONS: { value: BridgeBoardVariant; label: string }[] = [
   { value: 'p4-wifi6', label: 'ESP32-P4-NANO-WIFI6-DB (p4-wifi6)' },
   { value: 'p4-nano', label: 'ESP32-P4-NANO (p4-nano)' },
 ];
-
-function waitAbortable(ms: number, signal: AbortSignal): Promise<void> {
-  if (signal.aborted) {
-    return Promise.reject(new DOMException('Flashing aborted.', 'AbortError'));
-  }
-  return new Promise<void>((resolve, reject) => {
-    const onAbort = () => {
-      clearTimeout(timer);
-      reject(new DOMException('Flashing aborted.', 'AbortError'));
-    };
-    const timer = setTimeout(() => {
-      signal.removeEventListener('abort', onAbort);
-      resolve();
-    }, ms);
-    signal.addEventListener('abort', onAbort, { once: true });
-  });
-}
 
 function FlashBlankBoardSection({
   visible,

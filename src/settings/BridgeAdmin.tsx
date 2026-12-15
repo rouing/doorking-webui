@@ -651,20 +651,23 @@ export function BridgeAdmin({
       void loadLogs(0);
     } else if (tab === 'network') {
       attemptedTabsRef.current.add(attemptKey);
-      if (!config && !configLoading) void loadConfig();
-      if (
+      const needsBleStatus =
         (effectiveBridge.features ?? []).includes('ble')
         && (effectiveBridge.features ?? []).includes('device_admin')
         && !status
-        && !statusLoading
-      ) {
-        void loadStatus();
-      }
+        && !statusLoading;
+      void (async () => {
+        if (!config && !configLoading) await loadConfig();
+        if (needsBleStatus) await loadStatus();
+      })();
     } else if (tab === 'device') {
       attemptedTabsRef.current.add(attemptKey);
-      if (!config && !configLoading) void loadConfig();
-      if (!rtc && !rtcLoading) void loadRtc();
-      if (!coredump && !coredumpLoading) void loadCoredump();
+      const hasDeviceAdmin = (effectiveBridge.features ?? []).includes('device_admin');
+      void (async () => {
+        if (!config && !configLoading) await loadConfig();
+        if (hasDeviceAdmin && !rtc && !rtcLoading) await loadRtc();
+        if (hasDeviceAdmin && !coredump && !coredumpLoading) await loadCoredump();
+      })();
     } else if (tab === 'radio' && !radioInfo && !radioLoading && ((effectiveBridge.features ?? []).includes('radio_at') || !(effectiveBridge.features ?? []).includes('e220_config'))) {
       attemptedTabsRef.current.add(attemptKey);
       void loadRadio();

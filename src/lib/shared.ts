@@ -499,6 +499,33 @@ export function buildWelcomeMessage(info: WelcomeMessageInput): string {
 
 export interface Holiday { name: string; month: number; day: number }
 
+export type UsbRadioKind = 'sh-l1a' | 'waveshare';
+
+function normalizeUsbHexId(value?: string | number | null): string {
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? Math.trunc(value).toString(16).padStart(4, '0').toLowerCase() : '';
+  }
+  if (typeof value !== 'string') return '';
+  return value.trim().replace(/^0x/i, '').toLowerCase();
+}
+
+/**
+ * Identifies the connected USB DTU transceiver from bridge serial status.
+ * - `10c4:ea60` (Silicon Labs CP210x — DSD TECH SH-L1A E220 USB) -> `'sh-l1a'`
+ * - `1a86:55d3` (WCH CH343 — Waveshare USB-TO-LoRa-LF / HF) -> `'waveshare'`
+ */
+export function detectUsbRadioKind(
+  serial?: { ready?: boolean; usbVid?: string | number | null; usbPid?: string | number | null } | null,
+): UsbRadioKind | null {
+  if (!serial?.ready) return null;
+  const vid = normalizeUsbHexId(serial.usbVid);
+  const pid = normalizeUsbHexId(serial.usbPid);
+  if (!vid || !pid) return null;
+  if (vid === '10c4' && pid === 'ea60') return 'sh-l1a';
+  if (vid === '1a86' && pid === '55d3') return 'waveshare';
+  return null;
+}
+
 export const FIXED_HOLIDAYS: Holiday[] = [
   { name: "New Year's Day", month: 1, day: 1 },
   { name: 'Valentine’s Day', month: 2, day: 14 },

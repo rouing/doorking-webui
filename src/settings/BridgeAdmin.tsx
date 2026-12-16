@@ -76,7 +76,7 @@ import {
   uploadBridgeOtaRelease,
 } from '../api.ts';
 import { useConfirm } from '../Confirm.tsx';
-import { formatBoardVariant, formatKeySource } from '../lib/shared.ts';
+import { detectUsbRadioKind, formatBoardVariant, formatKeySource } from '../lib/shared.ts';
 import { Field } from '../panes/fields.tsx';
 import {
   BRIDGE_ADMIN_MESSAGES,
@@ -318,6 +318,7 @@ export function BridgeAdmin({
     () => evaluateBridgeAdminState({ bridge: effectiveBridge, radioInfo, jobRunning }),
     [effectiveBridge, radioInfo, jobRunning],
   );
+  const detectedRadio = detectUsbRadioKind(status?.serial);
 
   const stopTrialPolling = useCallback(() => {
     if (trialTimerRef.current !== null) {
@@ -345,6 +346,12 @@ export function BridgeAdmin({
   useEffect(() => {
     setTab(initialTab);
   }, [initialTab]);
+
+  useEffect(() => {
+    if (tab === 'radio' && status && !detectedRadio) {
+      setTab('status');
+    }
+  }, [detectedRadio, status, tab]);
 
   useEffect(() => {
     attemptedTabsRef.current.clear();
@@ -668,7 +675,7 @@ export function BridgeAdmin({
         if (hasDeviceAdmin && !rtc && !rtcLoading) await loadRtc();
         if (hasDeviceAdmin && !coredump && !coredumpLoading) await loadCoredump();
       })();
-    } else if (tab === 'radio' && !radioInfo && !radioLoading && ((effectiveBridge.features ?? []).includes('radio_at') || !(effectiveBridge.features ?? []).includes('e220_config'))) {
+    } else if (tab === 'radio' && !radioInfo && !radioLoading && detectedRadio === 'waveshare') {
       attemptedTabsRef.current.add(attemptKey);
       void loadRadio();
     }
@@ -681,6 +688,7 @@ export function BridgeAdmin({
     configLoading,
     coredump,
     coredumpLoading,
+    detectedRadio,
     effectiveBridge.features,
     loadAudit,
     loadConfig,
@@ -1421,7 +1429,10 @@ export function BridgeAdmin({
         >
           <Tabs
             value={tab}
-            onChange={(_e, next: AdminTab) => setTab(next)}
+            onChange={(_e, next: AdminTab) => {
+              if (next === 'radio' && !detectedRadio) return;
+              setTab(next);
+            }}
             variant="scrollable"
             scrollButtons="auto"
             allowScrollButtonsMobile
@@ -1431,7 +1442,51 @@ export function BridgeAdmin({
             <Tab value="logs" label="Logs" />
             <Tab value="network" label="Network & server" />
             <Tab value="device" label="Device Settings" />
-            <Tab value="radio" label="Radio & AT" />
+            <Tab
+              value="radio"
+              disabled={!detectedRadio}
+              aria-disabled={!detectedRadio || undefined}
+              onClick={
+                !detectedRadio
+                  ? (e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                    }
+                  : undefined
+              }
+              label={
+                !detectedRadio ? (
+                  <Tooltip title="No detected USB DTU Transceiver">
+                    <Box
+                      component="span"
+                      sx={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        color: 'error.main',
+                        pointerEvents: 'auto',
+                        cursor: 'not-allowed',
+                      }}
+                    >
+                      Radio &amp; AT
+                    </Box>
+                  </Tooltip>
+                ) : (
+                  'Radio & AT'
+                )
+              }
+              sx={
+                !detectedRadio
+                  ? {
+                      '&.Mui-disabled': {
+                        color: 'error.main',
+                        opacity: 0.9,
+                        pointerEvents: 'auto',
+                        cursor: 'not-allowed',
+                      },
+                    }
+                  : undefined
+              }
+            />
             <Tab value="ota" label="Firmware OTA" />
             <Tab value="audit" label="Audit" />
           </Tabs>
@@ -2343,7 +2398,7 @@ export function BridgeAdmin({
 
         {tab === 'radio' && (
           <Stack spacing={2}>
-            {e220Supported && (
+            {detectedRadio === 'sh-l1a' && e220Supported && (
               <Paper elevation={0} sx={{ p: { xs: 1.5, sm: 2 }, borderRadius: 2, bgcolor: 'var(--md-stack-3)', minWidth: 0, maxWidth: '100%', overflow: 'hidden' }}>
                 <Stack spacing={2}>
                   <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
@@ -2622,8 +2677,12 @@ export function BridgeAdmin({
                 </Stack>
               </Paper>
             )}
-            {((effectiveBridge.features ?? []).includes('radio_at') || !e220Supported) && (
-              <>
+            {detectedRadio === 'waveshare' && (
+              <Paper elevation={0} sx={{ p: { xs: 1.5, sm: 2 }, borderRadius: 2, bgcolor: 'var(--md-stack-3)', minWidth: 0, maxWidth: '100%', overflow: 'hidden' }}>
+                <Stack spacing={2}>
+                  <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
+                    Waveshare (USB) Radio &amp; AT
+                  </Typography>
             {adminState.radioDisabledReason && (
               <Alert severity="warning">{adminState.radioDisabledReason}</Alert>
             )}
@@ -2820,7 +2879,8 @@ export function BridgeAdmin({
                 </Box>
               )}
             </Stack>
-              </>
+                </Stack>
+              </Paper>
             )}
           </Stack>
         )}

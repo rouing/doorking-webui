@@ -13,7 +13,7 @@ import { extractJobPayload, openVisibilitySse, parsePortalStatus } from '../src/
 import { channelsForTransaction, snapFiles, transactionRelays } from '../src/camera/snapshots.ts';
 import {
   addGatePayload, channelsForRelays, CLIENT_CONN_TYPES, CONN_TYPE_CAPABILITIES, CONN_TYPE_HELP, CONN_TYPE_LABELS, CONN_TYPES, connTypeOptions,
-  DEFAULT_CONN_TYPE, DIRECT_CONN_TYPES, EMPTY_GATE_LINK_FORM, fmtPhone, formatBoardVariant, formatClaimCode, formatKeySource, fullImageSync,
+  DEFAULT_CONN_TYPE, detectUsbRadioKind, DIRECT_CONN_TYPES, EMPTY_GATE_LINK_FORM, fmtPhone, formatBoardVariant, formatClaimCode, formatKeySource, fullImageSync,
   gateLoginPayload, generateSafeEntryCode, isDirectConnType, isWeakEntryCode, liveRelaysSupported, parseNanpPhone, resolveAlertPrefs, SOAP_CONN_TYPES,
 } from '../src/lib/shared.ts';
 import type { CameraChannel, CameraSettings, ResidentRow, SnapshotMinute, TransactionRow } from '../src/types.ts';
@@ -1042,4 +1042,16 @@ test('bridge formatters handle boardVariant, keySource, and Crockford claim code
   assert.equal(formatClaimCode('abcd'), 'ABCD');
   assert.equal(formatClaimCode('abcde'), 'ABCD-E');
   assert.equal(formatClaimCode(''), '');
+});
+
+test('detectUsbRadioKind identifies SH-L1A and Waveshare USB DTU transceivers', () => {
+  assert.equal(detectUsbRadioKind({ ready: true, usbVid: '10c4', usbPid: 'ea60' }), 'sh-l1a');
+  assert.equal(detectUsbRadioKind({ ready: true, usbVid: ' 0x10C4 ', usbPid: ' 0xEA60 ' }), 'sh-l1a');
+  assert.equal(detectUsbRadioKind({ ready: true, usbVid: '1a86', usbPid: '55d3' }), 'waveshare');
+  assert.equal(detectUsbRadioKind({ ready: false, usbVid: '10c4', usbPid: 'ea60' }), null);
+  assert.equal(detectUsbRadioKind({ ready: true, usbVid: '0403', usbPid: '6001' }), null);
+  assert.equal(detectUsbRadioKind({ ready: true, usbVid: '', usbPid: '' }), null);
+  assert.equal(detectUsbRadioKind({ ready: true }), null);
+  assert.equal(detectUsbRadioKind(null), null);
+  assert.equal(detectUsbRadioKind(undefined), null);
 });

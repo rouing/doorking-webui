@@ -39,7 +39,7 @@ import { ApiError, errorText, useIsAdmin, type GateApi } from '../api.ts';
 import { useBackLayer } from '../back.ts';
 import { fmtDate, fmtIntlPhone, fmtTime, roleColor, roleLabel } from '../format.ts';
 import {
-  CONN_TYPE_HELP, CONN_TYPE_LABELS, connTypeOptions, DEFAULT_CONN_TYPE, DEFAULT_NET_PORT, DEFAULT_SERIAL_BAUD, EMPTY_GATE_LINK_FORM, formatBoardVariant,
+  CONN_TYPE_HELP, CONN_TYPE_LABELS, connTypeOptions, DEFAULT_CONN_TYPE, defaultNetPortFor, DEFAULT_SERIAL_BAUD, EMPTY_GATE_LINK_FORM, formatBoardVariant,
   formatKeySource, gateLoginPayload, isClientConnType, isDirectConnType, liveRelaysSupported, LOCAL_SERIAL_UNSUPPORTED_NOTE, SERIAL_BAUDS,
 } from '../lib/shared.ts';
 import { loadWebSerialPrefs, runWebSerialLoginVerify, saveWebSerialPrefs } from '../serial/local-sync.ts';
@@ -97,7 +97,7 @@ const loginForm = (login: GateLogin) => ({
   dksUser: login.dksUser,
   dksPhone: login.dksPhone ?? '',
   netHost: login.netHost ?? '',
-  netPort: String(login.netPort ?? DEFAULT_NET_PORT),
+  netPort: String(login.netPort ?? defaultNetPortFor(login.systemFamily)),
   serialDevice: login.serialDevice ?? '',
   serialBaud: String(login.serialBaud ?? DEFAULT_SERIAL_BAUD),
   bridgeDevice: login.bridge?.id ?? '',
@@ -145,7 +145,7 @@ export function GateLoginCard({ phone, gapi, transports, onJobStarted, onConnTyp
         setLogin(reply);
         setForm(loginForm(reply));
         setConnType(reply.connType ?? DEFAULT_CONN_TYPE);
-        setFlowControl(loadWebSerialPrefs(phone, reply.serialBaud).flowControl);
+        setFlowControl(loadWebSerialPrefs(phone, reply.serialBaud, reply.systemFamily).flowControl);
         setBridgeStatus(nextBridge);
         setError('');
       }
@@ -243,7 +243,7 @@ export function GateLoginCard({ phone, gapi, transports, onJobStarted, onConnTyp
     const baudRate: SerialBaudRate = Number(form.serialBaud) === 9600 ? 9600 : 19200;
 
     if (client) {
-      const prevPrefs = loadWebSerialPrefs(phone, login?.serialBaud);
+      const prevPrefs = loadWebSerialPrefs(phone, login?.serialBaud, login?.systemFamily);
       const flowChanged = prevPrefs.flowControl !== flowControl;
       const newMasterCode = form.masterCode.trim();
       if (newMasterCode) {
@@ -276,6 +276,7 @@ export function GateLoginCard({ phone, gapi, transports, onJobStarted, onConnTyp
             baudRate,
             flowControl,
             masterCode: newMasterCode,
+            systemFamily: login?.systemFamily,
             signal: controller.signal,
             onLog: (line) => setSerialLog((prev) => [...prev.slice(-199), line]),
             onProgress: setSerialProgress,
@@ -354,7 +355,7 @@ export function GateLoginCard({ phone, gapi, transports, onJobStarted, onConnTyp
               value={connType}
               ariaLabel="Connection type"
               disabled={busy || !login}
-              options={connTypeOptions(transports, savedConnType).map((type) => [type, CONN_TYPE_LABELS[type]] as const)}
+              options={connTypeOptions(transports, savedConnType, true, login?.capabilities?.allowedConnTypes ?? login?.systemFamily).map((type) => [type, CONN_TYPE_LABELS[type]] as const)}
               onChange={(next) => {
                 setConnType(next as ConnType);
                 setError('');
@@ -381,7 +382,8 @@ export function GateLoginCard({ phone, gapi, transports, onJobStarted, onConnTyp
               <TextField
                 size="small"
                 value={form.netPort}
-                helperText={allowedPorts.length > 0 ? `Allowed: ${allowedPorts.join(', ')}` : undefined}
+                placeholder={String(defaultNetPortFor(login?.systemFamily))}
+                helperText={allowedPorts.length > 0 ? `Allowed: ${allowedPorts.join(', ')}` : `Default: ${defaultNetPortFor(login?.systemFamily)}`}
                 slotProps={{ htmlInput: { inputMode: 'numeric', 'aria-label': 'Port' } }}
                 onChange={(event) => set('netPort', event.target.value)}
               />

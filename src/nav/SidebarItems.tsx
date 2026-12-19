@@ -2,7 +2,7 @@ import { Box, Button, Chip, Divider, List, ListItemButton, ListItemText, Stack, 
 import OpenInNewIcon from '@mui/icons-material/OpenInNew';
 import SearchIcon from '@mui/icons-material/Search';
 import UsbIcon from '@mui/icons-material/Usb';
-import type { GateInfo, Job } from '../types.ts';
+import type { GateCapabilities, GateInfo, Job, SystemFamily } from '../types.ts';
 import type { DraftActions, GateApi } from '../api.ts';
 import { HelpTip } from '../HelpTip.tsx';
 import { roleLabel } from '../format.ts';
@@ -26,6 +26,7 @@ interface SidebarItemsProps {
   user: string;
   page: NavKey; // the open page
   elevators: boolean; // the gate's Elevators feature (shows the elevator pages)
+  capabilities?: Partial<GateCapabilities> | null;
   job: Job | null;
   progressShown: boolean; // the progress window is open or minimized
   gapi: GateApi;
@@ -95,6 +96,8 @@ interface GateConnectionProps {
   onNotify: (text: string) => void;
   fullImageSync: boolean;
   serverInitiated: boolean;
+  systemFamily?: SystemFamily;
+  writesEnabled?: boolean;
   onOpenWebSerial?: (mode: WebSerialMode, allowModeSwitch?: boolean) => void;
 }
 
@@ -103,15 +106,18 @@ interface GateConnectionProps {
  * Send to gate / Reset to gate when available, pulls when idle), plus the running or last connection status.
  */
 function GateConnection({ job, progressShown, gapi, readOnly, isAdmin, workingCopy, hasWorkingCopy, draft, onPull, onShowProgress, onReset, onJobStarted,
-  onNotify, fullImageSync, serverInitiated: isServer, onOpenWebSerial }: GateConnectionProps) {
+  onNotify, fullImageSync, serverInitiated: isServer, systemFamily, writesEnabled = true, onOpenWebSerial }: GateConnectionProps) {
   const running = job?.state === 'running';
-  const actions = useGateActions({ gapi, workingCopy, hasWorkingCopy, running, onReset, onJobStarted, onNotify, fullImageSync });
+  const actions = useGateActions({ gapi, workingCopy, hasWorkingCopy, running, onReset, onJobStarted, onNotify, fullImageSync, systemFamily });
   const statusLabel = jobLabel(job);
   const webSerial = isWebSerialSupported();
   const localDisabledReason = !isServer
     ? (!isAdmin ? 'Ask a gate admin to connect via Local RS-232.' : !webSerial ? LOCAL_SERIAL_UNSUPPORTED_NOTE : '')
     : '';
   const localBlocked = !isServer && Boolean(localDisabledReason || !onOpenWebSerial);
+  const writesDisabledReason = !writesEnabled ? 'Sending changes to this gate is currently disabled on this server.' : '';
+  const sendDisabled = localBlocked || !writesEnabled;
+  const sendDisabledReason = writesDisabledReason || (localBlocked ? localDisabledReason : '');
   const showSave = !readOnly && Boolean(draft && draft.unsaved > 0 && !draft.blocked);
   const showDiscard = !readOnly && Boolean(draft && draft.unsaved > 0);
   const showSend = !readOnly && isAdmin && actions.canSend;
@@ -148,13 +154,13 @@ function GateConnection({ job, progressShown, gapi, readOnly, isAdmin, workingCo
         </Button>
       )}
       {showSend && (
-        <Tooltip title={localBlocked ? localDisabledReason : ''}>
+        <Tooltip title={sendDisabledReason}>
           <span>
             <Button
               fullWidth
               size="small"
               variant="contained"
-              disabled={localBlocked}
+              disabled={sendDisabled}
               onClick={() => {
                 onNotify('');
                 if (!isServer && onOpenWebSerial) onOpenWebSerial('send', false);
@@ -165,6 +171,11 @@ function GateConnection({ job, progressShown, gapi, readOnly, isAdmin, workingCo
             </Button>
           </span>
         </Tooltip>
+      )}
+      {!readOnly && isAdmin && !writesEnabled && (
+        <Typography variant="caption" color="text.secondary" sx={{ px: 0.5, lineHeight: 1.35 }}>
+          {writesDisabledReason}
+        </Typography>
       )}
       {showReset && (
         <Button
@@ -270,7 +281,7 @@ function GateConnection({ job, progressShown, gapi, readOnly, isAdmin, workingCo
  * @param props.onSignOut - On sign out.
  * @returns Rendered React element.
  */
-export function SidebarItems({ gate, user, page, elevators, job, progressShown, gapi, readOnly, isAdmin, workingCopy, hasWorkingCopy, draft, onGo,
+export function SidebarItems({ gate, user, page, elevators, capabilities, job, progressShown, gapi, readOnly, isAdmin, workingCopy, hasWorkingCopy, draft, onGo,
   onOpenSearch, onSwitchGate, onAllGates, onPull, onShowProgress, onReset, onJobStarted, onNotify, onOpenPortal, onOpenWebSerial, onSignOut }: SidebarItemsProps) {
   return (
     <>
@@ -324,7 +335,7 @@ export function SidebarItems({ gate, user, page, elevators, job, progressShown, 
                 {item.section}
               </Typography>
             )
-            : pageShown(item.key, elevators) && <NavButton key={item.key} label={item.label} current={page === item.key} onClick={() => onGo(item.key)} />))}
+            : pageShown(item.key, elevators, capabilities) && <NavButton key={item.key} label={item.label} current={page === item.key} onClick={() => onGo(item.key)} />))}
         </List>
       </Box>
       <Box className="sidebar-bottom" sx={{ p: 1.5, pt: 0.75, display: 'flex', flexDirection: 'column', gap: 0.75, borderTop: 1, borderColor: 'divider' }}>
@@ -357,6 +368,8 @@ export function SidebarItems({ gate, user, page, elevators, job, progressShown, 
           onNotify={onNotify}
           fullImageSync={fullImageSync(gate)}
           serverInitiated={serverInitiated(gate)}
+          systemFamily={capabilities?.systemFamily ?? gate.systemFamily}
+          writesEnabled={capabilities?.writesEnabled !== false}
           onOpenWebSerial={onOpenWebSerial}
         />
         <Divider />

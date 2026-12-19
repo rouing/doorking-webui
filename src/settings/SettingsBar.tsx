@@ -29,9 +29,11 @@ export function settingTone(settings: GateSettings, setting: GateSettingRow) {
 export function settingTitle(settings: GateSettings, setting: GateSettingRow) {
   const edited = setting.key in settings.edits;
   const pending = setting.value !== setting.gate;
+  const is1812 = Boolean(setting.kind) || Boolean(settings.reply?.cache.files.some((file) => file.name === 'data1812.bin'));
+  const fileName = is1812 ? 'data1812.bin' : 'names.bin';
   return `${setting.name}\nGate (pulled): ${gsShow(setting.gate)}${pending ? `\nWorking copy (saved, not sent): ${gsShow(setting.value)}` : ''}`
     + `${edited ? `\nYour change (unsaved): ${gsShow(settings.edits[setting.key])}` : ''}`
-    + `\nnames.bin offset 0x${setting.offset.toString(16)}${setting.editable ? '' : ' (read-only)'}`;
+    + `\n${fileName} offset 0x${setting.offset.toString(16)}${setting.editable ? '' : ' (read-only)'}`;
 }
 
 /**

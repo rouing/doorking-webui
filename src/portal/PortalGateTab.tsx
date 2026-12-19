@@ -24,7 +24,7 @@ import VisibilityIcon from '@mui/icons-material/Visibility';
 import VisibilityOffIcon from '@mui/icons-material/VisibilityOff';
 import type { PortalMeReply, PortalStatusReply } from '../types.ts';
 import { cardKind } from '../format.ts';
-import { buildWelcomeMessage, fmtPhone, liveRelaysSupported } from '../lib/shared.ts';
+import { buildWelcomeMessage, fmtPhone, isSeries1812, liveRelaysSupported, normalizeCapabilities } from '../lib/shared.ts';
 
 const CODE_AUTO_HIDE_MS = 30_000;
 
@@ -68,6 +68,8 @@ export function PortalGateTab({
   }
   if (!me) return null;
 
+  const caps = normalizeCapabilities(me.gate.capabilities, me.gate.systemFamily);
+  const is1812 = isSeries1812(me.gate);
   const buzzSupported = liveRelaysSupported(me.gate) && status?.liveRelaysSupported !== false;
   const isGateOffline = status?.busyReason === 'offline';
   const isBusy = Boolean(status && !status.available && !isGateOffline);
@@ -109,7 +111,7 @@ export function PortalGateTab({
         const isBuzzing = buzzingRelay === relay;
         const disabled = offline || isGateOffline || isBusy || isCooldown || buzzingRelay !== null;
         const label = isBuzzing
-          ? `Opening ${name}…`
+          ? (is1812 ? `Opening ${name} (auto-release in ${me.portal.pulseSeconds}s)…` : `Opening ${name}…`)
           : isGateOffline
             ? `${name} · Gate offline`
             : isBusy
@@ -162,6 +164,12 @@ export function PortalGateTab({
           </Button>
         );
       })}
+
+      {is1812 && buzzSupported && me.portal.buzzEnabled && (me.portal.buzzRelayLabels || []).length > 0 && (
+        <Typography variant="caption" color="text.secondary">
+          Timed hold/release: opens for {me.portal.pulseSeconds}s, then automatically releases.
+        </Typography>
+      )}
 
       <Card sx={{ bgcolor: 'var(--md-surface-high)' }}>
         <CardContent>
@@ -247,25 +255,27 @@ export function PortalGateTab({
               <Typography variant="body2">
                 <strong>Call-box phone:</strong> {me.unit.phone ? fmtPhone(me.unit.phone) : 'Not set'}
               </Typography>
-              <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
-                <Box sx={{ minWidth: 0 }}>
-                  <Typography variant="body2" sx={{ fontWeight: 500 }}>Hide from directory</Typography>
-                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
-                    {me.unit.hidden
-                      ? 'Unlisted — visitors must dial your directory code directly'
-                      : 'Listed — visitors can look up your name at the call box'}
-                  </Typography>
-                </Box>
-                <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center', flexShrink: 0 }}>
-                  {togglingVisibility && <CircularProgress size={16} />}
-                  <Switch
-                    checked={me.unit.hidden}
-                    disabled={offline || togglingVisibility}
-                    onChange={(_, checked) => onToggleVisibility(checked)}
-                    slotProps={{ input: { 'aria-label': 'Hide from directory' } }}
-                  />
+              {caps.supportsHiddenDirectory && (
+                <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
+                  <Box sx={{ minWidth: 0 }}>
+                    <Typography variant="body2" sx={{ fontWeight: 500 }}>Hide from directory</Typography>
+                    <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+                      {me.unit.hidden
+                        ? 'Unlisted — visitors must dial your directory code directly'
+                        : 'Listed — visitors can look up your name at the call box'}
+                    </Typography>
+                  </Box>
+                  <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center', flexShrink: 0 }}>
+                    {togglingVisibility && <CircularProgress size={16} />}
+                    <Switch
+                      checked={me.unit.hidden}
+                      disabled={offline || togglingVisibility}
+                      onChange={(_, checked) => onToggleVisibility(checked)}
+                      slotProps={{ input: { 'aria-label': 'Hide from directory' } }}
+                    />
+                  </Stack>
                 </Stack>
-              </Stack>
+              )}
               {me.gate.adminPhone && (
                 <Typography variant="body2">
                   <strong>Management phone:</strong> {fmtPhone(me.gate.adminPhone)}

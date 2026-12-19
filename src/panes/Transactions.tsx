@@ -26,7 +26,7 @@ import { MobileFilterChip, MobileSearchBar } from './MobilePrimitives.tsx';
 import { alpha } from '@mui/material/styles';
 import { errorText } from '../api.ts';
 import { Choice } from './fields.tsx';
-import type { ResidentRow, TransactionRow } from '../types.ts';
+import type { ResidentRow, SystemFamily, TransactionRow } from '../types.ts';
 import { cell, downloadCsv, fieldOf, fmtTime, hidePortalHoldNoise, residentFinder, txTone } from '../format.ts';
 export { hidePortalHoldNoise };
 import { nextSort, SortHead, sortRows, useShownRows, type Column, type Sort } from '../table.tsx';
@@ -55,6 +55,7 @@ export interface TransactionCardProps {
   relayLabels?: Partial<Record<string, string>>;
   snaps: Snaps;
   compact?: boolean;
+  hideApb?: boolean;
   onOpenResident?: (resident: ResidentRow) => void;
   onOpenSnap: (transaction: TransactionRow) => void;
 }
@@ -85,7 +86,7 @@ function formatRelayPill(relay: string, relayLabels: Partial<Record<string, stri
  * - Trailing: Camera thumbnail / Get video control pinned to the right.
  */
 export function TransactionCard({
-  transaction, person = null, relayLabels = {}, snaps, compact = false, onOpenResident, onOpenSnap,
+  transaction, person = null, relayLabels = {}, snaps, compact = false, hideApb = false, onOpenResident, onOpenSnap,
 }: TransactionCardProps) {
   const tone = txTone(transaction);
   const accessColor = tone === 'green' ? 'success' : tone === 'red' ? 'error' : tone === 'amber' ? 'warning' : 'default';
@@ -133,8 +134,11 @@ export function TransactionCard({
             {transaction.relay && (
               <Chip size="small" color="primary" label={formatRelayPill(transaction.relay, relayLabels)} sx={{ height: 26, fontSize: '0.75rem', fontWeight: 500 }} />
             )}
-            {transaction.apb && (
+            {!hideApb && transaction.apb && (
               <Chip size="small" label={`APB · ${transaction.apb}`} sx={{ height: 26, fontSize: '0.75rem', fontWeight: 500 }} />
+            )}
+            {transaction.emailSent && (
+              <Chip size="small" color="info" label="Email Sent" sx={{ height: 26, fontSize: '0.75rem', fontWeight: 500 }} />
             )}
           </Stack>
         </Stack>
@@ -151,6 +155,7 @@ export function TransactionCard({
 interface TransactionsProps {
   tx: { updated: string; rows: TransactionRow[]; next?: number | null } | null;
   apbEnabled?: boolean;
+  systemFamily?: SystemFamily;
   relayLabels?: Partial<Record<string, string>>;
   exportDialogOpen?: boolean;
   onExportDialogChange?: (open: boolean) => void;
@@ -243,7 +248,14 @@ function TransactionRowView({
       {cols.map(([, key]) => (
         <TableCell key={key} data-col={key}>
           {key === 'snap' ? <SnapCell transaction={transaction} snaps={snaps} onOpen={onOpenSnap} />
-            : key === 'eventType' && transaction.source === 'portal' ? <Chip color="primary" size="small" label="Portal Open" />
+            : key === 'eventType' ? (
+              <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+                {transaction.source === 'portal'
+                  ? <Chip color="primary" size="small" label="Portal Open" />
+                  : <span>{cell(fieldOf(transaction, key))}</span>}
+                {transaction.emailSent && <Chip size="small" color="info" label="Email Sent" />}
+              </Stack>
+            )
             : person && key === 'name' && transaction.name && transaction.directoryCode ? residentLink(transaction.name, person)
             : person && key === 'number' && transaction.number ? residentLink(transaction.number, person)
               : cell(fieldOf(transaction, key))}
@@ -268,8 +280,9 @@ function TransactionRowView({
  * @param props.onOpenSnap - Callback to open the snapshot viewer for a transaction.
  * @returns Rendered React element.
  */
-export function Transactions({ tx, apbEnabled = false, relayLabels = {}, exportDialogOpen = false, onExportDialogChange, onLoadOlder, residents, onOpenResident, snaps, onOpenSnap }: TransactionsProps) {
-  const baseCols: Column[] = apbEnabled ? TX_COLUMNS : TX_COLUMNS.filter(([, key]) => key !== 'apb');
+export function Transactions({ tx, apbEnabled = false, systemFamily, relayLabels = {}, exportDialogOpen = false, onExportDialogChange, onLoadOlder, residents, onOpenResident, snaps, onOpenSnap }: TransactionsProps) {
+  const showApb = apbEnabled && systemFamily !== 'series1812';
+  const baseCols: Column[] = showApb ? TX_COLUMNS : TX_COLUMNS.filter(([, key]) => key !== 'apb');
   const cols: Column[] = snaps.settings ? [...baseCols, ['Camera', 'snap']] : baseCols;
   const progress = snaps.run && snaps.running ? snaps.run.progress : undefined;
   const phone = usePhone();
@@ -519,6 +532,7 @@ export function Transactions({ tx, apbEnabled = false, relayLabels = {}, exportD
                 person={who(transaction)}
                 relayLabels={relayLabels}
                 snaps={snaps}
+                hideApb={systemFamily === 'series1812'}
                 onOpenResident={onOpenResident}
                 onOpenSnap={onOpenSnap}
               />

@@ -8,13 +8,15 @@ import {
   isWebFirebaseConfigured, logWebEvent, sanitizeWebEventParams, sanitizeWebTraceToken,
   sendWebTestDiagnostic, setWebDiagnosticsEnabled, startWebTrace,
 } from '../src/firebase.ts';
-import { fmtDate, fmtIntlPhone, formatPhoneDigits, hidePortalHoldNoise, jobLabel, phoneFull } from '../src/format.ts';
+import { fmtDate, fmtIntlPhone, formatPhoneDigits, hidePortalHoldNoise, jobLabel, openableRelaysOf, phoneFull } from '../src/format.ts';
 import { extractJobPayload, openVisibilitySse, parsePortalStatus } from '../src/gateData.ts';
 import { channelsForTransaction, snapFiles, transactionRelays } from '../src/camera/snapshots.ts';
 import {
   addGatePayload, channelsForRelays, CLIENT_CONN_TYPES, CONN_TYPE_CAPABILITIES, CONN_TYPE_HELP, CONN_TYPE_LABELS, CONN_TYPES, connTypeOptions,
-  DEFAULT_CONN_TYPE, detectUsbRadioKind, DIRECT_CONN_TYPES, EMPTY_GATE_LINK_FORM, fmtPhone, formatBoardVariant, formatClaimCode, formatKeySource, fullImageSync,
-  gateLoginPayload, generateSafeEntryCode, isDirectConnType, isWeakEntryCode, liveRelaysSupported, parseNanpPhone, resolveAlertPrefs, SOAP_CONN_TYPES,
+  DEFAULT_CONN_TYPE, DEFAULT_NET_PORT, DEFAULT_NET_PORT_1812, defaultNetPortFor, detectUsbRadioKind, DIRECT_CONN_TYPES, EMPTY_GATE_LINK_FORM,
+  fmtPhone, formatBoardVariant, formatClaimCode, formatKeySource, fullImageSync, FULL_IMAGE_SYNC_1812_NOTE, gateLoginPayload, generateSafeEntryCode,
+  isDirectConnType, isSeries1812, isWeakEntryCode, liveRelaysSupported, normalizeCapabilities, parseNanpPhone, resolveAlertPrefs,
+  SERIES1812_ALLOWED_CONN_TYPES, SOAP_CONN_TYPES,
 } from '../src/lib/shared.ts';
 import type { CameraChannel, CameraSettings, ResidentRow, SnapshotMinute, TransactionRow } from '../src/types.ts';
 
@@ -967,7 +969,11 @@ test('direct connection types: metadata, isDirectConnType and capabilities', () 
   assert.equal(CONN_TYPE_LABELS.serial_bridge, 'Serial Bridge');
   for (const type of DIRECT_CONN_TYPES) {
     assert.equal(isDirectConnType(type), true);
-    assert.deepEqual(CONN_TYPE_CAPABILITIES[type], { liveRelays: true, fullImageSync: true, incrementalTransactions: false, serverInitiated: true });
+    assert.equal(CONN_TYPE_CAPABILITIES[type].liveRelays, true);
+    assert.equal(CONN_TYPE_CAPABILITIES[type].fullImageSync, true);
+    assert.equal(CONN_TYPE_CAPABILITIES[type].incrementalTransactions, false);
+    assert.equal(CONN_TYPE_CAPABILITIES[type].serverInitiated, true);
+    assert.equal(CONN_TYPE_CAPABILITIES[type].systemFamily, 'series30');
     assert.equal(liveRelaysSupported({ capabilities: CONN_TYPE_CAPABILITIES[type] }), true);
     assert.equal(fullImageSync({ capabilities: CONN_TYPE_CAPABILITIES[type] }), true);
   }
@@ -987,6 +993,63 @@ test('connTypeOptions offers server-enabled direct types, local_serial, and alwa
   assert.deepEqual(connTypeOptions({ networkEnabled: false, allowedPorts: [], serialEnabled: false, bridgeEnabled: false }, 'serial_bridge'), [...SOAP_CONN_TYPES, 'serial_bridge', ...CLIENT_CONN_TYPES]);
   assert.deepEqual(connTypeOptions({ networkEnabled: false, allowedPorts: [], serialEnabled: false }, 'rs232'), [...SOAP_CONN_TYPES, 'rs232', ...CLIENT_CONN_TYPES]);
   assert.deepEqual(connTypeOptions(null, 'dks_voip'), [...SOAP_CONN_TYPES, ...CLIENT_CONN_TYPES]);
+  assert.deepEqual(
+    connTypeOptions({ networkEnabled: true, allowedPorts: [1500], serialEnabled: true, bridgeEnabled: true }, null, true, 'series1812'),
+    [...SERIES1812_ALLOWED_CONN_TYPES],
+  );
+  assert.deepEqual(
+    connTypeOptions({ networkEnabled: false, allowedPorts: [], serialEnabled: false }, null, true, 'series1812'),
+    ['dks_cellular', 'im_server_modem', 'local_serial'],
+  );
+  assert.deepEqual(
+    connTypeOptions({ networkEnabled: false, allowedPorts: [], serialEnabled: false }, 'dks_voip', false, 'series1812'),
+    ['dks_cellular', 'dks_voip', 'im_server_modem'],
+  );
+  assert.deepEqual(
+    connTypeOptions({ networkEnabled: true, allowedPorts: [1500], serialEnabled: false }, null, true, ['dks_cellular', 'network_tcp']),
+    ['dks_cellular', 'network_tcp'],
+  );
+});
+
+test('1812 helpers: defaultNetPortFor, isSeries1812, normalizeCapabilities, and openableRelaysOf', () => {
+  assert.equal(defaultNetPortFor(undefined), DEFAULT_NET_PORT);
+  assert.equal(defaultNetPortFor('series30'), 1040);
+  assert.equal(defaultNetPortFor('series1812'), DEFAULT_NET_PORT_1812);
+  assert.equal(defaultNetPortFor('series1812'), 1500);
+  assert.match(FULL_IMAGE_SYNC_1812_NOTE, /6 KB/);
+
+  assert.equal(isSeries1812('series1812'), true);
+  assert.equal(isSeries1812('series30'), false);
+  assert.equal(isSeries1812({ systemFamily: 'series1812' }), true);
+  assert.equal(isSeries1812({ capabilities: { systemFamily: 'series1812' } }), true);
+  assert.equal(isSeries1812({ systemFamily: 'series30' }), false);
+  assert.equal(isSeries1812(undefined), false);
+
+  const s30 = normalizeCapabilities({ liveRelays: true });
+  assert.equal(s30.systemFamily, 'series30');
+  assert.equal(s30.maxRelays, 19);
+  assert.equal(s30.imageSizeBytes, 131072);
+  assert.equal(s30.entryCodeDigits, 4);
+  assert.equal(s30.writesEnabled, true);
+  assert.equal(s30.supportsTracker, true);
+
+  const s1812 = normalizeCapabilities({ liveRelays: true, fullImageSync: true }, 'series1812');
+  assert.equal(s1812.systemFamily, 'series1812');
+  assert.equal(s1812.maxRelays, 8);
+  assert.equal(s1812.builtInRelays, 2);
+  assert.equal(s1812.maxDirectorySlots, 100);
+  assert.equal(s1812.imageSizeBytes, 6144);
+  assert.equal(s1812.entryCodeDigits, 5);
+  assert.equal(s1812.supportsTracker, false);
+  assert.equal(s1812.supportsHiddenDirectory, false);
+  assert.deepEqual(s1812.allowedConnTypes, [...SERIES1812_ALLOWED_CONN_TYPES]);
+
+  assert.deepEqual(openableRelaysOf(undefined), [0, 1, 2]);
+  assert.deepEqual(openableRelaysOf({ tracker: { enabled: true, tracker1: true, tracker2: false } }), [0, 2, 11, 12, 13, 14, 15, 16, 17, 18]);
+  assert.deepEqual(
+    openableRelaysOf({ tracker: { enabled: true, tracker1: true, tracker2: true } }, 'series1812'),
+    [0, 1, 2, 3, 4, 5, 6, 7],
+  );
 });
 
 test('addGatePayload sends only the chosen connection type\'s link fields', () => {
@@ -1008,6 +1071,8 @@ test('addGatePayload sends only the chosen connection type\'s link fields', () =
   assert.deepEqual(addGatePayload({ ...form, phoneNumber: ' 5550100 ' }, 'dks_cellular', cfg),
     { phoneNumber: '5550100', masterCode: '1234', connType: 'dks_cellular', dksUser: 'user', dksPassword: 'secret', gateConfig: cfg });
   assert.equal(addGatePayload({ ...form, dksPhone: ' 5550199 ' }, 'dks_data_ip', cfg).dksPhone, '5550199');
+  assert.equal(addGatePayload(form, 'network_tcp', cfg, 'series1812').systemFamily, 'series1812');
+  assert.equal('systemFamily' in addGatePayload(form, 'network_tcp', cfg), false);
 });
 
 test('gateLoginPayload keeps blanks out, sends connType only when changed and clears dksPhone when blanked', () => {

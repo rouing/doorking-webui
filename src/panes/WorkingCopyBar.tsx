@@ -5,11 +5,12 @@ import {
   Stack,
   Typography,
 } from '@mui/material';
-import type { ConflictView, ResidentsReply, SendPreview } from '../types.ts';
+import type { ConflictView, ResidentsReply, SendPreview, SystemFamily } from '../types.ts';
 import { errorText, useReadOnly, type GateApi } from '../api.ts';
 import { useConfirm } from '../Confirm.tsx';
 import { ChangesDiffTable } from './ChangesDiffTable.tsx';
-import { FULL_IMAGE_SYNC_NOTE } from '../lib/shared.ts';
+import { FULL_IMAGE_SYNC_1812_NOTE, FULL_IMAGE_SYNC_NOTE } from '../lib/shared.ts';
+import { is1812SendPreview } from './resident1812.ts';
 
 interface ConflictListProps {
   conflicts: ConflictView[];
@@ -96,6 +97,7 @@ export interface WorkingCopyActionsOptions {
   notify: (text: string) => void; // progress and success
   onError: (text: string) => void;
   sendLines?: string[]; // more lines for the send confirmation
+  systemFamily?: SystemFamily;
 }
 
 /**
@@ -111,7 +113,7 @@ export interface WorkingCopyActionsOptions {
  * @param [options.sendLines] - Send lines.
  * @returns Operation result.
  */
-export function useWorkingCopyActions({ gapi, onReload, onJobStarted, notify, onError, sendLines = [] }: WorkingCopyActionsOptions) {
+export function useWorkingCopyActions({ gapi, onReload, onJobStarted, notify, onError, sendLines = [], systemFamily }: WorkingCopyActionsOptions) {
   const [dialog, confirm] = useConfirm();
   async function reset() {
     if (!await confirm({
@@ -131,7 +133,7 @@ export function useWorkingCopyActions({ gapi, onReload, onJobStarted, notify, on
     if (!await confirm({
       title: 'Send the working copy to the gate?', action: 'Send to gate', maxWidth: '680px',
       actionDisabled: Boolean(preview.bridgeUnsafeSection),
-      body: <SendSummary preview={preview} lines={sendLines} />,
+      body: <SendSummary preview={preview} lines={sendLines} systemFamily={systemFamily} />,
     })) return;
     try {
       await gapi('POST', '/send', { confirm: true });
@@ -151,6 +153,7 @@ export interface GateActionsOptions {
   onJobStarted: () => void;
   onNotify: (text: string) => void; // progress, success and errors
   fullImageSync?: boolean; // the connection type sends the whole board image
+  systemFamily?: SystemFamily;
 }
 
 const SEND_NOTE = 'Only changes saved to the working copy are sent; unsaved edits on a page stay there.';
@@ -170,9 +173,17 @@ const SEND_NOTE = 'Only changes saved to the working copy are sent; unsaved edit
  * @param [options.fullImageSync] - Whether sends move the whole board image (adds a note to the send confirmation).
  * @returns Operation result.
  */
-export function useGateActions({ gapi, workingCopy, hasWorkingCopy, running, onReset, onJobStarted, onNotify, fullImageSync = false }: GateActionsOptions) {
-  const actions = useWorkingCopyActions({ gapi, onReload: onReset, onJobStarted, notify: onNotify, onError: onNotify,
-    sendLines: fullImageSync ? [SEND_NOTE, FULL_IMAGE_SYNC_NOTE] : [SEND_NOTE] });
+export function useGateActions({ gapi, workingCopy, hasWorkingCopy, running, onReset, onJobStarted, onNotify, fullImageSync = false, systemFamily }: GateActionsOptions) {
+  const imageSyncNote = systemFamily === 'series1812' ? FULL_IMAGE_SYNC_1812_NOTE : FULL_IMAGE_SYNC_NOTE;
+  const actions = useWorkingCopyActions({
+    gapi,
+    onReload: onReset,
+    onJobStarted,
+    notify: onNotify,
+    onError: onNotify,
+    systemFamily,
+    sendLines: fullImageSync ? [SEND_NOTE, imageSyncNote] : [SEND_NOTE],
+  });
   const conflicts = workingCopy.conflicts.length > 0;
   return {
     ...actions,
@@ -181,7 +192,7 @@ export function useGateActions({ gapi, workingCopy, hasWorkingCopy, running, onR
   };
 }
 
-interface SendSummaryProps { preview: SendPreview; lines: string[] }
+interface SendSummaryProps { preview: SendPreview; lines: string[]; systemFamily?: SystemFamily }
 
 /**
  * What a send changes, for its confirmation dialog: human-readable From -> To changes plus changed block summary.
@@ -191,9 +202,10 @@ interface SendSummaryProps { preview: SendPreview; lines: string[] }
  * @param props.lines - Extra informational lines.
  * @returns Rendered React element.
  */
-function SendSummary({ preview, lines }: SendSummaryProps) {
+function SendSummary({ preview, lines, systemFamily }: SendSummaryProps) {
   const blocks = Object.entries(preview.changedBlocks).filter(([, changed]) => changed.length);
   const changes = preview.changes || [];
+  const is1812 = is1812SendPreview(preview, systemFamily);
   return (
     <Stack spacing={1.5}>
       {preview.bridgeUnsafeSection && (
@@ -211,7 +223,9 @@ function SendSummary({ preview, lines }: SendSummaryProps) {
           <Typography key={file} variant="caption" color="text.secondary">{file}: block(s) {changed.join(', ')}</Typography>
         ))}
         <Typography variant="caption" color="text.secondary">
-          Resident / vendor counts (from names.bin): {preview.residentCounts.join(', ')}
+          {is1812
+            ? `Directory / device counts: ${preview.residentCounts.join(', ')}`
+            : `Resident / vendor counts (from names.bin): ${preview.residentCounts.join(', ')}`}
         </Typography>
         <Typography variant="caption" color="text.secondary">
           A residents pull runs afterwards to verify the gate holds these changes.

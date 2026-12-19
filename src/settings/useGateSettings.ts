@@ -7,6 +7,7 @@
 import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { GateSettingRow, SettingsReply } from '../types.ts';
 import { errorText, WorkingCopySavedContext, type GateApi } from '../api.ts';
+import { stripMaskedSecretEdits } from './settingValue1812.ts';
 
 /**
  * Gs show.
@@ -49,7 +50,7 @@ export function useGateSettings(gapi: GateApi) {
   const edit = (setting: GateSettingRow, value: string) => setEdits(({ [setting.key]: _, ...rest }) => (value === setting.value ? rest : { ...rest, [setting.key]: value }));
   const field = (key: string) => fields.find((setting) => setting.key === key);
   const pending = fields.filter((setting) => setting.value !== setting.gate);
-  const names = reply ? reply.cache.files.find((file) => file.name === 'names.bin') : undefined;
+  const boardFile = reply ? reply.cache.files.find((file) => file.name === 'data1812.bin' || file.name === 'names.bin') : undefined;
 
   /**
    * Saves the edits for `keys` (all edits when omitted). Returns the server's { changed, changedBlocks }.
@@ -59,7 +60,9 @@ export function useGateSettings(gapi: GateApi) {
    */
   const save = async (keys?: string[]) => {
     if (savingRef.current) return null;
-    const body = keys ? Object.fromEntries(Object.entries(edits).filter(([k]) => keys.includes(k))) : { ...edits };
+    const rawBody = keys ? Object.fromEntries(Object.entries(edits).filter(([k]) => keys.includes(k))) : { ...edits };
+    const body = stripMaskedSecretEdits(fields, rawBody);
+    if (Object.keys(body).length === 0) return null;
     savingRef.current = true;
     setSaving(true);
     try {
@@ -78,7 +81,7 @@ export function useGateSettings(gapi: GateApi) {
 
   return {
     reply, error, fields, edits, saving, current, edit, field, save, discard, load, pending,
-    blocks: (names && names.changedBlocks) || [],
+    blocks: (boardFile && boardFile.changedBlocks) || [],
     conflicts: reply ? reply.cache.conflicts : [],
   };
 }

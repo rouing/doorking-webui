@@ -19,6 +19,26 @@ import { CardsEditor, Choice, Field, PhoneField } from './fields.tsx';
 import { HelpTip } from '../HelpTip.tsx';
 import { generateSafeEntryCode, NOTE_MAX } from '../lib/shared.ts';
 import { WelcomeInstructionsDialog } from './WelcomeInstructionsDialog.tsx';
+import {
+  DEFAULT_ENTRY_CODE_DIGITS_1812,
+  DEV_TYPE_LABELS_1812,
+  DEV_TYPES_1812,
+  NAME_MAX_LENGTH_1812,
+  PHONE_MAX_LENGTH_1812,
+  TIME_ZONES_1812,
+  deviceNumberMax1812,
+  formatDeviceNumber1812,
+  generateEntryCode1812,
+  isDeviceOnlySlot1812,
+  phoneAllowedForSlot1812,
+  toggleTimeZone1812,
+  validateDeviceNumber1812,
+  validateName1812,
+  validatePhone1812,
+  validateTimeZones1812,
+  type DevType1812,
+  type RelayMode1812,
+} from './resident1812.ts';
 
 /**
  * Directory codes 0 and 1 (000, 001, ...) always get the maximum talk time; the DoorKing manual keeps them for the
@@ -32,6 +52,8 @@ const reservedCode = (code: string) => /^\d+$/.test(code) && Number(code) <= 1;
 interface ResidentFormProps {
   resident: ResidentRow | null;
   vendor: boolean;
+  is1812?: boolean;
+  entryCodeDigits?: number;
   gatePhone: string;
   siteName: string;
   dirDigits: number;
@@ -45,6 +67,369 @@ interface ResidentFormProps {
   onDone: (warning?: string) => Promise<void>;
   onAdminPhoneSaved?: () => Promise<void>;
   onCancel?: () => void;
+}
+
+function ResidentForm1812({
+  resident, gatePhone, siteName, emptyCodes, usedEntryCodes, adminPhone, grantAccessDigit,
+  entryCodeDigits = DEFAULT_ENTRY_CODE_DIGITS_1812, gapi, onDone, onAdminPhoneSaved, onCancel,
+}: Pick<ResidentFormProps, 'resident' | 'gatePhone' | 'siteName' | 'emptyCodes' | 'usedEntryCodes' | 'adminPhone' | 'grantAccessDigit' | 'entryCodeDigits' | 'gapi' | 'onDone' | 'onAdminPhoneSaved' | 'onCancel'>) {
+  const [slotKey, setSlotKey] = useState(resident ? resident.directoryCode : (emptyCodes[0] || ''));
+  const [name, setName] = useState(resident ? resident.name : '');
+  const [phone, setPhone] = useState(resident ? resident.phone : '');
+  const [devType, setDevType] = useState<DevType1812 | ''>(resident?.devType || '');
+  const [deviceNumber, setDeviceNumber] = useState(resident?.deviceNumber || '');
+  const [timeZones, setTimeZones] = useState<number[]>(resident?.timeZones ? [...resident.timeZones] : []);
+  const [relayMode, setRelayMode] = useState<RelayMode1812>(resident?.relayMode || 'momentary');
+  const [note, setNote] = useState(resident?.note || '');
+  const [email, setEmail] = useState(resident?.email || '');
+  const [portalEnabled, setPortalEnabled] = useState(Boolean(resident?.portalEnabled));
+  const [busy, setBusy] = useState(false);
+  const [info, setInfo] = useState('');
+  const [error, setError] = useState('');
+  const [welcomeOpen, setWelcomeOpen] = useState(false);
+  const [dialog, confirm] = useConfirm();
+
+  useEffect(() => {
+    setEmail(resident?.email || '');
+    setPortalEnabled(Boolean(resident?.portalEnabled));
+  }, [resident?.directoryCode, resident?.email, resident?.portalEnabled]);
+
+  const deviceOnly = resident ? Boolean(resident.deviceOnly || isDeviceOnlySlot1812(resident.directoryCode)) : isDeviceOnlySlot1812(slotKey);
+  const phoneAllowed = phoneAllowedForSlot1812(slotKey);
+  const noun = deviceOnly ? 'device' : 'resident';
+  const prevEmail = (resident?.email || '').trim().toLowerCase();
+  const nextEmail = email.trim().toLowerCase();
+  const willDisablePortal = Boolean(resident?.portalEnabled) && (!portalEnabled || !nextEmail);
+  const willReplaceResident = Boolean(resident?.portalEnabled) && portalEnabled && Boolean(prevEmail && nextEmail && prevEmail !== nextEmail);
+
+  const generateCode = () => {
+    setError('');
+    try {
+      const taken = [...usedEntryCodes, ...(deviceNumber ? [deviceNumber] : [])];
+      const next = generateEntryCode1812(taken, entryCodeDigits);
+      setDevType('access_code');
+      setDeviceNumber(next);
+      setInfo(`Generated safe ${entryCodeDigits}-digit access code ${next}.`);
+    } catch (err) {
+      setInfo('');
+      setError(errorText(err));
+    }
+  };
+
+  const resendInvite = async () => {
+    if (!resident) return;
+    setBusy(true);
+    setError('');
+    setInfo('Resending invitation…');
+    try {
+      await gapi('POST', `/residents/${encodeURIComponent(resident.directoryCode)}/resend-invite`, {});
+      setInfo('Resident Portal invitation resent.');
+    } catch (err) {
+      setInfo('');
+      setError(errorText(err));
+    }
+    setBusy(false);
+  };
+
+  const run = async (busyText: string, fn: () => Promise<string | void>) => {
+    setBusy(true);
+    setError('');
+    setInfo(busyText);
+    try {
+      const warning = await fn();
+      await onDone(typeof warning === 'string' ? warning : undefined);
+    } catch (err) {
+      setInfo('');
+      setError(errorText(err));
+      setBusy(false);
+    }
+  };
+
+  const saveNote = (dirCode: string) => (note.trim() === (resident?.note || '') ? Promise.resolve()
+    : gapi('PUT', `/residents/${encodeURIComponent(dirCode)}/note`, { note }));
+
+  function save() {
+    if (!slotKey) { setInfo(''); setError('Select a vacant slot.'); return; }
+    const nameErr = validateName1812(name, deviceOnly);
+    if (nameErr) { setInfo(''); setError(nameErr); return; }
+    const effectivePhone = phoneAllowed ? phone.trim() : '';
+    const phoneErr = validatePhone1812(effectivePhone, slotKey);
+    if (phoneErr) { setInfo(''); setError(phoneErr); return; }
+    const devErr = validateDeviceNumber1812(devType, deviceNumber);
+    if (devErr) { setInfo(''); setError(devErr); return; }
+    if (deviceOnly && !name.trim() && (!devType || !deviceNumber.trim())) {
+      setInfo('');
+      setError('A device-only slot requires a device number or name.');
+      return;
+    }
+    const tzErr = validateTimeZones1812(timeZones);
+    if (tzErr) { setInfo(''); setError(tzErr); return; }
+    if (note.trim().length > NOTE_MAX) { setInfo(''); setError(`A note is at most ${NOTE_MAX} characters.`); return; }
+
+    const formattedDevice = devType && deviceNumber.trim()
+      ? formatDeviceNumber1812(devType, deviceNumber, entryCodeDigits)
+      : '';
+    const body: Record<string, unknown> = {
+      name,
+      phone: effectivePhone,
+      devType: formattedDevice ? devType : '',
+      deviceNumber: formattedDevice,
+      timeZones,
+      relayMode,
+      ...(!deviceOnly && {
+        email: nextEmail,
+        portalEnabled: Boolean(nextEmail && portalEnabled),
+      }),
+    };
+
+    if (resident) {
+      void run('Saving…', async () => {
+        await gapi('PUT', `/residents/${encodeURIComponent(resident.directoryCode)}`, { ...body, directoryCode: resident.directoryCode });
+        await saveNote(resident.directoryCode);
+      });
+      return;
+    }
+    void run('Creating…', async () => {
+      await gapi('POST', '/residents', { ...body, directoryCode: slotKey, deviceOnly });
+      try {
+        await saveNote(slotKey);
+      } catch (err) {
+        return `${deviceOnly ? 'Device' : 'Resident'} ${slotKey} was created, but the note could not be saved: ${errorText(err)}`;
+      }
+    });
+  }
+
+  async function clearSlot() {
+    if (!resident || !await confirm({
+      title: `Delete ${noun} "${resident.name || resident.directoryCode}"?`,
+      action: `Delete ${noun}`,
+      color: 'red',
+      body: 'This clears this slot in the working copy. Nothing is sent to the gate until you Send to gate.',
+    })) return;
+    void run('Deleting…', () => gapi('DELETE', `/residents/${encodeURIComponent(resident.directoryCode)}`));
+  }
+
+  const devMax = devType ? deviceNumberMax1812(devType) : null;
+
+  return (
+    <Stack spacing={2} onClick={(event) => event.stopPropagation()}>
+      {dialog}
+      {!resident && <Typography variant="h6">Add {noun}</Typography>}
+      {resident && (
+        <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+          <Chip size="small" color="primary" label={`Slot ${resident.directoryCode}`} />
+          {deviceOnly && <Chip size="small" label="Device-only" />}
+        </Stack>
+      )}
+      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, minmax(0, 1fr))', md: 'repeat(3, minmax(0, 1fr))' }, gap: 2 }}>
+        {!resident && (
+          <Field label="Slot (01..50 directory, dev-51..dev-100 device-only)">
+            <Choice
+              value={slotKey}
+              onChange={(next) => {
+                setSlotKey(next);
+                if (!phoneAllowedForSlot1812(next)) setPhone('');
+              }}
+              ariaLabel="Slot"
+              options={emptyCodes.map((key) => [key, isDeviceOnlySlot1812(key) ? `${key} (Device-only)` : `${key} (Directory)`] as const)}
+            />
+          </Field>
+        )}
+        <Field label={deviceOnly ? 'Name (optional)' : 'Name'}>
+          <TextField
+            size="small"
+            fullWidth
+            slotProps={{ htmlInput: { maxLength: NAME_MAX_LENGTH_1812, 'aria-label': 'Name' } }}
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+          />
+        </Field>
+        <Field label="Phone (DirCode 24..50 only)">
+          <TextField
+            size="small"
+            fullWidth
+            disabled={!phoneAllowed}
+            placeholder={phoneAllowed ? '(555)010-1234' : 'Unavailable on this slot'}
+            helperText={phoneAllowed ? 'Up to 20 chars: digits and * # , - ( )' : 'Phone numbers require directory codes 24..50.'}
+            slotProps={{ htmlInput: { maxLength: PHONE_MAX_LENGTH_1812, 'aria-label': 'Phone number' } }}
+            value={phoneAllowed ? phone : ''}
+            onChange={(event) => setPhone(event.target.value)}
+          />
+        </Field>
+        <Field label="Device type">
+          <Choice
+            value={devType}
+            onChange={(next) => {
+              const nextType = next as DevType1812 | '';
+              setDevType(nextType);
+              if (!nextType) setDeviceNumber('');
+            }}
+            ariaLabel="Device type"
+            options={[['', 'None'] as const, ...DEV_TYPES_1812.map((type) => [type, DEV_TYPE_LABELS_1812[type]] as const)]}
+          />
+        </Field>
+        <Field label="Device number">
+          <Stack direction="row" spacing={1} sx={{ alignItems: 'flex-start' }}>
+            <TextField
+              size="small"
+              fullWidth
+              disabled={!devType}
+              helperText={devMax !== null ? `0..${devMax}` : 'Choose a device type first.'}
+              slotProps={{ htmlInput: { inputMode: 'numeric', 'aria-label': 'Device number' } }}
+              value={deviceNumber}
+              onChange={(event) => setDeviceNumber(event.target.value)}
+              sx={{ flex: 1 }}
+            />
+            {devType === 'access_code' && (
+              <Button
+                type="button"
+                variant="outlined"
+                color="inherit"
+                size="small"
+                onClick={generateCode}
+                disabled={busy}
+                title={`Generate a random non-colliding ${entryCodeDigits}-digit access code`}
+              >
+                Generate
+              </Button>
+            )}
+          </Stack>
+        </Field>
+        <Field label="Relay mode">
+          <Choice
+            value={relayMode}
+            onChange={(next) => setRelayMode(next === 'hold' ? 'hold' : 'momentary')}
+            ariaLabel="Relay mode"
+            options={[['momentary', 'Momentary'], ['hold', 'Hold']] as const}
+          />
+        </Field>
+      </Box>
+      <Stack spacing={0.75}>
+        <Typography variant="body2" color="text.secondary">Time zones</Typography>
+        <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
+          {TIME_ZONES_1812.map((tz) => {
+            const active = timeZones.includes(tz);
+            return (
+              <Chip
+                key={tz}
+                size="small"
+                label={`T${tz}`}
+                color={active ? 'primary' : 'default'}
+                variant={active ? 'filled' : 'outlined'}
+                aria-pressed={active}
+                onClick={() => setTimeZones((cur) => toggleTimeZone1812(cur, tz))}
+              />
+            );
+          })}
+        </Stack>
+        <Typography variant="caption" color="text.secondary">
+          T0 excludes T1..T6; T1 and T2 exclude T3..T6. Selecting a conflicting zone clears the previous selection.
+        </Typography>
+      </Stack>
+      {!deviceOnly && (
+        <Paper variant="outlined" sx={{ p: 2, bgcolor: 'action.hover' }}>
+          <Stack spacing={1.5}>
+            <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+              <Typography variant="body2" sx={{ fontWeight: 500 }}>Resident Portal &amp; Email</Typography>
+              {resident?.portalEnabled && (
+                <Chip
+                  size="small"
+                  color={resident.portalInvited ? 'warning' : 'success'}
+                  label={resident.portalInvited ? 'Invited' : 'Active'}
+                />
+              )}
+              {resident?.portalEnabled && resident.portalInvited && (
+                <Button type="button" size="small" variant="text" disabled={busy} onClick={resendInvite}>Resend invite</Button>
+              )}
+            </Stack>
+            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 2, alignItems: 'end' }}>
+              <Field label="Resident email (local only)">
+                <TextField
+                  size="small"
+                  fullWidth
+                  type="email"
+                  placeholder="resident@example.com"
+                  slotProps={{ htmlInput: { 'aria-label': 'Resident email' } }}
+                  value={email}
+                  onChange={(event) => {
+                    const val = event.target.value;
+                    setEmail(val);
+                    if (!val.trim()) setPortalEnabled(false);
+                  }}
+                />
+              </Field>
+              <FormControlLabel
+                control={
+                  <Switch
+                    size="small"
+                    checked={Boolean(nextEmail && portalEnabled)}
+                    disabled={!nextEmail}
+                    onChange={(_, checked) => setPortalEnabled(checked)}
+                  />
+                }
+                label={<Typography variant="body2">Enable Resident Portal / gate access for this resident</Typography>}
+              />
+            </Box>
+            {willDisablePortal && (
+              <Alert severity="warning">
+                Disabling portal access (or clearing email) immediately revokes this unit&apos;s access and permanently wipes
+                the previous resident&apos;s password, passkeys, and active sessions if they have no other units.
+              </Alert>
+            )}
+            {willReplaceResident && (
+              <Alert severity="warning">
+                Changing email will revoke and wipe the previous resident&apos;s access (password &amp; passkeys) and start
+                fresh onboarding for <strong>{nextEmail}</strong> (binding automatically if they already have an account).
+              </Alert>
+            )}
+          </Stack>
+        </Paper>
+      )}
+      <Field label="Notes" help="notes">
+        <TextField
+          multiline
+          minRows={2}
+          fullWidth
+          slotProps={{ htmlInput: { maxLength: NOTE_MAX, 'aria-label': 'Notes' } }}
+          value={note}
+          onChange={(event) => setNote(event.target.value)}
+          sx={{ maxWidth: 640 }}
+        />
+      </Field>
+      {error && <Alert severity="error">{error}</Alert>}
+      <Stack direction="row" spacing={1.5} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+        <Button variant="contained" onClick={save} disabled={busy || (!resident && emptyCodes.length === 0)}>
+          {resident ? 'Save to working copy' : `Create ${noun}`}
+        </Button>
+        {!deviceOnly && (
+          <Button type="button" variant="outlined" onClick={() => setWelcomeOpen(true)} disabled={busy}>
+            Welcome &amp; PDF…
+          </Button>
+        )}
+        {resident && <Button color="error" variant="outlined" onClick={clearSlot} disabled={busy}>Delete {noun}</Button>}
+        {onCancel && <Button variant="text" color="inherit" onClick={onCancel}>{resident ? 'Close editor' : 'Cancel'}</Button>}
+        {info && <Typography variant="body2" color="text.secondary">{info}</Typography>}
+      </Stack>
+      {!deviceOnly && (
+        <WelcomeInstructionsDialog
+          open={welcomeOpen}
+          onOpenChange={setWelcomeOpen}
+          phone={gatePhone}
+          siteName={siteName}
+          resident={{
+            name: name.trim(),
+            directoryCode: (resident ? resident.directoryCode : slotKey).trim(),
+            entryCode: devType === 'access_code' ? deviceNumber.trim() : '',
+            hidden: false,
+            cards: devType === 'card' && deviceNumber.trim() ? [deviceNumber.trim()] : [],
+          }}
+          defaultAdminPhone={adminPhone}
+          defaultGrantDigit={grantAccessDigit}
+          onAdminPhoneSaved={onAdminPhoneSaved}
+        />
+      )}
+    </Stack>
+  );
 }
 
 /**
@@ -64,7 +449,29 @@ interface ResidentFormProps {
  * @param props.onCancel - Callback invoked when the user cancels.
  * @returns Rendered React element.
  */
-export function ResidentForm({
+export function ResidentForm(props: ResidentFormProps) {
+  if (props.is1812) {
+    return (
+      <ResidentForm1812
+        resident={props.resident}
+        gatePhone={props.gatePhone}
+        siteName={props.siteName}
+        emptyCodes={props.emptyCodes}
+        usedEntryCodes={props.usedEntryCodes}
+        adminPhone={props.adminPhone}
+        grantAccessDigit={props.grantAccessDigit}
+        entryCodeDigits={props.entryCodeDigits}
+        gapi={props.gapi}
+        onDone={props.onDone}
+        onAdminPhoneSaved={props.onAdminPhoneSaved}
+        onCancel={props.onCancel}
+      />
+    );
+  }
+  return <ResidentFormSeries30 {...props} />;
+}
+
+function ResidentFormSeries30({
   resident, vendor, gatePhone, siteName, dirDigits, emptyCodes, usedEntryCodes, adminPhone, grantAccessDigit,
   devices, features, gapi, onDone, onAdminPhoneSaved, onCancel,
 }: ResidentFormProps) {

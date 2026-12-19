@@ -13,9 +13,9 @@ import {
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
 import DeleteOutlinedIcon from '@mui/icons-material/DeleteOutlined';
-import type { DeviceRange, GatePrefs } from '../types.ts';
+import type { DeviceRange, GatePrefs, SystemFamily } from '../types.ts';
 import { errorText, type GateApi } from '../api.ts';
-import { DEFAULT_DEVICE_ASSOCIATION } from '../lib/shared.ts';
+import { DEFAULT_DEVICE_ASSOCIATION, isSeries1812 } from '../lib/shared.ts';
 import { HelpTip } from '../HelpTip.tsx';
 
 interface RelayNameBoxProps {
@@ -25,6 +25,7 @@ interface RelayNameBoxProps {
   onSaved: () => Promise<void>;
   fullWidth?: boolean;
   label?: string;
+  systemFamily?: SystemFamily;
 }
 
 /**
@@ -40,13 +41,14 @@ interface RelayNameBoxProps {
  * @param props.label - Optional visible input label.
  * @returns Rendered React element.
  */
-export function RelayNameBox({ relay, prefs, gapi, onSaved, fullWidth = false, label }: RelayNameBoxProps) {
+export function RelayNameBox({ relay, prefs, gapi, onSaved, fullWidth = false, label, systemFamily }: RelayNameBoxProps) {
   const k = String(relay);
   const saved = (prefs.relayLabels && prefs.relayLabels[k]) || `Relay ${k}`;
   const [value, setValue] = useState(saved);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   useEffect(() => { setValue(saved); }, [saved]);
+  if (isSeries1812(systemFamily)) return null;
   const save = async () => {
     const next = value.trim() || `Relay ${k}`;
     setValue(next);

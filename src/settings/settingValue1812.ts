@@ -1,0 +1,332 @@
+import type { BoardInfo, GateSettingOption, GateSettingRow } from '../types.ts';
+import { deviceNumberMax1812, type DevType1812 } from '../panes/resident1812.ts';
+
+export const MASK_CHAR = '•';
+const ALL_BULLETS_RE = /^•+$/;
+const INT_RE = /^-?\d+$/;
+const TIME_RANGE_RE = /^(\d{2}):(\d{2})-(\d{2}):(\d{2})$/;
+const DATE_RE = /^(\d{2})-(\d{2})$/;
+
+export const DAY_MASK_LETTERS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'] as const;
+export const DAY_MASK_NAMES = [
+  'Sunday',
+  'Monday',
+  'Tuesday',
+  'Wednesday',
+  'Thursday',
+  'Friday',
+  'Saturday',
+] as const;
+
+export const SERIES1812_SETTING_GROUPS = [
+  'General',
+  'Relays',
+  'Time Zones',
+  'Hold Open',
+  'Call Forward',
+  'Do Not Disturb',
+  'Holidays',
+  'Facility Codes',
+  'Flash Codes',
+  'Board Email',
+  'Email Notifications',
+  'Troubleshooting',
+] as const;
+
+
+export const DEV_TYPE_OPTIONS_1812: readonly GateSettingOption[] = [
+  { value: 'card', label: 'Card' },
+  { value: 'transmitter', label: 'Transmitter' },
+  { value: 'access_code', label: 'Access Code' },
+  { value: 'other', label: 'Other' },
+];
+
+const DEV_TYPES = new Set<string>(DEV_TYPE_OPTIONS_1812.map((option) => option.value));
+const DAYS_IN_MONTH = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31] as const;
+
+// True when a string contains only bullet mask characters (U+2022).
+export function isMaskedSecret(value: string): boolean {
+  return value.length > 0 && ALL_BULLETS_RE.test(value);
+}
+
+// True when an edit should be kept in the unsaved map; blocks masked secret echoes.
+export function shouldSubmitSecretEdit(
+  setting: Pick<GateSettingRow, 'secret' | 'value'>,
+  nextValue: string,
+): boolean {
+  if (setting.secret && isMaskedSecret(nextValue)) return false;
+  return nextValue !== setting.value;
+}
+
+// Return edits with any all-bullet secret values stripped out.
+export function stripMaskedSecretEdits(
+  fields: readonly Pick<GateSettingRow, 'key' | 'secret'>[],
+  edits: Record<string, string>,
+): Record<string, string> {
+  const secretKeys = new Set(fields.filter((f) => f.secret).map((f) => f.key));
+  const out: Record<string, string> = {};
+  for (const [key, value] of Object.entries(edits)) {
+    if (secretKeys.has(key) && isMaskedSecret(value)) continue;
+    out[key] = value;
+  }
+  return out;
+}
+
+// Parse a board boolean string ('Yes'/'No') into a boolean.
+export function parseBool1812(value: string): boolean {
+  return value.trim().toLowerCase() === 'yes';
+}
+
+// Format a boolean into the locked wire encoding ('Yes'/'No').
+export function formatBool1812(checked: boolean): 'Yes' | 'No' {
+  return checked ? 'Yes' : 'No';
+}
+
+// Parse 'HH:MM-HH:MM' into start and end time strings.
+export function parseTimeRange1812(value: string): { start: string; end: string } {
+  const trimmed = value.trim();
+  if (!trimmed) return { start: '', end: '' };
+  const match = TIME_RANGE_RE.exec(trimmed);
+  if (!match) return { start: '', end: '' };
+  return { start: `${match[1]}:${match[2]}`, end: `${match[3]}:${match[4]}` };
+}
+
+// Format start and end time strings into 'HH:MM-HH:MM' (or '' when both blank).
+export function formatTimeRange1812(start: string, end: string): string {
+  const s = start.trim();
+  const e = end.trim();
+  if (!s && !e) return '';
+  return `${s}-${e}`;
+}
+
+// Validate a 'HH:MM-HH:MM' 24-hour time range string.
+export function validateTimeRange1812(value: string): string | undefined {
+  const trimmed = value.trim();
+  if (!trimmed) return undefined;
+  const match = TIME_RANGE_RE.exec(trimmed);
+  if (!match) return 'Enter both start and end times (HH:MM-HH:MM).';
+  const [sh, sm, eh, em] = [Number(match[1]), Number(match[2]), Number(match[3]), Number(match[4])];
+  if (sh > 23 || sm > 59 || eh > 23 || em > 59) return 'Times must be between 00:00 and 23:59.';
+  return undefined;
+}
+
+// Parse a 7-char 'SMTWTFS' mask (with '-' for clear) into 7 booleans.
+export function parseDayMask1812(value: string): boolean[] {
+  return DAY_MASK_LETTERS.map((letter, i) => value[i] === letter);
+}
+
+// Format 7 booleans into the locked 7-char 'SMTWTFS' mask (using '-' for clear).
+export function formatDayMask1812(days: readonly boolean[]): string {
+  return DAY_MASK_LETTERS.map((letter, i) => (days[i] ? letter : '-')).join('');
+}
+
+// Toggle a single day (0=Sunday..6=Saturday) in a 'SMTWTFS' mask.
+export function toggleDayMask1812(value: string, dayIndex: number): string {
+  const days = parseDayMask1812(value);
+  if (dayIndex < 0 || dayIndex >= days.length) return formatDayMask1812(days);
+  days[dayIndex] = !days[dayIndex];
+  return formatDayMask1812(days);
+}
+
+// Validate a 'SMTWTFS' 7-char day mask string.
+export function validateDayMask1812(value: string): string | undefined {
+  if (!value) return undefined;
+  if (value.length !== 7) return 'Day mask must have 7 characters (SMTWTFS).';
+  for (let i = 0; i < 7; i++) {
+    if (value[i] !== '-' && value[i] !== DAY_MASK_LETTERS[i]) {
+      return `Invalid day flag at position ${i + 1}; expected "${DAY_MASK_LETTERS[i]}" or "-".`;
+    }
+  }
+  return undefined;
+}
+
+// Parse comma-separated relay indices (e.g. '0,2,5') into sorted unique numbers.
+export function parseRelayMask1812(value: string, maxRelays = 8): number[] {
+  const trimmed = value.trim();
+  if (!trimmed) return [];
+  const seen = new Set<number>();
+  for (const part of trimmed.split(',')) {
+    const token = part.trim();
+    if (!INT_RE.test(token)) continue;
+    const index = Number(token);
+    if (index >= 0 && index < maxRelays) seen.add(index);
+  }
+  return [...seen].sort((a, b) => a - b);
+}
+
+// Format relay indices into ascending comma-separated string ('' for none).
+export function formatRelayMask1812(relays: readonly number[], maxRelays = 8): string {
+  const seen = new Set<number>();
+  for (const index of relays) {
+    if (Number.isInteger(index) && index >= 0 && index < maxRelays) seen.add(index);
+  }
+  return [...seen].sort((a, b) => a - b).join(',');
+}
+
+// Toggle a relay index in a relayMask string.
+export function toggleRelayMask1812(value: string, relay: number, maxRelays = 8): string {
+  const list = parseRelayMask1812(value, maxRelays);
+  const next = list.includes(relay) ? list.filter((r) => r !== relay) : [...list, relay];
+  return formatRelayMask1812(next, maxRelays);
+}
+
+// Validate a relayMask string against maxRelays.
+export function validateRelayMask1812(value: string, maxRelays = 8): string | undefined {
+  const trimmed = value.trim();
+  if (!trimmed) return undefined;
+  for (const part of trimmed.split(',')) {
+    const token = part.trim();
+    if (!INT_RE.test(token)) return `Relays must be numbers from 0 to ${maxRelays - 1}.`;
+    const index = Number(token);
+    if (index < 0 || index >= maxRelays) return `Relay ${index} is out of range (0–${maxRelays - 1}).`;
+  }
+  return undefined;
+}
+
+// Validate a recurring holiday/flash date string ('MM-DD' or blank).
+export function validateDate1812(value: string): string | undefined {
+  const trimmed = value.trim();
+  if (!trimmed) return undefined;
+  const match = DATE_RE.exec(trimmed);
+  if (!match) return 'Use MM-DD format (for example, 07-04).';
+  const month = Number(match[1]);
+  const day = Number(match[2]);
+  if (month < 1 || month > 12) return 'Month must be between 01 and 12.';
+  if (day < 1 || day > DAYS_IN_MONTH[month - 1]) return `Day must be between 01 and ${DAYS_IN_MONTH[month - 1]} for month ${match[1]}.`;
+  return undefined;
+}
+
+// Parse '<devType>:<deviceNumber>' (or '') into structured fields.
+export function parseDevice1812(value: string): { devType: DevType1812 | ''; deviceNumber: string } {
+  const trimmed = value.trim();
+  if (!trimmed) return { devType: '', deviceNumber: '' };
+  const colon = trimmed.indexOf(':');
+  if (colon <= 0) return { devType: '', deviceNumber: trimmed };
+  const rawType = trimmed.slice(0, colon).trim();
+  const number = trimmed.slice(colon + 1).trim();
+  if (!DEV_TYPES.has(rawType)) return { devType: '', deviceNumber: number };
+  return { devType: rawType as DevType1812, deviceNumber: number };
+}
+
+// Format a device type and number into '<devType>:<deviceNumber>' (or '').
+export function formatDevice1812(devType: string, deviceNumber: string): string {
+  const type = devType.trim();
+  const num = deviceNumber.trim();
+  if (!type && !num) return '';
+  return `${type}:${num}`;
+}
+
+// Validate a '<devType>:<deviceNumber>' string (or '').
+export function validateDevice1812(value: string): string | undefined {
+  const trimmed = value.trim();
+  if (!trimmed) return undefined;
+  const colon = trimmed.indexOf(':');
+  if (colon <= 0) return 'Choose a device type and enter a device number.';
+  const rawType = trimmed.slice(0, colon).trim();
+  const number = trimmed.slice(colon + 1).trim();
+  if (!DEV_TYPES.has(rawType)) return `Unknown device type "${rawType}".`;
+  if (!/^\d+$/.test(number)) return 'Device number must be a whole number.';
+  const num = Number(number);
+  const max = deviceNumberMax1812(rawType as DevType1812);
+  if (num < 0 || num > max) return `Device number must be between 0 and ${max} for ${rawType.replace('_', ' ')}.`;
+  return undefined;
+}
+
+// Validate any schema-driven GateSettingRow value according to its kind and bounds.
+export function validateSettingValue1812(
+  setting: GateSettingRow,
+  value: string,
+  maxRelays = 8,
+): string | undefined {
+  if (!setting.editable) return undefined;
+  if (setting.secret && isMaskedSecret(value)) return undefined;
+  if (!setting.kind) return undefined;
+
+  switch (setting.kind) {
+    case 'text': {
+      if (setting.maxLength !== null && value.length > setting.maxLength) {
+        return `Must be at most ${setting.maxLength} characters.`;
+      }
+      return undefined;
+    }
+    case 'number': {
+      const trimmed = value.trim();
+      if (!trimmed) return undefined;
+      if (!INT_RE.test(trimmed)) return 'Enter a whole number.';
+      const num = Number(trimmed);
+      if (setting.min !== undefined && num < setting.min) {
+        return `Must be at least ${setting.min}.`;
+      }
+      if (setting.max !== undefined && num > setting.max) {
+        return `Must be at most ${setting.max}.`;
+      }
+      return undefined;
+    }
+    case 'bool': {
+      const lower = value.trim().toLowerCase();
+      if (lower === 'yes' || lower === 'no') return undefined;
+      return 'Must be Yes or No.';
+    }
+    case 'enum': {
+      if (!setting.options?.length) return undefined;
+      if (setting.options.some((option) => option.value === value)) return undefined;
+      return 'Choose one of the listed options.';
+    }
+    case 'timeRange':
+      return validateTimeRange1812(value);
+    case 'dayMask':
+      return validateDayMask1812(value);
+    case 'relayMask':
+      return validateRelayMask1812(value, maxRelays);
+    case 'date':
+      return validateDate1812(value);
+    case 'device':
+      return validateDevice1812(value);
+  }
+}
+
+export interface FirmwareBanner {
+  severity: 'warning' | 'info';
+  message: string;
+}
+
+// Build top-level firmware compatibility banners for an 1812 board.
+export function firmwareBanners1812(boardInfo?: BoardInfo | null): FirmwareBanner[] {
+  if (!boardInfo) return [];
+  const { fwRev } = boardInfo;
+  const banners: FirmwareBanner[] = [];
+  if (fwRev <= 5) {
+    banners.push({
+      severity: 'warning',
+      message: `Firmware revision ${fwRev}: SMTP port is limited to 25.`,
+    });
+  }
+  if (fwRev < 12) {
+    banners.push({
+      severity: 'warning',
+      message: `Firmware revision ${fwRev}: speaker during dialing must stay on, and 192.168.* cellular email addresses require firmware 12 or newer.`,
+    });
+  }
+  if (fwRev > 20) {
+    banners.push({
+      severity: 'warning',
+      message: `Firmware revision ${fwRev} is above 20. Verify board compatibility before sending changes.`,
+    });
+  }
+  return banners;
+}
+
+// Return a plain-English firmware note for an individual setting row, or undefined if compatible.
+export function settingFirmwareNotice(
+  setting: Pick<GateSettingRow, 'minFwRev' | 'maxFwRev'>,
+  boardInfo?: BoardInfo | null,
+): string | undefined {
+  if (!boardInfo) return undefined;
+  if (setting.minFwRev !== undefined && boardInfo.fwRev < setting.minFwRev) {
+    return `Requires firmware ${setting.minFwRev} or newer (board is on ${boardInfo.fwRev}).`;
+  }
+  if (setting.maxFwRev !== undefined && boardInfo.fwRev > setting.maxFwRev) {
+    return `For firmware ${setting.maxFwRev} or older (board is on ${boardInfo.fwRev}).`;
+  }
+  return undefined;
+}

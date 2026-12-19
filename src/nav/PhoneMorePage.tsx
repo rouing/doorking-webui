@@ -31,6 +31,7 @@ import SwapHorizOutlinedIcon from '@mui/icons-material/SwapHorizOutlined';
 import TuneOutlinedIcon from '@mui/icons-material/TuneOutlined';
 import type { GateInfo } from '../types.ts';
 import { roleLabel as formatRoleLabel } from '../format.ts';
+import { isSeries1812 } from '../lib/shared.ts';
 import type { NavKey } from './pages.ts';
 
 interface PhoneMorePageProps {
@@ -78,6 +79,7 @@ export function PhoneMorePage({
   onOpenPortal,
 }: PhoneMorePageProps) {
   const roleLabel = formatRoleLabel(gate.role);
+  const is1812 = isSeries1812(gate);
 
   return (
     <Stack spacing={2} sx={{ pb: 2 }}>
@@ -114,7 +116,7 @@ export function PhoneMorePage({
               <Divider component="li" />
               <MoreRow
                 title="Board Settings"
-                subtitle="Relays, Facility codes, Holidays, Security, Hold open, Display, APB, Device Assoc."
+                subtitle={is1812 ? 'Relays, Time Zones, Hold Open, Call Forward, Holidays, Display & Security' : 'Relays, Facility codes, Holidays, Security, Hold open, Display, APB, Device Assoc.'}
                 icon={<TuneOutlinedIcon />}
                 onClick={() => onGo('relaySettings')}
               />

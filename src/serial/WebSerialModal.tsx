@@ -37,7 +37,7 @@ import type { GateInfo, GatePrefs, SendPreview } from '../types.ts';
 import { api, ApiError, errorText, type GateApi } from '../api.ts';
 import { useConfirm } from '../Confirm.tsx';
 import { openableRelaysOf, relayLabel } from '../format.ts';
-import { FULL_IMAGE_SYNC_NOTE, LOCAL_SERIAL_UNSUPPORTED_NOTE, SERIAL_BAUDS } from '../lib/shared.ts';
+import { FULL_IMAGE_SYNC_1812_NOTE, FULL_IMAGE_SYNC_NOTE, LOCAL_SERIAL_UNSUPPORTED_NOTE, SERIAL_BAUDS } from '../lib/shared.ts';
 import { ChangesDiffTable } from '../panes/ChangesDiffTable.tsx';
 import {
   loadWebSerialPrefs,
@@ -74,6 +74,8 @@ export interface WebSerialModalProps {
   onSynced: (summary: string) => Promise<void> | void;
 }
 
+const SERIES1812_WRITES_DISABLED_NOTE = 'Sending changes to 1812 gates is currently disabled on this server.';
+
 const MODE_TITLES: Record<WebSerialMode, string> = {
   residents: 'Pull residents via Local RS-232',
   transactions: 'Pull activity via Local RS-232',
@@ -106,9 +108,12 @@ export function WebSerialModal({
   onSynced,
 }: WebSerialModalProps) {
   const supported = isWebSerialSupported();
-  const [mode, setMode] = useState<WebSerialMode>(initialMode);
-  const [baudRate, setBaudRate] = useState<SerialBaudRate>(() => loadWebSerialPrefs(gate.phoneNumber, gate.serialBaud).baudRate);
-  const [flowControl, setFlowControl] = useState<SerialFlowControl>(() => loadWebSerialPrefs(gate.phoneNumber, gate.serialBaud).flowControl);
+  const is1812 = gate.systemFamily === 'series1812';
+  const writesEnabled = gate.capabilities?.writesEnabled !== false;
+  const effectiveInitialMode: WebSerialMode = is1812 && initialMode === 'relays' ? 'residents' : initialMode;
+  const [mode, setMode] = useState<WebSerialMode>(effectiveInitialMode);
+  const [baudRate, setBaudRate] = useState<SerialBaudRate>(() => loadWebSerialPrefs(gate.phoneNumber, gate.serialBaud, gate.systemFamily).baudRate);
+  const [flowControl, setFlowControl] = useState<SerialFlowControl>(() => loadWebSerialPrefs(gate.phoneNumber, gate.serialBaud, gate.systemFamily).flowControl);
   const [port, setPort] = useState<SerialPort | null>(null);
   const [running, setRunning] = useState(false);
   const [phase, setPhase] = useState<LocalSyncPhase | null>(null);
@@ -127,8 +132,8 @@ export function WebSerialModal({
   // Sync mode + preferences when opening or switching gate.
   useEffect(() => {
     if (!open) return;
-    setMode(initialMode);
-    const saved = loadWebSerialPrefs(gate.phoneNumber, gate.serialBaud);
+    setMode(effectiveInitialMode);
+    const saved = loadWebSerialPrefs(gate.phoneNumber, gate.serialBaud, gate.systemFamily);
     setBaudRate(saved.baudRate);
     setFlowControl(saved.flowControl);
     setError('');
@@ -147,7 +152,7 @@ export function WebSerialModal({
       return () => { alive = false; };
     }
     return undefined;
-  }, [open, initialMode, gate.phoneNumber, gate.serialBaud, supported]);
+  }, [open, effectiveInitialMode, gate.phoneNumber, gate.serialBaud, gate.systemFamily, supported]);
 
   // Auto-scroll log tail as lines stream in.
   useEffect(() => {
@@ -156,7 +161,7 @@ export function WebSerialModal({
 
   // Fetch GET /send diff preview when in 'send' mode.
   useEffect(() => {
-    if (!open || mode !== 'send' || !canSend || readOnly || !isAdmin) {
+    if (!open || mode !== 'send' || !canSend || readOnly || !isAdmin || !writesEnabled) {
       setSendPreview(null);
       return;
     }
@@ -168,7 +173,7 @@ export function WebSerialModal({
       (err) => { if (alive) setError(errorText(err)); },
     ).finally(() => { if (alive) setPreviewLoading(false); });
     return () => { alive = false; };
-  }, [open, mode, canSend, readOnly, isAdmin, gapi]);
+  }, [open, mode, canSend, readOnly, isAdmin, writesEnabled, gapi]);
 
   // Fetch per-user hiddenRelays when in 'relays' mode.
   useEffect(() => {
@@ -333,11 +338,11 @@ export function WebSerialModal({
     }
   };
 
-  const openableRelays = openableRelaysOf(prefs);
+  const openableRelays = openableRelaysOf(prefs, gate.systemFamily);
   const visibleRelays = openableRelays.filter((r) => !hiddenRelays.includes(r));
   const displayedRelays = visibleRelays.length > 0 ? visibleRelays : openableRelays;
   const changedBlocks = sendPreview ? Object.entries(sendPreview.changedBlocks).filter(([, list]) => list.length > 0) : [];
-  const sendBlocked = mode === 'send' && (!isAdmin || readOnly || !canSend || previewLoading || !sendPreview);
+  const sendBlocked = mode === 'send' && (!isAdmin || readOnly || !canSend || !writesEnabled || previewLoading || !sendPreview);
 
   return (
     <>
@@ -391,8 +396,8 @@ export function WebSerialModal({
               >
                 <ToggleButton value="residents">Pull residents</ToggleButton>
                 <ToggleButton value="transactions">Pull activity</ToggleButton>
-                <ToggleButton value="send" disabled={!isAdmin || readOnly || !canSend}>Send</ToggleButton>
-                <ToggleButton value="relays">Live relays</ToggleButton>
+                <ToggleButton value="send" disabled={!isAdmin || readOnly || !canSend || !writesEnabled}>Send</ToggleButton>
+                {!is1812 && <ToggleButton value="relays">Live relays</ToggleButton>}
               </ToggleButtonGroup>
             )}
 
@@ -446,18 +451,23 @@ export function WebSerialModal({
 
             {mode === 'send' && (
               <Stack spacing={1.25}>
-                {!canSend && (
+                {!writesEnabled && (
+                  <Alert severity="info">
+                    {SERIES1812_WRITES_DISABLED_NOTE}
+                  </Alert>
+                )}
+                {writesEnabled && !canSend && (
                   <Alert severity="info">
                     No unsent working-copy changes are ready to send (or there are unresolved conflicts on the Residents page).
                   </Alert>
                 )}
-                {canSend && previewLoading && (
+                {writesEnabled && canSend && previewLoading && (
                   <Typography variant="body2" color="text.secondary">Loading send preview…</Typography>
                 )}
                 {sendPreview && (
                   <Stack spacing={1}>
                     <Alert severity="warning">
-                      <strong>This changes the physical gate.</strong> {FULL_IMAGE_SYNC_NOTE} A check pull runs immediately afterward to verify.
+                      <strong>This changes the physical gate.</strong> {is1812 ? FULL_IMAGE_SYNC_1812_NOTE : FULL_IMAGE_SYNC_NOTE} A check pull runs immediately afterward to verify.
                     </Alert>
                     {sendPreview.changes && sendPreview.changes.length > 0 && (
                       <ChangesDiffTable changes={sendPreview.changes} fromLabel="Gate" toLabel="New" maxHeight={200} />

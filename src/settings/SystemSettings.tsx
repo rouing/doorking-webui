@@ -7,18 +7,19 @@ import {
   Button,
   Card,
   CardContent,
+  Chip,
   Link,
   Stack,
   Switch,
   Typography,
 } from '@mui/material';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
-import type { CameraSettings, GateConfig as Config, GateDomainReply, GateInfo, GatePrefs, GateSsoListReply, GateSsoProvider, ResidentsReply, TransportsInfo } from '../types.ts';
+import type { BoardInfo, CameraSettings, GateConfig as Config, GateDomainReply, GateInfo, GatePrefs, GateSsoListReply, GateSsoProvider, ResidentsReply, SystemFamily, TransportsInfo } from '../types.ts';
 import { errorText, gateUrl, useIsAdmin, useReadOnly, type GateApi } from '../api.ts';
 import { useConfirm } from '../Confirm.tsx';
 import { HelpTip } from '../HelpTip.tsx';
 import { usePhone } from '../phone.ts';
-import { liveRelaysSupported, serverInitiated } from '../lib/shared.ts';
+import { isSeries1812, liveRelaysSupported, serverInitiated } from '../lib/shared.ts';
 import { BrandingCard } from './BrandingCard.tsx';
 import { BridgeDevicesCard } from './BridgeDevicesCard.tsx';
 import { CameraForm } from './CameraForm.tsx';
@@ -28,6 +29,7 @@ import { GateCustomDomainCard } from './GateCustomDomainCard.tsx';
 import { GateEmailCard } from './GateEmailCard.tsx';
 import { GateSsoCard } from './GateSsoCard.tsx';
 import { DeviceAssociation } from './LocalPrefs.tsx';
+import { firmwareBanners1812 } from './settingValue1812.ts';
 import { useGateSettings } from './useGateSettings.ts';
 import { AddGateUserCard, ApiKeysCard, GateLoginCard, GateUsersCard } from './GateAccess.tsx';
 import { PortalReviewsSection, ResidentPortalSettingsCard } from './PortalAdminCards.tsx';
@@ -97,20 +99,53 @@ function DeleteGateData({ phone, gapi, onDeleted }: DeleteGateDataProps) {
   );
 }
 
+// Read-only hardware family and board/firmware summary shown on 1812 gates.
+function SystemFamilyCard({ systemFamily, boardInfo }: { systemFamily: SystemFamily; boardInfo?: BoardInfo | null }) {
+  const notices = firmwareBanners1812(boardInfo);
+  const boardSummary = boardInfo
+    ? `Board ${boardInfo.boardId}${boardInfo.compatSuffix ? ` (${boardInfo.compatSuffix})` : ''} · Firmware rev ${boardInfo.fwRev}`
+    : 'Board and firmware revision appear after the first direct pull.';
+  return (
+    <Card>
+      <CardContent>
+        <Stack spacing={1.5}>
+          <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+            <Typography variant="h6" component="h2">System hardware</Typography>
+            <Chip size="small" color="info" variant="outlined" label={systemFamily === 'series1812' ? '1812' : 'Series 30'} />
+          </Stack>
+          <Typography variant="body2" color="text.secondary">
+            {systemFamily === 'series1812' ? 'DoorKing Series 1812 (read-only after creation).' : 'DoorKing Series 30 (read-only after creation).'}
+          </Typography>
+          <Typography variant="body2">{boardSummary}</Typography>
+          {notices.map((notice) => (
+            <Alert key={notice.message} severity={notice.severity}>{notice.message}</Alert>
+          ))}
+        </Stack>
+      </CardContent>
+    </Card>
+  );
+}
+
 interface WorkingCopyFilesProps {
   phone: string;
   available: boolean;
+  systemFamily?: SystemFamily;
 }
 
 /**
- * Downloads of the working copy's board files (names.map flags the 128-byte blocks of names.bin that changed).
+ * Downloads of the working copy's board files (names.map flags the 128-byte blocks of names.bin that changed;
+ * data1812.map flags the 64-byte blocks of data1812.bin on Series 1812).
  *
  * @param props - Component props.
  * @param props.phone - Gate system phone number (digits or formatted).
  * @param props.available - Available.
+ * @param [props.systemFamily] - Hardware family.
  * @returns Rendered React element.
  */
-function WorkingCopyFiles({ phone, available }: WorkingCopyFilesProps) {
+function WorkingCopyFiles({ phone, available, systemFamily }: WorkingCopyFilesProps) {
+  const files = isSeries1812(systemFamily)
+    ? ['data1812.bin', 'data1812.map']
+    : ['names.bin', 'names.map', 'phone.bin', 'cards.bin'];
   return (
     <Card>
       <CardContent>
@@ -121,7 +156,7 @@ function WorkingCopyFiles({ phone, available }: WorkingCopyFilesProps) {
           </Typography>
           {available && (
             <Stack direction="row" spacing={2} useFlexGap sx={{ flexWrap: 'wrap' }}>
-              {['names.bin', 'names.map', 'phone.bin', 'cards.bin'].map((file) => (
+              {files.map((file) => (
                 <Link key={file} variant="body2" underline="hover" href={gateUrl(phone, `/files/${file}`)} download={file}>{file}</Link>
               ))}
             </Stack>
@@ -311,20 +346,24 @@ export function SystemSettings({ gate, phone, gapi, prefs, defaults, list, camer
     return () => { domainReqId.current++; };
   }, [gapi, isAdmin, loadDomain]);
 
+  const is1812 = isSeries1812(gate);
+  const boardInfo = settings.reply?.boardInfo ?? gate.boardInfo ?? null;
   const reloadAll = async () => { await onReload(); await settings.load(); };
   const shared = (
     <GateConfig prefs={prefs} defaults={defaults} list={list} gapi={gapi}
-      gate={{ memory: settings.field('systemMemory')?.gate, chips: settings.field('memoryChips')?.gate }}
+      systemFamily={gate.systemFamily}
+      gate={{ memory: settings.field('systemMemory')?.gate, chips: settings.field('memoryChips')?.gate, systemFamily: gate.systemFamily }}
       onSaved={async () => { onSessionChange(); await reloadAll(); }} />
   );
   if (readOnly) {
     return (
       <Stack spacing={3}>
         <Typography variant="h5" component="h1">System Settings</Typography>
+        {is1812 && <SystemFamilyCard systemFamily={gate.systemFamily} boardInfo={boardInfo} />}
         <fieldset disabled className="readonly-page">
           <Stack spacing={3}>
             {shared}
-            {!isPhone && <DeviceAssociation prefs={prefs} gapi={gapi} onSaved={onReload} />}
+            {!isPhone && !is1812 && <DeviceAssociation prefs={prefs} gapi={gapi} onSaved={onReload} />}
           </Stack>
         </fieldset>
       </Stack>
@@ -334,14 +373,16 @@ export function SystemSettings({ gate, phone, gapi, prefs, defaults, list, camer
     return (
       <Stack spacing={3}>
         <Typography variant="h5" component="h1">System Settings</Typography>
+        {is1812 && <SystemFamilyCard systemFamily={gate.systemFamily} boardInfo={boardInfo} />}
         {shared}
-        {!isPhone && <DeviceAssociation prefs={prefs} gapi={gapi} onSaved={onReload} />}
+        {!isPhone && !is1812 && <DeviceAssociation prefs={prefs} gapi={gapi} onSaved={onReload} />}
       </Stack>
     );
   }
   return (
     <Stack spacing={2}>
       <Typography variant="h5" component="h1" sx={{ mb: 1.5 }}>System Settings</Typography>
+      {is1812 && <SystemFamilyCard systemFamily={gate.systemFamily} boardInfo={boardInfo} />}
       <SettingsSection title="Gate connection" help="gateConnection" defaultExpanded>
         <GateLoginCard
           phone={phone}
@@ -384,6 +425,8 @@ export function SystemSettings({ gate, phone, gapi, prefs, defaults, list, camer
           liveRelays={liveRelaysSupported(gate)}
           serverInitiated={serverInitiated(gate)}
           connType={gate.connType}
+          systemFamily={gate.systemFamily}
+          capabilities={gate.capabilities}
           onSaved={async () => { await onReload(); onSessionChange(); }}
         />
         <PortalReviewsSection gapi={gapi} onReload={onReload} />
@@ -435,11 +478,11 @@ export function SystemSettings({ gate, phone, gapi, prefs, defaults, list, camer
       </SettingsSection>
       <SettingsSection title="Gate configuration">
         {shared}
-        <WorkingCopyFiles phone={phone} available={Boolean(settings.reply)} />
-        {!isPhone && <DeviceAssociation prefs={prefs} gapi={gapi} onSaved={onReload} />}
+        <WorkingCopyFiles phone={phone} available={Boolean(settings.reply)} systemFamily={gate.systemFamily} />
+        {!isPhone && !is1812 && <DeviceAssociation prefs={prefs} gapi={gapi} onSaved={onReload} />}
       </SettingsSection>
       <SettingsSection title="Cameras">
-        <CameraForm settings={cameras} prefs={prefs} phone={phone} gapi={gapi} onSaved={onReload} />
+        <CameraForm settings={cameras} prefs={prefs} phone={phone} gapi={gapi} systemFamily={gate.systemFamily} onSaved={onReload} />
       </SettingsSection>
       <SettingsSection title="Danger zone">
         <DeleteGateData phone={phone} gapi={gapi} onDeleted={onSessionChange} />

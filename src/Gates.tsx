@@ -28,7 +28,7 @@ import FenceOutlinedIcon from '@mui/icons-material/FenceOutlined';
 import LogoutOutlinedIcon from '@mui/icons-material/LogoutOutlined';
 import MeetingRoomOutlinedIcon from '@mui/icons-material/MeetingRoomOutlined';
 import PersonOutlinedIcon from '@mui/icons-material/PersonOutlined';
-import type { ConnType, GateInfo, Job } from './types.ts';
+import type { ConnType, GateInfo, Job, SystemFamily } from './types.ts';
 import { api, errorText, type SocialHashNotice } from './api.ts';
 import { useBackLayer } from './back.ts';
 import { startWebTrace } from './firebase.ts';
@@ -43,8 +43,8 @@ import { UserSettings } from './account/UserSettings.tsx';
 import { Choice, Field } from './panes/fields.tsx';
 import { ConfigFields } from './settings/GateConfig.tsx';
 import {
-  addGatePayload, CONN_TYPE_HELP, CONN_TYPE_LABELS, connTypeOptions, DEFAULT_CONN_TYPE, EMPTY_GATE_LINK_FORM, formatClaimCode, GATE_CONFIG_KEYS, isClientConnType,
-  isDirectConnType, LOCAL_SERIAL_UNSUPPORTED_NOTE, SERIAL_BAUDS,
+  addGatePayload, CONN_TYPE_HELP, CONN_TYPE_LABELS, connTypeOptions, DEFAULT_CONN_TYPE, defaultNetPortFor, EMPTY_GATE_LINK_FORM, formatClaimCode, GATE_CONFIG_KEYS, isClientConnType,
+  isDirectConnType, isSeries1812, LOCAL_SERIAL_UNSUPPORTED_NOTE, SERIAL_BAUDS, SERIES1812_GATE_CONFIG_KEYS,
 } from './lib/shared.ts';
 import { runWebSerialAddGate, saveWebSerialPrefs } from './serial/local-sync.ts';
 import { isWebSerialSupported, requestSerialPort, type SerialBaudRate, type SerialFlowControl } from './serial/web-serial-stream.ts';
@@ -64,14 +64,19 @@ interface AddGateProps {
 }
 
 const EMPTY_ADD_FORM = { phoneNumber: '', masterCode: '', ...EMPTY_GATE_LINK_FORM };
+const SYSTEM_FAMILY_OPTIONS = [
+  ['series30', 'Series 30 (1833 / 1834 / 1835 / 1837 / 1838)'],
+  ['series1812', 'Series 1812'],
+] as const;
 
 /**
- * Adds a gate: its phone, master code, connection (DKS login, a direct network/serial target the server enables, or
+ * Adds a gate: its family, phone, master code, connection (DKS login, a direct network/serial target the server enables, or
  * Local RS-232 via Web Serial) and gate configuration. The gate is added (with this user as its admin) only when the
  * initial residents pull succeeds.
  */
 function AddGate({ session, onAdded }: AddGateProps) {
   const [form, setForm] = useState(EMPTY_ADD_FORM);
+  const [systemFamily, setSystemFamily] = useState<SystemFamily>('series30');
   const [connType, setConnType] = useState<ConnType>(DEFAULT_CONN_TYPE);
   const [flowControl, setFlowControl] = useState<SerialFlowControl>('hardware');
   const [cfg, setCfg] = useState<Record<string, string>>(() => Object.fromEntries(GATE_CONFIG_KEYS.map((key) => [key, session.defaults[key] || ''])));
@@ -85,6 +90,13 @@ function AddGate({ session, onAdded }: AddGateProps) {
   const onAddedRef = useRef(onAdded);
   onAddedRef.current = onAdded;
   const set = (key: keyof typeof form, value: string) => setForm((prev) => ({ ...prev, [key]: value }));
+  const resetForm = () => {
+    setForm(EMPTY_ADD_FORM);
+    setSystemFamily('series30');
+    setConnType(DEFAULT_CONN_TYPE);
+    setFlowControl('hardware');
+    setCfg(Object.fromEntries(GATE_CONFIG_KEYS.map((key) => [key, session.defaults[key] || ''])));
+  };
 
   const mounted = useRef(true);
   const checking = useRef(false); // a gate add was started or seen running: a failed check is tried again
@@ -107,8 +119,7 @@ function AddGate({ session, onAdded }: AddGateProps) {
     checking.current = false;
     setBusy(false);
     if (latest && latest.state === 'done') {
-      setForm(EMPTY_ADD_FORM);
-      setConnType(DEFAULT_CONN_TYPE);
+      resetForm();
       onAddedRef.current();
     }
   };
@@ -119,9 +130,41 @@ function AddGate({ session, onAdded }: AddGateProps) {
   }, []);
 
   const transports = session.transports;
+  const is1812 = isSeries1812(systemFamily);
+  const defaultPort = defaultNetPortFor(systemFamily);
   const direct = isDirectConnType(connType);
   const client = isClientConnType(connType);
   const webSerialSupported = isWebSerialSupported();
+  const availableConnTypes = connTypeOptions(transports, null, webSerialSupported, systemFamily);
+
+  const changeSystemFamily = (nextFamily: SystemFamily) => {
+    const nextOptions = connTypeOptions(transports, null, webSerialSupported, nextFamily);
+    const nextConnType = nextOptions.includes(connType) ? connType : (nextOptions[0] ?? DEFAULT_CONN_TYPE);
+    const prevDefaultPort = String(defaultNetPortFor(systemFamily));
+    const nextDefaultPort = String(defaultNetPortFor(nextFamily));
+    setSystemFamily(nextFamily);
+    setConnType(nextConnType);
+    setForm((prev) => ({
+      ...prev,
+      netPort: !prev.netPort.trim() || prev.netPort.trim() === prevDefaultPort ? nextDefaultPort : prev.netPort,
+    }));
+    if (nextFamily === 'series1812') {
+      setFlowControl('none');
+      setCfg((prev) => ({
+        ...prev,
+        modelNumber: !prev.modelNumber || prev.modelNumber === session.defaults.modelNumber ? '1812' : prev.modelNumber,
+      }));
+    } else {
+      setFlowControl('hardware');
+      setCfg((prev) => ({
+        ...prev,
+        modelNumber: !prev.modelNumber || prev.modelNumber === '1812' ? (session.defaults.modelNumber || '') : prev.modelNumber,
+      }));
+    }
+    setError('');
+    setSerialLog([]);
+    setSerialProgress(null);
+  };
 
   async function add(event: FormEvent) {
     event.preventDefault();
@@ -153,20 +196,23 @@ function AddGate({ session, onAdded }: AddGateProps) {
       setSerialLog([]);
       setSerialProgress(null);
       try {
+        const serialCfg = is1812
+          ? Object.fromEntries(SERIES1812_GATE_CONFIG_KEYS.map((key) => [key, cfg[key] ?? '']))
+          : { ...cfg, areaCodes: '255 Area Codes' };
         const reply = await runWebSerialAddGate({
           port,
           baudRate,
           flowControl,
           masterCode: code,
           phoneNumber: form.phoneNumber,
-          gateConfig: { ...cfg, areaCodes: '255 Area Codes' },
+          systemFamily,
+          gateConfig: serialCfg,
           signal: controller.signal,
           onLog: (line) => setSerialLog((prev) => [...prev.slice(-199), line]),
           onProgress: setSerialProgress,
         });
         saveWebSerialPrefs(reply.phoneNumber, { baudRate, flowControl });
-        setForm(EMPTY_ADD_FORM);
-        setConnType(DEFAULT_CONN_TYPE);
+        resetForm();
         onAddedRef.current(reply.phoneNumber);
       } catch (err) {
         setError(controller.signal.aborted ? 'Gate add cancelled.' : errorText(err));
@@ -179,8 +225,11 @@ function AddGate({ session, onAdded }: AddGateProps) {
 
     setError('');
     setBusy(true);
+    const submitCfg = is1812
+      ? Object.fromEntries(SERIES1812_GATE_CONFIG_KEYS.map((key) => [key, cfg[key] ?? '']))
+      : cfg;
     try {
-      await api('POST', '/api/gates', addGatePayload(form, connType, cfg));
+      await api('POST', '/api/gates', addGatePayload(form, connType, submitCfg, systemFamily));
       setJob(null);
       checking.current = true;
       poll();
@@ -204,16 +253,27 @@ function AddGate({ session, onAdded }: AddGateProps) {
         </Typography>
         <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 2 }}>
           <Box sx={{ gridColumn: '1 / -1' }}>
+            <Field label="System family">
+              <Choice
+                value={systemFamily}
+                ariaLabel="System family"
+                disabled={busy}
+                options={SYSTEM_FAMILY_OPTIONS}
+                onChange={(next) => changeSystemFamily(next as SystemFamily)}
+              />
+            </Field>
+          </Box>
+          <Box sx={{ gridColumn: '1 / -1' }}>
             <Field label="Connection type" help="connType">
               <Choice
                 value={connType}
                 ariaLabel="Connection type"
                 disabled={busy}
-                options={connTypeOptions(transports).map((type) => [type, CONN_TYPE_LABELS[type]] as const)}
+                options={availableConnTypes.map((type) => [type, CONN_TYPE_LABELS[type]] as const)}
                 onChange={(next) => {
                   const nextType = next as ConnType;
                   setConnType(nextType);
-                  if (isClientConnType(nextType)) {
+                  if (isClientConnType(nextType) && !is1812) {
                     setCfg((prev) => ({ ...prev, areaCodes: '255 Area Codes' }));
                   }
                   setError('');
@@ -263,9 +323,10 @@ function AddGate({ session, onAdded }: AddGateProps) {
               <Field label="Port">
                 <TextField
                   value={form.netPort}
+                  placeholder={String(defaultPort)}
                   onChange={(event) => set('netPort', event.target.value)}
                   fullWidth
-                  helperText={allowedPorts.length > 0 ? `Allowed: ${allowedPorts.join(', ')}` : undefined}
+                  helperText={allowedPorts.length > 0 ? `Default: ${defaultPort} · Allowed: ${allowedPorts.join(', ')}` : `Default: ${defaultPort}`}
                   slotProps={{ htmlInput: { inputMode: 'numeric', 'aria-label': 'Port' } }}
                   disabled={busy}
                 />
@@ -405,7 +466,7 @@ function AddGate({ session, onAdded }: AddGateProps) {
           </Alert>
         )}
         <Typography variant="body2" sx={{ fontWeight: 500 }}>Gate configuration (must match the gate)</Typography>
-        <ConfigFields config={cfg} onChange={setCfg} disabled={busy} lock255AreaCodes={client} />
+        <ConfigFields config={cfg} onChange={setCfg} disabled={busy} lock255AreaCodes={client} systemFamily={systemFamily} />
         <Stack direction="row" spacing={2} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
           <Button type="submit" variant="contained" loading={busy} disabled={busy || (client && !webSerialSupported)}>
             {client ? 'Select Serial Port & Pull Gate' : 'Add gate'}
@@ -725,6 +786,9 @@ export function Gates({
                           <Stack direction="row" sx={{ gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
                             <Chip size="small" label={fmtPhone(gate.phoneNumber)} sx={{ height: 26, fontSize: '0.75rem', fontWeight: 500 }} />
                             <Chip size="small" color={roleColor(gate.role)} label={roleLabel(gate.role)} sx={{ height: 26, fontSize: '0.75rem', fontWeight: 500 }} />
+                            {isSeries1812(gate) && (
+                              <Chip size="small" variant="outlined" color="info" label="1812" sx={{ height: 26, fontSize: '0.75rem', fontWeight: 500 }} />
+                            )}
                             {gate.connType && gate.connType !== DEFAULT_CONN_TYPE && (
                               <Chip size="small" variant="outlined" label={CONN_TYPE_LABELS[gate.connType] ?? gate.connType} sx={{ height: 26, fontSize: '0.75rem', fontWeight: 500 }} />
                             )}
@@ -892,6 +956,9 @@ export function Gates({
                         <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexShrink: 0, flexWrap: 'wrap' }} useFlexGap>
                           <Chip size="small" label={fmtPhone(gate.phoneNumber)} sx={{ fontWeight: 500 }} />
                           <Chip size="small" label={roleLabel(gate.role)} color={roleColor(gate.role)} />
+                          {isSeries1812(gate) && (
+                            <Chip size="small" variant="outlined" color="info" label="1812" sx={{ fontWeight: 500 }} />
+                          )}
                           {gate.connType && gate.connType !== DEFAULT_CONN_TYPE && (
                             <Chip size="small" variant="outlined" label={CONN_TYPE_LABELS[gate.connType] ?? gate.connType} sx={{ fontWeight: 500 }} />
                           )}

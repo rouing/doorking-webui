@@ -20,6 +20,7 @@ import type {
   ResidentPortalPrefs,
   ScheduleAction,
   SoapConnType,
+  SystemFamily,
   TransportsInfo,
 } from '../types.ts';
 
@@ -27,6 +28,7 @@ export const PASSWORD_MIN = 12;
 export const NOTE_MAX = 500;
 export const MAX_CARDS_PER_ENTRY = 25;
 export const GATE_CONFIG_KEYS: (keyof GateConfig)[] = ['siteName', 'memorySize', 'areaCodes', 'modelNumber', 'antiPassBack', 'interface1816'];
+export const SERIES1812_GATE_CONFIG_KEYS: (keyof GateConfig)[] = ['siteName', 'modelNumber'];
 export const SCHEDULE_ACTIONS: ScheduleAction[] = ['send', 'residents', 'transactions', 'snapshots'];
 export const DEFAULT_DEVICE_ASSOCIATION: DeviceRange[] = [{ name: 'Cards', from: '00001', to: '65407' }];
 
@@ -37,6 +39,9 @@ export const DIRECT_CONN_TYPES: readonly DirectConnType[] = ['network_tcp', 'rs2
 /** Connection types bridged from the admin's desktop browser over Web Serial (no server transport needed). */
 export const CLIENT_CONN_TYPES: readonly ClientConnType[] = ['local_serial'];
 export const CONN_TYPES: readonly ConnType[] = [...SOAP_CONN_TYPES, ...DIRECT_CONN_TYPES, ...CLIENT_CONN_TYPES];
+export const SERIES1812_ALLOWED_CONN_TYPES: readonly ConnType[] = [
+  'dks_cellular', 'im_server_modem', 'network_tcp', 'rs232', 'local_serial',
+];
 export const DEFAULT_CONN_TYPE: ConnType = 'dks_cellular';
 export const CONN_TYPE_LABELS: Record<ConnType, string> = {
   dks_cellular: 'DKS Cellular',
@@ -59,20 +64,100 @@ export const CONN_TYPE_HELP: Record<ConnType, string> = {
   serial_bridge: "A bridge device at the site dials this server and passes the gate's RS-232 bytes over a radio link (no DKS Cloud login). Pulls and sends move the full board image and take a few minutes.",
   local_serial: 'Connects from a desktop Chromium browser (Chrome / Edge / Opera) over a USB-to-RS-232 adapter (no DKS Cloud login). Pulls and sends move the full board image; live relays work while plugged in.',
 };
-/** What each connection type allows (matches the server's capabilities for the type). */
+const SERIES30_DEFAULT_CAPABILITIES: Omit<GateCapabilities, 'liveRelays' | 'fullImageSync' | 'incrementalTransactions' | 'serverInitiated'> = {
+  systemFamily: 'series30',
+  maxRelays: 19,
+  builtInRelays: 3,
+  maxDirectorySlots: 3000,
+  imageSizeBytes: 131072,
+  writesEnabled: true,
+  supportsTracker: true,
+  supportsElevators: true,
+  supportsApb: true,
+  supportsAreaCodes: true,
+  supportsDirDigits: true,
+  supportsHiddenDirectory: true,
+  supportsFlashCodes: false,
+  supportsCallForward: false,
+  supportsDnd: false,
+  supportsBoardEmail: false,
+  supportsDeviceTypes: false,
+  supportsResidentTimeZones: false,
+  entryCodeDigits: 4,
+  allowedConnTypes: [...CONN_TYPES],
+};
+
+const SERIES1812_DEFAULT_CAPABILITIES: Omit<GateCapabilities, 'liveRelays' | 'fullImageSync' | 'incrementalTransactions' | 'serverInitiated'> = {
+  systemFamily: 'series1812',
+  maxRelays: 8,
+  builtInRelays: 2,
+  maxDirectorySlots: 100,
+  imageSizeBytes: 6144,
+  writesEnabled: false,
+  supportsTracker: false,
+  supportsElevators: false,
+  supportsApb: false,
+  supportsAreaCodes: false,
+  supportsDirDigits: false,
+  supportsHiddenDirectory: false,
+  supportsFlashCodes: true,
+  supportsCallForward: true,
+  supportsDnd: true,
+  supportsBoardEmail: true,
+  supportsDeviceTypes: true,
+  supportsResidentTimeZones: true,
+  entryCodeDigits: 5,
+  allowedConnTypes: [...SERIES1812_ALLOWED_CONN_TYPES],
+};
+
+// Fill missing capability fields from older API replies using Series-30 defaults (or 1812 when indicated).
+export function normalizeCapabilities(
+  caps?: Partial<GateCapabilities> | null,
+  systemFamily?: SystemFamily | null,
+): GateCapabilities {
+  const family: SystemFamily = caps?.systemFamily ?? systemFamily ?? 'series30';
+  const base = family === 'series1812' ? SERIES1812_DEFAULT_CAPABILITIES : SERIES30_DEFAULT_CAPABILITIES;
+  return {
+    ...base,
+    liveRelays: caps?.liveRelays ?? true,
+    fullImageSync: caps?.fullImageSync ?? false,
+    incrementalTransactions: caps?.incrementalTransactions ?? false,
+    serverInitiated: caps?.serverInitiated ?? true,
+    ...caps,
+    systemFamily: family,
+    allowedConnTypes: caps?.allowedConnTypes ?? [...base.allowedConnTypes],
+  };
+}
+
+// True when a family string, capabilities object, or gate summary represents a DoorKing 1812 system.
+export function isSeries1812(
+  value?: SystemFamily | { systemFamily?: SystemFamily | null; capabilities?: Partial<GateCapabilities> | null } | null,
+): boolean {
+  if (!value) return false;
+  if (typeof value === 'string') return value === 'series1812';
+  return value.systemFamily === 'series1812' || value.capabilities?.systemFamily === 'series1812';
+}
+
+/** What each connection type allows (matches the server's capabilities for the type on Series-30). */
 export const CONN_TYPE_CAPABILITIES: Record<ConnType, GateCapabilities> = {
-  dks_cellular: { liveRelays: true, fullImageSync: false, incrementalTransactions: false, serverInitiated: true },
-  dks_data_ip: { liveRelays: true, fullImageSync: true, incrementalTransactions: false, serverInitiated: true },
-  dks_voip: { liveRelays: true, fullImageSync: true, incrementalTransactions: false, serverInitiated: true },
-  im_server_modem: { liveRelays: false, fullImageSync: false, incrementalTransactions: true, serverInitiated: true },
-  network_tcp: { liveRelays: true, fullImageSync: true, incrementalTransactions: false, serverInitiated: true },
-  rs232: { liveRelays: true, fullImageSync: true, incrementalTransactions: false, serverInitiated: true },
-  serial_bridge: { liveRelays: true, fullImageSync: true, incrementalTransactions: false, serverInitiated: true },
-  local_serial: { liveRelays: false, fullImageSync: true, incrementalTransactions: false, serverInitiated: false },
+  dks_cellular: normalizeCapabilities({ liveRelays: true, fullImageSync: false, incrementalTransactions: false, serverInitiated: true }),
+  dks_data_ip: normalizeCapabilities({ liveRelays: true, fullImageSync: true, incrementalTransactions: false, serverInitiated: true }),
+  dks_voip: normalizeCapabilities({ liveRelays: true, fullImageSync: true, incrementalTransactions: false, serverInitiated: true }),
+  im_server_modem: normalizeCapabilities({ liveRelays: false, fullImageSync: false, incrementalTransactions: true, serverInitiated: true }),
+  network_tcp: normalizeCapabilities({ liveRelays: true, fullImageSync: true, incrementalTransactions: false, serverInitiated: true }),
+  rs232: normalizeCapabilities({ liveRelays: true, fullImageSync: true, incrementalTransactions: false, serverInitiated: true }),
+  serial_bridge: normalizeCapabilities({ liveRelays: true, fullImageSync: true, incrementalTransactions: false, serverInitiated: true }),
+  local_serial: normalizeCapabilities({ liveRelays: false, fullImageSync: true, incrementalTransactions: false, serverInitiated: false }),
 };
 export const DEFAULT_NET_PORT = 1040;
+export const DEFAULT_NET_PORT_1812 = 1500;
 export const SERIAL_BAUDS = [9600, 19200] as const;
 export const DEFAULT_SERIAL_BAUD = 19200;
+
+// Default direct TCP network port for a gate family (1500 for 1812, 1040 for Series-30).
+export function defaultNetPortFor(systemFamily?: SystemFamily | null): number {
+  return systemFamily === 'series1812' ? DEFAULT_NET_PORT_1812 : DEFAULT_NET_PORT;
+}
 
 /**
  * Whether the connection type is a direct link from this server (no DKS Cloud login).
@@ -101,28 +186,35 @@ export function isClientConnType(connType?: string | null): connType is ClientCo
  * @param gate - Gate summary carrying `connType` and/or `capabilities`.
  * @returns Computed result.
  */
-export function serverInitiated(gate?: { connType?: ConnType; capabilities?: GateCapabilities } | null): boolean {
+export function serverInitiated(gate?: { connType?: ConnType; capabilities?: Partial<GateCapabilities> } | null): boolean {
   return gate?.capabilities?.serverInitiated !== false && !isClientConnType(gate?.connType);
 }
 
 /**
- * The connection types to offer: every DKS Cloud type, the direct types the server enables, Local RS-232 (Web Serial)
- * when supported (or when it is the gate's current type), and always the gate's current type.
- *
- * @param transports - The server's direct-link settings from the session (all off when missing).
- * @param [current] - The gate's current connection type.
- * @param [webSerialSupported] - Whether to offer Local RS-232 (defaults to true so the picker stays discoverable with a desktop hint).
- * @returns Computed result.
+ * The connection types to offer: every allowed DKS Cloud type, the direct types the server enables, Local RS-232
+ * (Web Serial) when supported (or when it is the gate's current type), and always the gate's current type.
  */
-export function connTypeOptions(transports?: TransportsInfo | null, current?: ConnType | null, webSerialSupported = true): ConnType[] {
+export function connTypeOptions(
+  transports?: TransportsInfo | null,
+  current?: ConnType | null,
+  webSerialSupported = true,
+  familyOrAllowed?: SystemFamily | readonly ConnType[] | null,
+): ConnType[] {
+  const allowed: readonly ConnType[] | null = Array.isArray(familyOrAllowed)
+    ? familyOrAllowed
+    : familyOrAllowed === 'series1812'
+      ? SERIES1812_ALLOWED_CONN_TYPES
+      : null;
   const enabled: Record<DirectConnType, boolean> = {
     network_tcp: transports?.networkEnabled === true,
     rs232: transports?.serialEnabled === true,
     serial_bridge: transports?.bridgeEnabled === true,
   };
   return CONN_TYPES.filter((type) => {
-    if (isDirectConnType(type)) return enabled[type] || type === current;
-    if (isClientConnType(type)) return webSerialSupported || type === current;
+    if (type === current) return true;
+    if (allowed && !allowed.includes(type)) return false;
+    if (isDirectConnType(type)) return enabled[type];
+    if (isClientConnType(type)) return webSerialSupported;
     return true;
   });
 }
@@ -220,11 +312,19 @@ export function addGatePayload(
   form: GateLinkForm & { phoneNumber: string; masterCode: string },
   connType: ConnType,
   gateConfig: Record<string, string>,
+  systemFamily?: SystemFamily,
 ): Record<string, unknown> {
   const phoneNumber = form.phoneNumber.trim();
   const link = gateLinkFields(form, connType);
   if (!isDirectConnType(connType) && !isClientConnType(connType) && !link.dksPhone) delete link.dksPhone;
-  return { ...(phoneNumber && { phoneNumber }), masterCode: form.masterCode, connType, ...link, gateConfig };
+  return {
+    ...(phoneNumber && { phoneNumber }),
+    masterCode: form.masterCode,
+    connType,
+    ...(systemFamily && { systemFamily }),
+    ...link,
+    gateConfig,
+  };
 }
 
 /**
@@ -247,11 +347,23 @@ export function gateLoginPayload(form: GateLinkForm & { masterCode: string }, co
 
 export const LIVE_RELAYS_UNAVAILABLE_NOTE = 'Live relay control is not available for IM Server Modem connections.';
 export const LOCAL_SERIAL_RELAYS_NOTE = 'Server-side live relays are not available for Local RS-232 gates. Plug in via Web Serial from a desktop browser to test relays on-site.';
+export const SERIES1812_RS232_RELAYS_NOTE = 'Live relay control is not available for Series 1812 over RS-232 Direct.';
+export const SERIES1812_LOCAL_SERIAL_RELAYS_NOTE = 'Live relay control is not available for Series 1812 over Local RS-232 (Web Serial).';
+export const SERIES1812_IM_SERVER_RELAYS_NOTE = 'Live relay control is not available for Series 1812 IM Server Modem connections.';
 export const LOCAL_SERIAL_UNSUPPORTED_NOTE = 'Connect via Chrome or Edge on desktop with an RS-232 adapter.';
 export const FULL_IMAGE_SYNC_NOTE = 'This connection type syncs the full board image (131 KB) on send.';
+export const FULL_IMAGE_SYNC_1812_NOTE = 'This connection type syncs the full 1812 board image (6 KB) on send.';
 
-/** Connection-type-aware message when server-side live relays are not available. */
-export function liveRelaysUnavailableNote(connType?: ConnType | null): string {
+// Connection-type- and family-aware message when server-side live relays are not available.
+export function liveRelaysUnavailableNote(
+  connType?: ConnType | null,
+  systemFamily?: SystemFamily | null,
+): string {
+  if (systemFamily === 'series1812') {
+    if (connType === 'rs232') return SERIES1812_RS232_RELAYS_NOTE;
+    if (connType === 'local_serial') return SERIES1812_LOCAL_SERIAL_RELAYS_NOTE;
+    if (connType === 'im_server_modem') return SERIES1812_IM_SERVER_RELAYS_NOTE;
+  }
   return isClientConnType(connType) ? LOCAL_SERIAL_RELAYS_NOTE : LIVE_RELAYS_UNAVAILABLE_NOTE;
 }
 
@@ -261,7 +373,7 @@ export function liveRelaysUnavailableNote(connType?: ConnType | null): string {
  * @param gate - Gate summary carrying `capabilities`.
  * @returns Computed result.
  */
-export function liveRelaysSupported(gate?: { capabilities?: GateCapabilities } | null): boolean {
+export function liveRelaysSupported(gate?: { capabilities?: Partial<GateCapabilities> } | null): boolean {
   return gate?.capabilities?.liveRelays !== false;
 }
 
@@ -271,7 +383,7 @@ export function liveRelaysSupported(gate?: { capabilities?: GateCapabilities } |
  * @param gate - Gate summary carrying `capabilities`.
  * @returns Computed result.
  */
-export function fullImageSync(gate?: { capabilities?: GateCapabilities } | null): boolean {
+export function fullImageSync(gate?: { capabilities?: Partial<GateCapabilities> } | null): boolean {
   return gate?.capabilities?.fullImageSync === true;
 }
 

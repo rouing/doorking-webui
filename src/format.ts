@@ -3,7 +3,7 @@
  *
  * Display helpers shared by the tables.
  */
-import type { GateFeatures, GatePrefs, GateRole, GateTracker, Job, ResidentRow, TransactionRow } from './types.ts';
+import type { GateFeatures, GatePrefs, GateRole, GateTracker, Job, ResidentRow, SystemFamily, TransactionRow } from './types.ts';
 import { fmtIntlPhone, fmtPhone, formatPhoneDigits } from './lib/shared.ts';
 export { fmtIntlPhone, formatPhoneDigits };
 import { NO_FOOTAGE_EVENTS } from './lib/shared.ts';
@@ -22,8 +22,9 @@ export const roleColor = (role: GateRole): 'primary' | 'warning' | 'success' | '
 export const relayLabel = (relayLabels: Partial<Record<string, string>> | undefined, relay: number): string =>
   relayLabels?.[String(relay)]?.trim() || `Relay ${relay}`;
 
-/** Openable gate relays: 0-2 minus Tracker command relays, plus enabled Tracker expansion relays. */
-export const openableRelaysOf = (prefs: GatePrefs | undefined): number[] => {
+/** Openable gate relays: 0-2 minus Tracker command relays plus Tracker expansion on Series-30, or 0-7 on 1812. */
+export const openableRelaysOf = (prefs: GatePrefs | undefined, systemFamily?: SystemFamily | null): number[] => {
+  if (systemFamily === 'series1812') return Array.from({ length: 8 }, (_, i) => i);
   const tracker = trackerOf(prefs || {});
   return trackerRelays(tracker).filter((relay) => !(relay === 2 && tracker.tracker2) && !(relay === 1 && tracker.tracker1));
 };

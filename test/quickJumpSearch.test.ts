@@ -23,3 +23,27 @@ test('searchGate ranks exact card/entry/directory code matches above names and p
   assert.strictEqual(gateSettingsHits[0].kind, 'page');
   if (gateSettingsHits[0].kind === 'page') assert.strictEqual(gateSettingsHits[0].page, 'gateSettings');
 });
+
+test('searchGate hides Series-30-only pages on Series 1812 capabilities while keeping gate settings and relays', () => {
+  const opts = {
+    residents: [],
+    transactions: [],
+    elevators: true,
+    capabilities: { systemFamily: 'series1812' as const, supportsElevators: false, supportsApb: false },
+  };
+  assert.strictEqual(searchGate('display', opts).length, 0);
+  assert.strictEqual(searchGate('anti-pass back', opts).length, 0);
+  assert.strictEqual(searchGate('elevator', opts).length, 0);
+  assert.strictEqual(searchGate('hold open', opts).length, 0);
+  assert.strictEqual(searchGate('holidays', opts).length, 0);
+  assert.strictEqual(searchGate('security', opts).length, 0);
+  assert.strictEqual(searchGate('facility', opts).length, 0);
+  assert.strictEqual(searchGate('vendors', opts).length, 0);
+  assert.strictEqual(searchGate('device assoc', opts).length, 0);
+  const gateSettingsHits = searchGate('gate settings', opts);
+  assert.strictEqual(gateSettingsHits[0]?.kind, 'page');
+  if (gateSettingsHits[0]?.kind === 'page') assert.strictEqual(gateSettingsHits[0].page, 'gateSettings');
+  const relaysHits = searchGate('relays', opts);
+  assert.strictEqual(relaysHits[0]?.kind, 'page');
+  if (relaysHits[0]?.kind === 'page') assert.strictEqual(relaysHits[0].page, 'relays');
+});

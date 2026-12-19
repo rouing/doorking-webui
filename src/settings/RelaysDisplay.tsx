@@ -26,19 +26,24 @@ import LockOpenOutlinedIcon from '@mui/icons-material/LockOpenOutlined';
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import UsbIcon from '@mui/icons-material/Usb';
-import type { ConnType, GatePrefs, Relay, RelayTimer } from '../types.ts';
+import type { ConnType, GateCapabilities, GatePrefs, Relay, RelayTimer, SystemFamily } from '../types.ts';
 import { errorText, useIsAdmin, type GateApi } from '../api.ts';
 import { useBackLayer } from '../back.ts';
 import { detectWebSurface, startWebTrace } from '../firebase.ts';
 import { useConfirm } from '../Confirm.tsx';
 import { trackerOf, trackerRelays } from '../format.ts';
-import { isClientConnType, liveRelaysUnavailableNote, LOCAL_SERIAL_UNSUPPORTED_NOTE } from '../lib/shared.ts';
+import { isClientConnType, isSeries1812, liveRelaysUnavailableNote, LOCAL_SERIAL_UNSUPPORTED_NOTE, normalizeCapabilities } from '../lib/shared.ts';
 import { isWebSerialSupported } from '../serial/web-serial-stream.ts';
 import { GateSettingsEditor } from './GateSettingsEditor.tsx';
 import { RelayNameBox } from './LocalPrefs.tsx';
 import { HelpTip } from '../HelpTip.tsx';
 import { usePhone } from '../phone.ts';
 import { useGateSettings, type GateSettings } from './useGateSettings.ts';
+import {
+  build1812RelayNamePatch,
+  relayNameMaxLength,
+  SERIES1812_TCP_EMAIL_PAUSE_NOTE,
+} from './relayNames1812.ts';
 
 interface Common {
   gapi: GateApi;
@@ -50,6 +55,9 @@ interface LiveRelaysProps {
   labels: Record<string, string>;
   relays: number[];
   commandRelays: number[];
+  maxRelays: number;
+  systemFamily?: SystemFamily;
+  connType?: ConnType;
   onOpenWebSerialRelays?: () => void;
 }
 
@@ -93,14 +101,20 @@ function autoReleasePillText(releaseAt: string, nowMs: number): string {
   return rem ? `Auto-release in ${hours}h ${rem}m` : `Auto-release in ${hours}h`;
 }
 
-const relayCodesMap = (list: Relay[]) => Object.fromEntries(
-  Array.from({ length: 19 }, (_, i) => [i, list.find((relay) => relay.relay === i)?.code ?? '2']),
+const relayCodesMap = (list: Relay[], maxRelays: number) => Object.fromEntries(
+  Array.from({ length: maxRelays }, (_, i) => [i, list.find((relay) => relay.relay === i)?.code ?? '2']),
 );
 
 /**
  * Shared live relay state & actions hook used by both the desktop LiveRelays card and the mobile LiveRelaysSheet drawer.
  */
-function useLiveRelays(gapi: GateApi, labels: Record<string, string>, active: boolean) {
+function useLiveRelays(
+  gapi: GateApi,
+  labels: Record<string, string>,
+  active: boolean,
+  maxRelays: number,
+  autoRefresh: boolean,
+) {
   const [state, setState] = useState<Record<number, string> | null>(null);
   const [timers, setTimers] = useState<RelayTimer[]>([]);
   const [holdMinutes, setHoldMinutes] = useState('30');
@@ -124,7 +138,7 @@ function useLiveRelays(gapi: GateApi, labels: Record<string, string>, active: bo
     trace?.putAttribute('surface', detectWebSurface());
     try {
       const reply = await gapi<{ checkedAt: string; relays: Relay[]; timers?: RelayTimer[] }>('GET', '/relays');
-      setState(relayCodesMap(reply.relays));
+      setState(relayCodesMap(reply.relays, maxRelays));
       setTimers(reply.timers || []);
       setNowMs(Date.now());
       setInfo(`Checked ${new Date(reply.checkedAt).toLocaleTimeString()}`);
@@ -138,11 +152,11 @@ function useLiveRelays(gapi: GateApi, labels: Record<string, string>, active: bo
       trace?.stop();
       setBusy(false);
     }
-  }, [gapi]);
+  }, [gapi, maxRelays]);
 
   useEffect(() => {
-    if (active) void refresh();
-  }, [active, refresh]);
+    if (active && autoRefresh) void refresh();
+  }, [active, autoRefresh, refresh]);
 
   async function toggle(i: number) {
     if (!state) return;
@@ -167,7 +181,7 @@ function useLiveRelays(gapi: GateApi, labels: Record<string, string>, active: bo
     try {
       const payload: Record<string, unknown> = { [i]: on, ...(timed ? { holdMinutes: minutes } : {}) };
       const reply = await gapi<{ after: Relay[]; reply: string; timers?: RelayTimer[] }>('PUT', '/relays', payload);
-      setState(relayCodesMap(reply.after));
+      setState(relayCodesMap(reply.after, maxRelays));
       setTimers(reply.timers || []);
       setNowMs(Date.now());
       setInfo(`Done (${reply.reply || 'ok'}) · ${new Date().toLocaleTimeString()}`);
@@ -218,10 +232,13 @@ function useLiveRelays(gapi: GateApi, labels: Record<string, string>, active: bo
  * @param props.commandRelays - Relay numbers acting as Tracker command relays (disabled in live control).
  * @returns Rendered React element.
  */
-function LiveRelays({ gapi, labels, relays, commandRelays, onOpenWebSerialRelays }: LiveRelaysProps) {
+function LiveRelays({ gapi, labels, relays, commandRelays, maxRelays, systemFamily, connType, onOpenWebSerialRelays }: LiveRelaysProps) {
   const isAdmin = useIsAdmin();
   const webSerial = isWebSerialSupported();
-  const { state, timers, holdMinutes, setHoldMinutes, nowMs, busy, info, error, dialog, refresh, toggle, cancelTimer } = useLiveRelays(gapi, labels, true);
+  const is1812 = isSeries1812(systemFamily);
+  const manualOnly = is1812 && connType === 'network_tcp';
+  const { state, timers, holdMinutes, setHoldMinutes, nowMs, busy, info, error, dialog, refresh, toggle, cancelTimer } =
+    useLiveRelays(gapi, labels, true, maxRelays, !manualOnly);
 
   return (
     <Card>
@@ -235,6 +252,7 @@ function LiveRelays({ gapi, labels, relays, commandRelays, onOpenWebSerialRelays
             <strong>Changes the gate immediately.</strong> Tap a relay to hold it open (highlighted amber) or release it back to closed.
             Choose a hold duration to auto-release the gate automatically so it is never left open by mistake.
           </Typography>
+          {manualOnly && <Alert severity="info">{SERIES1812_TCP_EMAIL_PAUSE_NOTE}</Alert>}
           <Stack direction="row" spacing={1.5} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
             <Button variant="outlined" color="inherit" onClick={refresh} disabled={busy}>Refresh state</Button>
             <Select
@@ -246,7 +264,7 @@ function LiveRelays({ gapi, labels, relays, commandRelays, onOpenWebSerialRelays
             >
               {HOLD_OPTIONS.map(([val, label]) => <MenuItem key={val} value={val}>{label}</MenuItem>)}
             </Select>
-            {isAdmin && webSerial && onOpenWebSerialRelays && (
+            {!is1812 && isAdmin && webSerial && onOpenWebSerialRelays && (
               <Button
                 variant="outlined"
                 color="inherit"
@@ -294,15 +312,18 @@ function LiveRelays({ gapi, labels, relays, commandRelays, onOpenWebSerialRelays
                     ? 'Held Open — tap to release'
                     : closed
                       ? 'Closed — tap to hold open'
-                      : 'Unknown — refresh';
+                      : is1812 && code === '2'
+                        ? 'Unknown (comm error)'
+                        : 'Unknown — refresh';
               return (
                 <Button
                   key={i}
                   variant={heldOpen ? 'contained' : 'outlined'}
                   color={heldOpen ? 'warning' : 'inherit'}
-                  disabled={busy || !isAdmin || code === null}
+                  disabled={busy || !isAdmin || code === null || (is1812 && code === '2')}
                   title={!isAdmin ? 'Only a gate admin can control live relays'
-                    : command ? `Tracker command relay: it commands relays ${i === 1 ? '11-18' : '3-10'}, so it can't be held open here` : undefined}
+                    : is1812 && code === '2' ? 'Relay status unavailable (comm error); refresh to retry'
+                    : !is1812 && command ? `Tracker command relay: it commands relays ${i === 1 ? '11-18' : '3-10'}, so it can't be held open here` : undefined}
                   aria-pressed={code !== null ? heldOpen : undefined}
                   onClick={() => toggle(i)}
                   sx={{
@@ -445,6 +466,8 @@ interface RelaysPageProps extends Common {
   prefs: GatePrefs;
   liveRelays?: boolean; // the gate's connection type supports live relay status and control
   connType?: ConnType;
+  systemFamily?: SystemFamily;
+  capabilities?: Partial<GateCapabilities>;
   onOpenWebSerialRelays?: () => void;
 }
 
@@ -459,14 +482,18 @@ interface RelaysPageProps extends Common {
  * @param props.common - Common.
  * @returns Rendered React element.
  */
-export function RelaysPage({ prefs, liveRelays = true, connType, onOpenWebSerialRelays, ...common }: RelaysPageProps) {
+export function RelaysPage({ prefs, liveRelays = true, connType, systemFamily, capabilities, onOpenWebSerialRelays, ...common }: RelaysPageProps) {
   const isAdmin = useIsAdmin();
   const webSerial = isWebSerialSupported();
   const settings = useGateSettings(common.gapi);
+  const caps = normalizeCapabilities(capabilities, systemFamily);
+  const is1812 = caps.systemFamily === 'series1812';
   const tracker = trackerOf(prefs);
-  const relays = trackerRelays(tracker);
+  const relays = is1812 ? Array.from({ length: caps.maxRelays }, (_, i) => i) : trackerRelays(tracker);
   const labels = Object.fromEntries(relays.map((i) => [i, (prefs.relayLabels && prefs.relayLabels[String(i)]) || `Relay ${i}`]));
-  const lockedRelays = Object.fromEntries(TRACKERS.filter((option) => tracker[option.key]).map((option) => [option.relay, TRACKER_NOTE(option.range)]));
+  const lockedRelays = is1812
+    ? {}
+    : Object.fromEntries(TRACKERS.filter((option) => tracker[option.key]).map((option) => [option.relay, TRACKER_NOTE(option.range)]));
   return (
     <Stack spacing={3}>
       <Typography variant="h5" component="h1">Relays</Typography>
@@ -476,13 +503,16 @@ export function RelaysPage({ prefs, liveRelays = true, connType, onOpenWebSerial
           labels={labels}
           relays={relays}
           commandRelays={Object.keys(lockedRelays).map(Number)}
+          maxRelays={caps.maxRelays}
+          systemFamily={caps.systemFamily}
+          connType={connType}
           onOpenWebSerialRelays={onOpenWebSerialRelays}
         />
       ) : (
         <Alert severity="info">
           <Stack spacing={1.25}>
-            <Typography variant="body2">{liveRelaysUnavailableNote(connType)}</Typography>
-            {isClientConnType(connType) && (
+            <Typography variant="body2">{liveRelaysUnavailableNote(connType, caps.systemFamily)}</Typography>
+            {!is1812 && isClientConnType(connType) && (
               isAdmin && webSerial && onOpenWebSerialRelays ? (
                 <Box>
                   <Button
@@ -501,13 +531,14 @@ export function RelaysPage({ prefs, liveRelays = true, connType, onOpenWebSerial
           </Stack>
         </Alert>
       )}
-      {tracker.enabled && <TrackerRelays prefs={prefs} settings={settings} gapi={common.gapi} onReload={common.onReload} />}
+      {!is1812 && tracker.enabled && <TrackerRelays prefs={prefs} settings={settings} gapi={common.gapi} onReload={common.onReload} />}
       <Card>
         <CardContent>
           <Stack spacing={2}>
             <Typography variant="h6" component="h2">Relay settings</Typography>
             <GateSettingsEditor settings={settings} view="relays" relayLabels={labels} lockedRelays={lockedRelays} relays={relays}
-              nameCell={(relay) => <RelayNameBox relay={relay} prefs={prefs} gapi={common.gapi} onSaved={common.onReload} />} {...common} />
+              systemFamily={caps.systemFamily} capabilities={caps}
+              nameCell={is1812 ? undefined : (relay) => <RelayNameBox relay={relay} prefs={prefs} gapi={common.gapi} onSaved={common.onReload} />} {...common} />
           </Stack>
         </CardContent>
       </Card>
@@ -519,13 +550,17 @@ export function RelaysPage({ prefs, liveRelays = true, connType, onOpenWebSerial
  * Mobile Board Settings → Relays tab: clean tonal cards per relay with inline renaming, strike time, 1–9 tone
  * dropdowns, entry code range, postal switch, and rotary dial 9 (matching Android's BoardSettingsScreen → Relays).
  */
-export function RelaySettingsPage({ prefs, ...common }: RelaysPageProps) {
+export function RelaySettingsPage({ prefs, systemFamily, capabilities, ...common }: RelaysPageProps) {
   const phone = usePhone();
   const settings = useGateSettings(common.gapi);
+  const caps = normalizeCapabilities(capabilities, systemFamily);
+  const is1812 = caps.systemFamily === 'series1812';
   const tracker = trackerOf(prefs);
-  const relays = trackerRelays(tracker);
+  const relays = is1812 ? Array.from({ length: caps.maxRelays }, (_, i) => i) : trackerRelays(tracker);
   const labels = Object.fromEntries(relays.map((i) => [i, (prefs.relayLabels && prefs.relayLabels[String(i)]) || `Relay ${i}`]));
-  const lockedRelays = Object.fromEntries(TRACKERS.filter((option) => tracker[option.key]).map((option) => [option.relay, TRACKER_NOTE(option.range)]));
+  const lockedRelays = is1812
+    ? {}
+    : Object.fromEntries(TRACKERS.filter((option) => tracker[option.key]).map((option) => [option.relay, TRACKER_NOTE(option.range)]));
   return (
     <Stack spacing={phone ? 1.25 : 3}>
       <Typography
@@ -539,14 +574,16 @@ export function RelaySettingsPage({ prefs, ...common }: RelaysPageProps) {
       >
         Relays
       </Typography>
-      {tracker.enabled && <TrackerRelays prefs={prefs} settings={settings} gapi={common.gapi} onReload={common.onReload} />}
+      {!is1812 && tracker.enabled && <TrackerRelays prefs={prefs} settings={settings} gapi={common.gapi} onReload={common.onReload} />}
       <GateSettingsEditor
         settings={settings}
         view="relays"
         relayLabels={labels}
         lockedRelays={lockedRelays}
         relays={relays}
-        nameCell={(relay) => (
+        systemFamily={caps.systemFamily}
+        capabilities={caps}
+        nameCell={is1812 ? undefined : (relay) => (
           <RelayNameBox
             relay={relay}
             prefs={prefs}
@@ -568,6 +605,9 @@ interface LiveRelaysSheetProps {
   gapi: GateApi;
   prefs: GatePrefs;
   isAdmin: boolean;
+  systemFamily?: SystemFamily;
+  capabilities?: Partial<GateCapabilities>;
+  connType?: ConnType;
   onReload: () => Promise<void>;
 }
 
@@ -583,18 +623,24 @@ export function LiveRelaysSheet({
   gapi,
   prefs,
   isAdmin,
+  systemFamily,
+  capabilities,
+  connType,
   onReload,
 }: LiveRelaysSheetProps) {
   useBackLayer(open, () => onOpenChange(false));
 
+  const caps = normalizeCapabilities(capabilities, systemFamily);
+  const is1812 = caps.systemFamily === 'series1812';
+  const manualOnly = is1812 && connType === 'network_tcp';
   const tracker = trackerOf(prefs);
-  const allRelays = trackerRelays(tracker);
-  const commandRelays: number[] = TRACKERS.filter((option) => tracker[option.key]).map((option) => option.relay);
+  const allRelays = is1812 ? Array.from({ length: caps.maxRelays }, (_, i) => i) : trackerRelays(tracker);
+  const commandRelays: number[] = is1812 ? [] : TRACKERS.filter((option) => tracker[option.key]).map((option) => option.relay);
   const openableRelays = allRelays.filter((r) => !commandRelays.includes(r));
   const labels = Object.fromEntries(allRelays.map((i) => [i, (prefs.relayLabels && prefs.relayLabels[String(i)]) || `Relay ${i}`]));
 
   const { state, timers, holdMinutes, setHoldMinutes, nowMs, busy, info, error, setError, dialog, refresh, toggle, cancelTimer } =
-    useLiveRelays(gapi, labels, open);
+    useLiveRelays(gapi, labels, open, caps.maxRelays, !manualOnly);
 
   const [editingRelay, setEditingRelay] = useState<number | null>(null);
   const [editingName, setEditingName] = useState('');
@@ -608,6 +654,25 @@ export function LiveRelaysSheet({
   }, [open]);
 
   const saveRelayName = async (relayNum: number) => {
+    if (is1812) {
+      const patch = build1812RelayNamePatch(relayNum, prefs.relayLabels?.[String(relayNum)], editingName);
+      if (Object.keys(patch).length === 0) {
+        setEditingRelay(null);
+        return;
+      }
+      setSavingName(true);
+      setError('');
+      try {
+        await gapi('PUT', '/settings', patch);
+        await onReload();
+        setEditingRelay(null);
+      } catch (err) {
+        setError(`Rename failed: ${errorText(err)}`);
+      } finally {
+        setSavingName(false);
+      }
+      return;
+    }
     const next = editingName.trim() || `Relay ${relayNum}`;
     setSavingName(true);
     setError('');
@@ -674,6 +739,7 @@ export function LiveRelaysSheet({
             </Stack>
           </Stack>
 
+          {manualOnly && <Alert severity="info">{SERIES1812_TCP_EMAIL_PAUSE_NOTE}</Alert>}
           {error && <Alert severity="error">{error}</Alert>}
 
           {isAdmin && (
@@ -736,7 +802,7 @@ export function LiveRelaysSheet({
                         <Stack direction="row" spacing={0.75} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
                           <Chip
                             size="small"
-                            label={heldOpen ? 'Held open' : normal ? 'Normal' : busy ? 'Checking…' : 'Unknown'}
+                            label={heldOpen ? 'Held open' : normal ? 'Normal' : busy ? 'Checking…' : (is1812 && code === '2' ? 'Unknown (comm error)' : 'Unknown')}
                             color={heldOpen ? 'warning' : normal ? 'success' : 'default'}
                             sx={{ height: 24, fontSize: '0.72rem', fontWeight: 500 }}
                           />
@@ -755,7 +821,7 @@ export function LiveRelaysSheet({
                         <Button
                           variant="contained"
                           color={heldOpen ? 'primary' : 'warning'}
-                          disabled={busy || code === null}
+                          disabled={busy || code === null || (is1812 && code === '2')}
                           startIcon={heldOpen ? <LockOutlinedIcon sx={{ fontSize: 16 }} /> : <LockOpenOutlinedIcon sx={{ fontSize: 16 }} />}
                           onClick={() => { void toggle(i); }}
                           sx={{
@@ -784,7 +850,7 @@ export function LiveRelaysSheet({
                           placeholder={`Relay ${i}`}
                           value={editingName}
                           disabled={savingName}
-                          slotProps={{ htmlInput: { maxLength: 24, 'aria-label': `Relay ${i} name` } }}
+                          slotProps={{ htmlInput: { maxLength: relayNameMaxLength(caps.systemFamily), 'aria-label': `Relay ${i} name` } }}
                           onChange={(event) => setEditingName(event.target.value)}
                           onKeyDown={(event) => {
                             if (event.key === 'Enter') {

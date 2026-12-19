@@ -336,7 +336,7 @@ export interface GatePrefs {
 export interface ResidentRow {
   directoryCode: string;
   name: string;
-  type: 'Resident' | 'Vendor';
+  type: 'Resident' | 'Vendor' | 'Device';
   hidden: boolean;
   areaCode: string;
   areaCodeIndex: number | null;
@@ -348,6 +348,13 @@ export interface ResidentRow {
   cards: string[];
   entryOffset: number | null;
   recordOffset: number | null;
+  slotIndex?: number;
+  dirCodeByte?: number;
+  deviceOnly?: boolean;
+  devType?: 'card' | 'transmitter' | 'access_code' | 'other' | '';
+  deviceNumber?: string;
+  timeZones?: number[];
+  relayMode?: 'momentary' | 'hold';
   note?: string;
   email?: string;
   portalEnabled?: boolean;
@@ -375,6 +382,7 @@ export interface TransactionRow {
   txKey?: string;
   reported?: boolean;
   snapshotFiles?: string[];
+  emailSent?: boolean;
 }
 
 export interface DataReply {
@@ -394,13 +402,36 @@ export interface ResidentsReply {
   cache: { exists: boolean; edited: boolean; conflicts: ConflictView[] };
   pulled: string;
   saved: string;
-  duplicates: { kind: 'directoryCode' | 'entryCode' | 'card'; value: string; holders: string[]; text: string }[];
+  duplicates: { kind: 'directoryCode' | 'entryCode' | 'card' | 'device'; value: string; devType?: 'card' | 'transmitter' | 'access_code' | 'other'; holders: string[]; text: string }[];
   grantAccessDigit?: string;
+}
+
+export type GateSettingKind =
+  | 'text'
+  | 'number'
+  | 'bool'
+  | 'enum'
+  | 'timeRange'
+  | 'dayMask'
+  | 'relayMask'
+  | 'date'
+  | 'device';
+
+export interface GateSettingOption {
+  value: string;
+  label: string;
 }
 
 export interface GateSettingRow {
   key: string; group: string; name: string; offset: number; size: number; value: string; gate: string;
   editable: boolean; secret: boolean; note: string | null; maxLength: number | null;
+  kind?: GateSettingKind;
+  min?: number;
+  max?: number;
+  options?: GateSettingOption[];
+  minFwRev?: number;
+  maxFwRev?: number;
+  help?: string;
 }
 
 export interface SettingsReply {
@@ -408,6 +439,7 @@ export interface SettingsReply {
   saved: string;
   cache: { conflicts: ConflictView[]; files: { name: string; changedBlocks?: number[] }[] };
   fields: GateSettingRow[];
+  boardInfo?: BoardInfo | null;
 }
 
 export interface SendChange {
@@ -451,6 +483,14 @@ export interface GateLogoReply {
   bannerDarkUrl?: string | null;
   logoMode: LogoMode;
   logoSlug: string | null;
+}
+
+export type SystemFamily = 'series30' | 'series1812';
+
+export interface BoardInfo {
+  boardId: number;
+  fwRev: number;
+  compatSuffix: string;
 }
 
 export type GateRole = 'admin' | 'editor' | 'readonly' | 'resident';
@@ -877,8 +917,34 @@ export interface TransportsInfo {
   bridgeUrl?: string | null;
   radioUpdateEnabled?: boolean;
 }
-/** What the gate's connection type allows. */
-export interface GateCapabilities { liveRelays: boolean; fullImageSync: boolean; incrementalTransactions: boolean; serverInitiated?: boolean }
+/** What the gate's family and connection type allow. */
+export interface GateCapabilities {
+  systemFamily: SystemFamily;
+  liveRelays: boolean;
+  fullImageSync: boolean;
+  incrementalTransactions: boolean;
+  serverInitiated: boolean;
+  maxRelays: number;
+  builtInRelays: number;
+  maxDirectorySlots: number;
+  imageSizeBytes: number;
+  writesEnabled: boolean;
+  supportsTracker: boolean;
+  supportsElevators: boolean;
+  supportsApb: boolean;
+  supportsAreaCodes: boolean;
+  supportsDirDigits: boolean;
+  supportsHiddenDirectory: boolean;
+  supportsFlashCodes: boolean;
+  supportsCallForward: boolean;
+  supportsDnd: boolean;
+  supportsBoardEmail: boolean;
+  supportsDeviceTypes: boolean;
+  supportsResidentTimeZones: boolean;
+  entryCodeDigits: number;
+  allowedConnTypes: ConnType[];
+}
+
 export interface GateInfo {
   phoneNumber: string;
   siteName: string;
@@ -891,6 +957,8 @@ export interface GateInfo {
   logoMode?: LogoMode;
   logoSlug?: string | null;
   customDomain?: string | null;
+  systemFamily: SystemFamily;
+  boardInfo?: BoardInfo | null;
   connType?: ConnType;
   capabilities?: GateCapabilities;
   serialBaud?: number;
@@ -921,7 +989,8 @@ export interface ApiKeyInfo {
 }
 
 export interface GateLogin {
-  dksUser: string; dksPasswordSet: boolean; connType?: ConnType; capabilities?: GateCapabilities;
+  dksUser: string; dksPasswordSet: boolean; systemFamily: SystemFamily; boardInfo?: BoardInfo | null;
+  connType?: ConnType; capabilities?: GateCapabilities;
   dksPhone?: string; netHost?: string; netPort?: number; serialDevice?: string; serialBaud?: number;
   bridge?: BridgeDeviceInfo;
 }
@@ -1086,7 +1155,9 @@ export interface SnapshotRun {
 
 export interface SnapshotsReply { snapshots: Record<string, SnapshotMinute>; run: SnapshotRun | null }
 
-export interface Relay { relay: number; code: string; state: string; name: string }
+// code '2' indicates an expansion relay comm error (state 'Unknown') on 1812 boards.
+export interface Relay { relay: number; code: '0' | '1' | '2' | (string & {}); state: string; name: string }
+export type RelayStatus = Relay;
 
 export interface RelayTimer {
   phone: string;
@@ -1202,6 +1273,8 @@ export interface PortalMeReply {
     bannerUrl?: string | null;
     bannerDarkUrl?: string | null;
     logoMode?: LogoMode;
+    systemFamily: SystemFamily;
+    boardInfo?: BoardInfo | null;
     connType?: ConnType;
     capabilities?: GateCapabilities;
   };

@@ -22,10 +22,11 @@ import type { GateSettingRow } from '../types.ts';
 import { errorText, useDraftActions } from '../api.ts';
 import { HelpTip } from '../HelpTip.tsx';
 import { usePhone } from '../phone.ts';
+import { DAY_MASK_LETTERS, DAY_MASK_NAMES } from './settingValue1812.ts';
 import type { GateSettings } from './useGateSettings.ts';
 
-export const DAY_LETTERS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
-export const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+export const DAY_LETTERS: readonly string[] = DAY_MASK_LETTERS;
+export const DAY_NAMES: readonly string[] = DAY_MASK_NAMES;
 export const CLEAR_NOTE = 'Clear sets every setting on this page back to unset.'; // the gate stores relays 0-18; values for the others are kept unchanged
 
 export const UNSAVED_BG = 'rgba(33, 150, 243, 0.16)';

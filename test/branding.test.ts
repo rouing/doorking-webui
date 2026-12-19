@@ -495,6 +495,7 @@ test('resolveEffectiveBranding and resolvePortalBranding prioritize lookup and m
     siteName: 'Cedar Entry',
     addedAt: '2026-12-01T00:00:00Z',
     role: 'resident',
+    systemFamily: 'series30',
     logoUrl: '/api/gates/5551234567/logo?v=1',
     logoDarkUrl: '/api/gates/5551234567/logo?slot=icon_dark&v=1',
     bannerUrl: '/api/gates/5551234567/logo?slot=banner&v=1',

@@ -4,7 +4,7 @@
  * Pure search and ranking helper for the Cmd/Ctrl+K Quick-Jump dialog across residents, vendors, cards, entry codes,
  * phone numbers, notes, recent transactions, and navigation pages.
  */
-import type { ResidentRow, TransactionRow } from '../types.ts';
+import type { GateCapabilities, ResidentRow, TransactionRow } from '../types.ts';
 import { isEmptySlot, phoneFull } from '../format.ts';
 import { NAV, pageShown, PINNED_NAV, type NavKey } from './pages.ts';
 
@@ -28,14 +28,19 @@ const MAX_RESULTS = 20;
  */
 export function searchGate(
   query: string,
-  { residents, transactions, elevators }: { residents: ResidentRow[]; transactions: TransactionRow[]; elevators: boolean },
+  { residents, transactions, elevators, capabilities }: {
+    residents: ResidentRow[];
+    transactions: TransactionRow[];
+    elevators: boolean;
+    capabilities?: Partial<GateCapabilities> | null;
+  },
 ): QuickJumpHit[] {
   const trimmed = query.trim().toLowerCase();
   const digits = trimmed.replace(/\D/g, '');
   const hits: QuickJumpHit[] = [];
 
   const navPages: { key: NavKey; label: string }[] = [...NAV, ...PINNED_NAV]
-    .flatMap((item) => ('key' in item && pageShown(item.key, elevators) ? [{ key: item.key, label: item.label }] : []));
+    .flatMap((item) => ('key' in item && pageShown(item.key, elevators, capabilities) ? [{ key: item.key, label: item.label }] : []));
   if (!trimmed) {
     return navPages.slice(0, 10).map((item) => ({
       kind: 'page', id: `page-${item.key}`, title: item.label, subtitle: 'Page', score: 10, page: item.key,

@@ -1,0 +1,170 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import type { GateSettingRow } from '../src/types.ts';
+import {
+  firmwareBanners1812,
+  formatBool1812,
+  formatDayMask1812,
+  formatDevice1812,
+  formatRelayMask1812,
+  formatTimeRange1812,
+  isMaskedSecret,
+  parseBool1812,
+  parseDayMask1812,
+  parseDevice1812,
+  parseRelayMask1812,
+  parseTimeRange1812,
+  settingFirmwareNotice,
+  shouldSubmitSecretEdit,
+  stripMaskedSecretEdits,
+  toggleDayMask1812,
+  toggleRelayMask1812,
+  validateDate1812,
+  validateDevice1812,
+  validateSettingValue1812,
+  validateTimeRange1812,
+} from '../src/settings/settingValue1812.ts';
+
+function row(overrides: Partial<GateSettingRow>): GateSettingRow {
+  return {
+    key: 'testKey',
+    group: 'General',
+    name: 'Test setting',
+    offset: 0,
+    size: 1,
+    value: '',
+    gate: '',
+    editable: true,
+    secret: false,
+    note: null,
+    maxLength: null,
+    ...overrides,
+  };
+}
+
+test('bool round-trip uses Yes/No', () => {
+  assert.equal(formatBool1812(true), 'Yes');
+  assert.equal(formatBool1812(false), 'No');
+  assert.equal(parseBool1812('Yes'), true);
+  assert.equal(parseBool1812('No'), false);
+  assert.equal(parseBool1812('yes'), true);
+});
+
+test('timeRange round-trip and validation', () => {
+  assert.deepEqual(parseTimeRange1812('08:30-17:45'), { start: '08:30', end: '17:45' });
+  assert.equal(formatTimeRange1812('08:30', '17:45'), '08:30-17:45');
+  assert.equal(formatTimeRange1812('', ''), '');
+  assert.deepEqual(parseTimeRange1812(''), { start: '', end: '' });
+  assert.equal(validateTimeRange1812(''), undefined);
+  assert.equal(validateTimeRange1812('00:00-23:59'), undefined);
+  assert.ok(validateTimeRange1812('08:30-'));
+  assert.ok(validateTimeRange1812('24:00-25:00'));
+});
+
+test('dayMask round-trip and toggle in SMTWTFS order', () => {
+  assert.deepEqual(parseDayMask1812('-MTWTF-'), [false, true, true, true, true, true, false]);
+  assert.equal(formatDayMask1812([true, false, false, false, false, false, true]), 'S-----S');
+  assert.equal(toggleDayMask1812('-MTWTF-', 0), 'SMTWTF-');
+  assert.equal(toggleDayMask1812('SMTWTF-', 3), 'SMT-TF-');
+  assert.equal(validateSettingValue1812(row({ kind: 'dayMask' }), '-MTWTF-'), undefined);
+  assert.ok(validateSettingValue1812(row({ kind: 'dayMask' }), 'XMTWTF-'));
+});
+
+test('relayMask round-trip stays sorted ascending', () => {
+  assert.deepEqual(parseRelayMask1812('5,0,2'), [0, 2, 5]);
+  assert.equal(formatRelayMask1812([5, 2, 0, 2]), '0,2,5');
+  assert.equal(formatRelayMask1812([]), '');
+  assert.equal(toggleRelayMask1812('0,5', 2), '0,2,5');
+  assert.equal(toggleRelayMask1812('0,2,5', 2), '0,5');
+  assert.equal(validateSettingValue1812(row({ kind: 'relayMask' }), '0,2,5', 8), undefined);
+  assert.ok(validateSettingValue1812(row({ kind: 'relayMask' }), '0,8', 8));
+});
+
+test('date validation checks MM-DD calendar bounds', () => {
+  assert.equal(validateDate1812(''), undefined);
+  assert.equal(validateDate1812('07-04'), undefined);
+  assert.equal(validateDate1812('02-29'), undefined);
+  assert.ok(validateDate1812('02-30'));
+  assert.ok(validateDate1812('13-01'));
+  assert.ok(validateDate1812('7/4'));
+});
+
+test('device round-trip and per-type number bounds', () => {
+  assert.deepEqual(parseDevice1812('card:12345'), { devType: 'card', deviceNumber: '12345' });
+  assert.equal(formatDevice1812('access_code', '00042'), 'access_code:00042');
+  assert.equal(formatDevice1812('', ''), '');
+  assert.equal(validateDevice1812('card:65535'), undefined);
+  assert.ok(validateDevice1812('card:65536'));
+  assert.equal(validateDevice1812('transmitter:0'), undefined);
+  assert.ok(validateDevice1812('transmitter:70000'));
+  assert.equal(validateDevice1812('access_code:16777214'), undefined);
+  assert.ok(validateDevice1812('access_code:16777215'));
+  assert.ok(validateDevice1812('unknown:1'));
+});
+
+test('secret mask guard blocks submitting all-bullet values', () => {
+  assert.equal(isMaskedSecret('••••'), true);
+  assert.equal(isMaskedSecret('1234'), false);
+  assert.equal(isMaskedSecret('•234'), false);
+  assert.equal(isMaskedSecret(''), false);
+
+  const secretRow = row({ key: 'masterCode', secret: true, value: '••••' });
+  assert.equal(shouldSubmitSecretEdit(secretRow, '••••'), false);
+  assert.equal(shouldSubmitSecretEdit(secretRow, '•••••'), false);
+  assert.equal(shouldSubmitSecretEdit(secretRow, '1234'), true);
+
+  const filtered = stripMaskedSecretEdits(
+    [secretRow, row({ key: 'accountName', secret: false })],
+    { masterCode: '••••', accountName: 'Main Gate' },
+  );
+  assert.deepEqual(filtered, { accountName: 'Main Gate' });
+});
+
+test('validateSettingValue1812 checks min, max, maxLength, and enum options', () => {
+  const num = row({ kind: 'number', min: 1, max: 65535 });
+  assert.equal(validateSettingValue1812(num, '25'), undefined);
+  assert.ok(validateSettingValue1812(num, '0'));
+  assert.ok(validateSettingValue1812(num, '70000'));
+  assert.ok(validateSettingValue1812(num, 'abc'));
+
+  const text = row({ kind: 'text', maxLength: 15 });
+  assert.equal(validateSettingValue1812(text, 'North Gate'), undefined);
+  assert.ok(validateSettingValue1812(text, '1234567890123456'));
+
+  const en = row({
+    kind: 'enum',
+    options: [{ value: '0', label: 'Off' }, { value: '1', label: 'On' }],
+  });
+  assert.equal(validateSettingValue1812(en, '1'), undefined);
+  assert.ok(validateSettingValue1812(en, '2'));
+});
+
+test('firmware banners and per-row notices for <=5, <12, and >20', () => {
+  const fw5 = firmwareBanners1812({ boardId: 1971, fwRev: 5, compatSuffix: '' });
+  assert.equal(fw5.length, 2);
+  assert.match(fw5[0].message, /25/);
+  assert.match(fw5[1].message, /12/);
+
+  const fw11 = firmwareBanners1812({ boardId: 1971, fwRev: 11, compatSuffix: '' });
+  assert.equal(fw11.length, 1);
+  assert.match(fw11[0].message, /12/);
+
+  assert.deepEqual(firmwareBanners1812({ boardId: 1971, fwRev: 15, compatSuffix: '' }), []);
+
+  const fw21 = firmwareBanners1812({ boardId: 1974, fwRev: 21, compatSuffix: '' });
+  assert.equal(fw21.length, 1);
+  assert.match(fw21[0].message, /above 20/);
+
+  assert.match(
+    settingFirmwareNotice({ minFwRev: 12 }, { boardId: 1971, fwRev: 8, compatSuffix: '' }) || '',
+    /12/,
+  );
+  assert.equal(
+    settingFirmwareNotice({ minFwRev: 12 }, { boardId: 1971, fwRev: 12, compatSuffix: '' }),
+    undefined,
+  );
+  assert.match(
+    settingFirmwareNotice({ maxFwRev: 5 }, { boardId: 1971, fwRev: 6, compatSuffix: '' }) || '',
+    /5/,
+  );
+});

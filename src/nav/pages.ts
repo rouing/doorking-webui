@@ -1,3 +1,6 @@
+import type { GateCapabilities } from '../types.ts';
+import { isSeries1812 } from '../lib/shared.ts';
+
 /** The gate's pages, in sidebar order. */
 export const NAV = [
   { key: 'residents', label: 'Residents' }, { key: 'vendors', label: 'Vendors' }, { key: 'transactions', label: 'Activity' },
@@ -60,11 +63,27 @@ export const PAGE_TITLES: Record<NavKey, string> = {
 };
 // Pages that only edit gate settings: shown with every control disabled for read-only users.
 
-/**
- * The elevator pages show only when the gate's Elevators feature is on (System Settings → Gate configuration).
- *
- * @param key - Lookup key, API key, or setting key.
- * @param elevators - `boolean` value.
- * @returns Computed result.
- */
-export const pageShown = (key: NavKey, elevators: boolean) => (key !== 'elevator' && key !== 'relayElevator') || elevators;
+const SERIES30_ONLY_PAGES: Partial<Record<NavKey, true>> = {
+  display: true,
+  holdOpen: true,
+  holidays: true,
+  security: true,
+  facility: true,
+  vendors: true,
+  deviceAssociation: true,
+};
+
+// Return whether a page is shown for the gate's features and optional capabilities.
+export function pageShown(
+  key: NavKey,
+  elevators: boolean,
+  capabilities?: Partial<GateCapabilities> | null,
+): boolean {
+  if (key === 'elevator' || key === 'relayElevator') {
+    const allowed = capabilities?.supportsElevators ?? true;
+    return allowed && elevators;
+  }
+  if (key === 'apb') return capabilities?.supportsApb ?? true;
+  if (SERIES30_ONLY_PAGES[key]) return capabilities ? !isSeries1812(capabilities) : true;
+  return true;
+}

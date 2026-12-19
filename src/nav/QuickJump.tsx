@@ -9,7 +9,7 @@ import {
   Box, Chip, Dialog, DialogContent, DialogTitle, IconButton, List, ListItemButton, ListItemText, TextField, Typography,
 } from '@mui/material';
 import CloseIcon from '@mui/icons-material/Close';
-import type { ResidentRow, TransactionRow } from '../types.ts';
+import type { GateCapabilities, ResidentRow, TransactionRow } from '../types.ts';
 import { useBackLayer } from '../back.ts';
 import type { NavKey } from './pages.ts';
 import { searchGate, type QuickJumpHit } from './quickJumpSearch.ts';
@@ -20,6 +20,7 @@ interface QuickJumpProps {
   residents: ResidentRow[];
   transactions: TransactionRow[];
   elevators: boolean;
+  capabilities?: Partial<GateCapabilities> | null;
   onGoPage: (page: NavKey) => void;
   onOpenResident: (resident: ResidentRow) => void;
   onOpenTransaction: (transaction: TransactionRow) => void;
@@ -40,13 +41,14 @@ const KIND_BADGE: Record<QuickJumpHit['kind'], { label: string; color: 'primary'
  * @param props.residents - Loaded working-copy resident/vendor rows.
  * @param props.transactions - Loaded transaction rows.
  * @param props.elevators - Whether elevator pages are shown.
+ * @param props.capabilities - Gate capabilities hiding pages the board family lacks.
  * @param props.onGoPage - Navigates to a gate page.
  * @param props.onOpenResident - Jumps to and highlights a resident/vendor.
  * @param props.onOpenTransaction - Opens a transaction (or its snapshot viewer).
  * @returns Rendered React element.
  */
 export function QuickJump({
-  open, onOpenChange, residents, transactions, elevators, onGoPage, onOpenResident, onOpenTransaction,
+  open, onOpenChange, residents, transactions, elevators, capabilities, onGoPage, onOpenResident, onOpenTransaction,
 }: QuickJumpProps) {
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState(0);
@@ -71,8 +73,8 @@ export function QuickJump({
   }, [open]);
 
   const hits = useMemo(
-    () => searchGate(query, { residents, transactions, elevators }),
-    [query, residents, transactions, elevators],
+    () => searchGate(query, { residents, transactions, elevators, capabilities }),
+    [query, residents, transactions, elevators, capabilities],
   );
 
   useEffect(() => { setSelected(0); }, [query]);

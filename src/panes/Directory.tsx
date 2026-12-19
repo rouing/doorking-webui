@@ -42,9 +42,20 @@ import PictureAsPdfOutlinedIcon from '@mui/icons-material/PictureAsPdfOutlined';
 import RadioButtonUncheckedIcon from '@mui/icons-material/RadioButtonUnchecked';
 import SensorsOutlinedIcon from '@mui/icons-material/SensorsOutlined';
 import { MobileFilterChip, MobileSearchBar } from './MobilePrimitives.tsx';
-import type { DeviceRange, EntryChange, GateFeatures, ResidentRow, ResidentsReply, TransactionRow } from '../types.ts';
+import type { DeviceRange, EntryChange, GateFeatures, ResidentRow, ResidentsReply, SystemFamily, TransactionRow } from '../types.ts';
 import { cardKind, cell, dirCell, doorKingCsv, downloadText, fieldOf, fmtTime, isEmptySlot, phoneFull, txTone } from '../format.ts';
 import { deviceNameFor } from '../lib/shared.ts';
+import {
+  DEFAULT_ENTRY_CODE_DIGITS_1812,
+  DEV_TYPE_LABELS_1812,
+  RESIDENT_SLOT_COUNT_1812,
+  deviceDuplicateKey1812,
+  excludeOwnEntryCode,
+  hasDirCodeAnomaly1812,
+  indexDuplicates,
+  is1812ResidentsList,
+  isEmptySlot1812Row,
+} from './resident1812.ts';
 import { nextSort, SortHead, sortRows, useShownRows, type Column, type Sort } from '../table.tsx';
 import { CardList } from './fields.tsx';
 import { SnapCell } from '../camera/SnapViews.tsx';
@@ -68,6 +79,25 @@ const COLUMNS: Record<'residents' | 'vendors', Column[]> = {
     ['Cards', 'cards'], ['Notes', 'note']],
 };
 
+const COLUMNS_1812: Column[] = [
+  ['Slot', 'directoryCode'],
+  ['Name', 'name'],
+  ['Phone', 'phone'],
+  ['Device Type', 'devType'],
+  ['Device Number', 'deviceNumber'],
+  ['Time Zones', 'timeZones'],
+  ['Relay Mode', 'relayMode'],
+  ['Notes', 'note'],
+];
+
+const dirCell1812 = (resident: ResidentRow, key: string): string => {
+  if (key === 'devType') return resident.devType ? DEV_TYPE_LABELS_1812[resident.devType] : '';
+  if (key === 'timeZones') return (resident.timeZones ?? []).map((tz) => `T${tz}`).join(', ');
+  if (key === 'relayMode') return resident.relayMode === 'hold' ? 'Hold' : resident.relayMode === 'momentary' ? 'Momentary' : '';
+  if (key === 'phone') return resident.phone || '';
+  return dirCell(resident, key);
+};
+
 const residentSearchText = (resident: ResidentRow): string => [
   resident.directoryCode,
   resident.name,
@@ -77,6 +107,10 @@ const residentSearchText = (resident: ResidentRow): string => [
   resident.areaCode,
   resident.phone,
   resident.entryCode,
+  resident.devType ? DEV_TYPE_LABELS_1812[resident.devType] : '',
+  resident.deviceNumber || '',
+  (resident.timeZones ?? []).map((tz) => `t${tz}`).join(' '),
+  resident.relayMode || '',
   dirCell(resident, 'securityLevel'),
   resident.floor === '' ? '' : String(resident.floor),
   resident.elevatorRef === '' ? '' : String(resident.elevatorRef),
@@ -87,6 +121,8 @@ const residentSearchText = (resident: ResidentRow): string => [
 
 interface DirectoryProps {
   kind: 'residents' | 'vendors';
+  systemFamily?: SystemFamily;
+  entryCodeDigits?: number;
   gatePhone: string;
   adminPhone: string;
   account: string; // the site name, the export's ACCOUNT column
@@ -120,10 +156,15 @@ interface DirectoryProps {
  * @param props.onReload - Callback to reload the gate data.
  * @returns Rendered React element.
  */
-export function Directory({ kind, gatePhone, adminPhone, account, list, tx, devices, features, snaps, onOpenSnap, highlight, exportSignal = 0, gapi, onReload }: DirectoryProps) {
-  const cols = COLUMNS[kind].filter(([, k]) => (k !== 'floor' || features.floors) && (k !== 'elevatorRef' || features.elevators));
-  const vendor = kind === 'vendors';
+export function Directory({ kind, systemFamily, entryCodeDigits, gatePhone, adminPhone, account, list, tx, devices, features, snaps, onOpenSnap, highlight, exportSignal = 0, gapi, onReload }: DirectoryProps) {
+  const is1812 = is1812ResidentsList(list, systemFamily);
+  const codeDigits = entryCodeDigits ?? (is1812 ? DEFAULT_ENTRY_CODE_DIGITS_1812 : 4);
+  const cols = is1812
+    ? COLUMNS_1812
+    : COLUMNS[kind].filter(([, k]) => (k !== 'floor' || features.floors) && (k !== 'elevatorRef' || features.elevators));
+  const vendor = !is1812 && kind === 'vendors';
   const [filter, setFilter] = useState('');
+  const [deviceFilter, setDeviceFilter] = useState<'all' | 'directory' | 'device'>('all');
   const [sort, setSort] = useState<Sort | null>(null);
   const [open, setOpen] = useState<string | null>(highlight);
   const [editing, setEditing] = useState(false);
@@ -136,7 +177,14 @@ export function Directory({ kind, gatePhone, adminPhone, account, list, tx, devi
   const [importing, setImporting] = useState(false);
   const [welcomeResident, setWelcomeResident] = useState<ResidentRow | null>(null);
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
-  const usedEntryCodes = useMemo(() => (list?.rows ?? []).map((row) => row.entryCode).filter(Boolean), [list]);
+  const usedEntryCodes = useMemo(
+    () => (list?.rows ?? []).flatMap((row) => (
+      is1812 && row.devType === 'access_code' && row.deviceNumber
+        ? [row.deviceNumber]
+        : row.entryCode ? [row.entryCode] : []
+    )),
+    [list, is1812],
+  );
   const grantAccessDigit = list?.grantAccessDigit || '9';
   const [bulkLevel, setBulkLevel] = useState('1');
   const [bulkBusy, setBulkBusy] = useState(false);
@@ -209,10 +257,23 @@ export function Directory({ kind, gatePhone, adminPhone, account, list, tx, devi
     requestAnimationFrame(() => document.querySelector(`[data-code="${highlight}"]`)?.scrollIntoView({ block: 'center' }));
   }, [highlight]);
 
+  const populated1812 = useMemo(
+    () => (is1812 ? (list?.rows ?? []).filter((resident) => !isEmptySlot1812Row(resident)) : []),
+    [list, is1812],
+  );
+  const anomalies1812 = useMemo(
+    () => (is1812 ? populated1812.filter(hasDirCodeAnomaly1812) : []),
+    [populated1812, is1812],
+  );
+  const deviceOnlyCount1812 = useMemo(
+    () => populated1812.filter((resident) => resident.deviceOnly || resident.type === 'Device').length,
+    [populated1812],
+  );
+
   useEffect(() => {
     const valid = new Set(
       (list?.rows ?? [])
-        .filter((resident) => (resident.type === 'Vendor') === (kind === 'vendors') && !isEmptySlot(resident))
+        .filter((resident) => (is1812 ? !isEmptySlot1812Row(resident) : (resident.type === 'Vendor') === (kind === 'vendors') && !isEmptySlot(resident)))
         .map((resident) => resident.directoryCode),
     );
     setSelected((cur) => {
@@ -220,24 +281,34 @@ export function Directory({ kind, gatePhone, adminPhone, account, list, tx, devi
       const next = new Set([...cur].filter((code) => valid.has(code)));
       return next.size === cur.size ? cur : next;
     });
-  }, [list, kind]);
+  }, [list, kind, is1812]);
 
   const rows = useMemo(() => {
-    let out = (list ? list.rows : []).filter((resident) => (resident.type === 'Vendor') === (kind === 'vendors') && !isEmptySlot(resident));
+    let out = is1812
+      ? populated1812.filter((resident) => {
+        const isDevice = Boolean(resident.deviceOnly || resident.type === 'Device');
+        if (deviceFilter === 'device') return isDevice;
+        if (deviceFilter === 'directory') return !isDevice;
+        return true;
+      })
+      : (list ? list.rows : []).filter((resident) => (resident.type === 'Vendor') === (kind === 'vendors') && !isEmptySlot(resident));
     const query = filter.trim().toLowerCase();
     if (query) out = out.filter((resident) => residentSearchText(resident).includes(query));
-    return sortRows(out, sort, (col) => (resident: ResidentRow) => dirCell(resident, col));
-  }, [list, kind, filter, sort]);
+    return sortRows(out, sort, (col) => (resident: ResidentRow) => (is1812 ? dirCell1812(resident, col) : dirCell(resident, col)));
+  }, [list, kind, filter, sort, is1812, populated1812, deviceFilter]);
   /**
    * Values held by more than one entry (all kinds, so a clash between a resident and a vendor shows on both pages).
    */
-  const dups = useMemo(() => {
-    const of = (kindOf: string) => new Set((list?.duplicates || []).filter((duplicate) => duplicate.kind === kindOf).map((duplicate) => duplicate.value));
-    return { directoryCode: of('directoryCode'), entryCode: of('entryCode'), card: of('card') };
-  }, [list]);
+  const dups = useMemo(() => indexDuplicates(list?.duplicates), [list]);
+  const isDupDevice = (resident: ResidentRow) => {
+    if (!resident.devType || !resident.deviceNumber) return false;
+    const key = deviceDuplicateKey1812(resident.devType, resident.deviceNumber);
+    return key !== null && dups.device.has(key);
+  };
   const dupCell = (resident: ResidentRow, column: string) => (column === 'directoryCode' && dups.directoryCode.has(resident.directoryCode))
     || (column === 'entryCode' && Boolean(resident.entryCode) && dups.entryCode.has(resident.entryCode))
-    || (column === 'cards' && resident.cards.some((card) => dups.card.has(card)));
+    || (column === 'cards' && resident.cards.some((card) => dups.card.has(card)))
+    || (column === 'deviceNumber' && isDupDevice(resident));
 
   const { limit, more } = useShownRows(rows.length, `${filter}|${kind}`);
   const end = Math.max(limit, rows.findIndex((resident) => resident.directoryCode === highlight) + 1); // a highlighted entry always shows
@@ -293,7 +364,7 @@ export function Directory({ kind, gatePhone, adminPhone, account, list, tx, devi
   return (
     <Stack spacing={2}>
       {dialog}
-      <ImportCsvDialog open={importing} onOpenChange={setImporting} vendor={vendor} gapi={gapi} onImported={onReload} />
+      <ImportCsvDialog open={importing} onOpenChange={setImporting} vendor={vendor} is1812={is1812} gapi={gapi} onImported={onReload} />
       {welcomeResident && (
         <WelcomeInstructionsDialog
           open={Boolean(welcomeResident)}
@@ -314,6 +385,22 @@ export function Directory({ kind, gatePhone, adminPhone, account, list, tx, devi
       )}
       {!phone && <Typography variant="h5">{kind === 'vendors' ? 'Vendors' : 'Residents'}</Typography>}
       <WorkingCopyBar cache={list ? list.cache : null} gapi={gapi} onReload={onReload} />
+      {anomalies1812.length > 0 && (
+        <Alert severity="warning" role="alert">
+          <Typography variant="body2">
+            <strong>Directory code anomaly detected:</strong>{' '}
+            {anomalies1812.length} slot{anomalies1812.length === 1 ? '' : 's'} have a raw directory code byte that does not match the slot position.
+            Review the flagged slot{anomalies1812.length === 1 ? '' : 's'} before sending changes to the gate.
+          </Typography>
+          <Box component="ul" sx={{ m: 0, mt: 0.5, pl: 2.5 }}>
+            {anomalies1812.slice(0, 10).map((row) => (
+              <li key={row.directoryCode}>
+                Slot {row.directoryCode}: byte {row.dirCodeByte} (expected {(row.slotIndex ?? 0) + 1})
+              </li>
+            ))}
+          </Box>
+        </Alert>
+      )}
       {list && list.duplicates.length > 0 && (
         <Alert severity="error" role="alert">
           <Typography variant="body2">
@@ -332,6 +419,8 @@ export function Directory({ kind, gatePhone, adminPhone, account, list, tx, devi
               key="add"
               resident={null}
               vendor={vendor}
+              is1812={is1812}
+              entryCodeDigits={codeDigits}
               gatePhone={gatePhone}
               siteName={account}
               dirDigits={list.dirDigits}
@@ -357,24 +446,41 @@ export function Directory({ kind, gatePhone, adminPhone, account, list, tx, devi
             placeholder={vendor ? 'Search vendors' : 'Search residents'}
           />
           <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
-            <Stack direction="row" sx={{ gap: '6px', alignItems: 'center' }}>
-              {([['Name', 'name'], ['Unit', 'directoryCode'], ['Code', 'entryCode']] as const).map(([label, key]) => {
-                const active = sort?.col === key;
-                return (
+            <Stack direction="row" sx={{ gap: '6px', alignItems: 'center', flexWrap: 'wrap' }}>
+              {is1812 ? (
+                <>
                   <MobileFilterChip
-                    key={key}
-                    label={label}
-                    selected={active}
+                    label="All"
+                    selected={deviceFilter === 'all'}
                     showCheck
-                    onClick={() => setSort(nextSort(sort, key))}
+                    onClick={() => setDeviceFilter('all')}
                   />
-                );
-              })}
+                  <MobileFilterChip
+                    label="Device-Only"
+                    selected={deviceFilter === 'device'}
+                    showCheck
+                    onClick={() => setDeviceFilter('device')}
+                  />
+                </>
+              ) : (
+                ([['Name', 'name'], ['Unit', 'directoryCode'], ['Code', 'entryCode']] as const).map(([label, key]) => {
+                  const active = sort?.col === key;
+                  return (
+                    <MobileFilterChip
+                      key={key}
+                      label={label}
+                      selected={active}
+                      showCheck
+                      onClick={() => setSort(nextSort(sort, key))}
+                    />
+                  );
+                })
+              )}
             </Stack>
             {list && (
               <Chip
                 size="small"
-                label={`${rows.length} shown`}
+                label={is1812 ? `${populated1812.length}/${RESIDENT_SLOT_COUNT_1812} slots` : `${rows.length} shown`}
                 sx={{
                   height: 26,
                   fontSize: '0.75rem',
@@ -404,6 +510,20 @@ export function Directory({ kind, gatePhone, adminPhone, account, list, tx, devi
             value={filter}
             onChange={(event) => setFilter(event.target.value)}
           />
+          {is1812 && (
+            <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center' }}>
+              {([['all', 'All'], ['directory', 'Directory'], ['device', 'Device-Only']] as const).map(([value, label]) => (
+                <Chip
+                  key={value}
+                  size="small"
+                  label={label}
+                  color={deviceFilter === value ? 'primary' : 'default'}
+                  variant={deviceFilter === value ? 'filled' : 'outlined'}
+                  onClick={() => setDeviceFilter(value)}
+                />
+              ))}
+            </Stack>
+          )}
           <Button
             variant="outlined"
             onClick={csv}
@@ -414,8 +534,10 @@ export function Directory({ kind, gatePhone, adminPhone, account, list, tx, devi
           </Button>
           <Typography variant="body2" color="text.secondary">
             {!list ? 'No data yet. Pull residents from the gate.'
-              : `${rows.length} ${kind}${rows.length > limit ? ` (first ${limit} shown)` : ''} · downloaded ${fmtTime(list.updated)}`
-                + (kind === 'residents' && list.unassignedCards.length ? ` · ${list.unassignedCards.length} cards without a directory code` : '')}
+              : is1812
+                ? `${populated1812.length}/${RESIDENT_SLOT_COUNT_1812} slots used (${populated1812.length - deviceOnlyCount1812} directory, ${deviceOnlyCount1812} device-only) · downloaded ${fmtTime(list.updated)}`
+                : `${rows.length} ${kind}${rows.length > limit ? ` (first ${limit} shown)` : ''} · downloaded ${fmtTime(list.updated)}`
+                  + (kind === 'residents' && list.unassignedCards.length ? ` · ${list.unassignedCards.length} cards without a directory code` : '')}
           </Typography>
         </Stack>
       )}
@@ -448,20 +570,24 @@ export function Directory({ kind, gatePhone, adminPhone, account, list, tx, devi
               </Button>
             </Stack>
             <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-              <TextField
-                size="small"
-                type="number"
-                slotProps={{ htmlInput: { min: 0, max: 30, 'aria-label': 'Bulk security level' } }}
-                sx={{
-                  width: '7ch',
-                  '& .MuiOutlinedInput-root': { bgcolor: 'var(--md-surface-lowest)', borderRadius: '10px' },
-                }}
-                value={bulkLevel}
-                onChange={(event) => setBulkLevel(event.target.value)}
-              />
-              <Button size="small" variant="contained" disabled={bulkBusy} onClick={() => runBulk('setSecurityLevel')}>
-                Set level
-              </Button>
+              {!is1812 && (
+                <>
+                  <TextField
+                    size="small"
+                    type="number"
+                    slotProps={{ htmlInput: { min: 0, max: 30, 'aria-label': 'Bulk security level' } }}
+                    sx={{
+                      width: '7ch',
+                      '& .MuiOutlinedInput-root': { bgcolor: 'var(--md-surface-lowest)', borderRadius: '10px' },
+                    }}
+                    value={bulkLevel}
+                    onChange={(event) => setBulkLevel(event.target.value)}
+                  />
+                  <Button size="small" variant="contained" disabled={bulkBusy} onClick={() => runBulk('setSecurityLevel')}>
+                    Set level
+                  </Button>
+                </>
+              )}
               <Button size="small" variant="contained" color="error" disabled={bulkBusy} onClick={() => runBulk('delete')}>
                 Delete
               </Button>
@@ -473,18 +599,20 @@ export function Directory({ kind, gatePhone, adminPhone, account, list, tx, devi
           <Stack spacing={1}>
             <Stack direction="row" spacing={1.5} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
               <Typography variant="body2" sx={{ fontWeight: 500 }}>{selected.size} selected</Typography>
-              <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-                <Typography variant="caption" color="text.secondary">Security level:</Typography>
-                <TextField
-                  size="small"
-                  type="number"
-                  slotProps={{ htmlInput: { min: 0, max: 30, 'aria-label': 'Bulk security level' } }}
-                  sx={{ width: '8ch' }}
-                  value={bulkLevel}
-                  onChange={(event) => setBulkLevel(event.target.value)}
-                />
-                <Button size="small" variant="outlined" disabled={bulkBusy} onClick={() => runBulk('setSecurityLevel')}>Set level</Button>
-              </Stack>
+              {!is1812 && (
+                <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+                  <Typography variant="caption" color="text.secondary">Security level:</Typography>
+                  <TextField
+                    size="small"
+                    type="number"
+                    slotProps={{ htmlInput: { min: 0, max: 30, 'aria-label': 'Bulk security level' } }}
+                    sx={{ width: '8ch' }}
+                    value={bulkLevel}
+                    onChange={(event) => setBulkLevel(event.target.value)}
+                  />
+                  <Button size="small" variant="outlined" disabled={bulkBusy} onClick={() => runBulk('setSecurityLevel')}>Set level</Button>
+                </Stack>
+              )}
               <Button size="small" variant="outlined" color="error" disabled={bulkBusy} onClick={() => runBulk('delete')}>Delete selected</Button>
               <Button size="small" variant="text" color="inherit" onClick={() => setSelected(new Set())}>Clear</Button>
             </Stack>
@@ -501,7 +629,7 @@ export function Directory({ kind, gatePhone, adminPhone, account, list, tx, devi
               const isSelected = !readOnly && selected.has(resident.directoryCode);
               const isOpen = !selectionMode && open === resident.directoryCode;
               const phoneText = !vendor ? phoneFull(resident) : '';
-              const hasDup = dupCell(resident, 'directoryCode') || dupCell(resident, 'entryCode') || dupCell(resident, 'cards');
+              const hasDup = dupCell(resident, 'directoryCode') || dupCell(resident, 'entryCode') || dupCell(resident, 'cards') || dupCell(resident, 'deviceNumber');
               return (
                 <Paper
                   key={resident.directoryCode}
@@ -612,6 +740,20 @@ export function Directory({ kind, gatePhone, adminPhone, account, list, tx, devi
                           )}
                           {resident.hidden && !vendor && (
                             <Chip size="small" color="warning" label="Hidden" sx={{ height: 26, fontSize: '0.75rem', fontWeight: 500 }} />
+                          )}
+                          {is1812 && (resident.deviceOnly || resident.type === 'Device') && (
+                            <Chip size="small" label="Device-Only" sx={{ height: 26, fontSize: '0.75rem', fontWeight: 500 }} />
+                          )}
+                          {is1812 && resident.devType && resident.deviceNumber && (
+                            <Chip
+                              size="small"
+                              color={dupCell(resident, 'deviceNumber') ? 'error' : undefined}
+                              label={`${DEV_TYPE_LABELS_1812[resident.devType]} ${resident.deviceNumber}`}
+                              sx={{ height: 26, fontSize: '0.75rem', fontWeight: 500 }}
+                            />
+                          )}
+                          {is1812 && hasDirCodeAnomaly1812(resident) && (
+                            <Chip size="small" color="warning" label="DirCode mismatch" sx={{ height: 26, fontSize: '0.75rem', fontWeight: 500 }} />
                           )}
                           {hasDup && (
                             <Chip size="small" color="error" label="Duplicate" sx={{ height: 26, fontSize: '0.75rem', fontWeight: 500 }} />
@@ -803,15 +945,13 @@ export function Directory({ kind, gatePhone, adminPhone, account, list, tx, devi
                   key={activeEditingTarget ? `edit-${activeEditingTarget.directoryCode}` : 'add'}
                   resident={activeEditingTarget}
                   vendor={vendor}
+                  is1812={is1812}
+                  entryCodeDigits={codeDigits}
                   gatePhone={gatePhone}
                   siteName={account}
                   dirDigits={list.dirDigits}
                   emptyCodes={list.emptyCodes}
-                  usedEntryCodes={
-                    activeEditingTarget
-                      ? usedEntryCodes.filter((code) => code !== activeEditingTarget.entryCode)
-                      : usedEntryCodes
-                  }
+                  usedEntryCodes={excludeOwnEntryCode(usedEntryCodes, activeEditingTarget, is1812)}
                   adminPhone={adminPhone}
                   grantAccessDigit={grantAccessDigit}
                   devices={devices}
@@ -870,18 +1010,38 @@ export function Directory({ kind, gatePhone, adminPhone, account, list, tx, devi
                         />
                       </TableCell>
                     )}
-                    {cols.map(([, k]) => (
-                      <TableCell
-                        key={k}
-                        data-col={k}
-                        sx={dupCell(resident, k) ? { bgcolor: (theme) => alpha(theme.palette.error.main, 0.16), color: 'error.main', fontWeight: 600 } : undefined}
-                        title={dupCell(resident, k) ? 'Also used by another entry' : undefined}
-                      >
-                        {k === 'cards' ? <CardList cards={resident.cards} devices={devices} dups={dups.card} />
-                          : k === 'note' ? <Box className="note-cell" title={resident.note || undefined}>{resident.note}</Box>
-                            : dirCell(resident, k)}
-                      </TableCell>
-                    ))}
+                    {cols.map(([, k]) => {
+                      const isAnomaly = is1812 && k === 'directoryCode' && hasDirCodeAnomaly1812(resident);
+                      const isDup = dupCell(resident, k);
+                      return (
+                        <TableCell
+                          key={k}
+                          data-col={k}
+                          sx={
+                            isDup
+                              ? { bgcolor: (theme) => alpha(theme.palette.error.main, 0.16), color: 'error.main', fontWeight: 600 }
+                              : isAnomaly
+                                ? { bgcolor: (theme) => alpha(theme.palette.warning.main, 0.16), color: 'warning.main', fontWeight: 600 }
+                                : undefined
+                          }
+                          title={
+                            isDup
+                              ? 'Also used by another entry'
+                              : isAnomaly
+                                ? `Raw DirCode byte ${resident.dirCodeByte} does not match expected ${(resident.slotIndex ?? 0) + 1}`
+                                : undefined
+                          }
+                        >
+                          {k === 'cards' ? <CardList cards={resident.cards} devices={devices} dups={dups.card} />
+                            : k === 'note' ? <Box className="note-cell" title={resident.note || undefined}>{resident.note}</Box>
+                              : is1812 ? (
+                                k === 'directoryCode' && isAnomaly
+                                  ? `${resident.directoryCode} (byte ${resident.dirCodeByte})`
+                                  : dirCell1812(resident, k)
+                              ) : dirCell(resident, k)}
+                        </TableCell>
+                      );
+                    })}
                   </TableRow>
                   {open === resident.directoryCode && (
                     <TableRow className="detail-row">
@@ -891,11 +1051,13 @@ export function Directory({ kind, gatePhone, adminPhone, account, list, tx, devi
                             key={resident.directoryCode}
                             resident={resident}
                             vendor={vendor}
+                            is1812={is1812}
+                            entryCodeDigits={codeDigits}
                             gatePhone={gatePhone}
                             siteName={account}
                             dirDigits={list.dirDigits}
                             emptyCodes={list.emptyCodes}
-                            usedEntryCodes={usedEntryCodes.filter((code) => code !== resident.entryCode)}
+                            usedEntryCodes={excludeOwnEntryCode(usedEntryCodes, resident, is1812)}
                             adminPhone={adminPhone}
                             grantAccessDigit={grantAccessDigit}
                             devices={devices}

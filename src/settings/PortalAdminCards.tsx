@@ -26,8 +26,8 @@ import {
   Typography,
 } from '@mui/material';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
-import type { ConnType, GatePrefs, LoginAuditEntry, ResidentPortalPrefs, ResidentRequest, SuspiciousReport } from '../types.ts';
-import { DEFAULT_RESIDENT_PORTAL_PREFS, isClientConnType } from '../lib/shared.ts';
+import type { ConnType, GateCapabilities, GatePrefs, LoginAuditEntry, ResidentPortalPrefs, ResidentRequest, SuspiciousReport, SystemFamily } from '../types.ts';
+import { DEFAULT_RESIDENT_PORTAL_PREFS, liveRelaysUnavailableNote, normalizeCapabilities } from '../lib/shared.ts';
 import { errorText, useIsAdmin, useReadOnly, type GateApi } from '../api.ts';
 import { fmtTime, openableRelaysOf, relayLabel } from '../format.ts';
 import { usePhone } from '../phone.ts';
@@ -41,6 +41,8 @@ interface ResidentPortalSettingsCardProps {
   liveRelays?: boolean; // the gate's connection type supports live relays (and so Buzz Me In)
   serverInitiated?: boolean; // false for Local RS-232 gates (no unattended auto-send)
   connType?: ConnType;
+  systemFamily?: SystemFamily;
+  capabilities?: Partial<GateCapabilities>;
   onSaved: () => Promise<void>;
 }
 
@@ -51,6 +53,8 @@ export function ResidentPortalSettingsCard({
   liveRelays = true,
   serverInitiated = true,
   connType,
+  systemFamily,
+  capabilities,
   onSaved,
 }: ResidentPortalSettingsCardProps) {
   const portalJson = JSON.stringify(prefs.residentPortal || {});
@@ -62,7 +66,9 @@ export function ResidentPortalSettingsCard({
   const [info, setInfo] = useState('');
   const [error, setError] = useState('');
   const prevPortalJson = useRef(portalJson);
-  const openableRelays = openableRelaysOf(prefs);
+  const caps = normalizeCapabilities(capabilities, systemFamily);
+  const is1812 = caps.systemFamily === 'series1812';
+  const openableRelays = openableRelaysOf(prefs, caps.systemFamily);
 
   useEffect(() => {
     if (prevPortalJson.current === portalJson) return;
@@ -144,7 +150,7 @@ export function ResidentPortalSettingsCard({
               <Typography variant="h6" component="h2">Resident Self-Service Portal</Typography>
               <Typography variant="body2" color="text.secondary">
                 Lets enabled residents sign in by email (password, passkey, or enabled social login; no staff SSO) to view their own gate access, reroll
-                their 4-digit code, inspect their own activity, report suspicious opens, and optionally buzz the gate open.
+                their {caps.entryCodeDigits}-digit code, inspect their own activity, report suspicious opens, and optionally buzz the gate open.
               </Typography>
             </Stack>
             <Switch
@@ -163,9 +169,7 @@ export function ResidentPortalSettingsCard({
                 />
                 {!liveRelays && (
                   <Alert severity="info">
-                    {isClientConnType(connType)
-                      ? 'Remote buzz is unavailable on Local RS-232 gates: this connection type is browser-initiated and has no server-side live relay control, so residents see no Buzz Me In buttons.'
-                      : 'Remote buzz is unavailable on IM Server Modem gates: this connection type has no live relay control, so residents see no Buzz Me In buttons.'}
+                    {`${liveRelaysUnavailableNote(connType, caps.systemFamily)} Residents see no Buzz Me In buttons.`}
                   </Alert>
                 )}
                 {cfg.buzzEnabled && (
@@ -213,30 +217,36 @@ export function ResidentPortalSettingsCard({
                     }
                     label="Auto-send to gate immediately when a resident rerolls their entry code (off = save to working copy & notify admins / wait for scheduled send)"
                   />
-                  {!serverInitiated && (
+                  {!serverInitiated ? (
                     <Typography variant="caption" color="text.secondary" sx={{ pl: 4.5 }}>
                       Unavailable on Local RS-232 gates — resident code rerolls stay staged in the working copy until the next Local RS-232 sync.
                     </Typography>
-                  )}
-                </Stack>
-                <Stack spacing={0.25}>
-                  <FormControlLabel
-                    control={
-                      <Switch
-                        size="small"
-                        disabled={!serverInitiated}
-                        checked={serverInitiated && Boolean(cfg.autoSendVisibility)}
-                        onChange={(_, checked) => setCfg({ ...cfg, autoSendVisibility: checked })}
-                      />
-                    }
-                    label="Auto-send to gate immediately when a resident hides or unhides themselves"
-                  />
-                  {!serverInitiated && (
+                  ) : is1812 && !caps.writesEnabled ? (
                     <Typography variant="caption" color="text.secondary" sx={{ pl: 4.5 }}>
-                      Unavailable on Local RS-232 gates — directory visibility changes stay staged in the working copy until the next Local RS-232 sync.
+                      Writes to this 1812 gate are currently disabled — resident code rerolls stay staged in the working copy until writes are enabled.
                     </Typography>
-                  )}
+                  ) : null}
                 </Stack>
+                {caps.supportsHiddenDirectory && (
+                  <Stack spacing={0.25}>
+                    <FormControlLabel
+                      control={
+                        <Switch
+                          size="small"
+                          disabled={!serverInitiated}
+                          checked={serverInitiated && Boolean(cfg.autoSendVisibility)}
+                          onChange={(_, checked) => setCfg({ ...cfg, autoSendVisibility: checked })}
+                        />
+                      }
+                      label="Auto-send to gate immediately when a resident hides or unhides themselves"
+                    />
+                    {!serverInitiated && (
+                      <Typography variant="caption" color="text.secondary" sx={{ pl: 4.5 }}>
+                        Unavailable on Local RS-232 gates — directory visibility changes stay staged in the working copy until the next Local RS-232 sync.
+                      </Typography>
+                    )}
+                  </Stack>
+                )}
                 <FormControlLabel
                   control={<Switch size="small" checked={cfg.showSnapshots} onChange={(_, checked) => setCfg({ ...cfg, showSnapshots: checked })} />}
                   label="Allow residents to view camera snapshots for their own unit's activity"

@@ -39,7 +39,7 @@ import TuneOutlinedIcon from '@mui/icons-material/TuneOutlined';
 import UploadOutlinedIcon from '@mui/icons-material/UploadOutlined';
 import WorkIcon from '@mui/icons-material/Work';
 import WorkOutlinedIcon from '@mui/icons-material/WorkOutlined';
-import type { ConnType, Job, LogoMode } from '../types.ts';
+import type { ConnType, Job, LogoMode, SystemFamily } from '../types.ts';
 import type { DraftActions, GateApi } from '../api.ts';
 import { GateBrandHeader } from '../components/GateBrandHeader.tsx';
 import { JOB_COLORS, jobLabel } from '../JobDock.tsx';
@@ -200,6 +200,7 @@ export function PhoneTopBar({
 
 interface PhoneTabBarProps {
   page: string;
+  showVendors?: boolean;
   menuOpen: boolean;
   gateOpen: boolean;
   running: boolean;
@@ -214,7 +215,7 @@ interface PhoneTabBarProps {
  * - 64x32px active pill in `var(--md-secondary-container)` / `var(--md-on-secondary-container)`.
  * - Filled icons when selected, outlined icons when unselected.
  */
-export function PhoneTabBar({ page, menuOpen, gateOpen, running, unsavedCount, onGo, onOpenGate, onOpenMore }: PhoneTabBarProps) {
+export function PhoneTabBar({ page, showVendors = true, menuOpen, gateOpen, running, unsavedCount, onGo, onOpenGate, onOpenMore }: PhoneTabBarProps) {
   const value = gateOpen ? 'gate' : menuOpen || !TAB_PAGES.includes(page) ? 'more' : page;
   const pill = (active: boolean, icon: ReactNode) => (
     <Box
@@ -291,11 +292,13 @@ export function PhoneTabBar({ page, menuOpen, gateOpen, running, unsavedCount, o
           label="Residents"
           icon={pill(value === 'residents', value === 'residents' ? <PeopleIcon /> : <PeopleOutlinedIcon />)}
         />
-        <BottomNavigationAction
-          value="vendors"
-          label="Vendors"
-          icon={pill(value === 'vendors', value === 'vendors' ? <WorkIcon /> : <WorkOutlinedIcon />)}
-        />
+        {showVendors && (
+          <BottomNavigationAction
+            value="vendors"
+            label="Vendors"
+            icon={pill(value === 'vendors', value === 'vendors' ? <WorkIcon /> : <WorkOutlinedIcon />)}
+          />
+        )}
         <BottomNavigationAction
           value="transactions"
           label="Activity"
@@ -347,6 +350,8 @@ interface GateSheetProps {
   fullImageSync?: boolean;
   serverInitiated?: boolean;
   connType?: ConnType;
+  systemFamily?: SystemFamily;
+  writesEnabled?: boolean;
   onOpenWebSerial?: (mode: WebSerialMode) => void;
 }
 
@@ -373,11 +378,13 @@ export function GateSheet({
   fullImageSync,
   serverInitiated = true,
   connType,
+  systemFamily,
+  writesEnabled = true,
   onOpenWebSerial,
 }: GateSheetProps) {
   const running = job?.state === 'running';
   const statusLabel = jobLabel(job);
-  const actions = useGateActions({ gapi, workingCopy, hasWorkingCopy, running, onReset, onJobStarted, onNotify, fullImageSync });
+  const actions = useGateActions({ gapi, workingCopy, hasWorkingCopy, running, onReset, onJobStarted, onNotify, fullImageSync, systemFamily });
   const closeThen = (action: () => void) => () => { onOpenChange(false); onNotify(''); action(); };
   const webSerial = isWebSerialSupported();
   const localDisabledReason = !serverInitiated
@@ -487,7 +494,7 @@ export function GateSheet({
                 variant="contained"
                 fullWidth
                 startIcon={<UploadOutlinedIcon sx={{ fontSize: 18 }} />}
-                disabled={!isAdmin || !actions.canSend || localBlocked}
+                disabled={!isAdmin || !actions.canSend || localBlocked || !writesEnabled}
                 onClick={closeThen(() => {
                   if (!serverInitiated && onOpenWebSerial) onOpenWebSerial('send');
                   else actions.send();
@@ -496,6 +503,11 @@ export function GateSheet({
               >
                 Send to gate
               </Button>
+              {!writesEnabled && (
+                <Typography variant="caption" color="text.secondary">
+                  Sending changes to this gate is currently disabled on this server.
+                </Typography>
+              )}
               {!isAdmin && <Typography variant="caption" color="text.secondary">Ask a gate admin to review and Send to gate.</Typography>}
               {workingCopy.conflicts.length > 0 && (
                 <Typography variant="caption" color="error">Decide the conflicts on the Residents page first.</Typography>
@@ -563,7 +575,7 @@ export function GateSheet({
             Live relays
           </Button>
           {!onLiveRelays && (
-            <Typography variant="caption" color="text.secondary" sx={{ textAlign: 'center' }}>{liveRelaysUnavailableNote(connType)}</Typography>
+            <Typography variant="caption" color="text.secondary" sx={{ textAlign: 'center' }}>{liveRelaysUnavailableNote(connType, systemFamily)}</Typography>
           )}
           {job && job.log.length > 0 && (
             <Button

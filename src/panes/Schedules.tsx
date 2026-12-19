@@ -19,11 +19,12 @@ import {
   Typography,
 } from '@mui/material';
 import { alpha } from '@mui/material/styles';
-import type { Schedule, ScheduleAction, SchedulesReply } from '../types.ts';
+import type { ConnType, GateCapabilities, Schedule, ScheduleAction, SchedulesReply, SystemFamily } from '../types.ts';
 import { errorText, type GateApi } from '../api.ts';
 import { useConfirm } from '../Confirm.tsx';
 import { fmtTime } from '../format.ts';
-import { SCHEDULE_ACTIONS } from '../lib/shared.ts';
+import { isSeries1812, SCHEDULE_ACTIONS } from '../lib/shared.ts';
+import { SERIES1812_SCHEDULE_TCP_NOTE } from '../settings/relayNames1812.ts';
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
@@ -31,6 +32,9 @@ interface SchedulesProps {
   gapi: GateApi;
   video: boolean;
   serverInitiated?: boolean;
+  systemFamily?: SystemFamily;
+  connType?: ConnType;
+  capabilities?: Partial<GateCapabilities>;
 }
 
 /**
@@ -42,7 +46,9 @@ interface SchedulesProps {
  * @param [props.serverInitiated] - False for Local RS-232 gates (disables server-initiated pulls/sends, keeps snapshots).
  * @returns Rendered React element.
  */
-export function Schedules({ gapi, video, serverInitiated = true }: SchedulesProps) {
+export function Schedules({ gapi, video, serverInitiated = true, systemFamily, connType, capabilities }: SchedulesProps) {
+  const is1812 = isSeries1812(systemFamily ?? capabilities?.systemFamily);
+  const writesEnabled = capabilities?.writesEnabled !== false;
   const NAMES: Record<ScheduleAction, string> = { send: 'Send to gate', residents: 'Pull residents', transactions: 'Pull transactions',
     snapshots: video ? 'Camera videos' : 'Camera snapshots' };
   const LABELS: Record<ScheduleAction, string> = { send: 'Send working copy to gate', residents: 'Pull residents',
@@ -98,7 +104,9 @@ export function Schedules({ gapi, video, serverInitiated = true }: SchedulesProp
 
   async function save() {
     if (saving) return;
-    const allowed = serverInitiated ? actions : actions.filter((a) => a === 'snapshots');
+    const allowed = serverInitiated
+      ? (writesEnabled ? actions : actions.filter((a) => a !== 'send'))
+      : actions.filter((a) => a === 'snapshots');
     const body = { days: [...days].sort((a, b) => a - b), time, actions: SCHEDULE_ACTIONS.filter((action) => allowed.includes(action)), enabled };
     if (body.actions.includes('send') && !await confirm({
       title: 'Save this schedule?', action: 'Save',
@@ -156,6 +164,14 @@ export function Schedules({ gapi, video, serverInitiated = true }: SchedulesProp
           This gate uses Local RS-232 (Web Serial), so the server cannot initiate pulls or sends on a schedule. Camera snapshot/video schedules still run normally.
         </Alert>
       )}
+      {is1812 && connType === 'network_tcp' && (
+        <Alert severity="info">{SERIES1812_SCHEDULE_TCP_NOTE}</Alert>
+      )}
+      {serverInitiated && !writesEnabled && (
+        <Alert severity="info">
+          Sending to this 1812 gate is currently disabled, so scheduled &ldquo;Send to gate&rdquo; actions are unavailable.
+        </Alert>
+      )}
       <Card>
         <CardContent>
           <Stack spacing={2}>
@@ -181,7 +197,7 @@ export function Schedules({ gapi, video, serverInitiated = true }: SchedulesProp
               />
               <Typography variant="body2" sx={{ fontWeight: 500 }}>Transfers:</Typography>
               {SCHEDULE_ACTIONS.map((action) => {
-                const disabled = !serverInitiated && action !== 'snapshots';
+                const disabled = (!serverInitiated && action !== 'snapshots') || (action === 'send' && !writesEnabled);
                 return (
                   <FormControlLabel
                     key={action}

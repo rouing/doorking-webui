@@ -13,7 +13,13 @@
  *   orchestrator here so transient user activation is never lost across network/step-up awaits.
  */
 import { api, ApiError, errorText, gateUrl, lsGet, lsSet } from '../api.ts';
-import type { GateLogin } from '../types.ts';
+import type { BoardInfo, GateLogin, SystemFamily } from '../types.ts';
+import {
+  pullResidents1812,
+  pullTransactions1812,
+  sendResidents1812,
+  type Series1812Timing,
+} from './series1812-stream.ts';
 import {
   getRelayCodes,
   pullResidentsImage,
@@ -44,6 +50,8 @@ export interface WebSerialPrefs {
 export interface LocalSyncBeginReply {
   leaseId: string;
   what: 'residents' | 'transactions' | 'send' | 'relays';
+  systemFamily?: SystemFamily;
+  imageSizeBytes?: number;
   expiresAt: string;
   masterCode?: string;
   serialBaud: number;
@@ -65,6 +73,7 @@ export interface LocalSyncOptions {
   flowControl: SerialFlowControl;
   signal?: AbortSignal;
   timing?: Partial<Series30Timing>;
+  timing1812?: Partial<Series1812Timing>;
   heartbeatIntervalMs?: number;
   onLog?: (line: string) => void;
   onPhase?: (phase: LocalSyncPhase) => void;
@@ -104,13 +113,14 @@ export function base64ToBytes(b64: string): Uint8Array {
 const prefsKey = (phone: string) => `dk.webSerial.${phone}`;
 
 /** Loads persisted per-gate Web Serial baud rate and flow control preferences from localStorage. */
-export function loadWebSerialPrefs(phone: string, fallbackBaud?: number): WebSerialPrefs {
+export function loadWebSerialPrefs(phone: string, fallbackBaud?: number, systemFamily?: SystemFamily): WebSerialPrefs {
   const defaultBaud: SerialBaudRate = fallbackBaud === 9600 ? 9600 : 19200;
+  const defaultFlow: SerialFlowControl = systemFamily === 'series1812' ? 'none' : 'hardware';
   const saved = lsGet<Partial<WebSerialPrefs> | null>(prefsKey(phone), null);
   const baudRate: SerialBaudRate = saved?.baudRate === 9600 || saved?.baudRate === 19200 ? saved.baudRate : defaultBaud;
   const flowControl: SerialFlowControl = saved?.flowControl === 'none' || saved?.flowControl === 'hardware'
     ? saved.flowControl
-    : 'hardware';
+    : defaultFlow;
   return { baudRate, flowControl };
 }
 
@@ -268,41 +278,61 @@ export async function runWebSerialPull(
   opts.onProgress?.(null);
   opts.onLog?.('Requesting local sync lease from server…');
   const begin = await api<LocalSyncBeginReply>('POST', gateUrl(phone, '/local-sync/begin'), { what });
+  const is1812 = begin.systemFamily === 'series1812';
+  const { flowControl } = opts;
   const masterCode = begin.masterCode ?? ''; // local variable only — never persisted
   const lease = attachLeaseLifecycle(phone, begin.leaseId, opts);
   const leasePath = `/local-sync/${encodeURIComponent(begin.leaseId)}`;
 
   try {
     lease.setPhase('connecting');
-    lease.pushLog(`Opening serial port (${opts.baudRate} baud, flow: ${opts.flowControl})…`);
+    lease.pushLog(`Opening serial port (${opts.baudRate} baud, flow: ${flowControl})…`);
     const session = await openWebSerialSession(opts.port, {
       baudRate: opts.baudRate,
-      flowControl: opts.flowControl,
+      flowControl,
       signal: opts.signal,
     });
 
     let bytes: Uint8Array;
+    let boardInfo: BoardInfo | undefined;
     try {
       lease.setPhase('reading');
-      const streamOpts = {
-        masterCode,
-        signal: opts.signal,
-        timing: opts.timing,
-        onStatus: (line: string) => lease.pushLog(line),
-        onProgress: (pct: number) => opts.onProgress?.(pct),
-      };
-      bytes = what === 'residents'
-        ? await pullResidentsImage(session.connect, streamOpts)
-        : await pullTransactionsImage(session.connect, streamOpts);
+      if (is1812) {
+        const streamOpts = {
+          masterCode,
+          mode: 'serial' as const,
+          signal: opts.signal,
+          timing: opts.timing1812,
+          onStatus: (line: string) => lease.pushLog(line),
+          onProgress: (pct: number) => opts.onProgress?.(pct),
+        };
+        const res = what === 'residents'
+          ? await pullResidents1812(session.connect, streamOpts)
+          : await pullTransactions1812(session.connect, streamOpts);
+        bytes = res.data;
+        boardInfo = res.boardInfo;
+      } else {
+        const streamOpts = {
+          masterCode,
+          signal: opts.signal,
+          timing: opts.timing,
+          onStatus: (line: string) => lease.pushLog(line),
+          onProgress: (pct: number) => opts.onProgress?.(pct),
+        };
+        bytes = what === 'residents'
+          ? await pullResidentsImage(session.connect, streamOpts)
+          : await pullTransactionsImage(session.connect, streamOpts);
+      }
     } finally {
       await session.closeSession();
     }
 
     lease.setPhase('committing');
     lease.pushLog('Uploading pulled data to server…');
-    const payload = what === 'residents'
+    const payload: Record<string, unknown> = what === 'residents'
       ? { imageB64: bytesToBase64(bytes), log: lease.getLogs() }
       : { rcvOutB64: bytesToBase64(bytes), log: lease.getLogs() };
+    if (boardInfo) payload.boardInfo = boardInfo;
     const reply = await api<LocalSyncCompleteReply>('POST', gateUrl(phone, `${leasePath}/complete`), payload);
     lease.markCompleted();
     opts.onProgress?.(100);
@@ -331,6 +361,8 @@ export async function runWebSerialSend(
     throw new Error('Server did not return a board image to send.');
   }
 
+  const is1812 = begin.systemFamily === 'series1812';
+  const { flowControl } = opts;
   const masterCode = begin.masterCode ?? ''; // local variable only — never persisted
   const sendImage = base64ToBytes(begin.sendImageB64);
   const lease = attachLeaseLifecycle(phone, begin.leaseId, opts);
@@ -352,51 +384,84 @@ export async function runWebSerialSend(
     }
 
     lease.setPhase('connecting');
-    lease.pushLog(`Opening serial port (${opts.baudRate} baud, flow: ${opts.flowControl})…`);
+    lease.pushLog(`Opening serial port (${opts.baudRate} baud, flow: ${flowControl})…`);
     const session = await openWebSerialSession(opts.port, {
       baudRate: opts.baudRate,
-      flowControl: opts.flowControl,
+      flowControl,
       signal: opts.signal,
     });
 
-    let sendResult: { outcome: 'sent' | 'resumed'; firmware: number };
+    let sendOutcome: 'sent' | 'resumed';
+    let sendFirmware: number | undefined;
     let verifiedImage: Uint8Array;
+    let boardInfo: BoardInfo | undefined;
     try {
       lease.setPhase('writing');
       startedWriting = true;
       await lease.sendHeartbeatNow('Writing full board image to gate…');
-      sendResult = await sendResidentsImage(session.connect, sendImage, {
-        masterCode,
-        signal: opts.signal,
-        timing: opts.timing,
-        onStatus: (line) => lease.pushLog(line),
-        onProgress: (pct) => opts.onProgress?.(Math.round(pct * 0.7)),
-      });
+      if (is1812) {
+        const sendResult = await sendResidents1812(session.connect, sendImage, {
+          masterCode,
+          mode: 'serial',
+          signal: opts.signal,
+          timing: opts.timing1812,
+          onStatus: (line) => lease.pushLog(line),
+          onProgress: (pct) => opts.onProgress?.(Math.round(pct * 0.7)),
+        });
+        sendOutcome = sendResult.outcome;
+        boardInfo = sendResult.boardInfo;
 
-      lease.setPhase('verifying');
-      lease.pushLog('Send complete. Pulling board image to verify…');
-      await lease.sendHeartbeatNow('Pulling board image to verify send…');
-      verifiedImage = await pullResidentsImage(session.connect, {
-        masterCode,
-        signal: opts.signal,
-        timing: opts.timing,
-        onStatus: (line) => lease.pushLog(line),
-        onProgress: (pct) => opts.onProgress?.(70 + Math.round(pct * 0.3)),
-      });
+        lease.setPhase('verifying');
+        lease.pushLog('Send complete. Pulling board image to verify…');
+        await lease.sendHeartbeatNow('Pulling board image to verify send…');
+        const verifiedPull = await pullResidents1812(session.connect, {
+          masterCode,
+          mode: 'serial',
+          signal: opts.signal,
+          timing: opts.timing1812,
+          onStatus: (line) => lease.pushLog(line),
+          onProgress: (pct) => opts.onProgress?.(70 + Math.round(pct * 0.3)),
+        });
+        verifiedImage = verifiedPull.data;
+        boardInfo = verifiedPull.boardInfo;
+      } else {
+        const sendResult = await sendResidentsImage(session.connect, sendImage, {
+          masterCode,
+          signal: opts.signal,
+          timing: opts.timing,
+          onStatus: (line) => lease.pushLog(line),
+          onProgress: (pct) => opts.onProgress?.(Math.round(pct * 0.7)),
+        });
+        sendOutcome = sendResult.outcome;
+        sendFirmware = sendResult.firmware;
+
+        lease.setPhase('verifying');
+        lease.pushLog('Send complete. Pulling board image to verify…');
+        await lease.sendHeartbeatNow('Pulling board image to verify send…');
+        verifiedImage = await pullResidentsImage(session.connect, {
+          masterCode,
+          signal: opts.signal,
+          timing: opts.timing,
+          onStatus: (line) => lease.pushLog(line),
+          onProgress: (pct) => opts.onProgress?.(70 + Math.round(pct * 0.3)),
+        });
+      }
     } finally {
       await session.closeSession();
     }
 
     lease.setPhase('committing');
     lease.pushLog('Verifying and committing on server…');
+    const completePayload: Record<string, unknown> = {
+      sendOutcome,
+      verifiedImageB64: bytesToBase64(verifiedImage),
+      log: lease.getLogs(),
+    };
+    if (sendFirmware !== undefined) completePayload.firmware = sendFirmware;
+    if (boardInfo) completePayload.boardInfo = boardInfo;
     let reply: LocalSyncCompleteReply;
     try {
-      reply = await api<LocalSyncCompleteReply>('POST', gateUrl(phone, `${leasePath}/complete`), {
-        sendOutcome: sendResult.outcome,
-        verifiedImageB64: bytesToBase64(verifiedImage),
-        firmware: sendResult.firmware,
-        log: lease.getLogs(),
-      });
+      reply = await api<LocalSyncCompleteReply>('POST', gateUrl(phone, `${leasePath}/complete`), completePayload);
     } catch (err) {
       const status = err instanceof ApiError ? err.status : (err as { status?: number } | null)?.status;
       if (status === 409) {
@@ -420,6 +485,7 @@ export async function runWebSerialSend(
 export interface WebSerialAddGateOptions extends LocalSyncOptions {
   phoneNumber?: string;
   masterCode: string;
+  systemFamily?: SystemFamily;
   gateConfig: Record<string, string>;
 }
 
@@ -431,45 +497,65 @@ export async function runWebSerialAddGate(
 ): Promise<{ ok: true; phoneNumber: string; added: true }> {
   const masterCode = opts.masterCode.trim();
   const phoneNumber = opts.phoneNumber?.trim();
+  const is1812 = opts.systemFamily === 'series1812';
+  const { flowControl } = opts;
   opts.onPhase?.('connecting');
   opts.onProgress?.(null);
-  opts.onLog?.(`Opening serial port (${opts.baudRate} baud, flow: ${opts.flowControl})…`);
+  opts.onLog?.(`Opening serial port (${opts.baudRate} baud, flow: ${flowControl})…`);
 
   const session = await openWebSerialSession(opts.port, {
     baudRate: opts.baudRate,
-    flowControl: opts.flowControl,
+    flowControl,
     signal: opts.signal,
   });
 
   let image: Uint8Array;
+  let boardInfo: BoardInfo | undefined;
   try {
     opts.onPhase?.('reading');
-    image = await pullResidentsImage(session.connect, {
-      masterCode,
-      signal: opts.signal,
-      timing: opts.timing,
-      onStatus: opts.onLog,
-      onProgress: opts.onProgress,
-    });
+    if (is1812) {
+      const res = await pullResidents1812(session.connect, {
+        masterCode,
+        mode: 'serial',
+        signal: opts.signal,
+        timing: opts.timing1812,
+        onStatus: opts.onLog,
+        onProgress: opts.onProgress ? (pct) => opts.onProgress?.(pct) : undefined,
+      });
+      image = res.data;
+      boardInfo = res.boardInfo;
+    } else {
+      image = await pullResidentsImage(session.connect, {
+        masterCode,
+        signal: opts.signal,
+        timing: opts.timing,
+        onStatus: opts.onLog,
+        onProgress: opts.onProgress,
+      });
+    }
   } finally {
     await session.closeSession();
   }
 
   opts.onPhase?.('committing');
   opts.onLog?.('Registering gate on server…');
-  const reply = await api<{ ok: true; phoneNumber: string; added: true }>('POST', '/api/gates/local-serial', {
+  const body: Record<string, unknown> = {
     ...(phoneNumber ? { phoneNumber } : {}),
     masterCode,
     serialBaud: opts.baudRate,
     gateConfig: opts.gateConfig,
     initialImageB64: bytesToBase64(image),
-  });
+  };
+  if (opts.systemFamily) body.systemFamily = opts.systemFamily;
+  if (boardInfo) body.boardInfo = boardInfo;
+  const reply = await api<{ ok: true; phoneNumber: string; added: true }>('POST', '/api/gates/local-serial', body);
   opts.onProgress?.(100);
   return reply;
 }
 
 export interface WebSerialLoginVerifyOptions extends LocalSyncOptions {
   masterCode: string;
+  systemFamily?: SystemFamily;
 }
 
 /**
@@ -481,40 +567,58 @@ export async function runWebSerialLoginVerify(
   opts: WebSerialLoginVerifyOptions,
 ): Promise<GateLogin & { changed: boolean; checking: boolean }> {
   const masterCode = opts.masterCode.trim();
+  const is1812 = opts.systemFamily === 'series1812';
+  const { flowControl } = opts;
   opts.onPhase?.('connecting');
   opts.onProgress?.(null);
-  opts.onLog?.(`Opening serial port (${opts.baudRate} baud, flow: ${opts.flowControl})…`);
+  opts.onLog?.(`Opening serial port (${opts.baudRate} baud, flow: ${flowControl})…`);
 
   const session = await openWebSerialSession(opts.port, {
     baudRate: opts.baudRate,
-    flowControl: opts.flowControl,
+    flowControl,
     signal: opts.signal,
   });
 
   let image: Uint8Array;
+  let boardInfo: BoardInfo | undefined;
   try {
     opts.onPhase?.('reading');
-    image = await pullResidentsImage(session.connect, {
-      masterCode,
-      signal: opts.signal,
-      timing: opts.timing,
-      onStatus: opts.onLog,
-      onProgress: opts.onProgress,
-    });
+    if (is1812) {
+      const res = await pullResidents1812(session.connect, {
+        masterCode,
+        mode: 'serial',
+        signal: opts.signal,
+        timing: opts.timing1812,
+        onStatus: opts.onLog,
+        onProgress: opts.onProgress,
+      });
+      image = res.data;
+      boardInfo = res.boardInfo;
+    } else {
+      image = await pullResidentsImage(session.connect, {
+        masterCode,
+        signal: opts.signal,
+        timing: opts.timing,
+        onStatus: opts.onLog,
+        onProgress: opts.onProgress,
+      });
+    }
   } finally {
     await session.closeSession();
   }
 
   opts.onPhase?.('committing');
   opts.onLog?.('Saving verified connection on server…');
+  const body: Record<string, unknown> = {
+    masterCode,
+    serialBaud: opts.baudRate,
+    verifiedImageB64: bytesToBase64(image),
+  };
+  if (boardInfo) body.boardInfo = boardInfo;
   const reply = await api<GateLogin & { changed: boolean; checking: boolean }>(
     'POST',
     gateUrl(phone, '/login/local-serial'),
-    {
-      masterCode,
-      serialBaud: opts.baudRate,
-      verifiedImageB64: bytesToBase64(image),
-    },
+    body,
   );
   opts.onProgress?.(100);
   return reply;

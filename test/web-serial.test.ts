@@ -310,12 +310,11 @@ test('shared helpers: isClientConnType, serverInitiated, labels, capabilities, c
 
   assert.equal(CONN_TYPE_LABELS.local_serial, 'Local RS-232 (Web Serial)');
   assert.ok(CONN_TYPE_HELP.local_serial.length > 0);
-  assert.deepEqual(CONN_TYPE_CAPABILITIES.local_serial, {
-    liveRelays: false,
-    fullImageSync: true,
-    incrementalTransactions: false,
-    serverInitiated: false,
-  });
+  assert.equal(CONN_TYPE_CAPABILITIES.local_serial.liveRelays, false);
+  assert.equal(CONN_TYPE_CAPABILITIES.local_serial.fullImageSync, true);
+  assert.equal(CONN_TYPE_CAPABILITIES.local_serial.incrementalTransactions, false);
+  assert.equal(CONN_TYPE_CAPABILITIES.local_serial.serverInitiated, false);
+  assert.equal(CONN_TYPE_CAPABILITIES.local_serial.systemFamily, 'series30');
   assert.equal(CONN_TYPE_CAPABILITIES.dks_cellular.serverInitiated, true);
   assert.equal(CONN_TYPE_CAPABILITIES.rs232.serverInitiated, true);
 

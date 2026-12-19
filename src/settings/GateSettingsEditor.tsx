@@ -21,12 +21,15 @@ import {
   Typography,
 } from '@mui/material';
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
-import type { GateSettingRow } from '../types.ts';
+import type { BoardInfo, GateCapabilities, GateSettingRow, SystemFamily } from '../types.ts';
 import type { GateApi } from '../api.ts';
 import { HelpTip } from '../HelpTip.tsx';
+import { isSeries1812 } from '../lib/shared.ts';
 import { usePhone } from '../phone.ts';
 import { Box, INVALID_BG, PENDING_BG, setBit, TogglePill, UNSAVED_BG } from './GroupPage.tsx';
+import { SchemaSettingField } from './SchemaSettingField.tsx';
 import { SettingInput, SettingsBar, settingTitle, settingTone } from './SettingsBar.tsx';
+import { firmwareBanners1812, SERIES1812_SETTING_GROUPS, validateSettingValue1812 } from './settingValue1812.ts';
 import { useGateSettings, type GateSettings } from './useGateSettings.ts';
 
 /** Relay bitmask settings shown as a checkbox per relay (bit r = relay r). */
@@ -146,32 +149,42 @@ function FieldGrid({ settings, fields }: FieldGridProps) {
 interface FieldRowsProps {
   settings: GateSettings;
   fields: GateSettingRow[];
+  boardInfo?: BoardInfo | null;
+  maxRelays?: number;
+  clashKeys?: Set<string>;
 }
 
-/**
- * One row per setting: its name (and note) on the left, its box on the right.
- *
- * @param props - Component props.
- * @param props.settings - Settings map or configuration.
- * @param props.fields - Field names or field updates.
- * @returns Rendered React element.
- */
-function FieldRows({ settings, fields }: FieldRowsProps) {
+// One row per setting: label and note on the left, schema-driven or legacy input on the right.
+function FieldRows({ settings, fields, boardInfo, maxRelays, clashKeys }: FieldRowsProps) {
   return (
     <TableContainer component={Paper} variant="outlined" sx={{ width: 'fit-content', maxWidth: '100%' }}>
       <Table size="small">
         <TableBody>
-          {fields.map((setting) => (
-            <TableRow key={setting.key}>
-              <TableCell component="th" scope="row">
-                <Typography variant="body2" sx={{ display: 'flex', alignItems: 'center' }}>
-                  {setting.name}<HelpTip of={setting.key} />
-                </Typography>
-                {setting.note && <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>{setting.note}</Typography>}
-              </TableCell>
-              <TableCell><SettingInput settings={settings} setting={setting} /></TableCell>
-            </TableRow>
-          ))}
+          {fields.map((setting) => {
+            const clashInvalid = clashKeys?.has(setting.key) ? 'Duplicate digit' : undefined;
+            return (
+              <TableRow key={setting.key}>
+                <TableCell component="th" scope="row">
+                  <Typography variant="body2" sx={{ display: 'flex', alignItems: 'center' }}>
+                    {setting.name}<HelpTip of={setting.key} />
+                  </Typography>
+                  {setting.note && <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>{setting.note}</Typography>}
+                </TableCell>
+                <TableCell>
+                  {setting.kind
+                    ? (
+                      <SchemaSettingField
+                        settings={settings}
+                        setting={setting}
+                        boardInfo={boardInfo}
+                        maxRelays={maxRelays}
+                        clashInvalid={clashInvalid}
+                      />
+                    ) : <SettingInput settings={settings} setting={setting} invalid={clashInvalid} />}
+                </TableCell>
+              </TableRow>
+            );
+          })}
         </TableBody>
       </Table>
     </TableContainer>
@@ -304,14 +317,6 @@ function RelayTable({ settings, fields, relayLabels, lockedRelays, relays, nameC
   const rest = fields.filter((setting) => !used.has(setting.key));
   return (
     <Stack spacing={2}>
-      {clash.lines.length > 0 && (
-        <Alert severity="error" role="alert">
-          <MuiBox component="strong">Each tone-open digit can be used only once.</MuiBox> Change the red boxes before saving:
-          <MuiBox component="ul" sx={{ m: 0, pl: 2.5 }}>
-            {clash.lines.map((line) => <li key={line}>{line}</li>)}
-          </MuiBox>
-        </Alert>
-      )}
       <TableContainer component={Paper} variant="outlined" sx={{ maxWidth: '100%' }}>
         <Table size="small">
           <TableHead>
@@ -364,14 +369,6 @@ function RelayCards({ settings, fields, relayLabels, lockedRelays, relays, nameC
 
   return (
     <Stack spacing={1.5}>
-      {clash.lines.length > 0 && (
-        <Alert severity="error" role="alert">
-          <MuiBox component="strong">Each tone-open digit can be used only once.</MuiBox> Change the red boxes before saving:
-          <MuiBox component="ul" sx={{ m: 0, pl: 2.5 }}>
-            {clash.lines.map((line) => <li key={line}>{line}</li>)}
-          </MuiBox>
-        </Alert>
-      )}
       {relays.map((relay) => {
         const customLabel = relayLabels[relay] && relayLabels[relay] !== `Relay ${relay}` ? relayLabels[relay] : '';
         const lockedNote = lockedRelays[relay];
@@ -584,6 +581,8 @@ interface GateSettingsEditorProps {
   nameCell?: (relay: number) => ReactNode;
   gapi: GateApi;
   onReload: () => Promise<void> | void;
+  systemFamily?: SystemFamily;
+  capabilities?: Partial<GateCapabilities> | null;
 }
 
 /**
@@ -604,19 +603,57 @@ interface GateSettingsEditorProps {
  * @returns Rendered React element.
  */
 export function GateSettingsEditor({ settings, view, displayMode = 'single', relayLabels = {}, lockedRelays = {}, relays = [0, 1, 2], nameCell,
-  gapi, onReload }: GateSettingsEditorProps) {
+  gapi, onReload, systemFamily, capabilities }: GateSettingsEditorProps) {
   const phone = usePhone();
-  const shown = settings.fields.filter((setting) => !DEDICATED_GROUPS.has(setting.group));
-  const groups = [...new Set(shown.map((setting) => setting.group))];
+  const is1812 = isSeries1812(capabilities ?? systemFamily) || settings.fields.some((setting) => Boolean(setting.kind));
+  const boardInfo = settings.reply?.boardInfo ?? null;
+  const maxRelays = capabilities?.maxRelays ?? (is1812 ? 8 : 19);
+  const shown = is1812
+    ? settings.fields
+    : settings.fields.filter((setting) => !DEDICATED_GROUPS.has(setting.group));
+  const presentGroups = [...new Set(shown.map((setting) => setting.group))];
+  const orderedGroups = is1812
+    ? [
+        ...SERIES1812_SETTING_GROUPS.filter((group) => presentGroups.includes(group)),
+        ...presentGroups.filter((group) => !(SERIES1812_SETTING_GROUPS as readonly string[]).includes(group)),
+      ]
+    : presentGroups;
   const hiddenDisplay = displayMode === 'single' ? 'Display (8 line)' : 'Display (single line)';
-  const wanted = groups.filter((group) => (view === 'display' ? group.startsWith('Display') && group !== hiddenDisplay
-    : view === 'relays' ? group === 'Relays' : !group.startsWith('Display') && group !== 'Relays'));
-  const clash = view === 'relays' ? toneClashes(settings, lockedRelays) : { keys: new Set<string>(), lines: [] };
+  const wanted = is1812 && view === 'prefs'
+    ? orderedGroups
+    : orderedGroups.filter((group) => (view === 'display' ? group.startsWith('Display') && group !== hiddenDisplay
+      : view === 'relays' ? group === 'Relays' : !group.startsWith('Display') && group !== 'Relays'));
+  const clash = wanted.includes('Relays') ? toneClashes(settings, lockedRelays) : { keys: new Set<string>(), lines: [] };
+  const schemaErrors = is1812
+    ? Object.keys(settings.edits)
+        .map((key) => {
+          const setting = settings.field(key);
+          if (!setting) return undefined;
+          const error = validateSettingValue1812(setting, settings.edits[key], maxRelays);
+          return error ? `${setting.name}: ${error}` : undefined;
+        })
+        .filter((msg): msg is string => Boolean(msg))
+    : [];
+  const blocked = clash.lines.length
+    ? 'Two or more tones use the same digit; change the red boxes first'
+    : schemaErrors.length
+      ? schemaErrors[0]
+      : undefined;
+  const fwBanners = is1812 ? firmwareBanners1812(boardInfo) : [];
 
   return (
     <Stack spacing={phone ? 1.5 : 3}>
-      <SettingsBar settings={settings} gapi={gapi} onReload={onReload}
-        blocked={clash.lines.length ? 'Two or more tones use the same digit; change the red boxes first' : undefined} />
+      {is1812 && capabilities && capabilities.writesEnabled === false && (
+        <Alert severity="info">
+          Sending changes to this 1812 board is currently disabled on the server. You can still edit and save the working copy.
+        </Alert>
+      )}
+      {fwBanners.map((banner) => (
+        <Alert key={banner.message} severity={banner.severity}>
+          {banner.message}
+        </Alert>
+      ))}
+      <SettingsBar settings={settings} gapi={gapi} onReload={onReload} blocked={blocked} />
       {view === 'display' ? wanted.map((group) => (
         <Stack key={group} spacing={1.5}>
           <Typography variant="h6" component="h3">{group}</Typography>
@@ -639,13 +676,29 @@ export function GateSettingsEditor({ settings, view, displayMode = 'single', rel
       )) : wanted.map((group) => (
         <Stack key={group} spacing={1.5}>
           {view === 'prefs' && <Typography variant="h6" component="h3">{group}</Typography>}
-          {group === 'Relays'
+          {group === 'Relays' && clash.lines.length > 0 && (
+            <Alert severity="error" role="alert">
+              <MuiBox component="strong">Each tone-open digit can be used only once.</MuiBox> Change the red boxes before saving:
+              <MuiBox component="ul" sx={{ m: 0, pl: 2.5 }}>
+                {clash.lines.map((line) => <li key={line}>{line}</li>)}
+              </MuiBox>
+            </Alert>
+          )}
+          {group === 'Relays' && !is1812
             ? (phone
               ? <RelayCards settings={settings} fields={shown.filter((setting) => setting.group === group)} relayLabels={relayLabels} lockedRelays={lockedRelays}
                   relays={relays} nameCell={nameCell} clash={clash} />
               : <RelayTable settings={settings} fields={shown.filter((setting) => setting.group === group)} relayLabels={relayLabels} lockedRelays={lockedRelays}
                   relays={relays} nameCell={nameCell} clash={clash} />)
-            : <FieldRows settings={settings} fields={shown.filter((setting) => setting.group === group)} />}
+            : (
+              <FieldRows
+                settings={settings}
+                fields={shown.filter((setting) => setting.group === group)}
+                boardInfo={boardInfo}
+                maxRelays={maxRelays}
+                clashKeys={group === 'Relays' ? clash.keys : undefined}
+              />
+            )}
         </Stack>
       ))}
     </Stack>
@@ -655,17 +708,12 @@ export function GateSettingsEditor({ settings, view, displayMode = 'single', rel
 interface GateSettingsPageProps {
   gapi: GateApi;
   onReload: () => Promise<void>;
+  systemFamily?: SystemFamily;
+  capabilities?: Partial<GateCapabilities> | null;
 }
 
-/**
- * Gate Settings: board-level hardware and dialing settings from names.bin (outside Relays and Display).
- *
- * @param props - Component props.
- * @param props.gapi - Gate-scoped API fetch helper.
- * @param props.onReload - Callback to reload the gate data.
- * @returns Rendered React element.
- */
-export function GateSettingsPage({ gapi, onReload }: GateSettingsPageProps) {
+// Gate Settings: board-level settings from the working copy (Series-30 names.bin or 1812 data1812.bin).
+export function GateSettingsPage({ gapi, onReload, systemFamily, capabilities }: GateSettingsPageProps) {
   const phone = usePhone();
   const settings = useGateSettings(gapi);
   return (
@@ -681,7 +729,14 @@ export function GateSettingsPage({ gapi, onReload }: GateSettingsPageProps) {
       >
         Gate Settings
       </Typography>
-      <GateSettingsEditor settings={settings} view="prefs" gapi={gapi} onReload={onReload} />
+      <GateSettingsEditor
+        settings={settings}
+        view="prefs"
+        gapi={gapi}
+        onReload={onReload}
+        systemFamily={systemFamily}
+        capabilities={capabilities}
+      />
     </Stack>
   );
 }

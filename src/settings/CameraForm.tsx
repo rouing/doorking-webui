@@ -14,7 +14,7 @@ import {
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
 import DeleteOutlinedIcon from '@mui/icons-material/DeleteOutlined';
-import type { CameraSettings, GatePrefs } from '../types.ts';
+import type { CameraSettings, GatePrefs, SystemFamily } from '../types.ts';
 import { errorText, gateUrl, type GateApi } from '../api.ts';
 import { useConfirm } from '../Confirm.tsx';
 import { openableRelaysOf, relayLabel } from '../format.ts';
@@ -34,6 +34,7 @@ interface CameraFormProps {
   prefs?: GatePrefs;
   phone: string;
   gapi: GateApi;
+  systemFamily?: SystemFamily;
   onSaved: () => Promise<void>;
 }
 
@@ -67,8 +68,8 @@ const formFromSettings = (saved: CameraSettings | null) => ({
 const channelsSignature = (list: { channel: string; name: string; relays: number[] }[]) =>
   JSON.stringify(list.map((c) => [c.channel, c.name, c.relays]));
 
-export function CameraForm({ settings, prefs, phone, gapi, onSaved }: CameraFormProps) {
-  const openableRelays = openableRelaysOf(prefs);
+export function CameraForm({ settings, prefs, phone, gapi, systemFamily, onSaved }: CameraFormProps) {
+  const openableRelays = openableRelaysOf(prefs, systemFamily);
   const nextRowId = useRef((settings?.channels?.length || 0) + 1);
   const mapChannels = (saved: CameraSettings | null) => (saved?.channels || []).map((channel) => ({
     id: nextRowId.current++,

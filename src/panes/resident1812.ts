@@ -1,4 +1,5 @@
 import Papa from 'papaparse';
+import { sanitizeCsvCell } from '../csv.ts';
 import type { ResidentRow, ResidentsReply, SendPreview, SystemFamily } from '../types.ts';
 
 export type DevType1812 = 'card' | 'transmitter' | 'access_code' | 'other';
@@ -363,7 +364,8 @@ export function exportCsv1812(rows: readonly ResidentRow[]): string {
     row.timeZones?.length ? row.timeZones.map((tz) => `T${tz}`).join(' ') : '',
     row.relayMode ?? '',
     row.note ?? '',
-  ]);
+  ].map(sanitizeCsvCell));
+
   return `${Papa.unparse([header, ...data], { newline: '\r\n' })}\r\n`;
 }
 

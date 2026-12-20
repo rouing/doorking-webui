@@ -33,7 +33,6 @@ export const SERIES1812_SETTING_GROUPS = [
   'Troubleshooting',
 ] as const;
 
-
 export const DEV_TYPE_OPTIONS_1812: readonly GateSettingOption[] = [
   { value: 'card', label: 'Card' },
   { value: 'transmitter', label: 'Transmitter' },
@@ -49,16 +48,16 @@ export function isMaskedSecret(value: string): boolean {
   return value.length > 0 && ALL_BULLETS_RE.test(value);
 }
 
-// True when an edit should be kept in the unsaved map; blocks masked secret echoes.
+// True when an edit should be kept in the unsaved map; blocks empty clears and masked secret echoes.
 export function shouldSubmitSecretEdit(
   setting: Pick<GateSettingRow, 'secret' | 'value'>,
   nextValue: string,
 ): boolean {
-  if (setting.secret && isMaskedSecret(nextValue)) return false;
+  if (setting.secret && (!nextValue || isMaskedSecret(nextValue))) return false;
   return nextValue !== setting.value;
 }
 
-// Return edits with any all-bullet secret values stripped out.
+// Return edits with any empty or all-bullet secret values stripped out.
 export function stripMaskedSecretEdits(
   fields: readonly Pick<GateSettingRow, 'key' | 'secret'>[],
   edits: Record<string, string>,
@@ -66,7 +65,7 @@ export function stripMaskedSecretEdits(
   const secretKeys = new Set(fields.filter((f) => f.secret).map((f) => f.key));
   const out: Record<string, string> = {};
   for (const [key, value] of Object.entries(edits)) {
-    if (secretKeys.has(key) && isMaskedSecret(value)) continue;
+    if (secretKeys.has(key) && (!value || isMaskedSecret(value))) continue;
     out[key] = value;
   }
   return out;

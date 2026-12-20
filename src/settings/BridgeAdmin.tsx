@@ -193,6 +193,13 @@ export function isNewerVersion(latest: string, current?: string | null): boolean
   return a[2] > b[2];
 }
 
+const MAX_POLL_ERRORS = 10;
+const MAX_OTA_REBOOT_POLLS = 20;
+
+function isPageHidden(): boolean {
+  return typeof document !== 'undefined' && document.visibilityState === 'hidden';
+}
+
 /**
  * Capability-aware Bridge Admin panel for a selected `(gatePhone, bridge)`.
  */
@@ -213,6 +220,8 @@ export function BridgeAdmin({
   const client = useMemo(() => bridgeAdminApi(phone, bridge.id), [phone, bridge.id]);
   const onStatusSyncedRef = useRef(onStatusSynced);
   onStatusSyncedRef.current = onStatusSynced;
+  const onChangedRef = useRef(onChanged);
+  onChangedRef.current = onChanged;
   const [dialog, confirm] = useConfirm();
   const [tab, setTab] = useState<AdminTab>(initialTab);
   const [feedback, setFeedback] = useState<{ severity: 'success' | 'error' | 'info' | 'warning'; text: string; offerStatus?: boolean } | null>(null);
@@ -236,6 +245,7 @@ export function BridgeAdmin({
   const [bleBusy, setBleBusy] = useState(false);
   const [trial, setTrial] = useState<BridgeConfigTrialStatus | null>(null);
   const trialTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const trialErrorsRef = useRef(0);
   const mountedRef = useRef(true);
   const attemptedTabsRef = useRef<Set<string>>(new Set());
 
@@ -295,6 +305,9 @@ export function BridgeAdmin({
   const [ghImporting, setGhImporting] = useState(false);
   const [waitingForOtaVersion, setWaitingForOtaVersion] = useState<string | null>(null);
   const otaTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const otaErrorsRef = useRef(0);
+  const otaRebootTargetRef = useRef<string | null>(null);
+  const otaRebootPollsRef = useRef(0);
 
   // Audit log state (AC-38)
   const [auditEvents, setAuditEvents] = useState<BridgeAuditEvent[] | null>(null);
@@ -325,6 +338,7 @@ export function BridgeAdmin({
       clearTimeout(trialTimerRef.current);
       trialTimerRef.current = null;
     }
+    trialErrorsRef.current = 0;
   }, []);
 
   const stopOtaPolling = useCallback(() => {
@@ -332,6 +346,7 @@ export function BridgeAdmin({
       clearTimeout(otaTimerRef.current);
       otaTimerRef.current = null;
     }
+    otaErrorsRef.current = 0;
   }, []);
 
   useEffect(() => {
@@ -479,34 +494,48 @@ export function BridgeAdmin({
 
   const pollTrial = useCallback(async () => {
     if (!mountedRef.current) return;
+    if (isPageHidden()) {
+      trialTimerRef.current = setTimeout(() => {
+        void pollTrial();
+      }, 3000);
+      return;
+    }
     try {
       const next = await client.getConfigTrial();
       if (!mountedRef.current) return;
+      trialErrorsRef.current = 0;
       setTrial(next);
       if (next.status !== 'pending') {
         stopTrialPolling();
         if (next.status === 'committed') {
           setFeedback({ severity: 'success', text: 'New network/server settings committed after bridge reconnect.' });
-          onChanged?.();
+          onChangedRef.current?.();
           void loadStatus();
           void loadConfig();
         } else if (next.status === 'reverted' || next.status === 'timed_out') {
           setFeedback({ severity: 'warning', text: 'Bridge did not confirm within 5 minutes and reverted to the previous settings.' });
-          onChanged?.();
+          onChangedRef.current?.();
           void loadStatus();
           void loadConfig();
         }
         return;
       }
-    } catch {
-      // Bridge may still be restarting; keep polling until terminal state.
+    } catch (err) {
+      if (!mountedRef.current) return;
+      trialErrorsRef.current += 1;
+      if (trialErrorsRef.current >= MAX_POLL_ERRORS) {
+        stopTrialPolling();
+        setFeedback({ severity: 'error', text: `Stopped polling config trial after ${MAX_POLL_ERRORS} consecutive errors: ${errorText(err)}`, offerStatus: true });
+        return;
+      }
+      // Bridge may still be restarting; retry until terminal state or error cap.
     }
     if (mountedRef.current) {
       trialTimerRef.current = setTimeout(() => {
         void pollTrial();
       }, 3000);
     }
-  }, [client, loadConfig, loadStatus, onChanged, stopTrialPolling]);
+  }, [client, loadConfig, loadStatus, stopTrialPolling]);
 
   const loadAudit = useCallback(async (before?: number | null) => {
     setAuditLoading(true);
@@ -569,9 +598,17 @@ export function BridgeAdmin({
   }, [loadGithubLatest]);
 
   const pollOtaStatus = useCallback(async () => {
+    if (!mountedRef.current) return;
+    if (isPageHidden()) {
+      otaTimerRef.current = setTimeout(() => {
+        void pollOtaStatus();
+      }, 2000);
+      return;
+    }
     try {
       const reply = await client.getOtaStatus();
       if (!mountedRef.current) return;
+      otaErrorsRef.current = 0;
       setOtaStatus(reply.ota);
       if (reply.ota && !TERMINAL_OTA_STATUSES.has(reply.ota.state)) {
         otaTimerRef.current = setTimeout(() => {
@@ -582,7 +619,7 @@ export function BridgeAdmin({
         if (reply.ota?.state === 'succeeded') {
           const targetVer = (reply.ota.version ?? '').replace(/^v/i, '');
           const currentVer = (bridge.firmware ?? '').replace(/^v/i, '');
-          onChanged?.();
+          onChangedRef.current?.();
           if (targetVer && currentVer !== targetVer) {
             setWaitingForOtaVersion(targetVer);
             setFeedback({ severity: 'info', text: `Firmware v${targetVer} flashed — waiting for bridge to reboot and reconnect…` });
@@ -596,17 +633,30 @@ export function BridgeAdmin({
           setFeedback({ severity: 'warning', text: 'Bridge firmware update was aborted.' });
         }
       }
-    } catch {
-      if (mountedRef.current) {
-        otaTimerRef.current = setTimeout(() => {
-          void pollOtaStatus();
-        }, 3000);
+    } catch (err) {
+      if (!mountedRef.current) return;
+      otaErrorsRef.current += 1;
+      if (otaErrorsRef.current >= MAX_POLL_ERRORS) {
+        stopOtaPolling();
+        setFeedback({ severity: 'error', text: `Stopped polling OTA status after ${MAX_POLL_ERRORS} consecutive errors: ${errorText(err)}`, offerStatus: true });
+        return;
       }
+      otaTimerRef.current = setTimeout(() => {
+        void pollOtaStatus();
+      }, 3000);
     }
-  }, [bridge.firmware, client, loadStatus, onChanged, stopOtaPolling]);
+  }, [bridge.firmware, client, loadStatus, stopOtaPolling]);
 
   useEffect(() => {
-    if (!waitingForOtaVersion) return;
+    if (!waitingForOtaVersion) {
+      otaRebootTargetRef.current = null;
+      otaRebootPollsRef.current = 0;
+      return;
+    }
+    if (otaRebootTargetRef.current !== waitingForOtaVersion) {
+      otaRebootTargetRef.current = waitingForOtaVersion;
+      otaRebootPollsRef.current = 0;
+    }
     const currentVer = (bridge.firmware ?? '').replace(/^v/i, '');
     if (bridge.online && currentVer === waitingForOtaVersion) {
       setWaitingForOtaVersion(null);
@@ -614,17 +664,21 @@ export function BridgeAdmin({
       void loadStatus();
       return;
     }
-    let polls = 0;
     const id = setInterval(() => {
-      polls += 1;
-      onChanged?.();
-      if (polls >= 20) {
+      if (isPageHidden()) return;
+      otaRebootPollsRef.current += 1;
+      onChangedRef.current?.();
+      if (otaRebootPollsRef.current >= MAX_OTA_REBOOT_POLLS) {
         clearInterval(id);
         setWaitingForOtaVersion(null);
+        setFeedback({
+          severity: 'warning',
+          text: `Bridge has not reconnected with v${waitingForOtaVersion} yet — refresh status to check.`,
+        });
       }
     }, 2000);
     return () => clearInterval(id);
-  }, [waitingForOtaVersion, bridge.firmware, bridge.online, onChanged, loadStatus]);
+  }, [waitingForOtaVersion, bridge.firmware, bridge.online, loadStatus]);
 
   const startOtaPolling = useCallback(() => {
     stopOtaPolling();

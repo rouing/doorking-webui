@@ -110,6 +110,7 @@ test('secret mask guard blocks submitting all-bullet values', () => {
   assert.equal(isMaskedSecret(''), false);
 
   const secretRow = row({ key: 'masterCode', secret: true, value: '••••' });
+  assert.equal(shouldSubmitSecretEdit(secretRow, ''), false);
   assert.equal(shouldSubmitSecretEdit(secretRow, '••••'), false);
   assert.equal(shouldSubmitSecretEdit(secretRow, '•••••'), false);
   assert.equal(shouldSubmitSecretEdit(secretRow, '1234'), true);
@@ -119,6 +120,12 @@ test('secret mask guard blocks submitting all-bullet values', () => {
     { masterCode: '••••', accountName: 'Main Gate' },
   );
   assert.deepEqual(filtered, { accountName: 'Main Gate' });
+
+  const filteredEmpty = stripMaskedSecretEdits(
+    [secretRow, row({ key: 'smtpPass', secret: true }), row({ key: 'accountName', secret: false })],
+    { masterCode: '', smtpPass: 'new-pass', accountName: '' },
+  );
+  assert.deepEqual(filteredEmpty, { smtpPass: 'new-pass', accountName: '' });
 });
 
 test('validateSettingValue1812 checks min, max, maxLength, and enum options', () => {

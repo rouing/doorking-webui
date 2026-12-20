@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import {
   Box,
-  Button,
   Chip,
   FormControl,
   FormControlLabel,
@@ -91,17 +90,15 @@ export function SchemaSettingField({
 
   if (setting.secret) {
     const masked = isMaskedSecret(value);
-    const hasOriginalSecret = isMaskedSecret(setting.value) || Boolean(setting.value);
-    const isCleared = setting.key in settings.edits && value === '' && hasOriginalSecret;
     return (
       <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'flex-start', flexWrap: 'wrap' }}>
         <TextField
           size="small"
           type={revealSecret ? 'text' : 'password'}
           value={masked ? '' : value}
-          placeholder={isCleared ? 'Cleared (will remove on save)' : masked ? 'Unchanged (hidden)' : undefined}
+          placeholder={masked ? 'Unchanged (hidden)' : undefined}
           error={Boolean(invalid)}
-          helperText={invalid ?? (isCleared ? 'Secret will be cleared when saved.' : masked ? 'Leave blank to keep the current value.' : helper)}
+          helperText={invalid ?? (masked ? 'Leave blank to keep the current value.' : helper)}
           title={title}
           slotProps={{
             htmlInput: {
@@ -136,25 +133,9 @@ export function SchemaSettingField({
               settings.edit(setting, setting.value);
               return;
             }
-            if (!next && !isCleared) {
-              settings.edit(setting, setting.value);
-              return;
-            }
             settings.edit(setting, next);
           }}
         />
-        {hasOriginalSecret && (
-          <Button
-            size="small"
-            variant="outlined"
-            color={isCleared ? 'inherit' : 'warning'}
-            aria-label={isCleared ? `Keep ${setting.name}` : `Clear ${setting.name}`}
-            onClick={() => settings.edit(setting, isCleared ? setting.value : '')}
-            sx={{ mt: 0.25 }}
-          >
-            {isCleared ? 'Undo' : 'Clear'}
-          </Button>
-        )}
       </Stack>
     );
   }

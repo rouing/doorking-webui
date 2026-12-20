@@ -265,3 +265,50 @@ test('indexDuplicates indexes 1812 kind=device entries by devType and normalized
   assert.equal(dups.device.has(deviceDuplicateKey1812('transmitter', '421') ?? ''), false);
   assert.equal(dups.device.size, 2);
 });
+
+test('exportCsv1812 neutralizes CSV formula injection prefixes', () => {
+  const csv = exportCsv1812([
+    {
+      directoryCode: '24',
+      name: '=SUM(A1)',
+      type: 'Resident',
+      hidden: false,
+      areaCode: '',
+      areaCodeIndex: null,
+      phone: '+cmd',
+      entryCode: '',
+      securityLevel: '',
+      elevatorRef: '',
+      floor: '',
+      cards: [],
+      entryOffset: 0,
+      recordOffset: 0,
+      slotIndex: 23,
+      note: '@foo',
+    },
+    {
+      directoryCode: '25',
+      name: '-1+1',
+      type: 'Resident',
+      hidden: false,
+      areaCode: '',
+      areaCodeIndex: null,
+      phone: '',
+      entryCode: '',
+      securityLevel: '',
+      elevatorRef: '',
+      floor: '',
+      cards: [],
+      entryOffset: 0,
+      recordOffset: 0,
+      slotIndex: 24,
+      note: '\t=1',
+    },
+  ]);
+  const lines = csv.trim().split('\r\n');
+  assert.ok(lines[1].includes("'=SUM(A1)"));
+  assert.ok(lines[1].includes("'+cmd"));
+  assert.ok(lines[1].includes("'@foo"));
+  assert.ok(lines[2].includes("'-1+1"));
+  assert.ok(lines[2].includes("'\t=1"));
+});

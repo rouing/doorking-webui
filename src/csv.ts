@@ -24,17 +24,28 @@ export function downloadText(name: string, text: string, type = 'text/csv') {
   downloadBlob(name, new Blob([text], { type }));
 }
 
+const CSV_FORMULA_PREFIX_RE = /^(?:[\t\r\n]|[\t\r\n ]*[=+\-@])/;
+
+/** Prefixes cells that spreadsheet apps could interpret as formulas with a single quote. */
+export function sanitizeCsvCell(value: string | number | boolean | null | undefined): string {
+  const text = value == null ? '' : String(value);
+  return CSV_FORMULA_PREFIX_RE.test(text) ? `'${text}` : text;
+}
+
 /** Downloads rows as an RFC 4180 CSV file via `papaparse`. */
 export function downloadCsv(name: string, header: string[], rows: string[][]) {
-  downloadText(name, `${Papa.unparse([header, ...rows], { newline: '\r\n' })}\r\n`);
+  const safeHeader = header.map(sanitizeCsvCell);
+  const safeRows = rows.map((row) => row.map(sanitizeCsvCell));
+  downloadText(name, `${Papa.unparse([safeHeader, ...safeRows], { newline: '\r\n' })}\r\n`);
 }
 
 /**
  * Formats the whole directory as DoorKing's 62-column `ResidentsExport.csv` (matched against DKS Cloud exports).
  */
 export function doorKingCsv(account: string, rows: ResidentRow[], unassignedCards: string[] = []): string {
-  const quoted = (value: unknown) => `"${String(value ?? '').replace(/"/g, '""')}"`;
-  const plain = (value: unknown) => String(value ?? '').replace(/[",\r\n]/g, ' ');
+  const quoted = (value: string | number | undefined) => `"${sanitizeCsvCell(value).replace(/"/g, '""')}"`;
+  const plain = (value: string | number | undefined) => sanitizeCsvCell((value == null ? '' : String(value)).replace(/[",\r\n]/g, ' '));
+
   const devices = [''].concat(Array.from({ length: 24 }, (_, i) => String(i + 2)));
   const header = ['ACCOUNT', 'Resident', 'H', 'AAC', 'PHONE', 'Dir', 'ENT', 'SL', 'Device', 'FL', 'ER', 'NOTES', 'Vendor',
     ...devices.slice(1).flatMap((device) => [`DEVICE${device}`, `NOTES${device}`]), 'RESIDENTNOTES'];

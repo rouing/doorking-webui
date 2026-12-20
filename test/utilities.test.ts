@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { FirebasePerformance, PerformanceTrace } from 'firebase/performance';
 import { createBackController, type BackHistory } from '../src/back.ts';
-import { doorKingCsv, parseImportCsv } from '../src/csv.ts';
+import { doorKingCsv, parseImportCsv, sanitizeCsvCell } from '../src/csv.ts';
 import {
   createWebTraceManager, DIAGNOSTICS_OPT_OUT_KEY, initWebFirebase, isWebDiagnosticsEnabled,
   isWebFirebaseConfigured, logWebEvent, sanitizeWebEventParams, sanitizeWebTraceToken,
@@ -1157,3 +1157,29 @@ test('detectUsbRadioKind identifies SH-L1A and Waveshare USB DTU transceivers', 
   assert.equal(detectUsbRadioKind(null), null);
   assert.equal(detectUsbRadioKind(undefined), null);
 });
+
+test('sanitizeCsvCell and doorKingCsv neutralize CSV formula injection prefixes', () => {
+  assert.equal(sanitizeCsvCell(' =CMD(1)'), '\' =CMD(1)');
+  assert.equal(sanitizeCsvCell('\n=SUM(A1)'), '\'\n=SUM(A1)');
+  assert.equal(sanitizeCsvCell('"=SUM(A1)'), '"=SUM(A1)');
+
+  const csv = doorKingCsv('=ACCT', [
+    sampleResident({ directoryCode: '101', name: '=SUM(A1)', note: '+cmd' }),
+    sampleResident({ directoryCode: '102', name: '-1+1', note: '@foo' }),
+    sampleResident({ directoryCode: '103', name: '\t=1', note: 'normal' }),
+    sampleResident({ directoryCode: '104', name: ' =CMD(1)', phone: '"=SUM(A1)', note: '\n=SUM(A1)' }),
+    sampleResident({ directoryCode: '105', name: 'Plain', phone: '\n=SUM(A1)', note: '"=SUM(A1)' }),
+  ]);
+  const lines = csv.trim().split('\r\n');
+  assert.ok(lines[1].startsWith('"\'=ACCT","\'=SUM(A1)"'));
+  assert.ok(lines[1].endsWith('"\'+cmd"'));
+  assert.ok(lines[2].includes('"\'-1+1"'));
+  assert.ok(lines[2].endsWith('"\'@foo"'));
+  assert.ok(lines[3].includes('"\'\t=1"'));
+  assert.ok(lines[3].endsWith('"normal"'));
+  assert.ok(lines[4].includes('"\' =CMD(1)",N,214,\' =SUM(A1),104'));
+  assert.ok(lines[4].endsWith('"\'\n=SUM(A1)"'));
+  assert.ok(lines[5].includes('"Plain",N,214,\' =SUM(A1),105'));
+  assert.ok(lines[5].endsWith('"""=SUM(A1)"'));
+});
+

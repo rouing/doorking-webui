@@ -50,7 +50,7 @@ export function ConflictList({ conflicts, gapi, onDecided }: ConflictListProps) 
               <strong>{conflict.label}</strong>: at the gate {conflict.gate}; yours {conflict.mine}
             </Typography>
             {!readOnly && (
-              <Button size="xs" variant="outlined" className="dk-tone-error" onClick={() => decide(conflict, 'mine')}>Keep Mine</Button>
+              <Button size="xs" variant="tonal" className="dk-tone-error" onClick={() => decide(conflict, 'mine')}>Keep Mine</Button>
             )}
             {!readOnly && (
               <Button size="xs" variant="text" className="dk-tone-error" onClick={() => decide(conflict, 'gate')}>Keep Gate&apos;s</Button>

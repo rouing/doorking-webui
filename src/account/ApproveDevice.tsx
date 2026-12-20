@@ -60,7 +60,7 @@ export function ApproveDevice() {
         (If your passkey is on a phone, you can also confirm on the new device by choosing a phone or tablet in its browser&apos;s prompt.)
       </Typography>
       <Inline gap={12} wrap>
-        <Button type="button" variant="outlined" loading={busy} disabled={busy} onClick={create}>
+        <Button type="button" variant="tonal" loading={busy} disabled={busy} onClick={create}>
           {approval ? 'New code' : 'Approve another device'}
         </Button>
       </Inline>

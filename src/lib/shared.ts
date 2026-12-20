@@ -663,14 +663,16 @@ export const NO_FOOTAGE_EVENTS = ['RS232', 'Modem-to-Modem', 'Modem', 'Hold Begi
 export function channelsForRelays(channels: CameraChannel[], relays: Set<number | null>): CameraChannel[] {
   if (relays.size === 0 || channels.every((ch) => !ch.relays?.length)) return channels;
   const hasNull = relays.has(null);
-  const matched = channels.filter((ch) => {
+  let fallbackRelay: number | null = null;
+  if (hasNull) {
+    const mappedRelays = channels.flatMap((ch) => ch.relays ?? []);
+    fallbackRelay = mappedRelays.includes(0) ? 0 : Math.min(...mappedRelays);
+  }
+  return channels.filter((ch) => {
     if (!ch.relays?.length) return true;
     if (ch.relays.some((r) => relays.has(r))) return true;
-    if (hasNull && ch.relays.includes(0)) return true;
-    return false;
+    return fallbackRelay !== null && ch.relays.includes(fallbackRelay);
   });
-  if (!matched.length && hasNull) return channels;
-  return matched;
 }
 
 export const frameJobs = (

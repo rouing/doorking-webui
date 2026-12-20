@@ -486,12 +486,12 @@ export function CarrierProvisionSection({
           {connected && (
             <>
               {connRef.current?.refresh && (
-                <Button variant="outlined" disabled={busy || otaBusy} onClick={() => { void handleRefresh(); }}>
+                <Button variant="tonal" disabled={busy || otaBusy} onClick={() => { void handleRefresh(); }}>
                   Refresh info
                 </Button>
               )}
               {info?.features.includes('identify_led') && (!info.sec2Required || sec2Unlocked) && (
-                <Button variant="outlined" disabled={busy || otaBusy} onClick={() => { void handleBlink(); }}>
+                <Button variant="tonal" disabled={busy || otaBusy} onClick={() => { void handleBlink(); }}>
                   Blink
                 </Button>
               )}

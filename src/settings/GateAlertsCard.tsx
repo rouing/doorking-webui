@@ -359,7 +359,7 @@ export function GateAlertsCard({ prefs, gapi, emailEnabled, onSaved }: GateAlert
           </Stack>
           <Button
             size="s"
-            variant="outlined"
+            variant="tonal"
             icon={ICON_SVG.add}
             disabled={disabled || cfg.extraRecipients.length >= MAX_EXTRA_RECIPIENTS}
             onClick={openAddRecipient}
@@ -437,7 +437,7 @@ export function GateAlertsCard({ prefs, gapi, emailEnabled, onSaved }: GateAlert
           Save alert settings
         </Button>
         <Button
-          variant="outlined"
+          variant="tonal"
           icon={ICON_SVG.notificationsActiveOutlined}
           disabled={pageDisabled || testing || busy}
           loading={testing}

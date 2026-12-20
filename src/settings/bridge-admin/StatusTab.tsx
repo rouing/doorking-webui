@@ -166,7 +166,7 @@ export function StatusTab({
           </Button>
           <Button
             size="s"
-            variant="outlined"
+            variant="tonal"
             className="dk-tone-warning"
             disabled={pageDisabled || bridgeOnline || breakGlassBusy}
             onClick={onRevealBreakGlass}
@@ -188,7 +188,7 @@ export function StatusTab({
               <Inline gap={8} align="center" wrap>
                 <Button
                   size="s"
-                  variant="outlined"
+                  variant="tonal"
                   icon={ICON_SVG.contentCopy}
                   disabled={pageDisabled}
                   onClick={() => onCopyCredential('grant-user', grantResult.username)}
@@ -217,7 +217,7 @@ export function StatusTab({
               <Inline gap={8} align="center" wrap>
                 <Button
                   size="s"
-                  variant="outlined"
+                  variant="tonal"
                   icon={ICON_SVG.contentCopy}
                   disabled={pageDisabled}
                   onClick={() => onCopyCredential('bg-user', breakGlassResult.username)}

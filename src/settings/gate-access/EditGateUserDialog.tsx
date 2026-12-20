@@ -492,7 +492,7 @@ export function EditGateUserDialog({
                   <Inline gap={8} wrap>
                     <Button
                       size="s"
-                      variant="outlined"
+                      variant="tonal"
                       className="dk-tone-warning"
                       disabled={disabled}
                       onClick={() => { void forcePasswordReset(); }}
@@ -501,7 +501,7 @@ export function EditGateUserDialog({
                     </Button>
                     <Button
                       size="s"
-                      variant="outlined"
+                      variant="tonal"
                       className="dk-tone-error"
                       disabled={disabled || mfa.total === 0}
                       onClick={() => { void deleteMfa(); }}
@@ -513,7 +513,7 @@ export function EditGateUserDialog({
                     {user.invited && emailEnabled && (
                       <Button
                         size="s"
-                        variant="outlined"
+                        variant="tonal"
                         disabled={disabled}
                         onClick={() => { void resendInvite(); }}
                       >

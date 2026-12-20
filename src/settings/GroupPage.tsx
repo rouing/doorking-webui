@@ -38,7 +38,7 @@ export function cardTintStyle(bg: string | undefined): CSSProperties | undefined
 /** Blend a translucent status tint against the filled input surface so Material text fields and selects stay opaque. */
 export function filledInputTintStyle(bg: string | undefined): CSSProperties | undefined {
   if (!bg) return undefined;
-  const opaque = bg.replace('transparent', 'var(--mtrl-sys-color-surface-container-highest)');
+  const opaque = bg.replace('transparent', 'var(--dk-input-bg, var(--mtrl-sys-color-surface-container-lowest))');
   return {
     '--dk-input-tint': opaque,
     '--mtrl-text-field-filled-color': opaque,

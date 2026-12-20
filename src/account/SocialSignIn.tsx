@@ -126,7 +126,7 @@ export function SocialProviderButtons({
           <Button
             key={provider.id}
             type="button"
-            variant="outlined"
+            variant="tonal"
             className="dk-btn-full"
             disabled={disabled || busyProviderId !== ''}
             loading={loading}
@@ -157,7 +157,7 @@ export function HiddenStaffGatesBanner({ onSignOut, busy = false }: HiddenStaffG
       action={
         <Button
           size="xs"
-          variant="outlined"
+          variant="tonal"
           loading={busy}
           disabled={busy}
           onClick={() => { void onSignOut(); }}
@@ -352,7 +352,7 @@ export function SocialAccountsCard({ session, notice = null, onClearNotice }: So
                     <Button
                       key={provider.id}
                       type="button"
-                      variant="outlined"
+                      variant="tonal"
                       loading={isBusy}
                       disabled={busyProviderId !== '' || unlinkingKey !== ''}
                       icon={socialProviderIconHtml(provider.kind)}

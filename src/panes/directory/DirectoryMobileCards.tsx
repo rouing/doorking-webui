@@ -378,7 +378,7 @@ export function DirectoryMobileCards({
                     )}
                     {!vendor && (
                       <Button
-                        variant="outlined"
+                        variant="tonal"
                         onClick={() => onWelcome(resident)}
                         style={{ flex: 1 }}
                       >

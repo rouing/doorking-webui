@@ -374,7 +374,7 @@ export function WebSerialModal({
           actions={
             <>
               {running ? (
-                <Button variant="outlined" className="dk-tone-error" onClick={handleCancel}>
+                <Button variant="tonal" className="dk-tone-error" onClick={handleCancel}>
                   Cancel
                 </Button>
               ) : (
@@ -487,7 +487,7 @@ export function WebSerialModal({
                   />
                   <Button
                     size="s"
-                    variant="outlined"
+                    variant="tonal"
                     disabled={running || !supported}
                     onClick={() => { void handleSelectPort(); }}
                   >
@@ -552,7 +552,7 @@ export function WebSerialModal({
                       return (
                         <Button
                           key={r}
-                          variant={heldOpen ? 'filled' : 'outlined'}
+                          variant={heldOpen ? 'filled' : 'tonal'}
                           shape="square"
                           size="m"
                           className={heldOpen ? 'dk-tone-warning' : undefined}

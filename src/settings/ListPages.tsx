@@ -197,7 +197,7 @@ export function HolidaysPage({ gapi }: HolidaysPageProps) {
               <SelectOption key={optionYear} value={String(optionYear)} label={String(optionYear)} />
             ))}
           </Select>
-          <Button variant="outlined" onClick={fillYear} disabled={!holidayFields.length || pageDisabled}>
+          <Button variant="tonal" onClick={fillYear} disabled={!holidayFields.length || pageDisabled}>
             Fill {year} US holidays
           </Button>
         </Inline>

@@ -177,7 +177,7 @@ export function WebhooksCard({ gapi }: WebhooksCardProps) {
             </code>
             <Inline gap={8}>
               <Button size="s" variant="filled" disabled={pageDisabled} onClick={() => { void copySecret(); }}>Copy</Button>
-              <Button size="s" variant="outlined" onClick={() => setNewSecret('')}>Dismiss</Button>
+              <Button size="s" variant="tonal" onClick={() => setNewSecret('')}>Dismiss</Button>
             </Inline>
           </Stack>
         </Alert>
@@ -211,11 +211,11 @@ export function WebhooksCard({ gapi }: WebhooksCardProps) {
                   </TableCell>
                   <TableCell>
                     <Inline gap={8} wrap>
-                      <Button size="s" variant="outlined" disabled={disabled} onClick={() => { void testHook(hook); }}>Test</Button>
-                      <Button size="s" variant="outlined" disabled={disabled} onClick={() => { void toggleEnabled(hook); }}>
+                      <Button size="s" variant="tonal" disabled={disabled} onClick={() => { void testHook(hook); }}>Test</Button>
+                      <Button size="s" variant="tonal" disabled={disabled} onClick={() => { void toggleEnabled(hook); }}>
                         {hook.enabled ? 'Pause' : 'Enable'}
                       </Button>
-                      <Button size="s" variant="outlined" className="dk-tone-error" disabled={disabled} onClick={() => { void remove(hook); }}>
+                      <Button size="s" variant="tonal" className="dk-tone-error" disabled={disabled} onClick={() => { void remove(hook); }}>
                         Delete
                       </Button>
                     </Inline>

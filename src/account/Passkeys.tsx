@@ -385,7 +385,7 @@ export function Passkeys({ askPassword, stepUpMinutes }: PasskeysProps) {
                   </div>
                   <Inline gap={8} style={{ flexShrink: 0 }}>
                     {!phone && (
-                      <Button size="xs" variant="outlined" onClick={() => openRename(passkey)}>
+                      <Button size="xs" variant="tonal" onClick={() => openRename(passkey)}>
                         Rename
                       </Button>
                     )}
@@ -513,7 +513,7 @@ export function Passkeys({ askPassword, stepUpMinutes }: PasskeysProps) {
                         </Typography>
                       </Inline>
                     </Stack>
-                    <Button variant="outlined" onClick={cancelPushApproval} style={{ flexShrink: 0 }}>
+                    <Button variant="tonal" onClick={cancelPushApproval} style={{ flexShrink: 0 }}>
                       Cancel
                     </Button>
                   </Inline>

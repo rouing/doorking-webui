@@ -114,7 +114,7 @@ export function EmailLink({
             {kind === 'invite' && isAndroidBrowser && !state.ok && androidAppHref && (
               <Button
                 type="button"
-                variant="outlined"
+                variant="tonal"
                 className="dk-btn-full"
                 onClick={() => window.location.assign(androidAppHref)}
               >
@@ -173,7 +173,7 @@ export function EmailLink({
                       <Button
                         key={provider.id}
                         type="button"
-                        variant="outlined"
+                        variant="tonal"
                         disabled={busy}
                         className="dk-btn-full"
                         onClick={() => startSso('/api/sso/start', { provider: provider.id, invite: token }).catch((err) => setState({ error: errorText(err) }))}
@@ -203,7 +203,7 @@ export function EmailLink({
             )}
             {(state.ok || state.error) && (
               <Inline>
-                <Button type="button" variant="outlined" onClick={onDone}>Continue</Button>
+                <Button type="button" variant="tonal" onClick={onDone}>Continue</Button>
               </Inline>
             )}
           </Stack>
@@ -260,7 +260,7 @@ export function ForgotPassword({ onBack }: ForgotPasswordProps) {
           <Button type="submit" variant="filled" loading={busy} disabled={busy}>
             Send reset link
           </Button>
-          <Button type="button" variant="outlined" onClick={onBack}>Back to sign in</Button>
+          <Button type="button" variant="tonal" onClick={onBack}>Back to sign in</Button>
         </Inline>
         {feedback && (
           <Alert severity={feedback.severity} role={feedback.severity === 'error' ? 'alert' : 'status'}>

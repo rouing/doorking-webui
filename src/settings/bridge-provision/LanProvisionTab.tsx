@@ -67,7 +67,7 @@ export function LanProvisionTab({
           </div>
           <Button
             size="s"
-            variant="outlined"
+            variant="tonal"
             icon={ICON_SVG.contentCopy}
             onClick={() => { onCopy('bridgeUrl', effectiveBridgeUrl); }}
             style={{ flexShrink: 0 }}
@@ -111,7 +111,7 @@ export function LanProvisionTab({
             </Button>
           )}
           <Button
-            variant="outlined"
+            variant="tonal"
             icon={ICON_SVG.contentCopy}
             disabled={!lanHandoff.url}
             onClick={() => { onCopy('handoff', lanHandoff.url); }}

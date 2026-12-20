@@ -138,7 +138,7 @@ export function SingleSignOn({ session }: SingleSignOnProps) {
                 </div>
               )}
               {session.sso.map((provider) => (
-                <Button key={provider.id} type="button" variant="outlined" onClick={() => linkTo(provider.id)}>
+                <Button key={provider.id} type="button" variant="tonal" onClick={() => linkTo(provider.id)}>
                   Link {provider.name}
                 </Button>
               ))}

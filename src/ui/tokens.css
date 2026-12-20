@@ -25,6 +25,7 @@ html {
   --mtrl-ref-typeface-plain: var(--dk-font-family);
 
   --dk-card-radius: 16px;
+  --dk-input-bg: var(--mtrl-sys-color-surface-container-highest);
   --dk-ease: cubic-bezier(0.2, 0, 0, 1);
 
   /* Shape corners */

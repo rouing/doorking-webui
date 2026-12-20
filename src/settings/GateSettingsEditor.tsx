@@ -102,7 +102,7 @@ export function RelayToneSelect({
   const encodedValue = value === '' ? EMPTY_OPTION_VALUE : value;
 
   return (
-    <div title={title} style={{ width: fullWidth ? '100%' : undefined, flexShrink: 0 }}>
+    <div title={title} style={fullWidth ? { width: '100%', flexShrink: 0 } : { width: 78, minWidth: 78, flexShrink: 0 }}>
       <Select
         variant="filled"
         density={phone ? 'default' : 'compact'}
@@ -114,7 +114,7 @@ export function RelayToneSelect({
         ariaLabel={setting.name}
         className={bg ? 'dk-input-tinted' : undefined}
         style={{
-          ...(fullWidth ? { width: '100%' } : { minWidth: 72 }),
+          ...(fullWidth ? { width: '100%' } : { width: 78, minWidth: 78 }),
           opacity: setting.editable ? undefined : 0.7,
           ...filledInputTintStyle(bg),
         }}
@@ -667,7 +667,7 @@ export function GateSettingsEditor({ settings, view, displayMode = 'single', rel
       {view === 'display' ? wanted.map((group) => (
         <Stack key={group} gap={12}>
           <Typography variant="titleLarge" as="h3" style={{ fontWeight: 600, margin: 0 }}>{group}</Typography>
-          <TableContainer style={TABLE_CONTAINER_STYLE}>
+          <TableContainer style={{ maxWidth: '100%' }}>
             <DataTable>
               <TableHead>
                 <TableRow>

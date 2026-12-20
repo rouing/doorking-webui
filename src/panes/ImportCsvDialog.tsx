@@ -173,7 +173,7 @@ export function ImportCsvDialog({ open, onOpenChange, vendor, is1812 = false, ga
           />
           {error && <Alert severity="error">{error}</Alert>}
           <Inline gap={12} wrap>
-            <Button variant="outlined" disabled={busy || !csvText.trim()} onClick={() => runImport(true)}>
+            <Button variant="tonal" disabled={busy || !csvText.trim()} onClick={() => runImport(true)}>
               Preview diff
             </Button>
             {preview && preview.errors.length === 0 && (

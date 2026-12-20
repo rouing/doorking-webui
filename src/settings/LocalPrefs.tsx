@@ -171,7 +171,7 @@ export function DeviceAssociation({ prefs, gapi, onSaved, flat = false }: Device
           </Typography>
           <Button
             size="s"
-            variant="outlined"
+            variant="tonal"
             icon={ICON_SVG.add}
             disabled={pageDisabled || rows.length >= MAX_DEVICE_ASSOCIATIONS}
             onClick={addRow}
@@ -186,26 +186,40 @@ export function DeviceAssociation({ prefs, gapi, onSaved, flat = false }: Device
         ) : rows.map((row, i) => {
           const active = Boolean(row.name.trim() || row.from.trim() || row.to.trim());
           return (
-            <Surface key={row.id} level={2} radius="md" pad="8px 12px" style={{ width: '100%', boxSizing: 'border-box' }}>
-              <Inline gap={8} align="center" wrap={phone} style={{ width: '100%' }}>
-                <StatusChip
-                  size="sm"
-                  tone={active ? 'primary' : 'neutral'}
-                  label={`#${i + 1}`}
-                  style={{ minWidth: 36, flexShrink: 0, justifyContent: 'center', fontVariantNumeric: 'tabular-nums' }}
-                />
-                <TextField
-                  variant="filled"
-                  density={phone ? 'default' : 'compact'}
-                  placeholder="Device name"
-                  value={row.name}
-                  disabled={pageDisabled}
-                  maxlength={12}
-                  aria-label={`Row ${i + 1} device name`}
-                  style={{ flex: '1 1 10ch', minWidth: 0 }}
-                  onInput={(event) => set(i, 'name', event.detail.value)}
-                />
-                <Inline gap={6} align="center" style={{ flexShrink: 0 }}>
+            <Surface key={row.id} level={2} radius="md" pad="12px 14px" style={{ width: '100%', boxSizing: 'border-box' }}>
+              <Stack gap={10}>
+                <Inline gap={8} align="center" style={{ width: '100%' }}>
+                  <StatusChip
+                    size="sm"
+                    tone={active ? 'primary' : 'neutral'}
+                    label={`#${i + 1}`}
+                    style={{ minWidth: 36, flexShrink: 0, justifyContent: 'center', fontVariantNumeric: 'tabular-nums' }}
+                  />
+                  <TextField
+                    variant="filled"
+                    density={phone ? 'default' : 'compact'}
+                    placeholder="Device name"
+                    value={row.name}
+                    disabled={pageDisabled}
+                    maxlength={12}
+                    aria-label={`Row ${i + 1} device name`}
+                    style={{ flex: '1 1 auto', minWidth: 0 }}
+                    onInput={(event) => set(i, 'name', event.detail.value)}
+                  />
+                  <IconButton
+                    size="xs"
+                    variant="standard"
+                    className="dk-tone-error"
+                    disabled={pageDisabled}
+                    icon={ICON_SVG.deleteOutlined}
+                    aria-label={`Remove device association ${i + 1}`}
+                    onClick={() => removeRow(i)}
+                  />
+                </Inline>
+                <Inline gap={8} align="center" wrap style={{ width: '100%' }}>
+                  <Typography as="span" variant="labelSmall" tone="muted" style={{ minWidth: 74, flexShrink: 0 }}>
+                    Code range
+                  </Typography>
                   <TextField
                     variant="filled"
                     density={phone ? 'default' : 'compact'}
@@ -215,7 +229,7 @@ export function DeviceAssociation({ prefs, gapi, onSaved, flat = false }: Device
                     maxlength={5}
                     inputmode="numeric"
                     aria-label={`Row ${i + 1} from`}
-                    style={{ width: '8.5ch', flexShrink: 0 }}
+                    style={phone ? { flex: '1 1 0', minWidth: '10ch' } : { width: '12ch', minWidth: '12ch', flexShrink: 0 }}
                     onInput={(event) => set(i, 'from', event.detail.value)}
                   />
                   <Typography as="span" variant="labelSmall" tone="muted" style={{ flexShrink: 0 }}>–</Typography>
@@ -228,20 +242,11 @@ export function DeviceAssociation({ prefs, gapi, onSaved, flat = false }: Device
                     maxlength={5}
                     inputmode="numeric"
                     aria-label={`Row ${i + 1} to`}
-                    style={{ width: '8.5ch', flexShrink: 0 }}
+                    style={phone ? { flex: '1 1 0', minWidth: '10ch' } : { width: '12ch', minWidth: '12ch', flexShrink: 0 }}
                     onInput={(event) => set(i, 'to', event.detail.value)}
                   />
-                  <IconButton
-                    size="xs"
-                    variant="standard"
-                    className="dk-tone-error"
-                    disabled={pageDisabled}
-                    icon={ICON_SVG.deleteOutlined}
-                    aria-label={`Remove device association ${i + 1}`}
-                    onClick={() => removeRow(i)}
-                  />
                 </Inline>
-              </Inline>
+              </Stack>
             </Surface>
           );
         })}

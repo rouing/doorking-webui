@@ -772,7 +772,7 @@ export function GateEmailCard({ gapi, gate, siteName, onChanged }: GateEmailCard
 
                 <span id={testBtnTipId}>
                   <Button
-                    variant="outlined"
+                    variant="tonal"
                     icon={ICON_SVG.sendOutlined}
                     disabled={isDirty || busy || (mode === 'default' && !saved.platformEmailEnabled)}
                     loading={testing}

@@ -311,7 +311,7 @@ export function CameraForm({ settings, prefs, phone, gapi, systemFamily, openabl
           <Typography variant="titleSmall" style={{ fontWeight: 600 }}>
             Channels{channels.length > 0 ? ` (${channels.length})` : ''}
           </Typography>
-          <Button size="s" variant="outlined" icon={ICON_SVG.add} disabled={pageDisabled} onClick={addChannel}>
+          <Button size="s" variant="tonal" icon={ICON_SVG.add} disabled={pageDisabled} onClick={addChannel}>
             Add channel
           </Button>
         </Inline>
@@ -325,7 +325,6 @@ export function CameraForm({ settings, prefs, phone, gapi, systemFamily, openabl
             <Surface key={channel.id} level={2} radius="md" pad="8px 12px" style={{ width: '100%', boxSizing: 'border-box' }}>
               <Stack gap={8}>
                 <Inline gap={8} align="center" style={{ width: '100%' }}>
-                  <StatusChip size="sm" label={`Ch ${i + 1}`} style={{ minWidth: 48, flexShrink: 0, justifyContent: 'center' }} />
                   <TextField
                     variant="filled"
                     density={isPhone ? 'default' : 'compact'}
@@ -334,7 +333,7 @@ export function CameraForm({ settings, prefs, phone, gapi, systemFamily, openabl
                     value={channel.channel}
                     inputmode="numeric"
                     aria-label={`Channel row ${i + 1} number`}
-                    style={{ width: '7.5ch', flexShrink: 0 }}
+                    style={{ width: '9ch', flexShrink: 0 }}
                     onInput={(event) => setChannels((prev) => prev.map((entry, j) => (j === i ? { ...entry, channel: event.detail.value } : entry)))}
                   />
                   <TextField
@@ -419,9 +418,9 @@ export function CameraForm({ settings, prefs, phone, gapi, systemFamily, openabl
       )}
       <Inline gap={12} wrap align="center">
         <Button variant="filled" disabled={pageDisabled} onClick={() => { void save(); }}>Save camera settings</Button>
-        <Button variant="outlined" disabled={pageDisabled || !settings || testing} onClick={() => { void test(); }}>Test (live picture)</Button>
-        <Button variant="outlined" disabled={pageDisabled || !settings} onClick={() => { void remove(); }}>Remove</Button>
-        <Button variant="outlined" className="dk-tone-error" disabled={pageDisabled} onClick={() => { void deleteSnaps(); }}>Delete all pictures</Button>
+        <Button variant="tonal" disabled={pageDisabled || !settings || testing} onClick={() => { void test(); }}>Test (live picture)</Button>
+        <Button variant="tonal" disabled={pageDisabled || !settings} onClick={() => { void remove(); }}>Remove</Button>
+        <Button variant="tonal" className="dk-tone-error" disabled={pageDisabled} onClick={() => { void deleteSnaps(); }}>Delete all pictures</Button>
         {info && <Typography variant="bodyMedium" tone="muted">{info}</Typography>}
       </Inline>
       {error && <Alert severity="error">{error}</Alert>}

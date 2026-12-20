@@ -82,7 +82,7 @@ interface DownloadLinkButtonProps {
 
 function DownloadLinkButton({ href, origin, label, icon, emphasis = 'primary' }: DownloadLinkButtonProps) {
   const external = isExternalUrl(href, origin);
-  const variantClass = emphasis === 'primary' ? 'dk-link-btn-tonal' : 'dk-link-btn-outlined';
+  const variantClass = emphasis === 'primary' ? 'dk-link-btn-filled' : 'dk-link-btn-tonal';
   return (
     <a
       href={href}
@@ -406,7 +406,7 @@ export function OpenAppPage({ onDarkChange }: OpenAppPageProps) {
             )}
             <Button
               type="button"
-              variant={platform === 'ios' ? 'filled' : 'outlined'}
+              variant={platform === 'ios' ? 'filled' : 'tonal'}
               size="m"
               icon={ICON_SVG.languageOutlined}
               className="dk-btn-full"

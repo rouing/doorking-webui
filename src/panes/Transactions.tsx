@@ -495,14 +495,14 @@ export function Transactions({ tx, apbEnabled = false, systemFamily, relayLabels
             value={filter}
             onInput={(event) => setFilter(event.detail.value)}
           />
-          <Button variant="outlined" size="s" onClick={csv} disabled={!rows.length}>Export Activity CSV</Button>
+          <Button variant="tonal" size="s" onClick={csv} disabled={!rows.length}>Export Activity CSV</Button>
           {snaps.settings && (
-            <Button variant="outlined" size="s" disabled={snaps.running} onClick={snaps.runAll}>
+            <Button variant="tonal" size="s" disabled={snaps.running} onClick={snaps.runAll}>
               {snaps.video ? 'Get camera videos' : 'Get camera snapshots'}
             </Button>
           )}
           {snaps.settings && snaps.running && (
-            <Button variant="outlined" size="s" disabled={Boolean(snaps.run?.stopping)} onClick={snaps.stop}>
+            <Button variant="tonal" size="s" disabled={Boolean(snaps.run?.stopping)} onClick={snaps.stop}>
               {snaps.video ? 'Stop videos' : 'Stop snapshots'}
             </Button>
           )}
@@ -517,7 +517,7 @@ export function Transactions({ tx, apbEnabled = false, systemFamily, relayLabels
           </Typography>
           {tx && tx.next != null && (
             <Button
-              variant="outlined"
+              variant="tonal"
               size="s"
               onClick={loadOlder}
               disabled={olderLoading}
@@ -554,12 +554,12 @@ export function Transactions({ tx, apbEnabled = false, systemFamily, relayLabels
               <Typography variant="bodySmall" tone="muted">
                 Showing {limit} of {rows.length} transactions
               </Typography>
-              <Button variant="outlined" className="dk-btn-full" onClick={showMore}>
+              <Button variant="tonal" className="dk-btn-full" onClick={showMore}>
                 Load more
               </Button>
             </Stack>
           ) : tx && tx.next != null ? (
-            <Button variant="outlined" className="dk-btn-full" disabled={olderLoading} onClick={loadOlder}>
+            <Button variant="tonal" className="dk-btn-full" disabled={olderLoading} onClick={loadOlder}>
               {olderLoading ? 'Loading…' : pastDateWindow ? 'Load older (All dates)' : 'Load more'}
             </Button>
           ) : null}

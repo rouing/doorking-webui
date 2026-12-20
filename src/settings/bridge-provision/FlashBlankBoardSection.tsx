@@ -402,7 +402,7 @@ export function FlashBlankBoardSection({
                 onChange={(e) => setLocalFile(e.target.files?.[0] ?? null)}
               />
               <Button
-                variant="outlined"
+                variant="tonal"
                 size="s"
                 disabled={flashing}
                 onClick={() => fileInputRef.current?.click()}
@@ -481,7 +481,7 @@ export function FlashBlankBoardSection({
         </Button>
 
         {flashedResult && (
-          <Button variant="outlined" className="dk-tone-success" onClick={onSwitchToUsbProv}>
+          <Button variant="tonal" className="dk-tone-success" onClick={onSwitchToUsbProv}>
             Provision over USB-C
           </Button>
         )}

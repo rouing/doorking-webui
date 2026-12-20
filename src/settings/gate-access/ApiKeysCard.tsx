@@ -155,7 +155,7 @@ export function ApiKeysCard({ phone, gapi }: ApiKeysCardProps) {
             </code>
             <Inline gap={8}>
               <Button size="s" variant="filled" disabled={pageDisabled} onClick={() => { void copy(); }}>Copy</Button>
-              <Button size="s" variant="outlined" onClick={() => setCreated(null)}>Done</Button>
+              <Button size="s" variant="tonal" onClick={() => setCreated(null)}>Done</Button>
             </Inline>
           </Stack>
         </Alert>

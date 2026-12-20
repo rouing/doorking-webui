@@ -509,7 +509,7 @@ export function GateLoginCard({ phone, gapi, transports, onJobStarted, onConnTyp
                 {canIdentifyLed && (
                   <Button
                     size="s"
-                    variant="outlined"
+                    variant="tonal"
                     disabled={pageDisabled || !activeBridge.online || activeBridge.state === 'revoked' || bridgeBusy}
                     onClick={() => { void identifyBridge(); }}
                   >
@@ -518,7 +518,7 @@ export function GateLoginCard({ phone, gapi, transports, onJobStarted, onConnTyp
                 )}
                 <Button
                   size="s"
-                  variant="outlined"
+                  variant="tonal"
                   className="dk-tone-error"
                   disabled={pageDisabled || activeBridge.state === 'revoked' || bridgeBusy}
                   onClick={() => { void revokeBridge(); }}
@@ -544,7 +544,7 @@ export function GateLoginCard({ phone, gapi, transports, onJobStarted, onConnTyp
           {changingMasterOnLocalSerial ? 'Verify via Web Serial & Save' : direct || client ? 'Save gate connection' : 'Save gate login'}
         </Button>
         {client && busy && (
-          <Button variant="outlined" className="dk-tone-error" onClick={() => abortRef.current?.abort()}>
+          <Button variant="tonal" className="dk-tone-error" onClick={() => abortRef.current?.abort()}>
             Cancel
           </Button>
         )}

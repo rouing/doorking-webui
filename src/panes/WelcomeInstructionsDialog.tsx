@@ -149,7 +149,7 @@ export function WelcomeInstructionsDialog({
               <Button variant="filled" loading={busyPdf} onClick={downloadPdf} disabled={busyPdf}>
                 {busyPdf ? 'Generating PDF…' : 'Download ResidentInstructions.pdf'}
               </Button>
-              <Button variant="outlined" onClick={copyMessage}>
+              <Button variant="tonal" onClick={copyMessage}>
                 {copied ? 'Copied!' : 'Copy welcome message'}
               </Button>
               {customMessage !== null && (

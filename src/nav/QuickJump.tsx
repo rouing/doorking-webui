@@ -141,7 +141,7 @@ export function QuickJump({
         <Stack gap={12}>
           <TextField
             ref={(el) => { inputRef.current = el; }}
-            variant="outlined"
+            variant="filled"
             placeholder="Search residents, cards, entry codes, phones, notes, or pages…"
             value={query}
             aria-label="Search residents, cards, entry codes, phones, notes, or pages"

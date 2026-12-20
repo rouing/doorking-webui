@@ -76,7 +76,7 @@ export function CarrierBleOtaPanel({
               }}
             />
             <Button
-              variant="outlined"
+              variant="tonal"
               size="s"
               disabled={otaBusy || busy}
               onClick={() => fileInputRef.current?.click()}
@@ -106,7 +106,7 @@ export function CarrierBleOtaPanel({
             {otaBusy ? 'Installing...' : 'Install over Bluetooth'}
           </Button>
           {otaBusy && (
-            <Button variant="outlined" className="dk-tone-error" onClick={onAbort}>
+            <Button variant="tonal" className="dk-tone-error" onClick={onAbort}>
               Abort
             </Button>
           )}

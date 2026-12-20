@@ -3,7 +3,7 @@ import { MobileFilterChip, MobileSearchBar } from '../MobilePrimitives.tsx';
 import type { ResidentsReply } from '../../types.ts';
 import { fmtTime } from '../../format.ts';
 import { RESIDENT_SLOT_COUNT_1812 } from '../resident1812.ts';
-import { nextSort, type Sort } from '../../table.tsx';
+import { type Sort } from '../../table.tsx';
 import {
   Alert,
   Inline,
@@ -101,7 +101,7 @@ export function DirectoryFilterBar({
                     label={label}
                     selected={active}
                     showCheck
-                    onClick={() => setSort(nextSort(sort, key))}
+                    onClick={() => setSort(active ? null : { col: key, dir: 1 })}
                   />
                 );
               })
@@ -134,7 +134,7 @@ export function DirectoryFilterBar({
         </Button>
       )}
       {!readOnly && (
-        <Button variant="outlined" size="s" onClick={onOpenImport} disabled={!list}>
+        <Button variant="tonal" size="s" onClick={onOpenImport} disabled={!list}>
           Import CSV
         </Button>
       )}
@@ -160,7 +160,7 @@ export function DirectoryFilterBar({
         </Inline>
       )}
       <Button
-        variant="outlined"
+        variant="tonal"
         size="s"
         onClick={onExportCsv}
         disabled={!list}
@@ -284,7 +284,7 @@ export function DirectoryBulkToolbar({
               wrapperStyle={{ width: '8ch' }}
             />
             <Button
-              variant="outlined"
+              variant="tonal"
               size="xs"
               disabled={bulkBusy}
               onClick={() => onRunBulk('setSecurityLevel')}
@@ -294,7 +294,7 @@ export function DirectoryBulkToolbar({
           </Inline>
         )}
         <Button
-          variant="outlined"
+          variant="tonal"
           size="xs"
           className="dk-tone-error"
           disabled={bulkBusy}

@@ -244,7 +244,7 @@ export function CardsEditor({ cards, devices, onChange }: CardsEditorProps) {
           onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); addNow(); } }}
           style={{ width: 150 }}
         />
-        <Button variant="outlined" size="s" onClick={addNow} disabled={pageDisabled || cards.length >= MAX_CARDS_PER_ENTRY}>
+        <Button variant="tonal" size="s" onClick={addNow} disabled={pageDisabled || cards.length >= MAX_CARDS_PER_ENTRY}>
           Add device
         </Button>
         <Typography variant="bodySmall" tone="muted">{cards.length} of {MAX_CARDS_PER_ENTRY}</Typography>

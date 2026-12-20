@@ -119,7 +119,7 @@ export function BridgeConsoleApprove({ onDone }: BridgeConsoleApproveProps) {
               </Field>
               <Button
                 type="submit"
-                variant="outlined"
+                variant="tonal"
                 loading={loading}
                 disabled={loading || code.replace(/-/g, '').length < 8}
               >
@@ -194,7 +194,7 @@ export function BridgeConsoleApprove({ onDone }: BridgeConsoleApproveProps) {
                       Approve
                     </Button>
                     <Button
-                      variant="outlined"
+                      variant="tonal"
                       className="dk-tone-error"
                       disabled={submitting}
                       onClick={() => { void handleDecision(false); }}

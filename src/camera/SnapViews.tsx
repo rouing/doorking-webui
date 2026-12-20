@@ -251,7 +251,7 @@ export function SnapCell({ transaction, snaps, onOpen }: SnapCellProps) {
   const getButton = (title: string) => (
     <Button
       size="xs"
-      variant="outlined"
+      variant="tonal"
       disabled={snaps.running}
       style={{ whiteSpace: 'nowrap' }}
       title={snaps.running ? 'Wait for the snapshot run to finish' : title}

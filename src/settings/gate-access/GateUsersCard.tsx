@@ -245,7 +245,7 @@ export function GateUsersCard({ gapi, me, emailEnabled, ssoProviders = [], refre
           )}
           {filtered.length > shown && (
             <Inline gap={12} align="center">
-              <Button size="s" variant="outlined" onClick={() => setShown((n) => n + USERS_PAGE)}>
+              <Button size="s" variant="tonal" onClick={() => setShown((n) => n + USERS_PAGE)}>
                 Show {Math.min(USERS_PAGE, filtered.length - shown)} more
               </Button>
               <Typography as="span" variant="labelSmall" tone="muted">

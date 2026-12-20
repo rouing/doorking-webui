@@ -233,7 +233,7 @@ export function Schedules({ gapi, video, serverInitiated = true, systemFamily, c
           {formError && <Alert severity="error">{formError}</Alert>}
           <Inline gap={12} align="center" wrap>
             <Button variant="filled" disabled={saving || pageDisabled} onClick={save}>Save schedule</Button>
-            {editing && <Button variant="outlined" disabled={saving || pageDisabled} onClick={() => fill(null)}>Cancel edit</Button>}
+            {editing && <Button variant="tonal" disabled={saving || pageDisabled} onClick={() => fill(null)}>Cancel edit</Button>}
             {formInfo && <Typography variant="bodyMedium" tone="muted">{formInfo}</Typography>}
           </Inline>
         </Stack>
@@ -241,7 +241,7 @@ export function Schedules({ gapi, video, serverInitiated = true, systemFamily, c
       <Stack gap={12}>
         <Typography variant="titleLarge" as="h3">Schedules for this gate</Typography>
         <Inline gap={12} align="center" wrap>
-          <Button variant="outlined" size="s" disabled={pageDisabled} onClick={load}>Refresh</Button>
+          <Button variant="tonal" size="s" disabled={pageDisabled} onClick={load}>Refresh</Button>
           {info && <Typography variant="bodyMedium" tone="muted">{info}</Typography>}
         </Inline>
         {error && <Alert severity="error">{error}</Alert>}
@@ -276,9 +276,9 @@ export function Schedules({ gapi, video, serverInitiated = true, systemFamily, c
                     <TableCell>{result}</TableCell>
                     <TableCell>
                       <Inline gap={8}>
-                        <Button size="xs" variant="outlined" disabled={saving || pageDisabled} onClick={() => fill(schedule)}>Edit</Button>
-                        <Button size="xs" variant="outlined" disabled={actionBusy || pageDisabled} onClick={() => runNow(schedule)}>Run now</Button>
-                        <Button size="xs" variant="outlined" className="dk-tone-error" disabled={actionBusy || pageDisabled} onClick={() => remove(schedule)}>Delete</Button>
+                        <Button size="xs" variant="tonal" disabled={saving || pageDisabled} onClick={() => fill(schedule)}>Edit</Button>
+                        <Button size="xs" variant="tonal" disabled={actionBusy || pageDisabled} onClick={() => runNow(schedule)}>Run now</Button>
+                        <Button size="xs" variant="tonal" className="dk-tone-error" disabled={actionBusy || pageDisabled} onClick={() => remove(schedule)}>Delete</Button>
                       </Inline>
                     </TableCell>
                   </TableRow>

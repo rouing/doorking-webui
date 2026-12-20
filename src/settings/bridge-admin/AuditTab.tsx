@@ -34,7 +34,7 @@ export function AuditTab({
   return (
     <Stack gap={12}>
       <Inline gap={8} align="center">
-        <Button size="s" variant="outlined" disabled={pageDisabled || auditLoading} onClick={onRefresh}>
+        <Button size="s" variant="tonal" disabled={pageDisabled || auditLoading} onClick={onRefresh}>
           Refresh audit log
         </Button>
         {auditLoading && <LoadingIndicator size={24} aria-label="Loading audit events" />}

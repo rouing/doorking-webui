@@ -470,7 +470,7 @@ export function UserSettings({
                   <Typography variant="bodyMedium">Waiting for confirmation: <strong>{session.pendingEmail}</strong></Typography>
                   <StatusChip size="sm" tone="warning" label="check your inbox" />
                   {session.emailEnabled && (
-                    <Button size="xs" variant="outlined" onClick={() => { void resend(); }}>Send the link again</Button>
+                    <Button size="xs" variant="tonal" onClick={() => { void resend(); }}>Send the link again</Button>
                   )}
                 </Inline>
               )}
@@ -654,7 +654,7 @@ export function UserSettings({
                       </Stack>
                       <Button
                         size="xs"
-                        variant="outlined"
+                        variant="tonal"
                         className="dk-tone-error"
                         loading={biometricBusyId === key.id}
                         disabled={biometricBusyId !== ''}
@@ -714,7 +714,7 @@ export function UserSettings({
                       </Stack>
                       <Button
                         size="xs"
-                        variant="outlined"
+                        variant="tonal"
                         className="dk-tone-error"
                         loading={aiBusyId === client.id}
                         disabled={aiBusyId !== ''}
@@ -752,7 +752,7 @@ export function UserSettings({
             <Inline gap={12} align="center" wrap>
               <Button
                 size="xs"
-                variant="outlined"
+                variant="tonal"
                 loading={testingDiagnostics}
                 disabled={!diagnosticsEnabled || testingDiagnostics}
                 onClick={() => { void runTestDiagnostic(); }}

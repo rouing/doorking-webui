@@ -12,6 +12,8 @@ const INVERSE_BANNER_VARS: CssVarStyle = {
   '--mtrl-sys-color-primary': 'var(--mtrl-sys-color-inverse-primary)',
   '--mtrl-sys-color-on-primary': 'var(--mtrl-sys-color-inverse-surface)',
   '--mtrl-sys-color-on-surface': 'var(--mtrl-sys-color-inverse-on-surface)',
+  '--mtrl-sys-color-secondary-container': 'color-mix(in srgb, var(--mtrl-sys-color-inverse-on-surface) 16%, transparent)',
+  '--mtrl-sys-color-on-secondary-container': 'var(--mtrl-sys-color-inverse-on-surface)',
   '--mtrl-sys-color-on-surface-variant': 'var(--mtrl-sys-color-inverse-on-surface)',
   '--mtrl-sys-color-outline-variant': 'color-mix(in srgb, var(--mtrl-sys-color-inverse-on-surface) 38%, transparent)',
 };
@@ -84,7 +86,7 @@ export function UpdateNotice({ hasBottomNav = false }: { hasBottomNav?: boolean 
         </Typography>
       </Inline>
       <Inline gap={4} align="center" style={{ marginLeft: 'auto', flexShrink: 0 }}>
-        <Button variant="outlined" size="s" onClick={() => updateServiceWorker(true)}>
+        <Button variant="tonal" size="s" onClick={() => updateServiceWorker(true)}>
           Reload
         </Button>
         <Button variant="text" size="s" onClick={() => setNeedRefresh(false)}>

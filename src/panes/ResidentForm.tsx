@@ -408,29 +408,34 @@ function ResidentForm1812({
           />
         </Field>
         <Field label="Device number">
-          <Inline gap={8} align="flex-start">
-            <TextField
-              density={phoneMode ? 'default' : 'compact'}
-              disabled={!devType}
-              supportingText={devMax !== null ? `0..${devMax}` : 'Choose a device type first.'}
-              inputmode="numeric"
-              ariaLabel="Device number"
-              style={{ flex: 1, minWidth: 0 }}
-              value={deviceNumber}
-              onInput={(event) => setDeviceNumber(event.detail.value)}
-            />
-            {devType === 'access_code' && (
-              <Button
-                variant="outlined"
-                size="s"
-                onClick={generateCode}
-                disabled={busy || suggesting}
-                title={`Suggest a random non-colliding ${entryCodeDigits}-digit access code`}
-              >
-                {suggesting ? 'Suggesting…' : 'Generate'}
-              </Button>
-            )}
-          </Inline>
+          <Stack gap={4}>
+            <Inline gap={8} align="center">
+              <TextField
+                density={phoneMode ? 'default' : 'compact'}
+                disabled={!devType}
+                inputmode="numeric"
+                ariaLabel="Device number"
+                style={{ flex: 1, minWidth: 0 }}
+                value={deviceNumber}
+                onInput={(event) => setDeviceNumber(event.detail.value)}
+              />
+              {devType === 'access_code' && (
+                <Button
+                  variant="tonal"
+                  size="s"
+                  style={{ flexShrink: 0 }}
+                  onClick={generateCode}
+                  disabled={busy || suggesting}
+                  title={`Suggest a random non-colliding ${entryCodeDigits}-digit access code`}
+                >
+                  {suggesting ? 'Suggesting…' : 'Generate'}
+                </Button>
+              )}
+            </Inline>
+            <Typography variant="bodySmall" tone="muted">
+              {devMax !== null ? `0..${devMax}` : 'Choose a device type first.'}
+            </Typography>
+          </Stack>
         </Field>
         <Field label="Relay mode">
           <Choice
@@ -470,12 +475,12 @@ function ResidentForm1812({
           {resident ? 'Save to working copy' : `Create ${noun}`}
         </Button>
         {!deviceOnly && (
-          <Button variant="outlined" onClick={() => setWelcomeOpen(true)} disabled={busy}>
+          <Button variant="tonal" onClick={() => setWelcomeOpen(true)} disabled={busy}>
             Welcome &amp; PDF…
           </Button>
         )}
         {resident && (
-          <Button variant="outlined" className="dk-tone-error" onClick={clearSlot} disabled={busy}>
+          <Button variant="tonal" className="dk-tone-error" onClick={clearSlot} disabled={busy}>
             Delete {noun}
           </Button>
         )}
@@ -686,8 +691,9 @@ function ResidentFormSeries30({
               onInput={(event) => setEntryCode(event.detail.value)}
             />
             <Button
-              variant="outlined"
+              variant="tonal"
               size="s"
+              style={{ flexShrink: 0 }}
               onClick={generateCode}
               disabled={busy || suggesting}
               title="Suggest a random non-colliding 4-digit code (avoids repeating digits and sequences)"
@@ -729,7 +735,7 @@ function ResidentFormSeries30({
                 />
               </Field>
             )}
-            <Inline align="center" style={{ minHeight: '100%' }}>
+            <Inline align="center" style={{ paddingTop: phoneMode ? 0 : 22, minHeight: phoneMode ? undefined : 40, alignSelf: 'start' }}>
               <FieldRow
                 disabled={!canShow}
                 control={
@@ -758,18 +764,18 @@ function ResidentFormSeries30({
           {resident ? 'Save to working copy' : `Create ${noun}`}
         </Button>
         {!vendor && (
-          <Button variant="outlined" onClick={() => setWelcomeOpen(true)} disabled={busy}>
+          <Button variant="tonal" onClick={() => setWelcomeOpen(true)} disabled={busy}>
             Welcome &amp; PDF…
           </Button>
         )}
         {resident && (
-          <Button variant="outlined" className="dk-tone-error" onClick={clearSlot} disabled={busy}>
+          <Button variant="tonal" className="dk-tone-error" onClick={clearSlot} disabled={busy}>
             Delete {noun}
           </Button>
         )}
         {resident && (
           <Button
-            variant="outlined"
+            variant="tonal"
             className="dk-tone-error"
             onClick={removeCode}
             disabled={busy}

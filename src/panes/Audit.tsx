@@ -341,7 +341,7 @@ export function Audit({ gapi, residents, transactions, onOpenResident, onOpenSna
                         {card.denies > 0 && <StatusChip size="sm" tone="error" label={`${card.denies} deny`} />}
                         {card.lastSeen && <StatusChip size="sm" label={`Last ${fmtDate(card.lastSeen)}`} />}
                         {card.hasSnapshot && (
-                          <Button size="s" variant="outlined" onClick={() => openMinuteSnap(card)}>Snapshot</Button>
+                          <Button size="s" variant="tonal" onClick={() => openMinuteSnap(card)}>Snapshot</Button>
                         )}
                       </Inline>
                     </Stack>
@@ -426,7 +426,7 @@ export function Audit({ gapi, residents, transactions, onOpenResident, onOpenSna
             <SelectOption key={val} value={val} label={label} />
           ))}
         </Select>
-        <Button variant="outlined" disabled={loading} onClick={load}>Refresh</Button>
+        <Button variant="tonal" disabled={loading} onClick={load}>Refresh</Button>
         {loading && <Typography as="span" variant="bodyMedium" tone="muted">Loading…</Typography>}
       </Inline>
       {error && <Alert severity="error">{error}</Alert>}
@@ -651,7 +651,7 @@ export function Audit({ gapi, residents, transactions, onOpenResident, onOpenSna
                           <TableCell>{fmtTime(card.lastSeen)}</TableCell>
                           <TableCell>
                             {card.hasSnapshot
-                              ? <Button size="s" variant="outlined" onClick={() => openMinuteSnap(card)}>View snapshot</Button>
+                              ? <Button size="s" variant="tonal" onClick={() => openMinuteSnap(card)}>View snapshot</Button>
                               : <Typography as="span" variant="bodySmall" tone="muted">—</Typography>}
                           </TableCell>
                         </TableRow>

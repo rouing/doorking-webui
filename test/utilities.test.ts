@@ -347,7 +347,7 @@ test('openVisibilitySse manages visibility lifecycle and error-only fallback pol
     onFallbackPoll: () => { fallbackPolls++; },
     fallbackIntervalMs: 20,
     EventSourceCtor: FakeEventSource as unknown as new (url: string) => EventSource,
-    doc: fakeDoc as unknown as Pick<Document, 'visibilityState' | 'addEventListener' | 'removeEventListener'>,
+    doc: fakeDoc,
   });
 
   // Connects immediately when visible, with no fallback polling while healthy.
@@ -453,7 +453,7 @@ test('openVisibilitySse reconnects with backoff after EventSource closes (readyS
     fallbackIntervalMs: 15,
     reconnectDelaysMs: [20, 40, 60],
     EventSourceCtor: FakeEventSource as unknown as new (url: string) => EventSource,
-    doc: fakeDoc as unknown as Pick<Document, 'visibilityState' | 'addEventListener' | 'removeEventListener'>,
+    doc: fakeDoc,
   });
 
   assert.equal(FakeEventSource.instances.length, 1);
@@ -809,12 +809,12 @@ test('channelsForRelays filters channels by relay mapping and handles denied/unm
   ];
   assert.deepEqual(channelsForRelays(withUnmapped, new Set([null])).map((c) => c.channel), [1, 3]);
 
-  // Denied event falls back to all channels if no channel is unmapped or mapped to relay 0.
+  // Denied event falls back to the lowest mapped relay when relay 0 has no camera mapped (e.g. Relay 1 = Entry, Relay 2 = Exit).
   const noRelayZero: CameraChannel[] = [
     { channel: 2, name: 'Side Gate', relays: [1] },
     { channel: 4, name: 'Back Gate', relays: [2] },
   ];
-  assert.deepEqual(channelsForRelays(noRelayZero, new Set([null])).map((c) => c.channel), [2, 4]);
+  assert.deepEqual(channelsForRelays(noRelayZero, new Set([null])).map((c) => c.channel), [2]);
 
   // Unmapped cameras (no relays on any channel) return all channels.
   const allUnmapped: CameraChannel[] = [

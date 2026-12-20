@@ -236,17 +236,17 @@ function BridgeRow({
               </Button>
             )}
             {!isRenaming && (
-              <Button size="s" variant="outlined" disabled={pageDisabled || busy} onClick={onStartRename}>
+              <Button size="s" variant="tonal" disabled={pageDisabled || busy} onClick={onStartRename}>
                 Rename
               </Button>
             )}
-            <Button size="s" variant="outlined" disabled={pageDisabled || busy} onClick={onOpenLabel}>
+            <Button size="s" variant="tonal" disabled={pageDisabled || busy} onClick={onOpenLabel}>
               Label
             </Button>
             {hasIdentifyLed && !isRevoked && (
               <>
                 <span id={identifyTipId} style={{ display: 'inline-flex' }}>
-                  <Button size="s" variant="outlined" disabled={identifyDisabled} onClick={onIdentify}>
+                  <Button size="s" variant="tonal" disabled={identifyDisabled} onClick={onIdentify}>
                     Identify
                   </Button>
                 </span>
@@ -255,7 +255,7 @@ function BridgeRow({
             )}
             <Button
               size="s"
-              variant="outlined"
+              variant="tonal"
               className="dk-tone-error"
               disabled={restartDisabled}
               onClick={onRestart}
@@ -799,12 +799,12 @@ export function BridgeDevicesCard({ phone, gapi, bridgeUrl, jobRunning = false, 
       <Inline justify="flex-end" style={{ paddingTop: 4 }}>
         <Button
           variant="filled"
-          size="l"
+          size="s"
           icon={ICON_SVG.add}
           disabled={pageDisabled}
           onClick={() => setProvisionOpen(true)}
         >
-          Set up bridge
+          Setup Bridge
         </Button>
       </Inline>
     </Stack>

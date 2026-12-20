@@ -82,7 +82,7 @@ export function useShownRows(total: number, reset: unknown, stepOverride?: numbe
   const more = total > limit ? (
     <Inline gap={16} align="center" wrap>
       <Typography variant="bodyMedium" tone="muted">Showing {limit} of {total}</Typography>
-      <Button variant="outlined" size="xs" onClick={showMore}>
+      <Button variant="tonal" size="xs" onClick={showMore}>
         Load more ({Math.min(step, total - limit)})
       </Button>
     </Inline>

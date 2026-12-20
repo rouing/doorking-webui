@@ -227,7 +227,7 @@ function EmailDeliveryLogCard({ gapi }: { gapi: GateApi }) {
           <Typography variant="bodyMedium" tone="muted">
             Recent gate alert and notification emails sent from this server (up to 50 most recent).
           </Typography>
-          <Button size="s" variant="outlined" disabled={loading} onClick={() => { void load(); }}>
+          <Button size="s" variant="tonal" disabled={loading} onClick={() => { void load(); }}>
             Refresh
           </Button>
         </Inline>
@@ -321,7 +321,7 @@ function HistoryEventCard({
         )}
         {showRevert && (
           <div style={{ flexShrink: 0 }}>
-            <Button size="s" variant="outlined" onClick={onRevert}>
+            <Button size="s" variant="tonal" onClick={onRevert}>
               Revert
             </Button>
           </div>
@@ -502,9 +502,9 @@ export function History({ gapi, onReverted }: HistoryProps) {
                       <StatusChip size="sm" label={`${pull.cardsCount} cards`} />
                     </Inline>
                     <Inline gap={8} style={{ flexShrink: 0, marginLeft: 'auto' }}>
-                      <Button size="s" variant="outlined" onClick={() => previewPull(pull)}>Compare</Button>
+                      <Button size="s" variant="tonal" onClick={() => previewPull(pull)}>Compare</Button>
                       {!readOnly && (
-                        <Button size="s" variant="outlined" onClick={() => restorePull(pull)}>
+                        <Button size="s" variant="tonal" onClick={() => restorePull(pull)}>
                           Restore
                         </Button>
                       )}
@@ -527,7 +527,7 @@ export function History({ gapi, onReverted }: HistoryProps) {
               <Typography as="h2" variant="titleLarge">Events</Typography>
               {info && <StatusChip size="sm" label={info} />}
             </Inline>
-            <Button size="s" variant="outlined" onClick={load}>Refresh</Button>
+            <Button size="s" variant="tonal" onClick={load}>Refresh</Button>
           </Inline>
         )}
         {!events.length ? (
@@ -552,7 +552,7 @@ export function History({ gapi, onReverted }: HistoryProps) {
             })}
             {events.length > shown && (
               <Inline gap={12} align="center" style={{ paddingTop: 4 }}>
-                <Button size="s" variant="outlined" onClick={() => setShown((n) => n + EVENTS_PAGE)}>
+                <Button size="s" variant="tonal" onClick={() => setShown((n) => n + EVENTS_PAGE)}>
                   Show {Math.min(EVENTS_PAGE, events.length - shown)} more
                 </Button>
                 <Typography as="span" variant="bodySmall" tone="muted">

@@ -208,7 +208,7 @@ export function PortalRequestsTab({
             <Typography variant="titleLarge" as="h2">Your Past Requests</Typography>
             <Button
               size="xs"
-              variant="outlined"
+              variant="tonal"
               loading={loadingRequests}
               disabled={offline || loadingRequests}
               icon={ICON_SVG.refresh}

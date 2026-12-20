@@ -445,7 +445,7 @@ export function NetworkTab({
             </Button>
             <Button
               size="s"
-              variant="outlined"
+              variant="tonal"
               disabled={effectiveReadsDisabled || configLoading}
               onClick={onReloadConfig}
             >

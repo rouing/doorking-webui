@@ -101,7 +101,7 @@ export function PortalActivityTab({
             <Typography variant="titleLarge" as="h2">Recent Activity</Typography>
             <Button
               size="xs"
-              variant="outlined"
+              variant="tonal"
               loading={loading}
               disabled={offline || loading}
               icon={ICON_SVG.refresh}
@@ -262,7 +262,7 @@ export function PortalActivityTab({
                     <Button
                       key={file}
                       size="xs"
-                      variant={activeFile === file ? 'filled' : 'outlined'}
+                      variant={activeFile === file ? 'filled' : 'tonal'}
                       onClick={() => setActiveFile(file)}
                     >
                       <Inline gap={6} align="center" as="span">

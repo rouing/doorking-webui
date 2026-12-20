@@ -246,7 +246,7 @@ function AssetSlotControl({
         <Inline gap={8} align="center" wrap>
           <Button
             size="s"
-            variant={pending ? 'outlined' : 'filled'}
+            variant={pending ? 'tonal' : 'filled'}
             icon={ICON_SVG.uploadFileOutlined}
             disabled={busy || resizing}
             loading={resizing}
@@ -278,7 +278,7 @@ function AssetSlotControl({
           {savedUrl && !pending && (
             <Button
               size="s"
-              variant="outlined"
+              variant="tonal"
               className="dk-tone-error"
               icon={ICON_SVG.deleteOutlined}
               disabled={busy}
@@ -885,7 +885,7 @@ export function BrandingCard({
           </Button>
           {savedSlotCount > 1 && (
             <Button
-              variant="outlined"
+              variant="tonal"
               className="dk-tone-error"
               icon={ICON_SVG.deleteOutlined}
               disabled={busy}

@@ -140,7 +140,7 @@ export function OtaTab({
               {otaActive && (
                 <Button
                   size="s"
-                  variant="outlined"
+                  variant="tonal"
                   className="dk-tone-error"
                   disabled={pageDisabled || otaBusy}
                   onClick={onAbortOta}
@@ -251,7 +251,7 @@ export function OtaTab({
                       {ghVariant.releaseId && (
                         <Button
                           size="s"
-                          variant={selectedReleaseId === ghVariant.releaseId ? 'text' : 'outlined'}
+                          variant={selectedReleaseId === ghVariant.releaseId ? 'text' : 'tonal'}
                           disabled={pageDisabled || selectedReleaseId === ghVariant.releaseId}
                           onClick={() => setSelectedReleaseId(ghVariant.releaseId!)}
                         >
@@ -354,7 +354,7 @@ export function OtaTab({
             />
             <Button
               size="s"
-              variant="outlined"
+              variant="tonal"
               disabled={pageDisabled || uploadBusy}
               onClick={() => fileInputRef.current?.click()}
             >
@@ -362,7 +362,7 @@ export function OtaTab({
             </Button>
             <Button
               type="submit"
-              variant="outlined"
+              variant="tonal"
               disabled={pageDisabled || uploadBusy || !uploadFile || !uploadVersion.trim()}
             >
               {uploadBusy ? 'Uploading…' : 'Upload release'}

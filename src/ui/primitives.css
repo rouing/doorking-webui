@@ -621,8 +621,10 @@
   box-sizing: border-box;
   transition: background-color 150ms var(--dk-ease);
 }
-.dk-interactive-row:hover:not(:disabled) {
-  background-color: color-mix(in srgb, var(--mtrl-sys-color-on-surface) 6%, transparent);
+@media (hover: hover) {
+  .dk-interactive-row:hover:not(:disabled) {
+    background-color: color-mix(in srgb, var(--mtrl-sys-color-on-surface) 6%, transparent);
+  }
 }
 .dk-interactive-row:active:not(:disabled) {
   background-color: color-mix(in srgb, var(--mtrl-sys-color-on-surface) 10%, transparent);
@@ -659,26 +661,24 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  border-radius: 12px;
-  background-color: var(--mtrl-sys-color-surface-container-highest);
-  border: 1.5px solid transparent;
+  border-radius: 4px 4px 0 0;
+  background-color: var(--dk-input-bg);
+  border: 0;
+  border-bottom: 1px solid var(--mtrl-sys-color-on-surface-variant);
   padding: 0 12px;
-  transition: border-color 150ms var(--dk-ease), background-color 150ms var(--dk-ease);
+  transition: border-color 150ms var(--dk-ease), box-shadow 150ms var(--dk-ease), background-color 150ms var(--dk-ease);
   box-sizing: border-box;
 }
-@media (min-width: 761px) {
-  .dk-native-control {
-    border-radius: 8px;
-  }
-}
 .dk-native-control:hover {
-  background-color: color-mix(in srgb, var(--mtrl-sys-color-on-surface) 5%, var(--mtrl-sys-color-surface-container-highest));
+  background-color: color-mix(in srgb, var(--mtrl-sys-color-on-surface) 5%, var(--dk-input-bg));
 }
 .dk-native-control:focus-within {
-  border-color: var(--mtrl-sys-color-primary);
+  border-bottom-color: var(--mtrl-sys-color-primary);
+  box-shadow: inset 0 -1px 0 0 var(--mtrl-sys-color-primary);
 }
 .dk-native-field-error .dk-native-control {
-  border-color: var(--mtrl-sys-color-error);
+  border-bottom-color: var(--mtrl-sys-color-error);
+  box-shadow: inset 0 -1px 0 0 var(--mtrl-sys-color-error);
 }
 .dk-native-affix {
   color: var(--mtrl-sys-color-on-surface-variant);
@@ -802,20 +802,19 @@
   outline: 2px solid var(--mtrl-sys-color-primary);
   outline-offset: 2px;
 }
+.dk-link-btn-filled {
+  background-color: var(--mtrl-sys-color-primary);
+  color: var(--mtrl-sys-color-on-primary);
+}
+.dk-link-btn-filled:hover {
+  background-color: color-mix(in srgb, var(--mtrl-sys-color-on-primary) 8%, var(--mtrl-sys-color-primary));
+}
 .dk-link-btn-tonal {
   background-color: var(--mtrl-sys-color-secondary-container);
   color: var(--mtrl-sys-color-on-secondary-container);
 }
 .dk-link-btn-tonal:hover {
   background-color: color-mix(in srgb, var(--mtrl-sys-color-on-secondary-container) 8%, var(--mtrl-sys-color-secondary-container));
-}
-.dk-link-btn-outlined {
-  background-color: transparent;
-  color: var(--mtrl-sys-color-primary);
-  border: 1px solid var(--mtrl-sys-color-outline);
-}
-.dk-link-btn-outlined:hover {
-  background-color: color-mix(in srgb, var(--mtrl-sys-color-primary) 8%, transparent);
 }
 .dk-link-btn-full {
   display: flex;
@@ -839,6 +838,35 @@
 .dk-helptip-trigger:focus-visible {
   outline: 2px solid var(--mtrl-sys-color-primary);
   outline-offset: 2px;
+}
+
+/* Hide automatic maxlength character counters without breaking maxlength or real helper/error text */
+m-text-field::part(counter) {
+  display: none;
+}
+m-text-field:not([supporting-text]):not([error])::part(supporting) {
+  display: none;
+}
+
+/* Global Material 3 filled input tokens so TextField, Select, and NativeField share one crisp filled look across all surfaces */
+m-text-field {
+  --mtrl-text-field-container-corner: var(--mtrl-sys-shape-corner-extra-small, 4px);
+  --mtrl-text-field-container-corner-bottom: 0px;
+  --mtrl-text-field-filled-color: var(--dk-input-bg);
+  --mtrl-text-field-error-fill: var(--dk-input-bg);
+  --mtrl-text-field-indicator-width: 1px;
+  --mtrl-text-field-indicator-rest: var(--mtrl-sys-color-on-surface-variant);
+  --mtrl-text-field-indicator-hover: var(--mtrl-sys-color-on-surface);
+  --mtrl-text-field-focus-underline-height: 2px;
+}
+m-select::part(select) {
+  --mtrl-text-field-filled-color: var(--dk-input-bg);
+  --mtrl-text-field-error-fill: var(--dk-input-bg);
+}
+
+/* Remove built-in 52px horizontal padding on scrollable tab strips */
+m-tabs::part(scroll) {
+  padding-inline: 0;
 }
 
 /* Status tint override for material/react filled <Select> (select.css re-declares --mtrl-text-field-*-fill on .mtrl-select) */

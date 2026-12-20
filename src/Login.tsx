@@ -389,7 +389,7 @@ export function Login({
               {browserSupportsWebAuthn() && (
                 <Button
                   type="button"
-                  variant="outlined"
+                  variant="tonal"
                   disabled={busy}
                   className="dk-btn-full"
                   onClick={withPasskey}
@@ -405,7 +405,7 @@ export function Login({
                     <Button
                       key={provider.id}
                       type="button"
-                      variant="outlined"
+                      variant="tonal"
                       disabled={busy}
                       className="dk-btn-full"
                       onClick={() => launchSso(provider)}

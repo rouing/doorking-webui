@@ -223,7 +223,7 @@ export function PushNotificationsCard() {
           </Alert>
         )}
         {supported && permission !== 'denied' && (
-          <Inline gap={12} align="flex-end" wrap>
+          <Inline gap={12} align="center" wrap>
             {!subscribedHere && (
               <TextField
                 variant="filled"
@@ -246,7 +246,7 @@ export function PushNotificationsCard() {
             )}
             {subscribedHere && (
               <Button
-                variant="outlined"
+                variant="tonal"
                 loading={busy}
                 disabled={anyBusy}
                 onClick={() => { void disableOnThisDevice(); }}
@@ -255,7 +255,7 @@ export function PushNotificationsCard() {
               </Button>
             )}
             {hasDevices && (
-              <Button variant="outlined" disabled={anyBusy} onClick={() => { void sendTest(); }}>
+              <Button variant="tonal" disabled={anyBusy} onClick={() => { void sendTest(); }}>
                 Send test notification
               </Button>
             )}

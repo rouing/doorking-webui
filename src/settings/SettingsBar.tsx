@@ -59,19 +59,24 @@ export function SettingInput({ settings, setting, invalid }: SettingInputProps) 
   const phone = usePhone();
   const pageDisabled = usePageDisabled();
   const max = setting.maxLength;
-  const width = max
-    ? `calc(${max}ch + 32px)`
-    : setting.editable
+  const lcdWidth = max ? `min(100%, calc(${max}ch + ${Math.ceil(max * 0.6) + 52}px))` : undefined;
+  const width = lcdWidth
+    ?? (setting.editable
       ? '9ch'
-      : `calc(${Math.max(9, settings.current(setting).length)}ch + 28px)`;
+      : `calc(${Math.max(9, settings.current(setting).length)}ch + 28px)`);
   const bg = invalid ? INVALID_BG : settingTone(settings, setting);
   const style = {
     width,
-    minWidth: width,
+    minWidth: lcdWidth ?? width,
+    maxWidth: '100%',
     flexShrink: 0,
     opacity: setting.editable ? undefined : 0.7,
     ...filledInputTintStyle(bg),
-    ...(max ? { '--mtrl-ref-typeface-plain': 'ui-monospace, SFMono-Regular, Menlo, monospace' } : {}),
+    ...(max ? {
+      fontSize: '1rem',
+      fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+      '--mtrl-ref-typeface-plain': 'ui-monospace, SFMono-Regular, Menlo, monospace',
+    } : {}),
   } as CSSProperties;
 
   return (

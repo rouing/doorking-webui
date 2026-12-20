@@ -300,7 +300,7 @@ function AddGate({ session, hideHeading = false, onAdded }: AddGateProps) {
           </div>
           <Field label={phoneOptional ? 'System phone (optional)' : 'System phone'} help="systemPhone">
             <TextField
-              variant="outlined"
+              variant="filled"
               value={form.phoneNumber}
               aria-label={phoneOptional ? 'System phone (optional)' : 'System phone'}
               required={!phoneOptional}
@@ -313,7 +313,7 @@ function AddGate({ session, hideHeading = false, onAdded }: AddGateProps) {
           </Field>
           <Field label="Master code" help="gateMasterCode">
             <TextField
-              variant="outlined"
+              variant="filled"
               type="password"
               value={form.masterCode}
               aria-label="Master code"
@@ -330,7 +330,7 @@ function AddGate({ session, hideHeading = false, onAdded }: AddGateProps) {
             <>
               <Field label="Host / IP">
                 <TextField
-                  variant="outlined"
+                  variant="filled"
                   value={form.netHost}
                   aria-label="Host / IP"
                   required
@@ -342,7 +342,7 @@ function AddGate({ session, hideHeading = false, onAdded }: AddGateProps) {
               </Field>
               <Field label="Port">
                 <TextField
-                  variant="outlined"
+                  variant="filled"
                   value={form.netPort}
                   placeholder={String(defaultPort)}
                   aria-label="Port"
@@ -359,7 +359,7 @@ function AddGate({ session, hideHeading = false, onAdded }: AddGateProps) {
             <>
               <Field label="Serial device">
                 <TextField
-                  variant="outlined"
+                  variant="filled"
                   value={form.serialDevice}
                   aria-label="Serial device"
                   required
@@ -385,7 +385,7 @@ function AddGate({ session, hideHeading = false, onAdded }: AddGateProps) {
             <>
               <Field label="Bridge Device ID (16 hex)">
                 <TextField
-                  variant="outlined"
+                  variant="filled"
                   value={form.bridgeDevice ?? ''}
                   aria-label="Bridge Device ID"
                   required
@@ -399,7 +399,7 @@ function AddGate({ session, hideHeading = false, onAdded }: AddGateProps) {
               </Field>
               <Field label="Claim code">
                 <TextField
-                  variant="outlined"
+                  variant="filled"
                   value={form.bridgeClaimCode ?? ''}
                   aria-label="Claim code"
                   required
@@ -414,7 +414,7 @@ function AddGate({ session, hideHeading = false, onAdded }: AddGateProps) {
               <div style={{ gridColumn: '1 / -1' }}>
                 <Field label="Bridge name (optional)">
                   <TextField
-                    variant="outlined"
+                    variant="filled"
                     value={form.bridgeName ?? ''}
                     aria-label="Bridge name"
                     placeholder="Main Gate Bridge"
@@ -457,7 +457,7 @@ function AddGate({ session, hideHeading = false, onAdded }: AddGateProps) {
             <>
               <Field label="DKS user" help="dksLogin">
                 <TextField
-                  variant="outlined"
+                  variant="filled"
                   value={form.dksUser}
                   aria-label="DKS user"
                   required
@@ -469,7 +469,7 @@ function AddGate({ session, hideHeading = false, onAdded }: AddGateProps) {
               </Field>
               <Field label="DKS password" help="dksLogin">
                 <TextField
-                  variant="outlined"
+                  variant="filled"
                   type="password"
                   value={form.dksPassword}
                   aria-label="DKS password"
@@ -482,7 +482,7 @@ function AddGate({ session, hideHeading = false, onAdded }: AddGateProps) {
               </Field>
               <Field label="DKS System Phone (optional)" help="dksPhone">
                 <TextField
-                  variant="outlined"
+                  variant="filled"
                   value={form.dksPhone}
                   aria-label="DKS System Phone"
                   supportingText="Optional — only if this panel shares a DKS System ID with another gate"
@@ -507,7 +507,7 @@ function AddGate({ session, hideHeading = false, onAdded }: AddGateProps) {
             {client ? 'Select Serial Port & Pull Gate' : 'Add gate'}
           </Button>
           {client && busy && (
-            <Button variant="outlined" className="dk-tone-error" onClick={() => serialAbortRef.current?.abort()}>
+            <Button variant="tonal" className="dk-tone-error" onClick={() => serialAbortRef.current?.abort()}>
               Cancel
             </Button>
           )}
@@ -913,10 +913,10 @@ export function Gates({
           <Typography variant="bodyMedium" tone="muted">{session.user}</Typography>
           <span style={{ flexGrow: 1 }} />
           <Link href="/help" target="_blank" rel="noopener">Help</Link>
-          <Button variant="outlined" size="s" onClick={() => setSettings(!settings)}>
+          <Button variant="tonal" size="s" onClick={() => setSettings(!settings)}>
             {settings ? 'Back to gates' : 'User Settings'}
           </Button>
-          <Button variant="outlined" size="s" onClick={() => { void signOut(); }}>Sign out</Button>
+          <Button variant="tonal" size="s" onClick={() => { void signOut(); }}>Sign out</Button>
         </Inline>
         {settings ? (
           <UserSettings

@@ -153,7 +153,7 @@ export function JobDock({ job, state, onState }: JobDockProps) {
         <Stack gap={8} style={{ marginTop: 10 }}>
           <Button
             size="s"
-            variant="outlined"
+            variant="tonal"
             onClick={() => setShowRawLog((v) => !v)}
             className="dk-btn-full"
           >

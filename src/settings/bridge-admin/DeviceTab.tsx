@@ -135,7 +135,7 @@ export function DeviceTab({
               {(rtcLoading || rtcBusy) && <LoadingIndicator size={16} aria-label="Updating clock" />}
               <Button
                 size="s"
-                variant="outlined"
+                variant="tonal"
                 disabled={effectiveReadsDisabled || rtcLoading || rtcBusy}
                 onClick={onRefreshRtc}
               >
@@ -179,7 +179,7 @@ export function DeviceTab({
             </div>
             <Button
               size="s"
-              variant="outlined"
+              variant="tonal"
               disabled={effectiveWritesDisabled || rtcBusy || !rtcInput.trim()}
               onClick={onSetManualRtc}
             >
@@ -270,7 +270,7 @@ export function DeviceTab({
                 <Button
                   key={tagChip}
                   size="s"
-                  variant={selected ? 'tonal' : 'outlined'}
+                  variant={selected ? 'filled' : 'tonal'}
                   disabled={pageDisabled || logLevelBusy}
                   onClick={() => setLogLevelTag(tagChip)}
                 >
@@ -344,7 +344,7 @@ export function DeviceTab({
           <Inline gap={12} wrap>
             <Button
               size="s"
-              variant="outlined"
+              variant="tonal"
               disabled={effectiveReadsDisabled || coredumpLoading || coredumpBusy}
               onClick={onCheckCoredump}
             >
@@ -360,7 +360,7 @@ export function DeviceTab({
             </Button>
             <Button
               size="s"
-              variant="outlined"
+              variant="tonal"
               className="dk-tone-error"
               disabled={effectiveWritesDisabled || coredumpLoading || coredumpBusy || !coredump?.present}
               onClick={onEraseCoredump}
@@ -395,7 +395,7 @@ export function DeviceTab({
                 </div>
                 <Button
                   size="s"
-                  variant="outlined"
+                  variant="tonal"
                   className="dk-tone-error"
                   style={{ flexShrink: 0 }}
                   disabled={pageDisabled || actionBusy || effectiveBridge.state === 'revoked' || effectiveBridge.revokedAt !== null}
@@ -417,7 +417,7 @@ export function DeviceTab({
                 <span id={forgetTipId} style={{ flexShrink: 0, display: 'inline-flex' }}>
                   <Button
                     size="s"
-                    variant="outlined"
+                    variant="tonal"
                     className="dk-tone-error"
                     disabled={pageDisabled || actionBusy || forgetBlocked}
                     onClick={onForget}

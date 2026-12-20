@@ -83,7 +83,7 @@ function CopyUriChip({ uri, label = 'Redirect URI' }: { uri: string; label?: str
         <Button
           id={tipId}
           size="s"
-          variant="outlined"
+          variant="tonal"
           className={copied ? 'dk-tone-success' : undefined}
           onClick={() => { void copy(); }}
           style={{ maxWidth: '100%' }}
@@ -154,7 +154,7 @@ function RedirectUrisDisplay({
               </code>
               <Button
                 size="s"
-                variant="outlined"
+                variant="tonal"
                 className={isCopied ? 'dk-tone-success' : undefined}
                 aria-label={`Copy redirect URI ${uri}`}
                 style={{ flexShrink: 0 }}
@@ -290,7 +290,7 @@ function ApplyAllButton({
   return (
     <>
       <span id={id}>
-        <Button size="s" variant="outlined" disabled={disabled} onClick={onClick}>
+        <Button size="s" variant="tonal" disabled={disabled} onClick={onClick}>
           Apply to all staff
         </Button>
       </span>
@@ -474,7 +474,7 @@ function ProviderEditorDialog({
                 <div>
                   <Button
                     size="s"
-                    variant="outlined"
+                    variant="tonal"
                     loading={testing}
                     disabled={disabled}
                     onClick={() => { void runDiscoveryTest(); }}
@@ -506,7 +506,7 @@ function ProviderEditorDialog({
                   <Button
                     key={preset.key}
                     size="s"
-                    variant={selectedPreset === preset.key ? 'filled' : 'outlined'}
+                    variant={selectedPreset === preset.key ? 'filled' : 'tonal'}
                     disabled={disabled}
                     onClick={() => {
                       setSelectedPreset(preset.key);
@@ -677,7 +677,7 @@ function ProviderEditorDialog({
               </Stack>
             )}
             <div>
-              <Button size="s" variant="outlined" icon={ICON_SVG.add} disabled={disabled} onClick={addRoleRow}>
+              <Button size="s" variant="tonal" icon={ICON_SVG.add} disabled={disabled} onClick={addRoleRow}>
                 Add role mapping
               </Button>
             </div>
@@ -1152,7 +1152,7 @@ export function GateSsoCard({
                   <Inline gap={8} align="center" wrap style={{ paddingTop: 2 }}>
                     <Button
                       size="s"
-                      variant="outlined"
+                      variant="tonal"
                       loading={testingId === provider.id}
                       disabled={pageDisabled || deletingId === provider.id}
                       onClick={() => { void testProvider(provider); }}

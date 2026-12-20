@@ -326,7 +326,7 @@ export function GateConfig({ prefs, defaults, list, gapi, gate = {}, systemFamil
             <Field label="Num of digits in dir code" help="dirDigits">
               <Choice value={digits} ariaLabel="Number of digits in directory code" onChange={setDigits} options={['1', '2', '3', '4']} />
             </Field>
-            <Button variant="outlined" onClick={changeDigits} disabled={pageDisabled || !list}>Change digits</Button>
+            <Button variant="tonal" onClick={changeDigits} disabled={pageDisabled || !list}>Change digits</Button>
             {digitsInfo && <Typography variant="bodyMedium" tone="muted">{digitsInfo}</Typography>}
           </Inline>
           {digitsError && <Alert severity="error">{digitsError}</Alert>}

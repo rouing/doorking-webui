@@ -198,7 +198,7 @@ function GateConnection({ job, progressShown, gapi, readOnly, isAdmin, workingCo
       )}
       {showReset && (
         <Button
-          variant="outlined"
+          variant="tonal"
           size="xs"
           className="dk-btn-full dk-tone-error"
           onClick={() => { onNotify(''); void actions.reset(); }}
@@ -210,7 +210,7 @@ function GateConnection({ job, progressShown, gapi, readOnly, isAdmin, workingCo
         <>
           <span id={pullResTipId} style={{ display: 'block', width: '100%' }}>
             <Button
-              variant="outlined"
+              variant="tonal"
               size="xs"
               className="dk-btn-full"
               disabled={localBlocked}
@@ -228,7 +228,7 @@ function GateConnection({ job, progressShown, gapi, readOnly, isAdmin, workingCo
           {localBlocked && localDisabledReason && <Tooltip for={pullResTipId} text={localDisabledReason} position="right" />}
           <span id={pullActTipId} style={{ display: 'block', width: '100%' }}>
             <Button
-              variant="outlined"
+              variant="tonal"
               size="xs"
               className="dk-btn-full"
               disabled={localBlocked}
@@ -251,7 +251,7 @@ function GateConnection({ job, progressShown, gapi, readOnly, isAdmin, workingCo
           )}
           {isServer && isAdmin && webSerial && onOpenWebSerial && (
             <Button
-              variant="outlined"
+              variant="tonal"
               size="xs"
               className="dk-btn-full"
               icon={ICON_SVG.usb}
@@ -332,7 +332,7 @@ export function SidebarItems({ gate, user, page, elevators, capabilities, job, p
           <HelpTip of="workingCopy" />
         </Inline>
         <Button
-          variant="outlined"
+          variant="tonal"
           size="xs"
           className="dk-btn-full dk-btn-start"
           icon={ICON_SVG.search}
@@ -343,7 +343,7 @@ export function SidebarItems({ gate, user, page, elevators, capabilities, job, p
         </Button>
         {onOpenPortal && (
           <Button
-            variant="outlined"
+            variant="tonal"
             size="xs"
             className="dk-btn-full dk-tone-success"
             icon={ICON_SVG.openInNew}
@@ -424,12 +424,12 @@ export function SidebarItems({ gate, user, page, elevators, capabilities, job, p
         <Inline gap={6} wrap>
           <Button
             size="xs"
-            variant={page === 'user' ? 'filled' : 'outlined'}
+            variant={page === 'user' ? 'filled' : 'tonal'}
             onClick={() => onGo('user')}
           >
             User Settings
           </Button>
-          <Button size="xs" variant="outlined" onClick={onSignOut}>Sign out</Button>
+          <Button size="xs" variant="tonal" onClick={onSignOut}>Sign out</Button>
         </Inline>
       </div>
     </>

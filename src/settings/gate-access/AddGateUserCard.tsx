@@ -128,7 +128,7 @@ export function AddGateUserCard({ gapi, emailEnabled, onChanged }: AddGateUserCa
           <Button variant="filled" disabled={disabled} onClick={() => { void createUser(); }}>Create account</Button>
           {exists && (
             <Button
-              variant="outlined"
+              variant="tonal"
               disabled={disabled}
               onClick={() => {
                 void (async () => {

@@ -428,7 +428,7 @@ export function GateApp({
       )}
       <main className="content">
         {phone && !moreHub && isBoardSettingPage(effectiveNav) && (
-          <div style={{ borderBottom: '1px solid var(--mtrl-sys-color-outline-variant)', marginInline: -16, marginBottom: 16, paddingInline: 8 }}>
+          <div style={{ borderBottom: '1px solid var(--mtrl-sys-color-outline-variant)', marginInline: -16, marginBottom: 16 }}>
             <Tabs
               value={effectiveNav}
               scrollable

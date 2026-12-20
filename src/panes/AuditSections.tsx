@@ -208,7 +208,7 @@ export function SuspiciousReportsSection({
               {rep.note && <Typography variant="bodySmall">{rep.note}</Typography>}
               {isAdmin && rep.status === 'open' && (
                 <div style={{ alignSelf: 'flex-start' }}>
-                  <Button size="s" variant="outlined" disabled={pageDisabled} onClick={() => onResolve(rep.id)}>
+                  <Button size="s" variant="tonal" disabled={pageDisabled} onClick={() => onResolve(rep.id)}>
                     Resolve
                   </Button>
                 </div>
@@ -271,7 +271,7 @@ export function SuspiciousReportsSection({
                 </TableCell>
                 <TableCell>
                   {isAdmin && rep.status === 'open' && (
-                    <Button size="s" variant="outlined" disabled={pageDisabled} onClick={() => onResolve(rep.id)}>
+                    <Button size="s" variant="tonal" disabled={pageDisabled} onClick={() => onResolve(rep.id)}>
                       Resolve
                     </Button>
                   )}
@@ -341,7 +341,7 @@ export function ResidentRequestsSection({
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
                   <Button
                     size="s"
-                    variant="outlined"
+                    variant="tonal"
                     className="dk-btn-full"
                     disabled={pageDisabled}
                     onClick={() => onReview(req.id, 'rejected')}
@@ -423,7 +423,7 @@ export function ResidentRequestsSection({
                     <Inline gap={8}>
                       <Button
                         size="s"
-                        variant="outlined"
+                        variant="tonal"
                         className="dk-tone-success"
                         disabled={pageDisabled}
                         onClick={() => onReview(req.id, 'approved')}
@@ -432,7 +432,7 @@ export function ResidentRequestsSection({
                       </Button>
                       <Button
                         size="s"
-                        variant="outlined"
+                        variant="tonal"
                         className="dk-tone-error"
                         disabled={pageDisabled}
                         onClick={() => onReview(req.id, 'rejected')}

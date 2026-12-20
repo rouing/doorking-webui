@@ -437,7 +437,7 @@ export function PortalReviewsSection({ gapi, onReload }: PortalReviewsSectionPro
         {loading && (
           <LoadingIndicator size={24} aria-label="Loading reports and requests" />
         )}
-        <Button size="s" variant="outlined" disabled={pageDisabled || loading || actionBusy} onClick={() => { void load(); }}>
+        <Button size="s" variant="tonal" disabled={pageDisabled || loading || actionBusy} onClick={() => { void load(); }}>
           Refresh reports &amp; requests
         </Button>
       </Inline>
@@ -543,7 +543,7 @@ export function LoginAuditCard({ gapi }: LoginAuditCardProps) {
               <ButtonGroupItem value="all" label="All" />
               <ButtonGroupItem value="failed" label="Failures" />
             </ButtonGroup>
-            <Button size="s" variant="outlined" disabled={pageDisabled || loading} onClick={() => { void load(); }}>Refresh</Button>
+            <Button size="s" variant="tonal" disabled={pageDisabled || loading} onClick={() => { void load(); }}>Refresh</Button>
           </Inline>
         </Inline>
         {error && <Alert severity="error">{error}</Alert>}
@@ -590,7 +590,7 @@ export function LoginAuditCard({ gapi }: LoginAuditCardProps) {
             ))}
             {entries.length > shown && (
               <Inline gap={12} align="center" style={{ paddingTop: 4 }}>
-                <Button size="s" variant="outlined" onClick={() => setShown((n) => n + AUDIT_PAGE)}>
+                <Button size="s" variant="tonal" onClick={() => setShown((n) => n + AUDIT_PAGE)}>
                   Show {Math.min(AUDIT_PAGE, entries.length - shown)} more
                 </Button>
                 <Typography as="span" variant="labelSmall" tone="muted">

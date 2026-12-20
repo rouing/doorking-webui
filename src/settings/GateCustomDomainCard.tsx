@@ -125,7 +125,7 @@ function DnsCopyRow({ label, value, copyKey, copiedKey, disabled, onCopy }: DnsC
         </div>
         <Button
           size="s"
-          variant="outlined"
+          variant="tonal"
           className={isCopied ? 'dk-tone-success' : undefined}
           disabled={disabled}
           aria-label={`Copy ${label}`}
@@ -472,7 +472,7 @@ export function GateCustomDomainCard({
               />
               <Button
                 type="submit"
-                variant={domain?.status === 'pending' && isUnchanged ? 'outlined' : 'filled'}
+                variant={domain?.status === 'pending' && isUnchanged ? 'tonal' : 'filled'}
                 loading={saving}
                 disabled={pageDisabled || verifying || removing || !validation.valid || isUnchanged}
                 style={{ flexShrink: 0 }}
@@ -616,7 +616,7 @@ export function GateCustomDomainCard({
           {domain && (
             <Inline gap={10} align="center" wrap>
               <Button
-                variant={domain.status === 'pending' && isUnchanged ? 'filled' : 'outlined'}
+                variant={domain.status === 'pending' && isUnchanged ? 'filled' : 'tonal'}
                 loading={verifying}
                 disabled={pageDisabled || saving || removing}
                 onClick={() => { void handleVerify(); }}
@@ -624,7 +624,7 @@ export function GateCustomDomainCard({
                 Verify DNS
               </Button>
               <Button
-                variant="outlined"
+                variant="tonal"
                 className="dk-tone-error"
                 icon={ICON_SVG.deleteOutlined}
                 loading={removing}

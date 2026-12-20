@@ -193,7 +193,7 @@ export function RadioTab({
               </Button>
               <Button
                 size="s"
-                variant="outlined"
+                variant="tonal"
                 disabled={effectiveWritesDisabled || !e220Draft || e220Loading || e220Saving}
                 onClick={onApplyDoorkingPreset}
               >
@@ -490,7 +490,7 @@ export function RadioTab({
             )}
             <Inline gap={12} align="center" wrap>
               <Button
-                variant={effectiveBridge.radio && effectiveBridge.radio !== 'ok' ? 'filled' : 'outlined'}
+                variant={effectiveBridge.radio && effectiveBridge.radio !== 'ok' ? 'filled' : 'tonal'}
                 className="dk-tone-warning"
                 disabled={effectiveRecoverDisabled || radioBusy}
                 onClick={onRecoverRadio}
@@ -499,7 +499,7 @@ export function RadioTab({
               </Button>
               <Button
                 size="s"
-                variant="outlined"
+                variant="tonal"
                 disabled={effectiveReadsDisabled || radioLoading}
                 onClick={onRefreshRadio}
               >
@@ -641,7 +641,7 @@ export function RadioTab({
                 label="The radio at the gate will be changed to match"
               />
               <div>
-                <Button variant="outlined" disabled={pageDisabled || !atSubmitAllowed} onClick={onRunAt}>
+                <Button variant="tonal" disabled={pageDisabled || !atSubmitAllowed} onClick={onRunAt}>
                   Run AT commands
                 </Button>
               </div>

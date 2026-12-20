@@ -247,7 +247,7 @@ export function PortalGateTab({
           <Stack gap={8}>
             {me.portal.maxRerollsPerDay > 0 && (
               <Button
-                variant="outlined"
+                variant="tonal"
                 className="dk-btn-full"
                 loading={rerolling}
                 icon={ICON_SVG.key}
@@ -261,7 +261,7 @@ export function PortalGateTab({
             )}
             <Inline gap={8}>
               <Button
-                variant="outlined"
+                variant="tonal"
                 className="dk-btn-full"
                 loading={downloadingPdf}
                 icon={ICON_SVG.downloadOutlined}
@@ -272,7 +272,7 @@ export function PortalGateTab({
                 Instructions PDF
               </Button>
               <Button
-                variant="outlined"
+                variant="tonal"
                 className={copied === 'welcome' ? 'dk-btn-full dk-tone-success' : 'dk-btn-full'}
                 style={{ flex: 1 }}
                 onClick={() => onCopy('welcome', welcomeText)}

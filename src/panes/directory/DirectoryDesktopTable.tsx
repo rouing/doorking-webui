@@ -228,7 +228,7 @@ export function DirectoryDesktopTable({
                             </Button>
                           )}
                           {!vendor && (
-                            <Button variant="outlined" size="xs" onClick={() => onWelcome(resident)}>
+                            <Button variant="tonal" size="xs" onClick={() => onWelcome(resident)}>
                               Welcome &amp; PDF…
                             </Button>
                           )}

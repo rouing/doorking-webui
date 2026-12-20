@@ -60,7 +60,7 @@ export function LogsTab({
             />
           </Field>
         </div>
-        <Button size="s" variant="outlined" disabled={pageDisabled || readsDisabled || logsLoading} onClick={onRefresh}>
+        <Button size="s" variant="tonal" disabled={pageDisabled || readsDisabled || logsLoading} onClick={onRefresh}>
           Refresh
         </Button>
         <Button

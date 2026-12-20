@@ -5,7 +5,7 @@
  * with `role === 'resident'`. Delegates state/polling to `usePortalData` and renders focused tab components.
  */
 import { useEffect, useRef, useState } from 'react';
-import { AppBar, Button, NavigationBar, NavigationBarItem } from 'material/react';
+import { AppBar, IconButton, NavigationBar, NavigationBarItem } from 'material/react';
 import type { GateInfo, ResidentRequest, TransactionRow } from '../types.ts';
 import { Alert, Container, ICON_SVG, Inline, Stack } from '../ui/index.ts';
 import { api, apiBlob, errorText, lsGet, lsSet, type SocialHashNotice } from '../api.ts';
@@ -362,15 +362,21 @@ export function ResidentPortal({
             aria-label="Resident portal header"
             subtitle={unitSubtitle}
             trailing={
-              <Inline gap={8} style={{ flexShrink: 0 }}>
+              <Inline gap={4} style={{ flexShrink: 0 }}>
                 {onBackToStaff && (
-                  <Button size="xs" variant="outlined" onClick={onBackToStaff}>
-                    Staff Console
-                  </Button>
+                  <IconButton
+                    aria-label="Staff console"
+                    title="Staff console"
+                    icon={ICON_SVG.swapHorizOutlined}
+                    onClick={onBackToStaff}
+                  />
                 )}
-                <Button size="xs" variant="outlined" onClick={switchGate}>
-                  Switch Gate
-                </Button>
+                <IconButton
+                  aria-label="Switch gate"
+                  title="Switch gate"
+                  icon={ICON_SVG.fenceOutlined}
+                  onClick={switchGate}
+                />
               </Inline>
             }
           >

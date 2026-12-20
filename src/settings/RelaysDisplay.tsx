@@ -243,7 +243,7 @@ function LiveRelays({ gapi, labels, relays, commandRelays, maxRelays, systemFami
         </Typography>
         {manualOnly && <Alert severity="info">{SERIES1812_TCP_EMAIL_PAUSE_NOTE}</Alert>}
         <Inline gap={12} align="center" wrap>
-          <Button variant="outlined" onClick={() => { void refresh(); }} disabled={busy}>Refresh state</Button>
+          <Button variant="tonal" onClick={() => { void refresh(); }} disabled={busy}>Refresh state</Button>
           <Select
             variant="filled"
             density={phone ? 'default' : 'compact'}
@@ -256,7 +256,7 @@ function LiveRelays({ gapi, labels, relays, commandRelays, maxRelays, systemFami
           </Select>
           {!is1812 && isAdmin && webSerial && onOpenWebSerialRelays && (
             <Button
-              variant="outlined"
+              variant="tonal"
               size="s"
               icon={ICON_SVG.usb}
               onClick={onOpenWebSerialRelays}
@@ -280,7 +280,7 @@ function LiveRelays({ gapi, labels, relays, commandRelays, maxRelays, systemFami
                   </Typography>
                   <Button
                     size="s"
-                    variant="outlined"
+                    variant="tonal"
                     disabled={busy || !isAdmin}
                     onClick={() => { void cancelTimer(timer.relay); }}
                   >

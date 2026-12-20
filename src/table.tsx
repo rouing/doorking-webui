@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { Button, Stack, TableCell, TableHead, TableRow, TableSortLabel, Typography } from '@mui/material';
+import { Button } from 'material/react';
 import { usePhone } from './phone.ts';
 import { nextSort, sortRows, type Column, type Sort } from './tableSort.ts';
+import { Inline, TableCell, TableHead, TableRow, TableSortButton, Typography } from './ui/index.ts';
 
 export { nextSort, sortRows, type Column, type Sort };
 
@@ -14,7 +15,7 @@ interface SortHeadProps {
 }
 
 /**
- * Header row whose cells sort the table via keyboard-accessible MUI `TableSortLabel`.
+ * Header row whose cells sort the table via keyboard-accessible `TableSortButton`.
  *
  * @param props - Component props.
  * @returns Rendered table head.
@@ -34,12 +35,19 @@ export function SortHead({ cols, sort, onSort, title, leading }: SortHeadProps) 
             : isSecondary && secondary
               ? (secondary.dir > 0 ? 'asc' : 'desc')
               : 'asc';
+          const ariaSort = active ? (dir === 'asc' ? 'ascending' : 'descending') : undefined;
           return (
-            <TableCell key={key} sortDirection={active ? dir : false} sx={{ whiteSpace: 'nowrap' }} title={title ? title(key) : 'Click to sort'}>
-              <TableSortLabel active={active} direction={dir} onClick={() => onSort(key)}>
+            <TableCell
+              header
+              key={key}
+              aria-sort={ariaSort}
+              style={{ whiteSpace: 'nowrap' }}
+              title={title ? title(key) : 'Click to sort'}
+            >
+              <TableSortButton active={active} direction={dir} onClick={() => onSort(key)}>
                 {label}
                 {isPrimary && secondary ? ' (1)' : isSecondary ? ' (2)' : ''}
-              </TableSortLabel>
+              </TableSortButton>
             </TableCell>
           );
         })}
@@ -72,12 +80,12 @@ export function useShownRows(total: number, reset: unknown, stepOverride?: numbe
   const showMore = useCallback(() => setPages((shown) => shown + 1), []);
   const limit = step * pages;
   const more = total > limit ? (
-    <Stack direction="row" spacing={2} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-      <Typography variant="body2" color="text.secondary">Showing {limit} of {total}</Typography>
-      <Button variant="outlined" size="small" onClick={showMore}>
+    <Inline gap={16} align="center" wrap>
+      <Typography variant="bodyMedium" tone="muted">Showing {limit} of {total}</Typography>
+      <Button variant="outlined" size="xs" onClick={showMore}>
         Load more ({Math.min(step, total - limit)})
       </Button>
-    </Stack>
+    </Inline>
   ) : null;
   return { limit, more, showMore };
 }

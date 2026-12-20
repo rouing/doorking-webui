@@ -1,36 +1,11 @@
 /**
  * @module web/ui/settings/GateAlertsCard
  *
- * Admin-only System Settings card for configuring per-gate repeated-denial alerting, extra non-user email recipients,
+ * Admin-only System Settings section for configuring per-gate repeated-denial alerting, extra non-user email recipients,
  * and sending test gate alerts.
  */
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import {
-  Alert,
-  Box,
-  Button,
-  Card,
-  CardContent,
-  Chip,
-  CircularProgress,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
-  Divider,
-  FormControlLabel,
-  IconButton,
-  Paper,
-  Stack,
-  Switch,
-  TextField,
-  Typography,
-} from '@mui/material';
-import AddIcon from '@mui/icons-material/Add';
-import CloseIcon from '@mui/icons-material/Close';
-import DeleteOutlinedIcon from '@mui/icons-material/DeleteOutlined';
-import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
-import NotificationsActiveOutlinedIcon from '@mui/icons-material/NotificationsActiveOutlined';
+import { Button, Dialog, Divider, IconButton, Switch, TextField } from 'material/react';
 import type { AlertCategory, AlertExtraRecipient, GateAlertSettings, GatePrefs } from '../types.ts';
 import {
   ALERT_CATEGORIES,
@@ -41,6 +16,21 @@ import { errorText, type GateApi } from '../api.ts';
 import { useBackLayer } from '../back.ts';
 import { useConfirm } from '../Confirm.tsx';
 import { Field } from '../panes/fields.tsx';
+import { MobileFilterChip } from '../panes/MobilePrimitives.tsx';
+import { usePhone } from '../phone.ts';
+import {
+  Alert,
+  FieldRow,
+  ICON_SVG,
+  Inline,
+  NativeField,
+  OverlayHost,
+  Stack,
+  StatusChip,
+  Surface,
+  Typography,
+  usePageDisabled,
+} from '../ui/index.ts';
 
 const MAX_EXTRA_RECIPIENTS = 10;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -71,12 +61,14 @@ interface GateAlertsCardProps {
 }
 
 /**
- * Per-gate Email & Gate Alerts settings card (admin-only, under System Settings).
+ * Per-gate Email & Gate Alerts settings section (admin-only, flat inside System Settings accordion).
  *
  * @param props - Component props.
  * @returns Rendered React element.
  */
 export function GateAlertsCard({ prefs, gapi, emailEnabled, onSaved }: GateAlertsCardProps) {
+  const isPhone = usePhone();
+  const pageDisabled = usePageDisabled();
   const alertsJson = JSON.stringify(prefs.alerts || {});
   const initial = normalizeGateAlerts(prefs.alerts);
   const [cfg, setCfg] = useState<GateAlertSettings>(initial);
@@ -182,8 +174,8 @@ export function GateAlertsCard({ prefs, gapi, emailEnabled, onSaved }: GateAlert
     ));
   };
 
-  const saveRecipient = async (event: FormEvent) => {
-    event.preventDefault();
+  const saveRecipient = async (event?: FormEvent) => {
+    event?.preventDefault();
     const cleanedEmail = draftEmail.trim().toLowerCase();
     const cleanedLabel = draftLabel.trim();
     if (!EMAIL_RE.test(cleanedEmail)) {
@@ -273,286 +265,273 @@ export function GateAlertsCard({ prefs, gapi, emailEnabled, onSaved }: GateAlert
     }
   };
 
+  const disabled = busy || pageDisabled;
+
   return (
-    <Card>
+    <Stack gap={20}>
       {dialog}
-      <CardContent>
-        <Stack spacing={2.5}>
-          <Stack spacing={0.5}>
-            <Typography variant="h6" component="h2">Email &amp; Gate Alerts</Typography>
-            <Typography variant="body2" color="text.secondary">
-              Configure repeated denied entry code detection, extra email recipients, and test alert delivery for this gate.
+      <Stack gap={4}>
+        <Typography variant="titleSmall" as="h3" style={{ fontWeight: 600 }}>Gate Alerts</Typography>
+        <Typography variant="bodyMedium" tone="muted">
+          Configure repeated denied entry code detection, extra email recipients, and test alert delivery for this gate.
+        </Typography>
+      </Stack>
+
+      {!emailEnabled && (
+        <Alert severity="info">
+          SMTP email delivery is not configured on this server. Extra email recipients are saved, and push alerts remain active.
+        </Alert>
+      )}
+
+      {/* Repeated Denied Entry Codes */}
+      <Stack gap={12}>
+        <Stack gap={2}>
+          <Typography variant="titleSmall" as="h4" style={{ fontWeight: 600 }}>Repeated denied entry codes</Typography>
+          <Typography variant="bodyMedium" tone="muted">
+            Alert admins when multiple denied keypad entry codes occur within a short window.
+          </Typography>
+        </Stack>
+        <FieldRow
+          disabled={disabled}
+          control={
+            <Switch
+              checked={cfg.repeatedDenied.enabled}
+              disabled={disabled}
+              onChange={(event) => setCfg((cur) => ({
+                ...cur,
+                repeatedDenied: { ...cur.repeatedDenied, enabled: event.detail.checked },
+              }))}
+            />
+          }
+          label="Enabled"
+        />
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(min(150px, 100%), 12rem))',
+            gap: 16,
+          }}
+        >
+          <Field label="Threshold (denied codes)">
+            <NativeField
+              type="number"
+              fullWidth
+              min={2}
+              max={20}
+              disabled={disabled || !cfg.repeatedDenied.enabled}
+              value={thresholdText}
+              error={thresholdInvalid}
+              supportingText={thresholdInvalid ? 'Enter 2–20' : '2–20 (default 3)'}
+              aria-label="Repeated denied threshold"
+              onChange={(e) => setThresholdText(e.target.value)}
+            />
+          </Field>
+          <Field label="Window (minutes)">
+            <NativeField
+              type="number"
+              fullWidth
+              min={1}
+              max={120}
+              disabled={disabled || !cfg.repeatedDenied.enabled}
+              value={windowText}
+              error={windowInvalid}
+              supportingText={windowInvalid ? 'Enter 1–120' : '1–120 (default 10)'}
+              aria-label="Repeated denied window in minutes"
+              onChange={(e) => setWindowText(e.target.value)}
+            />
+          </Field>
+        </div>
+      </Stack>
+
+      <Divider />
+
+      {/* Extra Email Recipients */}
+      <Stack gap={12}>
+        <Inline gap={12} align="center" justify="space-between" wrap>
+          <Stack gap={2} style={{ flex: '1 1 16rem' }}>
+            <Inline gap={8} align="center">
+              <Typography variant="titleSmall" as="h4" style={{ fontWeight: 600 }}>Extra email recipients</Typography>
+              <StatusChip size="sm" label={`${cfg.extraRecipients.length}/${MAX_EXTRA_RECIPIENTS}`} />
+            </Inline>
+            <Typography variant="bodyMedium" tone="muted">
+              Send alert emails to up to {MAX_EXTRA_RECIPIENTS} additional addresses (such as HOA board, property manager, or security) without giving them a login.
             </Typography>
           </Stack>
+          <Button
+            size="s"
+            variant="outlined"
+            icon={ICON_SVG.add}
+            disabled={disabled || cfg.extraRecipients.length >= MAX_EXTRA_RECIPIENTS}
+            onClick={openAddRecipient}
+          >
+            Add recipient
+          </Button>
+        </Inline>
 
-          {!emailEnabled && (
-            <Alert severity="info">
-              SMTP email delivery is not configured on this server. Extra email recipients are saved, and push alerts remain active.
-            </Alert>
-          )}
-
-          {/* Repeated Denied Entry Codes */}
-          <Stack spacing={1.5}>
-            <Stack spacing={0.25}>
-              <Typography variant="subtitle1" component="h3">Repeated denied entry codes</Typography>
-              <Typography variant="body2" color="text.secondary">
-                Alert admins when multiple denied keypad entry codes occur within a short window.
-              </Typography>
-            </Stack>
-            <FormControlLabel
-              control={
-                <Switch
-                  checked={cfg.repeatedDenied.enabled}
-                  disabled={busy}
-                  onChange={(_, enabled) => setCfg((cur) => ({
-                    ...cur,
-                    repeatedDenied: { ...cur.repeatedDenied, enabled },
-                  }))}
-                />
-              }
-              label="Enabled"
-            />
-            <Box
-              sx={{
-                display: 'grid',
-                gridTemplateColumns: { xs: '1fr 1fr', sm: 'repeat(2, minmax(0, 12rem))' },
-                gap: 2,
-              }}
-            >
-              <Field label="Threshold (denied codes)">
-                <TextField
-                  size="small"
-                  type="number"
-                  fullWidth
-                  disabled={busy || !cfg.repeatedDenied.enabled}
-                  value={thresholdText}
-                  error={thresholdInvalid}
-                  helperText={thresholdInvalid ? 'Enter 2–20' : '2–20 (default 3)'}
-                  slotProps={{ htmlInput: { min: 2, max: 20, 'aria-label': 'Repeated denied threshold' } }}
-                  onChange={(e) => setThresholdText(e.target.value)}
-                />
-              </Field>
-              <Field label="Window (minutes)">
-                <TextField
-                  size="small"
-                  type="number"
-                  fullWidth
-                  disabled={busy || !cfg.repeatedDenied.enabled}
-                  value={windowText}
-                  error={windowInvalid}
-                  helperText={windowInvalid ? 'Enter 1–120' : '1–120 (default 10)'}
-                  slotProps={{ htmlInput: { min: 1, max: 120, 'aria-label': 'Repeated denied window in minutes' } }}
-                  onChange={(e) => setWindowText(e.target.value)}
-                />
-              </Field>
-            </Box>
-          </Stack>
-
-          <Divider />
-
-          {/* Extra Email Recipients */}
-          <Stack spacing={1.5}>
-            <Stack
-              direction="row"
-              spacing={1.5}
-              useFlexGap
-              sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}
-            >
-              <Stack spacing={0.25} sx={{ flex: '1 1 16rem' }}>
-                <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-                  <Typography variant="subtitle1" component="h3">Extra email recipients</Typography>
-                  <Chip size="small" label={`${cfg.extraRecipients.length}/${MAX_EXTRA_RECIPIENTS}`} />
-                </Stack>
-                <Typography variant="body2" color="text.secondary">
-                  Send alert emails to up to {MAX_EXTRA_RECIPIENTS} additional addresses (such as HOA board, property manager, or security) without giving them a login.
-                </Typography>
-              </Stack>
-              <Button
-                size="small"
-                variant="outlined"
-                startIcon={<AddIcon />}
-                disabled={busy || cfg.extraRecipients.length >= MAX_EXTRA_RECIPIENTS}
-                onClick={openAddRecipient}
-              >
-                Add recipient
-              </Button>
-            </Stack>
-
-            {cfg.extraRecipients.length === 0 ? (
-              <Paper elevation={0} sx={{ p: 1.5, borderRadius: '12px', bgcolor: 'var(--md-surface-lowest)' }}>
-                <Typography variant="body2" color="text.secondary">No extra email recipients configured.</Typography>
-              </Paper>
-            ) : (
-              <Stack spacing={1}>
-                {cfg.extraRecipients.map((recipient, idx) => (
-                  <Paper
-                    key={recipient.email}
-                    elevation={0}
-                    sx={{ p: 1.5, borderRadius: '12px', bgcolor: 'var(--md-surface-lowest)' }}
-                  >
-                    <Stack
-                      direction={{ xs: 'column', sm: 'row' }}
-                      spacing={1.25}
-                      sx={{ alignItems: { sm: 'center' }, justifyContent: 'space-between' }}
-                    >
-                      <Stack spacing={0.75} sx={{ minWidth: 0, flex: 1 }}>
-                        <Stack spacing={0.15} sx={{ minWidth: 0 }}>
-                          {recipient.label ? (
-                            <>
-                              <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>{recipient.label}</Typography>
-                              <Typography variant="caption" color="text.secondary" sx={{ wordBreak: 'break-all' }}>
-                                {recipient.email}
-                              </Typography>
-                            </>
-                          ) : (
-                            <Typography variant="subtitle2" sx={{ fontWeight: 600, wordBreak: 'break-all' }}>
-                              {recipient.email}
-                            </Typography>
-                          )}
-                        </Stack>
-                        <Stack direction="row" spacing={0.75} useFlexGap sx={{ flexWrap: 'wrap' }}>
-                          {recipient.categories.map((cat) => (
-                            <Chip key={cat} size="small" label={CATEGORY_LABEL[cat] || cat} />
-                          ))}
-                        </Stack>
-                      </Stack>
-                      <Stack direction="row" spacing={0.5} sx={{ flexShrink: 0, alignSelf: { xs: 'flex-end', sm: 'center' } }}>
-                        <IconButton
-                          size="small"
-                          aria-label={`Edit ${recipient.email}`}
-                          disabled={busy}
-                          onClick={() => openEditRecipient(idx)}
-                        >
-                          <EditOutlinedIcon fontSize="small" />
-                        </IconButton>
-                        <IconButton
-                          size="small"
-                          color="error"
-                          aria-label={`Remove ${recipient.email}`}
-                          disabled={busy}
-                          onClick={() => { void removeRecipient(idx); }}
-                        >
-                          <DeleteOutlinedIcon fontSize="small" />
-                        </IconButton>
-                      </Stack>
+        {cfg.extraRecipients.length === 0 ? (
+          <Surface level={2} radius="md" pad={14}>
+            <Typography variant="bodyMedium" tone="muted">No extra email recipients configured.</Typography>
+          </Surface>
+        ) : (
+          <Stack gap={8}>
+            {cfg.extraRecipients.map((recipient, idx) => (
+              <Surface key={recipient.email} level={2} radius="md" pad={14}>
+                <Inline gap={10} align="center" justify="space-between" wrap={isPhone}>
+                  <Stack gap={6} style={{ minWidth: 0, flex: 1 }}>
+                    <Stack gap={2} style={{ minWidth: 0 }}>
+                      {recipient.label ? (
+                        <>
+                          <Typography variant="titleSmall" style={{ fontWeight: 600 }}>{recipient.label}</Typography>
+                          <Typography as="span" variant="labelSmall" tone="muted" style={{ wordBreak: 'break-all' }}>
+                            {recipient.email}
+                          </Typography>
+                        </>
+                      ) : (
+                        <Typography variant="titleSmall" style={{ fontWeight: 600, wordBreak: 'break-all' }}>
+                          {recipient.email}
+                        </Typography>
+                      )}
                     </Stack>
-                  </Paper>
-                ))}
-              </Stack>
-            )}
+                    <Inline gap={6} wrap>
+                      {recipient.categories.map((cat) => (
+                        <StatusChip key={cat} size="sm" label={CATEGORY_LABEL[cat] || cat} />
+                      ))}
+                    </Inline>
+                  </Stack>
+                  <Inline gap={4} style={{ flexShrink: 0, alignSelf: isPhone ? 'flex-end' : 'center' }}>
+                    <IconButton
+                      size="xs"
+                      variant="standard"
+                      disabled={disabled}
+                      icon={ICON_SVG.editOutlined}
+                      aria-label={`Edit ${recipient.email}`}
+                      onClick={() => openEditRecipient(idx)}
+                    />
+                    <IconButton
+                      size="xs"
+                      variant="standard"
+                      className="dk-tone-error"
+                      disabled={disabled}
+                      icon={ICON_SVG.deleteOutlined}
+                      aria-label={`Remove ${recipient.email}`}
+                      onClick={() => { void removeRecipient(idx); }}
+                    />
+                  </Inline>
+                </Inline>
+              </Surface>
+            ))}
           </Stack>
+        )}
+      </Stack>
 
-          <Divider />
+      <Divider />
 
-          {/* Actions: Unified Save + Test Alert */}
-          <Stack direction="row" spacing={1.5} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-            <Button
-              variant="contained"
-              disabled={busy || thresholdInvalid || windowInvalid}
-              startIcon={busy ? <CircularProgress size={16} color="inherit" /> : undefined}
-              onClick={() => { void saveRule(); }}
-            >
-              Save alert settings
-            </Button>
-            <Button
-              variant="outlined"
-              disabled={testing || busy}
-              startIcon={testing ? <CircularProgress size={16} color="inherit" /> : <NotificationsActiveOutlinedIcon />}
-              onClick={() => { void sendTestAlert(); }}
-            >
-              Send test alert
-            </Button>
-          </Stack>
+      {/* Actions: Unified Save + Test Alert */}
+      <Inline gap={12} align="center" wrap>
+        <Button
+          variant="filled"
+          disabled={disabled || thresholdInvalid || windowInvalid}
+          loading={busy}
+          onClick={() => { void saveRule(); }}
+        >
+          Save alert settings
+        </Button>
+        <Button
+          variant="outlined"
+          icon={ICON_SVG.notificationsActiveOutlined}
+          disabled={pageDisabled || testing || busy}
+          loading={testing}
+          onClick={() => { void sendTestAlert(); }}
+        >
+          Send test alert
+        </Button>
+      </Inline>
 
-          {feedback && (
-            <Alert severity={feedback.severity} role={feedback.severity === 'error' ? 'alert' : undefined}>
-              {feedback.text}
-            </Alert>
-          )}
-          {testFeedback && (
-            <Alert severity={testFeedback.severity} role={testFeedback.severity === 'error' ? 'alert' : undefined}>
-              {testFeedback.text}
-            </Alert>
-          )}
-        </Stack>
-      </CardContent>
+      {feedback && (
+        <Alert severity={feedback.severity} role={feedback.severity === 'error' ? 'alert' : undefined}>
+          {feedback.text}
+        </Alert>
+      )}
+      {testFeedback && (
+        <Alert severity={testFeedback.severity} role={testFeedback.severity === 'error' ? 'alert' : undefined}>
+          {testFeedback.text}
+        </Alert>
+      )}
 
-      <Dialog
-        open={editorOpen}
-        onClose={() => { if (!busy) setEditorOpen(false); }}
-        maxWidth="sm"
-        fullWidth
-      >
-        <Box component="form" onSubmit={saveRecipient} noValidate>
-          <DialogTitle sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
-            <span>{editIndex === null ? 'Add email recipient' : 'Edit email recipient'}</span>
-            <IconButton size="small" aria-label="Close" disabled={busy} onClick={() => setEditorOpen(false)}>
-              <CloseIcon fontSize="small" />
-            </IconButton>
-          </DialogTitle>
-          <DialogContent dividers>
-            <Stack spacing={2}>
+      <OverlayHost open={editorOpen}>
+        <Dialog
+          open
+          headline={editIndex === null ? 'Add email recipient' : 'Edit email recipient'}
+          size="medium"
+          noCloseOnScrimClick
+          onCancel={(event) => { if (busy) event.preventDefault(); }}
+          onClose={() => { if (!busy) setEditorOpen(false); }}
+          actions={
+            <>
+              <Button variant="text" disabled={busy} onClick={() => setEditorOpen(false)}>Cancel</Button>
+              <Button
+                variant="filled"
+                disabled={disabled}
+                loading={busy}
+                onClick={() => { void saveRecipient(); }}
+              >
+                {editIndex === null ? 'Add recipient' : 'Save recipient'}
+              </Button>
+            </>
+          }
+        >
+          <form onSubmit={(event) => { void saveRecipient(event); }} noValidate>
+            <Stack gap={16}>
               <Field label="Email address">
                 <TextField
+                  variant="filled"
+                  density={isPhone ? 'default' : 'compact'}
                   type="email"
-                  size="small"
-                  fullWidth
                   required
-                  autoFocus
+                  disabled={disabled}
                   placeholder="board@example.com"
                   value={draftEmail}
-                  onChange={(e) => setDraftEmail(e.target.value)}
-                  slotProps={{ htmlInput: { 'aria-label': 'Recipient email address' } }}
+                  aria-label="Recipient email address"
+                  style={{ width: '100%' }}
+                  onInput={(e) => setDraftEmail(e.detail.value)}
                 />
               </Field>
               <Field label="Label (optional)">
                 <TextField
-                  size="small"
-                  fullWidth
+                  variant="filled"
+                  density={isPhone ? 'default' : 'compact'}
+                  disabled={disabled}
                   placeholder="HOA Board, Property Manager, Security…"
                   value={draftLabel}
-                  onChange={(e) => setDraftLabel(e.target.value)}
-                  slotProps={{ htmlInput: { maxLength: 80, 'aria-label': 'Recipient label' } }}
+                  maxlength={80}
+                  aria-label="Recipient label"
+                  style={{ width: '100%' }}
+                  onInput={(e) => setDraftLabel(e.detail.value)}
                 />
               </Field>
-              <Stack spacing={1}>
-                <Typography variant="subtitle2">Alert categories</Typography>
-                <Typography variant="caption" color="text.secondary">
+              <Stack gap={8}>
+                <Typography variant="titleSmall" style={{ fontWeight: 600 }}>Alert categories</Typography>
+                <Typography variant="labelSmall" tone="muted">
                   Select which alert categories should be emailed to this recipient.
                 </Typography>
-                <Stack direction="row" spacing={0.75} useFlexGap sx={{ flexWrap: 'wrap' }}>
-                  {ALERT_CATEGORIES.map((cat) => {
-                    const selected = draftCategories.includes(cat.key);
-                    return (
-                      <Chip
-                        key={cat.key}
-                        label={cat.label}
-                        clickable
-                        color={selected ? 'primary' : 'default'}
-                        variant={selected ? 'filled' : 'outlined'}
-                        aria-pressed={selected}
-                        onClick={() => toggleDraftCategory(cat.key)}
-                      />
-                    );
-                  })}
-                </Stack>
+                <Inline gap={6} wrap>
+                  {ALERT_CATEGORIES.map((cat) => (
+                    <MobileFilterChip
+                      key={cat.key}
+                      label={cat.label}
+                      selected={draftCategories.includes(cat.key)}
+                      showCheck
+                      onClick={() => toggleDraftCategory(cat.key)}
+                    />
+                  ))}
+                </Inline>
               </Stack>
               {draftError && <Alert severity="error" role="alert">{draftError}</Alert>}
+              <button type="submit" hidden aria-hidden="true" tabIndex={-1} />
             </Stack>
-          </DialogContent>
-          <DialogActions sx={{ px: 3, py: 1.5 }}>
-            <Button color="inherit" disabled={busy} onClick={() => setEditorOpen(false)}>Cancel</Button>
-            <Button
-              type="submit"
-              variant="contained"
-              disabled={busy}
-              startIcon={busy ? <CircularProgress size={16} color="inherit" /> : undefined}
-            >
-              {editIndex === null ? 'Add recipient' : 'Save recipient'}
-            </Button>
-          </DialogActions>
-        </Box>
-      </Dialog>
-    </Card>
+          </form>
+        </Dialog>
+      </OverlayHost>
+    </Stack>
   );
 }

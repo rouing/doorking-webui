@@ -1,25 +1,23 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import {
-  Accordion,
-  AccordionDetails,
-  AccordionSummary,
-  Alert,
-  Button,
-  Card,
-  CardContent,
-  Chip,
-  Link,
-  Stack,
-  Switch,
-  Typography,
-} from '@mui/material';
-import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
+import { Button, Divider, Switch } from 'material/react';
 import type { BoardInfo, CameraSettings, GateConfig as Config, GateDomainReply, GateInfo, GatePrefs, GateSsoListReply, GateSsoProvider, ResidentsReply, SystemFamily, TransportsInfo } from '../types.ts';
 import { errorText, gateUrl, useIsAdmin, useReadOnly, type GateApi } from '../api.ts';
 import { useConfirm } from '../Confirm.tsx';
 import { HelpTip } from '../HelpTip.tsx';
 import { usePhone } from '../phone.ts';
 import { isSeries1812, liveRelaysSupported, serverInitiated } from '../lib/shared.ts';
+import {
+  Accordion,
+  Alert,
+  DisabledFieldset,
+  Inline,
+  Link,
+  Stack,
+  StatusChip,
+  Surface,
+  Typography,
+  usePageDisabled,
+} from '../ui/index.ts';
 import { BrandingCard } from './BrandingCard.tsx';
 import { BridgeDevicesCard } from './BridgeDevicesCard.tsx';
 import { CameraForm } from './CameraForm.tsx';
@@ -42,25 +40,23 @@ interface DeleteGateDataProps {
 }
 
 /**
- * Deletes everything this app stores about the gate (database rows for every user and the gate's folder), after a
- * warning. Nothing on the gate changes. Afterwards the gate is gone from every list, so the page returns to the list.
- *
- * @param props - Component props.
- * @param props.phone - Gate system phone number (digits or formatted).
- * @param props.gapi - Gate-scoped API fetch helper.
- * @param props.onDeleted - On deleted.
- * @returns Rendered React element.
+ * Deletes everything this app stores about the gate (flat inside Danger zone accordion).
  */
 function DeleteGateData({ phone, gapi, onDeleted }: DeleteGateDataProps) {
+  const pageDisabled = usePageDisabled();
   const [dialog, confirm] = useConfirm();
   const [info, setInfo] = useState('');
   const [error, setError] = useState('');
   const remove = async () => {
-    if (!await confirm({ title: `Delete everything stored about gate ${phone}?`, action: 'Delete all gate data', color: 'red',
+    if (!await confirm({
+      title: `Delete everything stored about gate ${phone}?`,
+      action: 'Delete all gate data',
+      color: 'red',
       body: 'This permanently deletes, for every account on this computer: the gate and everyone\'s access to it (with its DKS login and master code), '
         + 'gate configuration, relay names, Device association, notes, the transaction history, History, scheduled transfers, '
         + 'camera settings, the pulled files, the working copy with any unsent changes, and every camera picture and video. '
-        + 'It can\'t be undone (only from a backup). Nothing on the gate itself changes.' })) return;
+        + 'It can\'t be undone (only from a backup). Nothing on the gate itself changes.',
+    })) return;
     setError('');
     setInfo('Deleting…');
     try {
@@ -77,25 +73,23 @@ function DeleteGateData({ phone, gapi, onDeleted }: DeleteGateDataProps) {
     }
   };
   return (
-    <Card>
+    <Stack gap={16}>
       {dialog}
-      <CardContent>
-        <Stack spacing={2}>
-          <Typography variant="h6" component="h2" color="error" sx={{ display: 'flex', alignItems: 'center' }}>
-            Delete all gate data<HelpTip of="deleteGateData" />
-          </Typography>
-          <Typography variant="body2" color="text.secondary">
-            Removes everything this app has stored about this gate, for <strong>every account</strong> on this computer, and takes it off
-            every gate list. Use it when the gate is no longer managed here. Nothing on the gate changes; to manage it again, add it and pull.
-          </Typography>
-          <Stack direction="row" spacing={2} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-            <Button variant="contained" color="error" onClick={remove}>Delete all gate data</Button>
-            {info && <Typography variant="body2" color="text.secondary">{info}</Typography>}
-          </Stack>
-          {error && <Alert severity="error">{error}</Alert>}
-        </Stack>
-      </CardContent>
-    </Card>
+      <Typography variant="titleSmall" as="h3" tone="error" style={{ fontWeight: 600, display: 'flex', alignItems: 'center' }}>
+        Delete all gate data<HelpTip of="deleteGateData" />
+      </Typography>
+      <Typography variant="bodyMedium" tone="muted">
+        Removes everything this app has stored about this gate, for <strong>every account</strong> on this computer, and takes it off
+        every gate list. Use it when the gate is no longer managed here. Nothing on the gate changes; to manage it again, add it and pull.
+      </Typography>
+      <Inline gap={16} align="center" wrap>
+        <Button variant="filled" className="dk-tone-error" disabled={pageDisabled} onClick={() => { void remove(); }}>
+          Delete all gate data
+        </Button>
+        {info && <Typography variant="bodyMedium" tone="muted">{info}</Typography>}
+      </Inline>
+      {error && <Alert severity="error">{error}</Alert>}
+    </Stack>
   );
 }
 
@@ -106,23 +100,21 @@ function SystemFamilyCard({ systemFamily, boardInfo }: { systemFamily: SystemFam
     ? `Board ${boardInfo.boardId}${boardInfo.compatSuffix ? ` (${boardInfo.compatSuffix})` : ''} · Firmware rev ${boardInfo.fwRev}`
     : 'Board and firmware revision appear after the first direct pull.';
   return (
-    <Card>
-      <CardContent>
-        <Stack spacing={1.5}>
-          <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-            <Typography variant="h6" component="h2">System hardware</Typography>
-            <Chip size="small" color="info" variant="outlined" label={systemFamily === 'series1812' ? '1812' : 'Series 30'} />
-          </Stack>
-          <Typography variant="body2" color="text.secondary">
-            {systemFamily === 'series1812' ? 'DoorKing Series 1812 (read-only after creation).' : 'DoorKing Series 30 (read-only after creation).'}
-          </Typography>
-          <Typography variant="body2">{boardSummary}</Typography>
-          {notices.map((notice) => (
-            <Alert key={notice.message} severity={notice.severity}>{notice.message}</Alert>
-          ))}
-        </Stack>
-      </CardContent>
-    </Card>
+    <Surface level={1} radius="lg" pad={20}>
+      <Stack gap={12}>
+        <Inline gap={8} align="center" wrap>
+          <Typography variant="titleMedium" as="h2" style={{ fontWeight: 600 }}>System hardware</Typography>
+          <StatusChip size="sm" tone="primary" label={systemFamily === 'series1812' ? '1812' : 'Series 30'} />
+        </Inline>
+        <Typography variant="bodyMedium" tone="muted">
+          {systemFamily === 'series1812' ? 'DoorKing Series 1812 (read-only after creation).' : 'DoorKing Series 30 (read-only after creation).'}
+        </Typography>
+        <Typography variant="bodyMedium">{boardSummary}</Typography>
+        {notices.map((notice) => (
+          <Alert key={notice.message} severity={notice.severity}>{notice.message}</Alert>
+        ))}
+      </Stack>
+    </Surface>
   );
 }
 
@@ -133,37 +125,26 @@ interface WorkingCopyFilesProps {
 }
 
 /**
- * Downloads of the working copy's board files (names.map flags the 128-byte blocks of names.bin that changed;
- * data1812.map flags the 64-byte blocks of data1812.bin on Series 1812).
- *
- * @param props - Component props.
- * @param props.phone - Gate system phone number (digits or formatted).
- * @param props.available - Available.
- * @param [props.systemFamily] - Hardware family.
- * @returns Rendered React element.
+ * Downloads of the working copy's board files (flat inside Gate configuration accordion).
  */
 function WorkingCopyFiles({ phone, available, systemFamily }: WorkingCopyFilesProps) {
   const files = isSeries1812(systemFamily)
     ? ['data1812.bin', 'data1812.map']
     : ['names.bin', 'names.map', 'phone.bin', 'cards.bin'];
   return (
-    <Card>
-      <CardContent>
-        <Stack spacing={2}>
-          <Typography variant="h6" component="h2">Working copy files</Typography>
-          <Typography variant="body2" color="text.secondary">
-            {available ? 'Download the working copy\'s files, with every change saved to it.' : 'No working copy yet. Pull residents from the gate.'}
-          </Typography>
-          {available && (
-            <Stack direction="row" spacing={2} useFlexGap sx={{ flexWrap: 'wrap' }}>
-              {files.map((file) => (
-                <Link key={file} variant="body2" underline="hover" href={gateUrl(phone, `/files/${file}`)} download={file}>{file}</Link>
-              ))}
-            </Stack>
-          )}
-        </Stack>
-      </CardContent>
-    </Card>
+    <Stack gap={12}>
+      <Typography variant="titleSmall" as="h3" style={{ fontWeight: 600 }}>Working copy files</Typography>
+      <Typography variant="bodyMedium" tone="muted">
+        {available ? 'Download the working copy\'s files, with every change saved to it.' : 'No working copy yet. Pull residents from the gate.'}
+      </Typography>
+      {available && (
+        <Inline gap={16} wrap>
+          {files.map((file) => (
+            <Link key={file} href={gateUrl(phone, `/files/${file}`)} download={file}>{file}</Link>
+          ))}
+        </Inline>
+      )}
+    </Stack>
   );
 }
 
@@ -174,6 +155,7 @@ interface StrongAdminPolicyCardProps {
 }
 
 function StrongAdminPolicyCard({ prefs, gapi, onSaved }: StrongAdminPolicyCardProps) {
+  const pageDisabled = usePageDisabled();
   const [busy, setBusy] = useState(false);
   const [info, setInfo] = useState('');
   const [error, setError] = useState('');
@@ -193,30 +175,26 @@ function StrongAdminPolicyCard({ prefs, gapi, onSaved }: StrongAdminPolicyCardPr
     }
   };
   return (
-    <Card>
-      <CardContent>
-        <Stack spacing={1.5}>
-          <Typography variant="h6" component="h2">Admin security</Typography>
-          <Stack direction="row" spacing={2} useFlexGap sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
-            <Stack spacing={0.5} sx={{ flex: '1 1 20rem' }}>
-              <Typography variant="body2" sx={{ fontWeight: 500 }}>Require strong sign-in for all admin actions</Typography>
-              <Typography variant="body2" color="text.secondary">
-                When enabled, every admin change on this gate requires a recent passkey confirmation or MFA single sign-in
-                (within the server&apos;s step-up window). API keys are unaffected.
-              </Typography>
-            </Stack>
-            <Switch
-              checked={enabled}
-              disabled={busy}
-              onChange={(_, checked) => toggle(checked)}
-              slotProps={{ input: { 'aria-label': 'Require strong sign-in for all admin actions' } }}
-            />
-          </Stack>
-          {info && <Typography variant="body2" color="text.secondary">{info}</Typography>}
-          {error && <Alert severity="error">{error}</Alert>}
+    <Stack gap={12}>
+      <Typography variant="titleSmall" as="h3" style={{ fontWeight: 600 }}>Admin security</Typography>
+      <Inline gap={16} align="center" justify="space-between" wrap>
+        <Stack gap={4} style={{ flex: '1 1 20rem' }}>
+          <Typography variant="bodyMedium" style={{ fontWeight: 500 }}>Require strong sign-in for all admin actions</Typography>
+          <Typography variant="bodyMedium" tone="muted">
+            When enabled, every admin change on this gate requires a recent passkey confirmation or MFA single sign-in
+            (within the server&apos;s step-up window). API keys are unaffected.
+          </Typography>
         </Stack>
-      </CardContent>
-    </Card>
+        <Switch
+          checked={enabled}
+          disabled={busy || pageDisabled}
+          aria-label="Require strong sign-in for all admin actions"
+          onChange={(event) => { void toggle(event.detail.checked); }}
+        />
+      </Inline>
+      {info && <Typography variant="bodyMedium" tone="muted">{info}</Typography>}
+      {error && <Alert severity="error">{error}</Alert>}
+    </Stack>
   );
 }
 
@@ -224,15 +202,17 @@ function SettingsSection({
   title, help, defaultExpanded = false, children,
 }: { title: string; help?: string; defaultExpanded?: boolean; children: ReactNode }) {
   return (
-    <Accordion variant="outlined" defaultExpanded={defaultExpanded} disableGutters slotProps={{ transition: { unmountOnExit: true } }}>
-      <AccordionSummary expandIcon={<ExpandMoreIcon />}>
-        <Typography variant="subtitle1" component="h2" sx={{ fontWeight: 600, display: 'flex', alignItems: 'center' }}>
-          {title}{help && <HelpTip of={help} />}
+    <Accordion
+      defaultExpanded={defaultExpanded}
+      unmountOnExit
+      headerAction={help ? <HelpTip of={help} /> : undefined}
+      summary={
+        <Typography as="span" variant="titleMedium" style={{ fontWeight: 600 }}>
+          {title}
         </Typography>
-      </AccordionSummary>
-      <AccordionDetails sx={{ pt: 0 }}>
-        <Stack spacing={2}>{children}</Stack>
-      </AccordionDetails>
+      }
+    >
+      <Stack gap={16}>{children}</Stack>
     </Accordion>
   );
 }
@@ -260,24 +240,7 @@ interface SystemSettingsProps {
 
 /**
  * System Settings: gate connection and users (admins), gate configuration, working copy
- * files, device association, cameras and deleting the gate's stored data. Relay names are on the
- * Relays page; Gate Settings are on the Gate Settings page; dark mode is in User Settings. Read-only users see the gate's configuration, disabled.
- *
- * @param props - Component props.
- * @param props.phone - Gate system phone number (digits or formatted).
- * @param props.gapi - Gate-scoped API fetch helper.
- * @param props.prefs - Gate-scoped preferences object.
- * @param props.defaults - Defaults.
- * @param props.list - List of input items.
- * @param props.cameras - Camera runner instance.
- * @param props.user - Local account username (or actor name for audit logs).
- * @param props.emailEnabled - Email enabled.
- * @param props.onReload - Callback to reload the gate data.
- * @param props.onSessionChange - On session change.
- * @param props.onJobStarted - On job started.
- * @param [props.onConnTypeCheckStarted] - On a connection type check started (refreshes the gate's capabilities when it ends).
- * @param [props.transports] - The direct links the server allows (from the session; for the Gate connection form).
- * @returns Rendered React element.
+ * files, device association, cameras and deleting the gate's stored data.
  */
 export function SystemSettings({ gate, phone, gapi, prefs, defaults, list, cameras, user, emailEnabled, socialConfigured, hubOrigin, verifiedGateCount, onReload, onSessionChange, onJobStarted,
   jobRunning, onConnTypeCheckStarted, transports }: SystemSettingsProps) {
@@ -349,39 +312,42 @@ export function SystemSettings({ gate, phone, gapi, prefs, defaults, list, camer
   const is1812 = isSeries1812(gate);
   const boardInfo = settings.reply?.boardInfo ?? gate.boardInfo ?? null;
   const reloadAll = async () => { await onReload(); await settings.load(); };
-  const shared = (
-    <GateConfig prefs={prefs} defaults={defaults} list={list} gapi={gapi}
-      systemFamily={gate.systemFamily}
-      gate={{ memory: settings.field('systemMemory')?.gate, chips: settings.field('memoryChips')?.gate, systemFamily: gate.systemFamily }}
-      onSaved={async () => { onSessionChange(); await reloadAll(); }} />
-  );
+  const gateConfigProps = {
+    prefs,
+    defaults,
+    list,
+    gapi,
+    systemFamily: gate.systemFamily,
+    gate: { memory: settings.field('systemMemory')?.gate, chips: settings.field('memoryChips')?.gate, systemFamily: gate.systemFamily },
+    onSaved: async () => { onSessionChange(); await reloadAll(); },
+  };
   if (readOnly) {
     return (
-      <Stack spacing={3}>
-        <Typography variant="h5" component="h1">System Settings</Typography>
+      <Stack gap={24}>
+        <Typography variant="headlineSmall" as="h1">System Settings</Typography>
         {is1812 && <SystemFamilyCard systemFamily={gate.systemFamily} boardInfo={boardInfo} />}
-        <fieldset disabled className="readonly-page">
-          <Stack spacing={3}>
-            {shared}
+        <DisabledFieldset disabled>
+          <Stack gap={24}>
+            <GateConfig {...gateConfigProps} />
             {!isPhone && !is1812 && <DeviceAssociation prefs={prefs} gapi={gapi} onSaved={onReload} />}
           </Stack>
-        </fieldset>
+        </DisabledFieldset>
       </Stack>
     );
   }
   if (!isAdmin) {
     return (
-      <Stack spacing={3}>
-        <Typography variant="h5" component="h1">System Settings</Typography>
+      <Stack gap={24}>
+        <Typography variant="headlineSmall" as="h1">System Settings</Typography>
         {is1812 && <SystemFamilyCard systemFamily={gate.systemFamily} boardInfo={boardInfo} />}
-        {shared}
+        <GateConfig {...gateConfigProps} />
         {!isPhone && !is1812 && <DeviceAssociation prefs={prefs} gapi={gapi} onSaved={onReload} />}
       </Stack>
     );
   }
   return (
-    <Stack spacing={2}>
-      <Typography variant="h5" component="h1" sx={{ mb: 1.5 }}>System Settings</Typography>
+    <Stack gap={16}>
+      <Typography variant="headlineSmall" as="h1" style={{ marginBottom: 4 }}>System Settings</Typography>
       {is1812 && <SystemFamilyCard systemFamily={gate.systemFamily} boardInfo={boardInfo} />}
       <SettingsSection title="Gate connection" help="gateConnection" defaultExpanded>
         <GateLoginCard
@@ -418,6 +384,7 @@ export function SystemSettings({ gate, phone, gapi, prefs, defaults, list, camer
       </SettingsSection>
       <SettingsSection title="Security & Resident Portal">
         <StrongAdminPolicyCard prefs={prefs} gapi={gapi} onSaved={onReload} />
+        <Divider />
         <ResidentPortalSettingsCard
           prefs={prefs}
           gapi={gapi}
@@ -430,6 +397,7 @@ export function SystemSettings({ gate, phone, gapi, prefs, defaults, list, camer
           openableRelays={gate.openableRelays}
           onSaved={async () => { await onReload(); onSessionChange(); }}
         />
+        <Divider />
         <PortalReviewsSection gapi={gapi} onReload={onReload} />
       </SettingsSection>
       <SettingsSection title="Single Sign-On">
@@ -471,16 +439,24 @@ export function SystemSettings({ gate, phone, gapi, prefs, defaults, list, camer
           siteName={gate.siteName}
           onChanged={async () => { await onReload(); onSessionChange(); }}
         />
+        <Divider />
         <GateAlertsCard prefs={prefs} gapi={gapi} emailEnabled={emailEnabled} onSaved={onReload} />
       </SettingsSection>
       <SettingsSection title="Integrations (API keys & Webhooks)">
         <ApiKeysCard phone={phone} gapi={gapi} />
+        <Divider />
         <WebhooksCard gapi={gapi} />
       </SettingsSection>
       <SettingsSection title="Gate configuration">
-        {shared}
+        <GateConfig {...gateConfigProps} flat />
+        <Divider />
         <WorkingCopyFiles phone={phone} available={Boolean(settings.reply)} systemFamily={gate.systemFamily} />
-        {!isPhone && !is1812 && <DeviceAssociation prefs={prefs} gapi={gapi} onSaved={onReload} />}
+        {!isPhone && !is1812 && (
+          <>
+            <Divider />
+            <DeviceAssociation prefs={prefs} gapi={gapi} onSaved={onReload} flat />
+          </>
+        )}
       </SettingsSection>
       <SettingsSection title="Cameras">
         <CameraForm settings={cameras} prefs={prefs} phone={phone} gapi={gapi} systemFamily={gate.systemFamily} openableRelays={gate.openableRelays} onSaved={onReload} />

@@ -1,9 +1,22 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { Alert, Box, Button, Chip, MenuItem, Select, Stack, TextField, Tooltip, Typography } from '@mui/material';
+import { Button, Select, SelectOption, TextField } from 'material/react';
 import type { DeviceRange } from '../types.ts';
 import { formatPhoneDigits } from '../format.ts';
 import { deviceNameFor, MAX_CARDS_PER_ENTRY } from '../lib/shared.ts';
 import { HelpTip } from '../HelpTip.tsx';
+import { usePhone } from '../phone.ts';
+import {
+  Alert,
+  Inline,
+  NativeField,
+  Stack,
+  StatusChip,
+  Typography,
+  usePageDisabled,
+} from '../ui/index.ts';
+
+// material/react Select treats "" as cleared/unselected, so map explicit empty-string options through a sentinel.
+export const EMPTY_OPTION_VALUE = '__dk_empty__';
 
 interface FieldProps {
   label: string;
@@ -19,12 +32,12 @@ interface FieldProps {
  */
 export function Field({ label, help, children }: FieldProps) {
   return (
-    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5, minWidth: 0 }}>
-      <Typography variant="body2" component="div" sx={{ fontWeight: 500, display: 'flex', alignItems: 'center' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0 }}>
+      <Typography variant="bodyMedium" as="div" style={{ fontWeight: 500, display: 'flex', alignItems: 'center' }}>
         {label}{help && <HelpTip of={help} />}
       </Typography>
       {children}
-    </Box>
+    </div>
   );
 }
 
@@ -34,7 +47,6 @@ interface ChoiceProps {
   options: readonly ChoiceOption[];
   onChange: (value: string) => void;
   disabled?: boolean;
-  size?: '1' | '2';
   title?: string;
   ariaLabel?: string;
 }
@@ -45,21 +57,33 @@ interface ChoiceProps {
  * @param props - Component props.
  * @returns Rendered React element.
  */
-export function Choice({ value, options, onChange, disabled, size, title, ariaLabel }: ChoiceProps) {
+export function Choice({ value, options, onChange, disabled, title, ariaLabel }: ChoiceProps) {
+  const phone = usePhone();
+  const pageDisabled = usePageDisabled();
+  const normalized = options.map((option) => {
+    const [val, label] = typeof option === 'string' ? [option, option] : option;
+    return { val, label: label || '—' };
+  });
+  const hasEmpty = normalized.some((option) => option.val === '');
+  const encodedValue = value === '' && hasEmpty ? EMPTY_OPTION_VALUE : value;
+
   return (
     <Select
-      size="small"
-      value={value}
-      displayEmpty
-      disabled={disabled}
+      variant="filled"
+      density={phone ? 'default' : 'compact'}
+      value={encodedValue}
+      disabled={disabled || pageDisabled}
       title={title}
-      inputProps={ariaLabel ? { 'aria-label': ariaLabel } : undefined}
-      onChange={(event) => onChange(String(event.target.value))}
-      sx={size === '1' ? { '& .MuiSelect-select': { py: 0.5, fontSize: '0.85rem' } } : undefined}
+      ariaLabel={ariaLabel}
+      onChange={(event) => {
+        const next = event.detail.value ?? '';
+        onChange(next === EMPTY_OPTION_VALUE ? '' : next);
+      }}
+      style={{ minWidth: 0 }}
     >
-      {options.map((option) => {
-        const [val, label] = typeof option === 'string' ? [option, option] : option;
-        return <MenuItem key={val} value={val}>{label || '—'}</MenuItem>;
+      {normalized.map(({ val, label }) => {
+        const encoded = val === '' ? EMPTY_OPTION_VALUE : val;
+        return <SelectOption key={encoded} value={encoded} label={label} />;
       })}
     </Select>
   );
@@ -78,6 +102,7 @@ interface PhoneFieldProps {
  * @returns Rendered React element.
  */
 export function PhoneField({ value, onChange, ariaLabel }: PhoneFieldProps) {
+  const pageDisabled = usePageDisabled();
   const ref = useRef<HTMLInputElement>(null);
   const caret = useRef<number | null>(null);
   useLayoutEffect(() => {
@@ -85,13 +110,15 @@ export function PhoneField({ value, onChange, ariaLabel }: PhoneFieldProps) {
     caret.current = null;
   });
   return (
-    <TextField
-      inputRef={ref}
-      size="small"
+    <NativeField
+      ref={ref}
       type="tel"
+      inputMode="tel"
+      fullWidth
       placeholder="(918) 555-0142"
+      aria-label={ariaLabel}
+      disabled={pageDisabled || undefined}
       value={value}
-      slotProps={{ htmlInput: { inputMode: 'tel', ...(ariaLabel && { 'aria-label': ariaLabel }) } }}
       onChange={(event) => {
         const input = event.target;
         let before = input.value.slice(0, input.selectionStart ?? input.value.length).replace(/\D/g, '').length;
@@ -117,7 +144,7 @@ interface CardNumberProps {
 }
 
 /**
- * A card number chip with its Device Association name tooltip; highlighted red when unassigned or duplicated.
+ * A lightweight light-DOM card number chip with native title/aria-label; highlighted error when unassigned or duplicated.
  *
  * @param props - Component props.
  * @returns Rendered React element.
@@ -126,15 +153,14 @@ export function CardNumber({ card, devices, duplicate = false }: CardNumberProps
   const dev = deviceNameFor(devices, card);
   const label = `${card} · ${dev || 'not in any device range'}${duplicate ? ' · ALSO ASSIGNED TO ANOTHER DIRECTORY CODE' : ''}`;
   return (
-    <Tooltip title={label}>
-      <Chip
-        size="small"
-        label={duplicate ? `${card} (dup)` : card}
-        color={duplicate || !dev ? 'error' : 'default'}
-        variant={duplicate ? 'filled' : 'outlined'}
-        sx={{ fontFamily: 'monospace', fontSize: '0.78rem', height: 22 }}
-      />
-    </Tooltip>
+    <StatusChip
+      size="sm"
+      label={duplicate ? `${card} (dup)` : card}
+      tone={duplicate || !dev ? 'error' : 'neutral'}
+      title={label}
+      aria-label={label}
+      style={{ fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace', fontSize: '0.78rem' }}
+    />
   );
 }
 
@@ -152,9 +178,9 @@ interface CardListProps {
  */
 export function CardList({ cards, devices, dups }: CardListProps) {
   return (
-    <Stack direction="row" spacing={0.5} useFlexGap sx={{ flexWrap: 'wrap', maxWidth: '24rem' }}>
+    <Inline gap={4} wrap style={{ maxWidth: '24rem' }}>
       {cards.map((card) => <CardNumber key={card} card={card} devices={devices} duplicate={Boolean(dups && dups.has(card))} />)}
-    </Stack>
+    </Inline>
   );
 }
 
@@ -165,12 +191,14 @@ interface CardsEditorProps {
 }
 
 /**
- * Device (card) editor using accessible MUI Chips (`00001-65407`, up to `MAX_CARDS_PER_ENTRY`).
+ * Device (card) editor using light-DOM StatusChips (`00001-65407`, up to `MAX_CARDS_PER_ENTRY`).
  *
  * @param props - Component props.
  * @returns Rendered React element.
  */
 export function CardsEditor({ cards, devices, onChange }: CardsEditorProps) {
+  const phone = usePhone();
+  const pageDisabled = usePageDisabled();
   const [add, setAdd] = useState('');
   const [error, setError] = useState('');
   const addNow = () => {
@@ -184,41 +212,44 @@ export function CardsEditor({ cards, devices, onChange }: CardsEditorProps) {
     setError('');
   };
   return (
-    <Stack spacing={1}>
-      <Typography variant="body2" component="div" sx={{ fontWeight: 500, display: 'flex', alignItems: 'center' }}>
+    <Stack gap={8}>
+      <Typography variant="bodyMedium" as="div" style={{ fontWeight: 500, display: 'flex', alignItems: 'center' }}>
         Devices / cards<HelpTip of="cards" />
       </Typography>
-      <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
+      <Inline gap={8} wrap>
         {cards.map((num, i) => {
           const dev = deviceNameFor(devices, num);
           return (
-            <Chip
+            <StatusChip
               key={num}
-              size="small"
+              size="sm"
               label={`${num} · ${dev || 'no device'}`}
-              color={dev ? 'default' : 'error'}
-              variant="outlined"
-              onDelete={() => onChange(cards.filter((_, j) => j !== i))}
+              tone={dev ? 'neutral' : 'error'}
+              deleteLabel={`Remove card ${num}`}
+              onDelete={pageDisabled ? undefined : () => onChange(cards.filter((_, j) => j !== i))}
             />
           );
         })}
-      </Stack>
-      <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+      </Inline>
+      <Inline gap={8} align="center" wrap>
         <TextField
-          size="small"
+          density={phone ? 'default' : 'compact'}
           placeholder="Card number"
           value={add}
-          slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 5, 'aria-label': 'Card number' } }}
-          onChange={(event) => setAdd(event.target.value)}
+          inputmode="numeric"
+          maxlength={5}
+          ariaLabel="Card number"
+          disabled={pageDisabled || undefined}
+          onInput={(event) => setAdd(event.detail.value)}
           onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); addNow(); } }}
-          sx={{ width: 150 }}
+          style={{ width: 150 }}
         />
-        <Button variant="outlined" size="small" onClick={addNow} disabled={cards.length >= MAX_CARDS_PER_ENTRY}>
+        <Button variant="outlined" size="s" onClick={addNow} disabled={pageDisabled || cards.length >= MAX_CARDS_PER_ENTRY}>
           Add device
         </Button>
-        <Typography variant="caption" color="text.secondary">{cards.length} of {MAX_CARDS_PER_ENTRY}</Typography>
-      </Stack>
-      {error && <Alert severity="error" sx={{ py: 0 }}>{error}</Alert>}
+        <Typography variant="bodySmall" tone="muted">{cards.length} of {MAX_CARDS_PER_ENTRY}</Typography>
+      </Inline>
+      {error && <Alert severity="error">{error}</Alert>}
     </Stack>
   );
 }

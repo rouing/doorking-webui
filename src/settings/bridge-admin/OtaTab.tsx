@@ -1,20 +1,15 @@
-import type { FormEvent } from 'react';
+import { useId, useRef, type FormEvent } from 'react';
 import {
   Button,
-  Chip,
-  CircularProgress,
   Divider,
   IconButton,
-  LinearProgress,
-  Link,
-  MenuItem,
-  Paper,
-  Stack,
+  LoadingIndicator,
+  Progress,
+  Select,
+  SelectOption,
   TextField,
   Tooltip,
-  Typography,
-} from '@mui/material';
-import RefreshIcon from '@mui/icons-material/Refresh';
+} from 'material/react';
 import type {
   BridgeBoardVariant,
   BridgeDeviceInfo,
@@ -25,7 +20,18 @@ import type {
 } from '../../types.ts';
 import { formatBoardVariant, isSafeHttpsUrl } from '../../lib/shared.ts';
 import { Field } from '../../panes/fields.tsx';
-import { formatBytes } from './shared.ts';
+import { usePhone } from '../../phone.ts';
+import {
+  ICON_SVG,
+  Inline,
+  Link,
+  Stack,
+  StatusChip,
+  Surface,
+  Typography,
+  usePageDisabled,
+} from '../../ui/index.ts';
+import { formatBytes, isBridgeBoardVariant } from './shared.ts';
 
 interface OtaTabProps {
   effectiveBridge: BridgeDeviceInfo;
@@ -94,80 +100,110 @@ export function OtaTab({
   onImportGithubOta,
   onUploadOtaRelease,
 }: OtaTabProps) {
+  const phone = usePhone();
+  const pageDisabled = usePageDisabled();
+  const fieldDensity = phone ? 'default' : 'compact';
+  const refreshTipId = useId();
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const clampedPercent = otaStatus ? Math.min(100, Math.max(0, otaStatus.percent)) : 0;
+
   return (
-    <Stack spacing={2}>
-      <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-        <Typography variant="body2">
+    <Stack gap={16}>
+      <Inline gap={8} align="center" wrap>
+        <Typography as="span" variant="bodyMedium">
           Current firmware: <strong>{effectiveBridge.firmware || 'unknown'}</strong> · Board:{' '}
           <strong>{formatBoardVariant(effectiveBridge.boardVariant)}</strong>
         </Typography>
-        <Tooltip title="Refresh releases & check for updates">
-          <span>
-            <IconButton
-              size="small"
-              aria-label="Refresh releases and check for updates"
-              disabled={otaReleasesLoading || ghLoading || ghImporting}
-              onClick={onRefresh}
-            >
-              {otaReleasesLoading || ghLoading
-                ? <CircularProgress size={16} />
-                : <RefreshIcon fontSize="small" />}
-            </IconButton>
-          </span>
-        </Tooltip>
-      </Stack>
+        <span id={refreshTipId} style={{ display: 'inline-flex' }}>
+          <IconButton
+            size="s"
+            variant="standard"
+            icon={ICON_SVG.refresh}
+            aria-label="Refresh releases and check for updates"
+            disabled={pageDisabled || otaReleasesLoading || ghLoading || ghImporting}
+            onClick={onRefresh}
+          />
+        </span>
+        <Tooltip for={refreshTipId} text="Refresh releases & check for updates" position="top" />
+        {(otaReleasesLoading || ghLoading) && (
+          <LoadingIndicator size={24} aria-label="Refreshing releases" />
+        )}
+      </Inline>
 
       {otaStatus && (
-        <Paper elevation={0} sx={{ p: 1.5, borderRadius: 2, bgcolor: 'var(--md-stack-3)' }}>
-          <Stack spacing={1}>
-            <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
-              <Typography variant="subtitle2">
+        <Surface level={3} radius="lg" pad={12}>
+          <Stack gap={8}>
+            <Inline gap={8} align="center" justify="space-between" wrap>
+              <Typography as="span" variant="titleSmall">
                 OTA {otaStatus.version ?? '—'} ({formatBoardVariant(otaStatus.boardVariant)}): {otaStatus.state}
               </Typography>
               {otaActive && (
-                <Button size="small" color="error" variant="outlined" disabled={otaBusy} onClick={onAbortOta}>
+                <Button
+                  size="s"
+                  variant="outlined"
+                  className="dk-tone-error"
+                  disabled={pageDisabled || otaBusy}
+                  onClick={onAbortOta}
+                >
                   Abort
                 </Button>
               )}
-            </Stack>
-            <LinearProgress variant="determinate" value={Math.min(100, Math.max(0, otaStatus.percent))} />
-            <Typography variant="caption" color="text.secondary">
+            </Inline>
+            <Progress
+              key={clampedPercent === 100 ? 'complete' : 'determinate'}
+              variant="linear"
+              value={clampedPercent}
+              max={100}
+              className={clampedPercent === 100 ? 'dk-tone-success' : undefined}
+              ariaLabel="Firmware OTA progress"
+            />
+            <Typography variant="bodySmall" tone="muted">
               {otaStatus.percent}% ({formatBytes(otaStatus.bytes)} / {formatBytes(otaStatus.total)})
               {otaStatus.error ? ` · Error: ${otaStatus.error}` : ''}
             </Typography>
           </Stack>
-        </Paper>
+        </Surface>
       )}
 
-      <Stack spacing={1.5}>
-        <Typography variant="subtitle2">Available releases for {formatBoardVariant(effectiveBridge.boardVariant)}</Typography>
+      <Stack gap={12}>
+        <Typography as="span" variant="titleSmall">
+          Available releases for {formatBoardVariant(effectiveBridge.boardVariant)}
+        </Typography>
         {otaReleases && otaReleases.length === 0 ? (
-          <Typography variant="body2" color="text.secondary">
+          <Typography variant="bodyMedium" tone="muted">
             No firmware releases uploaded for {formatBoardVariant(effectiveBridge.boardVariant)}.
           </Typography>
         ) : (
-          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} useFlexGap sx={{ alignItems: { sm: 'flex-end' }, flexWrap: 'wrap' }}>
-            <Field label="Release">
-              <TextField
-                select
-                size="small"
-                value={selectedReleaseId}
-                disabled={otaReleasesLoading || otaBusy}
-                onChange={(e) => setSelectedReleaseId(e.target.value)}
-                sx={{ width: { xs: '100%', sm: 'auto' }, minWidth: { sm: 260 } }}
-              >
-                {(otaReleases ?? []).map((rel) => (
-                  <MenuItem key={rel.id} value={rel.id}>
-                    {rel.version} · {formatBoardVariant(rel.boardVariant)} ({formatBytes(rel.sizeBytes)})
-                  </MenuItem>
-                ))}
-              </TextField>
-            </Field>
+          <Inline gap={12} align="flex-end" wrap>
+            <div style={{ flex: phone ? '1 1 100%' : '0 1 280px', minWidth: 0 }}>
+              <Field label="Release">
+                <Select
+                  variant="filled"
+                  density={fieldDensity}
+                  aria-label="Release"
+                  value={selectedReleaseId}
+                  disabled={pageDisabled || otaReleasesLoading || otaBusy}
+                  onChange={(e) => {
+                    const next = e.detail.value;
+                    if (typeof next === 'string') setSelectedReleaseId(next);
+                  }}
+                >
+                  {(otaReleases ?? []).map((rel) => (
+                    <SelectOption
+                      key={rel.id}
+                      value={rel.id}
+                      label={`${rel.version} · ${formatBoardVariant(rel.boardVariant)} (${formatBytes(rel.sizeBytes)})`}
+                    />
+                  ))}
+                </Select>
+              </Field>
+            </div>
             <Button
-              size="small"
-              variant="contained"
+              size="s"
+              variant="filled"
               disabled={
-                !otaSupported
+                pageDisabled
+                || !otaSupported
                 || writesDisabled
                 || otaBusy
                 || otaActive
@@ -178,19 +214,19 @@ export function OtaTab({
             >
               Install update
             </Button>
-          </Stack>
+          </Inline>
         )}
       </Stack>
 
       <Divider />
 
-      <Paper elevation={0} sx={{ p: 1.5, borderRadius: 2, bgcolor: 'var(--md-stack-3)' }}>
-        <Stack spacing={1.25}>
-          <Typography variant="subtitle2">GitHub Releases</Typography>
+      <Surface level={3} radius="lg" pad={12}>
+        <Stack gap={10}>
+          <Typography as="span" variant="titleSmall">GitHub Releases</Typography>
           {ghLatest ? (
-            <Stack spacing={1}>
-              <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-                <Typography variant="body2">
+            <Stack gap={8}>
+              <Inline gap={8} align="center" wrap>
+                <Typography as="span" variant="bodyMedium">
                   Latest on GitHub:{' '}
                   {isSafeHttpsUrl(ghLatest.releaseUrl) ? (
                     <Link href={ghLatest.releaseUrl} target="_blank" rel="noopener noreferrer">
@@ -202,21 +238,21 @@ export function OtaTab({
                   {ghLatest.publishedAt ? ` · ${new Date(ghLatest.publishedAt).toLocaleDateString()}` : ''}
                 </Typography>
                 {ghUpdateAvailable ? (
-                  <Chip size="small" color="primary" label={`Newer than ${effectiveBridge.firmware}`} />
+                  <StatusChip size="sm" tone="primary" label={`Newer than ${effectiveBridge.firmware}`} />
                 ) : effectiveBridge.firmware ? (
-                  <Chip size="small" color="success" variant="outlined" label="Up to date" />
+                  <StatusChip size="sm" tone="success" label="Up to date" />
                 ) : null}
-              </Stack>
+              </Inline>
               {ghVariant ? (
-                <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+                <Inline gap={8} align="center" wrap>
                   {ghVariant.alreadyImported ? (
                     <>
-                      <Chip size="small" color="success" variant="outlined" label="Pulled on server" />
+                      <StatusChip size="sm" tone="success" label="Pulled on server" />
                       {ghVariant.releaseId && (
                         <Button
-                          size="small"
+                          size="s"
                           variant={selectedReleaseId === ghVariant.releaseId ? 'text' : 'outlined'}
-                          disabled={selectedReleaseId === ghVariant.releaseId}
+                          disabled={pageDisabled || selectedReleaseId === ghVariant.releaseId}
                           onClick={() => setSelectedReleaseId(ghVariant.releaseId!)}
                         >
                           {selectedReleaseId === ghVariant.releaseId
@@ -227,94 +263,111 @@ export function OtaTab({
                     </>
                   ) : (
                     <Button
-                      size="small"
-                      variant="contained"
-                      disabled={ghImporting || ghLoading}
+                      size="s"
+                      variant="filled"
+                      disabled={pageDisabled || ghImporting || ghLoading}
                       onClick={onImportGithubOta}
                     >
                       {ghImporting ? 'Pulling…' : `Pull v${ghDisplayVersion} from GitHub`}
                     </Button>
                   )}
-                  <Typography variant="caption" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
+                  <Typography as="span" variant="bodySmall" tone="muted" style={{ overflowWrap: 'anywhere' }}>
                     {ghVariant.filename} ({formatBytes(ghVariant.size)})
                   </Typography>
-                </Stack>
+                </Inline>
               ) : (
-                <Typography variant="caption" color="text.secondary">
+                <Typography variant="bodySmall" tone="muted">
                   No asset for {formatBoardVariant(effectiveBridge.boardVariant)} in this release.
                 </Typography>
               )}
             </Stack>
           ) : (
-            <Typography variant="caption" color="text.secondary">
+            <Typography variant="bodySmall" tone="muted">
               {ghLoading
                 ? 'Checking GitHub for the latest bridge firmware release…'
                 : 'GitHub release info unavailable. Click the refresh icon above to query GitHub.'}
             </Typography>
           )}
         </Stack>
-      </Paper>
+      </Surface>
 
       <Divider />
 
       <form onSubmit={onUploadOtaRelease} autoComplete="off">
-        <Stack spacing={1.5}>
-          <Typography variant="subtitle2">Upload firmware release (.bin)</Typography>
-          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} useFlexGap sx={{ alignItems: { sm: 'flex-end' }, flexWrap: 'wrap' }}>
-            <Field label="Board variant">
-              <TextField
-                select
-                size="small"
-                value={uploadVariant}
-                disabled={uploadBusy}
-                onChange={(e) => setUploadVariant(e.target.value as BridgeBoardVariant)}
-                sx={{ width: { xs: '100%', sm: 'auto' }, minWidth: { sm: 170 } }}
-              >
-                <MenuItem value="p4-eth">ESP32-P4-ETH (p4-eth)</MenuItem>
-                <MenuItem value="p4-wifi6">ESP32-P4-NANO-WIFI6-DB (p4-wifi6)</MenuItem>
-                <MenuItem value="p4-nano">ESP32-P4-NANO (p4-nano)</MenuItem>
-              </TextField>
-            </Field>
-            <Field label="Version">
-              <TextField
-                size="small"
-                required
-                placeholder="1.10.0"
-                value={uploadVersion}
-                disabled={uploadBusy}
-                sx={{ width: { xs: '100%', sm: 'auto' } }}
-                onChange={(e) => setUploadVersion(e.target.value)}
-              />
-            </Field>
-            <Field label="Notes (optional)">
-              <TextField
-                size="small"
-                placeholder="Release notes"
-                value={uploadNotes}
-                disabled={uploadBusy}
-                sx={{ width: { xs: '100%', sm: 'auto' } }}
-                onChange={(e) => setUploadNotes(e.target.value)}
-              />
-            </Field>
-          </Stack>
-          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} useFlexGap sx={{ alignItems: { sm: 'center' }, flexWrap: 'wrap' }}>
-            <Button component="label" size="small" variant="outlined" disabled={uploadBusy}>
+        <Stack gap={12}>
+          <Typography as="span" variant="titleSmall">Upload firmware release (.bin)</Typography>
+          <Inline gap={12} align="flex-end" wrap>
+            <div style={{ flex: phone ? '1 1 100%' : '0 1 220px', minWidth: 0 }}>
+              <Field label="Board variant">
+                <Select
+                  variant="filled"
+                  density={fieldDensity}
+                  aria-label="Board variant"
+                  value={uploadVariant}
+                  disabled={pageDisabled || uploadBusy}
+                  onChange={(e) => {
+                    const next = e.detail.value;
+                    if (typeof next === 'string' && isBridgeBoardVariant(next)) setUploadVariant(next);
+                  }}
+                >
+                  <SelectOption value="p4-eth" label="ESP32-P4-ETH (p4-eth)" />
+                  <SelectOption value="p4-wifi6" label="ESP32-P4-NANO-WIFI6-DB (p4-wifi6)" />
+                  <SelectOption value="p4-nano" label="ESP32-P4-NANO (p4-nano)" />
+                </Select>
+              </Field>
+            </div>
+            <div style={{ flex: phone ? '1 1 100%' : '0 1 150px', minWidth: 0 }}>
+              <Field label="Version">
+                <TextField
+                  variant="filled"
+                  density={fieldDensity}
+                  required
+                  placeholder="1.10.0"
+                  value={uploadVersion}
+                  disabled={pageDisabled || uploadBusy}
+                  aria-label="Version"
+                  onInput={(e) => setUploadVersion(e.detail.value)}
+                />
+              </Field>
+            </div>
+            <div style={{ flex: phone ? '1 1 100%' : '1 1 200px', minWidth: 0 }}>
+              <Field label="Notes (optional)">
+                <TextField
+                  variant="filled"
+                  density={fieldDensity}
+                  placeholder="Release notes"
+                  value={uploadNotes}
+                  disabled={pageDisabled || uploadBusy}
+                  aria-label="Notes"
+                  onInput={(e) => setUploadNotes(e.detail.value)}
+                />
+              </Field>
+            </div>
+          </Inline>
+          <Inline gap={12} align="center" wrap>
+            <input
+              ref={fileInputRef}
+              type="file"
+              style={{ display: 'none' }}
+              accept=".bin,application/octet-stream"
+              onChange={(e) => setUploadFile(e.target.files?.[0] ?? null)}
+            />
+            <Button
+              size="s"
+              variant="outlined"
+              disabled={pageDisabled || uploadBusy}
+              onClick={() => fileInputRef.current?.click()}
+            >
               {uploadFile ? `${uploadFile.name} (${formatBytes(uploadFile.size)})` : 'Choose .bin file'}
-              <input
-                hidden
-                type="file"
-                accept=".bin,application/octet-stream"
-                onChange={(e) => setUploadFile(e.target.files?.[0] ?? null)}
-              />
             </Button>
             <Button
               type="submit"
               variant="outlined"
-              disabled={uploadBusy || !uploadFile || !uploadVersion.trim()}
+              disabled={pageDisabled || uploadBusy || !uploadFile || !uploadVersion.trim()}
             >
               {uploadBusy ? 'Uploading…' : 'Upload release'}
             </Button>
-          </Stack>
+          </Inline>
         </Stack>
       </form>
     </Stack>

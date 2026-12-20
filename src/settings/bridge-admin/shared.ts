@@ -78,3 +78,7 @@ export function formatBytes(bytes: number): string {
 export function isPageHidden(): boolean {
   return typeof document !== 'undefined' && document.visibilityState === 'hidden';
 }
+
+export function isBridgeBoardVariant(value: string): value is BridgeBoardVariant {
+  return value === 'p4-eth' || value === 'p4-wifi6' || value === 'p4-nano';
+}

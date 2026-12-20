@@ -1,10 +1,23 @@
 import { useState } from 'react';
-import { Chip, MenuItem, Paper, Select, Stack, TableBody, TableCell, TableRow, TextField, Typography } from '@mui/material';
+import { Select, SelectOption, TextField } from 'material/react';
 import type { GatePrefs, GateSettingRow } from '../types.ts';
 import type { GateApi } from '../api.ts';
 import { relayLabel, trackerOf, trackerRelays } from '../format.ts';
 import { MobileFilterChip } from '../panes/MobilePrimitives.tsx';
-import { Box, CLEAR_NOTE, GroupPage, Head, rowState, setBit, settingStatusPill, TimeBox, WeekdayRow } from './GroupPage.tsx';
+import { usePhone } from '../phone.ts';
+import {
+  Inline,
+  NativeField,
+  Stack,
+  StatusChip,
+  Surface,
+  TableBody,
+  TableCell,
+  TableRow,
+  Typography,
+  usePageDisabled,
+} from '../ui/index.ts';
+import { Box, cardTintStyle, CLEAR_NOTE, GroupPage, Head, rowState, setBit, settingStatusPill, TimeBox, WeekdayRow } from './GroupPage.tsx';
 import { useGateSettings } from './useGateSettings.ts';
 import { HOL_FOR_SL } from './ListPages.tsx';
 
@@ -57,14 +70,15 @@ interface HoldOpenPageProps {
  */
 export function HoldOpenPage({ gapi, relays: shown, relayLabels }: HoldOpenPageProps) {
   const settings = useGateSettings(gapi);
-  const field = (label: string, part: string) => settings.field(`holdOpen${label}${part}`);
-  const relays = shown.map((relay) => field('Relay', String(relay)));
+  const relays = shown.map((relay) => settings.field(`holdOpenRelay${relay}`));
   return (
     <GroupPage settings={settings} group="Hold Open" title="Hold Open" help="holdOpen" bare clearValue={holdOpenClear(shown)}
       intro={`Set begin/end times and days for each schedule row (7 rows + the Holiday row), and which relays (${relayRanges(shown)}) it holds open. Leave a row's times blank to disable it. ${CLEAR_NOTE} ${EDITS_NOTE}`}>
-      <Stack spacing={1.25} sx={{ width: '100%', maxWidth: 680 }}>
+      <Stack gap={10} style={{ width: '100%', maxWidth: 680 }}>
         {['1', '2', '3', '4', '5', '6', '7', 'Hol'].map((label, rowIndex) => {
-          const begin = field(label, 'Begin'); const end = field(label, 'End'); const days = field(label, 'Days');
+          const begin = settings.field(`holdOpen${label}Begin`);
+          const end = settings.field(`holdOpen${label}End`);
+          const days = settings.field(`holdOpen${label}Days`);
           if (!begin || !end || !days) return null;
           const relayEdited = relays.some((relay) => relay && settings.current(relay)[rowIndex] !== relay.value[rowIndex]);
           const relayPending = relays.some((relay) => relay && relay.value[rowIndex] !== relay.gate[rowIndex]);
@@ -78,33 +92,35 @@ export function HoldOpenPage({ gapi, relays: shown, relayLabels }: HoldOpenPageP
           const active = Boolean(curBegin || curEnd);
           const pill = settingStatusPill({ edited, pending, active });
           return (
-            <Paper
+            <Surface
               key={label}
-              elevation={0}
-              sx={{
-                p: 2,
-                borderRadius: '12px',
+              level={1}
+              pad={16}
+              radius="card"
+              style={{
                 width: '100%',
                 boxSizing: 'border-box',
-                bgcolor: row.style.background || 'var(--md-surface-low)',
+                ...cardTintStyle(row.style.background),
               }}
             >
-              <Stack spacing={1.25}>
-                <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
-                  <Chip size="small" color={active ? 'primary' : 'default'} label={label === 'Hol' ? 'HOL' : `Row #${label}`} sx={{ height: 26 }} />
-                  <Chip size="small" color={pill.color} label={pill.label} sx={{ height: 26 }} />
-                </Stack>
-                <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+              <Stack gap={10}>
+                <Inline align="center" justify="space-between">
+                  <StatusChip size="sm" tone={active ? 'primary' : 'neutral'} label={label === 'Hol' ? 'HOL' : `Row #${label}`} />
+                  <StatusChip size="sm" tone={pill.tone} label={pill.label} />
+                </Inline>
+                <Inline gap={8} align="center">
                   <TimeBox label="Start" fullWidth value={curBegin} ariaLabel={`Row ${label} start time`} onChange={(value) => settings.edit(begin, value)} />
                   <TimeBox label="End" fullWidth value={curEnd} ariaLabel={`Row ${label} end time`} onChange={(value) => settings.edit(end, value)} />
-                </Stack>
+                </Inline>
                 <WeekdayRow
                   bits={curDays}
                   labelPrefix={`Row ${label}`}
                   onToggle={(day, on) => settings.edit(days, setBit(curDays, day, on))}
                 />
-                <Stack direction="row" sx={{ gap: '6px', alignItems: 'center', flexWrap: 'wrap' }}>
-                  <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 500, mr: 0.25 }}>Relays</Typography>
+                <Inline gap={6} align="center" wrap>
+                  <Typography variant="labelMedium" tone="muted" as="span" style={{ fontWeight: 500, marginRight: 2 }}>
+                    Relays
+                  </Typography>
                   {relays.map((relay, i) => relay && (
                     <MobileFilterChip
                       key={i}
@@ -114,9 +130,9 @@ export function HoldOpenPage({ gapi, relays: shown, relayLabels }: HoldOpenPageP
                       onClick={() => settings.edit(relay, setBit(settings.current(relay), rowIndex, settings.current(relay)[rowIndex] !== '1'))}
                     />
                   ))}
-                </Stack>
+                </Inline>
               </Stack>
-            </Paper>
+            </Surface>
           );
         })}
       </Stack>
@@ -138,6 +154,7 @@ interface ElevatorPageProps {
  * @returns Rendered React element.
  */
 export function ElevatorPage({ gapi }: ElevatorPageProps) {
+  const pageDisabled = usePageDisabled();
   const settings = useGateSettings(gapi);
   return (
     <GroupPage settings={settings} group="Elevator" title="Elevator Reference" help="elevatorReference" clearValue={(setting) => (setting.key.endsWith('Elevators') ? '00000000' : '')}
@@ -145,12 +162,13 @@ export function ElevatorPage({ gapi }: ElevatorPageProps) {
       <Head cols={['Reference', ...Array.from({ length: 8 }, (_, elevator) => String(elevator + 1)), 'Floor button (s)', 'Status']} />
       <TableBody>
         {Array.from({ length: 8 }, (_, i) => i + 1).map((reference) => {
-          const elevs = settings.field(`elevator${reference}Elevators`); const time = settings.field(`elevator${reference}Time`);
+          const elevs = settings.field(`elevator${reference}Elevators`);
+          const time = settings.field(`elevator${reference}Time`);
           if (!elevs || !time) return null;
           const row = rowState(settings, [elevs, time]);
           return (
-            <TableRow key={reference} sx={{ backgroundColor: row.style.background }}>
-              <TableCell component="th" scope="row">ER{reference}</TableCell>
+            <TableRow key={reference} style={{ backgroundColor: row.style.background }}>
+              <TableCell header scope="row">ER{reference}</TableCell>
               {Array.from({ length: 8 }, (_, elevator) => (
                 <TableCell key={elevator}>
                   <Box
@@ -161,16 +179,19 @@ export function ElevatorPage({ gapi }: ElevatorPageProps) {
                 </TableCell>
               ))}
               <TableCell>
-                <TextField
-                  size="small"
+                <NativeField
                   type="number"
+                  min={0}
+                  max={254}
                   value={settings.current(time)}
-                  slotProps={{ htmlInput: { min: 0, max: 254, 'aria-label': `ER${reference} floor button seconds` } }}
-                  sx={{ width: '9ch', '& .MuiInputBase-input': { py: 0.5, px: 1, fontSize: '0.85rem' } }}
+                  disabled={pageDisabled || undefined}
+                  aria-label={`ER${reference} floor button seconds`}
+                  wrapperStyle={{ width: '9ch' }}
+                  style={{ fontVariantNumeric: 'tabular-nums' }}
                   onChange={(event) => settings.edit(time, event.target.value.trim())}
                 />
               </TableCell>
-              <TableCell><Typography variant="caption" color="text.secondary">{row.status}</Typography></TableCell>
+              <TableCell><Typography variant="labelMedium" tone="muted">{row.status}</Typography></TableCell>
             </TableRow>
           );
         })}
@@ -196,7 +217,6 @@ interface RelayElevatorPageProps {
 export function RelayElevatorPage({ gapi, prefs }: RelayElevatorPageProps) {
   const settings = useGateSettings(gapi);
   const relays = trackerRelays(trackerOf(prefs));
-  const label = (relay: number) => prefs.relayLabels?.[String(relay)];
   return (
     <GroupPage settings={settings} group="Relay Elevator" title="Relay / Elevator" help="relayElevator"
       clearValue={(setting) => (relays.includes(Number(/^relay(\d+)Elevators$/.exec(setting.key)?.[1])) ? '00000000' : undefined)}
@@ -207,9 +227,12 @@ export function RelayElevatorPage({ gapi, prefs }: RelayElevatorPageProps) {
           const elevs = settings.field(`relay${relay}Elevators`);
           if (!elevs) return null;
           const row = rowState(settings, [elevs]);
+          const relayName = prefs.relayLabels?.[String(relay)];
           return (
-            <TableRow key={relay} sx={{ backgroundColor: row.style.background }}>
-              <TableCell component="th" scope="row">{`Relay ${relay}${label(relay) && label(relay) !== `Relay ${relay}` ? ` (${label(relay)})` : ''}`}</TableCell>
+            <TableRow key={relay} style={{ backgroundColor: row.style.background }}>
+              <TableCell header scope="row">
+                {`Relay ${relay}${relayName && relayName !== `Relay ${relay}` ? ` (${relayName})` : ''}`}
+              </TableCell>
               {Array.from({ length: 8 }, (_, elevator) => (
                 <TableCell key={elevator}>
                   <Box
@@ -219,7 +242,7 @@ export function RelayElevatorPage({ gapi, prefs }: RelayElevatorPageProps) {
                   />
                 </TableCell>
               ))}
-              <TableCell><Typography variant="caption" color="text.secondary">{row.status}</Typography></TableCell>
+              <TableCell><Typography variant="labelMedium" tone="muted">{row.status}</Typography></TableCell>
             </TableRow>
           );
         })}
@@ -248,6 +271,8 @@ interface SecurityPageProps {
  * @returns Rendered React element.
  */
 export function SecurityPage({ gapi, floors: showFloors, relays: shown, relayLabels }: SecurityPageProps) {
+  const phone = usePhone();
+  const pageDisabled = usePageDisabled();
   const settings = useGateSettings(gapi);
   const hol = settings.field(HOL_FOR_SL)?.value === 'Yes';
   const levels = [...new Set(settings.fields
@@ -258,28 +283,27 @@ export function SecurityPage({ gapi, floors: showFloors, relays: shown, relayLab
     }))].sort((a, b) => a - b);
   const [picked, setPicked] = useState(2);
   const level = levels.includes(picked) ? picked : levels[0];
-  const field = (tz: number, part: string) => settings.field(`sec${level}tz${tz}${part}`);
-  const activeCountForLevel = (lvl: number) => [1, 2, 3, 4].filter((tz) => {
-    const b = settings.field(`sec${lvl}tz${tz}Begin`);
-    const e = settings.field(`sec${lvl}tz${tz}End`);
-    return Boolean((b && settings.current(b)) || (e && settings.current(e)));
-  }).length;
   const levelLabel = (lvl: number) => {
-    const active = activeCountForLevel(lvl);
+    const active = [1, 2, 3, 4].filter((tz) => {
+      const b = settings.field(`sec${lvl}tz${tz}Begin`);
+      const e = settings.field(`sec${lvl}tz${tz}End`);
+      return Boolean((b && settings.current(b)) || (e && settings.current(e)));
+    }).length;
     const num = String(lvl).padStart(2, '0');
     return active > 0 ? `Level ${num} · ${active} active` : `Level ${num}`;
   };
   const picker = levels.length > 0 && (
     <Select
-      size="small"
-      fullWidth
+      variant="filled"
+      density={phone ? 'default' : 'compact'}
       value={String(level)}
-      inputProps={{ 'aria-label': 'Security level' }}
-      onChange={(event) => setPicked(Number(event.target.value))}
-      sx={{ maxWidth: 680, borderRadius: '12px' }}
+      disabled={pageDisabled}
+      ariaLabel="Security level"
+      style={{ width: '100%', maxWidth: 680 }}
+      onChange={(event) => setPicked(Number(event.detail.value))}
     >
       {levels.map((lvl) => (
-        <MenuItem key={lvl} value={String(lvl)}>{levelLabel(lvl)}</MenuItem>
+        <SelectOption key={lvl} value={String(lvl)} label={levelLabel(lvl)} />
       ))}
     </Select>
   );
@@ -289,9 +313,13 @@ export function SecurityPage({ gapi, floors: showFloors, relays: shown, relayLab
         ? `relays (${relayRanges(shown)}) and floors (comma-separated, 1–64)` : `and relays (${relayRanges(shown)})`}. ${hol
         ? 'Holidays for Security Levels is on (Holidays page), so TZ4 is the Holiday time zone (HOL): on a holiday it overrides the other time zones of the level. '
         : ''}${EDITS_NOTE}`}>
-      <Stack spacing={1.25} sx={{ width: '100%', maxWidth: 680 }}>
+      <Stack gap={10} style={{ width: '100%', maxWidth: 680 }}>
         {[1, 2, 3, 4].map((tz) => {
-          const begin = field(tz, 'Begin'); const end = field(tz, 'End'); const days = field(tz, 'Days'); const relays = field(tz, 'Relays'); const floors = field(tz, 'Floors');
+          const begin = settings.field(`sec${level}tz${tz}Begin`);
+          const end = settings.field(`sec${level}tz${tz}End`);
+          const days = settings.field(`sec${level}tz${tz}Days`);
+          const relays = settings.field(`sec${level}tz${tz}Relays`);
+          const floors = settings.field(`sec${level}tz${tz}Floors`);
           if (!begin || !end || !days || !relays || !floors) return null;
           const tzFields = [begin, end, days, relays, floors];
           const edited = tzFields.some((setting) => setting.key in settings.edits);
@@ -305,33 +333,35 @@ export function SecurityPage({ gapi, floors: showFloors, relays: shown, relayLab
           const active = Boolean(curBegin || curEnd);
           const pill = settingStatusPill({ edited, pending, active });
           return (
-            <Paper
+            <Surface
               key={tz}
-              elevation={0}
-              sx={{
-                p: 2,
-                borderRadius: '12px',
+              level={1}
+              pad={16}
+              radius="card"
+              style={{
                 width: '100%',
                 boxSizing: 'border-box',
-                bgcolor: row.style.background || 'var(--md-surface-low)',
+                ...cardTintStyle(row.style.background),
               }}
             >
-              <Stack spacing={1.25}>
-                <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
-                  <Chip size="small" color={active ? 'primary' : 'default'} label={tzLabel} sx={{ height: 26 }} />
-                  <Chip size="small" color={pill.color} label={pill.label} sx={{ height: 26 }} />
-                </Stack>
-                <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+              <Stack gap={10}>
+                <Inline align="center" justify="space-between">
+                  <StatusChip size="sm" tone={active ? 'primary' : 'neutral'} label={tzLabel} />
+                  <StatusChip size="sm" tone={pill.tone} label={pill.label} />
+                </Inline>
+                <Inline gap={8} align="center">
                   <TimeBox label="Start" fullWidth value={curBegin} ariaLabel={`${tzLabel} start time`} onChange={(value) => settings.edit(begin, value)} />
                   <TimeBox label="End" fullWidth value={curEnd} ariaLabel={`${tzLabel} end time`} onChange={(value) => settings.edit(end, value)} />
-                </Stack>
+                </Inline>
                 <WeekdayRow
                   bits={curDays}
                   labelPrefix={tzLabel}
                   onToggle={(day, on) => settings.edit(days, setBit(curDays, day, on))}
                 />
-                <Stack direction="row" sx={{ gap: '6px', alignItems: 'center', flexWrap: 'wrap' }}>
-                  <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 500, mr: 0.25 }}>Relays</Typography>
+                <Inline gap={6} align="center" wrap>
+                  <Typography variant="labelMedium" tone="muted" as="span" style={{ fontWeight: 500, marginRight: 2 }}>
+                    Relays
+                  </Typography>
                   {shown.map((relay) => (
                     <MobileFilterChip
                       key={relay}
@@ -343,17 +373,19 @@ export function SecurityPage({ gapi, floors: showFloors, relays: shown, relayLab
                   ))}
                   {showFloors && (
                     <TextField
-                      size="small"
+                      variant="filled"
+                      density={phone ? 'default' : 'compact'}
                       placeholder="Floors (e.g. 1,8)"
                       value={settings.current(floors)}
-                      slotProps={{ htmlInput: { 'aria-label': `${tzLabel} floors` } }}
-                      sx={{ width: '13ch', '& .MuiInputBase-input': { py: 0.5, px: 0.75, fontSize: '0.85rem' } }}
-                      onChange={(event) => settings.edit(floors, event.target.value.trim())}
+                      disabled={pageDisabled || undefined}
+                      ariaLabel={`${tzLabel} floors`}
+                      style={{ width: '14ch' }}
+                      onInput={(event) => settings.edit(floors, event.detail.value.trim())}
                     />
                   )}
-                </Stack>
+                </Inline>
               </Stack>
-            </Paper>
+            </Surface>
           );
         })}
       </Stack>

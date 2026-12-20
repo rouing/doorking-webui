@@ -3,20 +3,8 @@
  *
  * Capability-aware Remote Administration panel for a Serial Bridge (`Wave 11`, `Section 7.5.1`).
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  Alert,
-  Box,
-  Button,
-  CircularProgress,
-  IconButton,
-  Paper,
-  Stack,
-  Tab,
-  Tabs,
-  Tooltip,
-} from '@mui/material';
-import RefreshIcon from '@mui/icons-material/Refresh';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { Button, IconButton, LoadingIndicator, Tab, Tabs, Tooltip } from 'material/react';
 import type {
   BridgeAdminConfig,
   BridgeAdminConfigUpdate,
@@ -65,8 +53,15 @@ import { OtaTab } from './bridge-admin/OtaTab.tsx';
 import { AuditTab } from './bridge-admin/AuditTab.tsx';
 import { useBridgeAdminRadio } from './bridge-admin/useBridgeAdminRadio.ts';
 import { useBridgeAdminOta } from './bridge-admin/useBridgeAdminOta.ts';
+import { Alert, ICON_SVG, Icon, Inline, Stack, usePageDisabled } from '../ui/index.ts';
 
 export type { AdminTab } from './bridge-admin/shared.ts';
+
+const ADMIN_TABS: readonly AdminTab[] = ['status', 'logs', 'network', 'device', 'radio', 'ota', 'audit'];
+
+function isAdminTab(value: string): value is AdminTab {
+  return ADMIN_TABS.includes(value as AdminTab);
+}
 
 interface BridgeAdminProps {
   phone: string;
@@ -108,6 +103,9 @@ export function BridgeAdmin({
   const mountedRef = useRef(true);
   const attemptedTabsRef = useRef<Set<string>>(new Set());
 
+  const pageDisabled = usePageDisabled();
+  const radioTipId = useId();
+  const refreshTipId = useId();
   const [dialog, confirm] = useConfirm();
   const [tab, setTab] = useState<AdminTab>(initialTab);
   const [feedback, setFeedback] = useState<BridgeAdminFeedback | null>(null);
@@ -648,57 +646,83 @@ export function BridgeAdmin({
   const activeBanner = adminState.readsDisabledReason ?? adminState.writesDisabledReason;
 
   return (
-    <Paper elevation={0} sx={{ p: { xs: 1.5, sm: 2 }, mt: 1, borderRadius: 2, bgcolor: 'var(--md-stack-2)', minWidth: 0, maxWidth: '100%', overflow: 'hidden' }}>
+    <div
+      style={{
+        paddingTop: 12,
+        marginTop: 12,
+        borderTop: '1px solid var(--mtrl-sys-color-outline-variant)',
+        minWidth: 0,
+        maxWidth: '100%',
+        overflow: 'hidden',
+      }}
+    >
       {dialog}
-      <Stack spacing={2} sx={{ minWidth: 0, maxWidth: '100%' }}>
-        <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between', borderBottom: 1, borderColor: 'divider', minWidth: 0 }}>
-          <Tabs
-            value={tab}
-            onChange={(_e, next: AdminTab) => { if (next === 'radio' && !detectedRadio) return; setTab(next); }}
-            variant="scrollable"
-            scrollButtons="auto"
-            allowScrollButtonsMobile
-            sx={{ flex: 1, minWidth: 0 }}
-          >
-            <Tab value="status" label="Status" />
-            <Tab value="logs" label="Logs" />
-            <Tab value="network" label="Network & server" />
-            <Tab value="device" label="Device Settings" />
-            <Tab
-              value="radio"
-              disabled={!detectedRadio}
-              aria-disabled={!detectedRadio || undefined}
-              onClick={!detectedRadio ? (e) => { e.preventDefault(); e.stopPropagation(); } : undefined}
-              label={!detectedRadio ? (
-                <Tooltip title="No detected USB DTU Transceiver">
-                  <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', color: 'error.main', pointerEvents: 'auto', cursor: 'not-allowed' }}>
-                    Radio &amp; AT
-                  </Box>
-                </Tooltip>
-              ) : 'Radio & AT'}
-              sx={!detectedRadio ? { '&.Mui-disabled': { color: 'error.main', opacity: 0.9, pointerEvents: 'auto', cursor: 'not-allowed' } } : undefined}
-            />
-            <Tab value="ota" label="Firmware OTA" />
-            <Tab value="audit" label="Audit" />
-          </Tabs>
-          <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center', flexShrink: 0 }}>
-            <Tooltip title="Refresh status">
-              <span>
-                <IconButton size="small" aria-label="Refresh status" disabled={adminState.readsDisabled || statusLoading} onClick={() => { void loadStatus(); }}>
-                  {statusLoading ? <CircularProgress size={16} /> : <RefreshIcon fontSize="small" />}
-                </IconButton>
-              </span>
-            </Tooltip>
-            {onClose && <Button size="small" variant="text" onClick={onClose}>Close</Button>}
-          </Stack>
-        </Stack>
+      <Stack gap={16} style={{ minWidth: 0, maxWidth: '100%' }}>
+        <Inline
+          gap={8}
+          align="center"
+          justify="space-between"
+          style={{ borderBottom: '1px solid var(--mtrl-sys-color-outline-variant)', minWidth: 0 }}
+        >
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <Tabs
+              value={tab}
+              scrollable
+              aria-label="Bridge administration sections"
+              onChange={(e) => {
+                const next = e.detail.value;
+                if (typeof next !== 'string' || !isAdminTab(next)) return;
+                if (next === 'radio' && !detectedRadio) return;
+                setTab(next);
+              }}
+            >
+              <Tab value="status" label="Status" />
+              <Tab value="logs" label="Logs" />
+              <Tab value="network" label="Network & server" />
+              <Tab value="device" label="Device Settings" />
+              <Tab value="radio" label="Radio & AT" disabled={!detectedRadio} />
+              <Tab value="ota" label="Firmware OTA" />
+              <Tab value="audit" label="Audit" />
+            </Tabs>
+          </div>
+          <Inline gap={4} align="center" style={{ flexShrink: 0 }}>
+            {!detectedRadio && (
+              <>
+                <span
+                  id={radioTipId}
+                  tabIndex={0}
+                  aria-label="Radio tab disabled: no detected USB DTU Transceiver"
+                  style={{ display: 'inline-flex', alignItems: 'center', color: 'var(--mtrl-sys-color-error)', cursor: 'help' }}
+                >
+                  <Icon name="infoOutline" size={18} />
+                </span>
+                <Tooltip for={radioTipId} text="No detected USB DTU Transceiver" position="top" />
+              </>
+            )}
+            {statusLoading && <LoadingIndicator size={16} aria-label="Refreshing bridge status" />}
+            <span id={refreshTipId} style={{ display: 'inline-flex' }}>
+              <IconButton
+                size="s"
+                variant="standard"
+                icon={ICON_SVG.refresh}
+                aria-label="Refresh status"
+                disabled={pageDisabled || adminState.readsDisabled || statusLoading}
+                onClick={() => { void loadStatus(); }}
+              />
+            </span>
+            <Tooltip for={refreshTipId} text="Refresh status" position="top" />
+            {onClose && <Button size="s" variant="text" onClick={onClose}>Close</Button>}
+          </Inline>
+        </Inline>
 
         {activeBanner && <Alert severity={adminState.offline || adminState.revoked ? 'warning' : 'info'}>{activeBanner}</Alert>}
         {feedback && (
           <Alert
             severity={feedback.severity}
             action={feedback.offerStatus ? (
-              <Button color="inherit" size="small" onClick={() => { setTab('status'); void loadStatus(); }}>Read status</Button>
+              <Button size="s" variant="text" disabled={pageDisabled} onClick={() => { setTab('status'); void loadStatus(); }}>
+                Read status
+              </Button>
             ) : undefined}
           >
             {feedback.text}
@@ -811,6 +835,6 @@ export function BridgeAdmin({
           />
         )}
       </Stack>
-    </Paper>
+    </div>
   );
 }

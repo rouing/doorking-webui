@@ -1,4 +1,3 @@
-/// <reference path="./web-serial.d.ts" />
 /**
  * @module web/ui/serial/WebSerialModal
  *
@@ -8,32 +7,28 @@
  * - Send to Gate (`FULLHTTP.BIN` + mandatory verify pull)
  * - Live Relays (`'K'` read + `'M'/'P'/'R'/'T'` toggle + audit log)
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
+import {
+  Button,
+  ButtonGroup,
+  ButtonGroupItem,
+  Dialog,
+  Progress,
+  Select,
+  SelectOption,
+} from 'material/react';
+import type { GateInfo, GatePrefs, SendPreview } from '../types.ts';
 import {
   Alert,
-  Box,
-  Button,
-  Chip,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
-  FormControl,
-  InputLabel,
-  LinearProgress,
-  MenuItem,
-  Paper,
-  Select,
+  ICON_SVG,
+  Icon,
+  Inline,
+  OverlayHost,
   Stack,
-  ToggleButton,
-  ToggleButtonGroup,
+  StatusChip,
+  Surface,
   Typography,
-} from '@mui/material';
-import LockOpenOutlinedIcon from '@mui/icons-material/LockOpenOutlined';
-import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
-import RefreshIcon from '@mui/icons-material/Refresh';
-import UsbIcon from '@mui/icons-material/Usb';
-import type { GateInfo, GatePrefs, SendPreview } from '../types.ts';
+} from '../ui/index.ts';
 import { api, ApiError, errorText, type GateApi } from '../api.ts';
 import { useBackLayer } from '../back.ts';
 import { useConfirm } from '../Confirm.tsx';
@@ -83,6 +78,10 @@ const MODE_TITLES: Record<WebSerialMode, string> = {
   send: 'Send to gate via Local RS-232',
   relays: 'Live relays via Local RS-232',
 };
+
+function isWebSerialMode(value: string): value is WebSerialMode {
+  return value === 'residents' || value === 'transactions' || value === 'send' || value === 'relays';
+}
 
 const PHASE_LABELS: Record<LocalSyncPhase, string> = {
   connecting: 'Connecting to gate…',
@@ -264,35 +263,37 @@ export function WebSerialModal({
         const reply = await runWebSerialPull(gate.phoneNumber, mode, commonOpts);
         setSummary(reply.summary || (mode === 'residents' ? 'Residents pulled.' : 'Activity pulled.'));
         await onSynced(reply.summary || 'Local RS-232 sync completed.');
-      } else if (mode === 'send') {
+        return;
+      }
+      if (mode === 'send') {
         const reply = await runWebSerialSend(gate.phoneNumber, {
           ...commonOpts,
           expectedChangedBlocks: sendPreview?.changedBlocks,
         });
         setSummary(reply.summary || 'Working copy sent and verified.');
         await onSynced(reply.summary || 'Local RS-232 send verified.');
-      } else if (mode === 'relays') {
-        const codes = await runWebSerialRelaysRead(commonOpts);
-        setRelayCodes(codes);
+        return;
       }
+      const codes = await runWebSerialRelaysRead(commonOpts);
+      setRelayCodes(codes);
     } catch (err) {
       if (controller.signal.aborted) {
         setError('Operation cancelled.');
-      } else {
-        setError(errorText(err));
-        const status = err instanceof ApiError
-          ? err.status
-          : (err as { status?: number } | null)?.status;
-        if (mode === 'send' && status === 409) {
-          // Server already ran applyResidentsPull on verification mismatch; sync UI state & preview.
-          try {
-            await onSynced?.('Send verification mismatch; refreshed working copy from gate.');
-          } catch { /* keep the 409 error visible */ }
-          void gapi<SendPreview>('GET', '/send').then(
-            (preview) => { setSendPreview(preview); },
-            () => { setSendPreview(null); },
-          );
-        }
+        return;
+      }
+      setError(errorText(err));
+      const status = err instanceof ApiError
+        ? err.status
+        : (err as { status?: number } | null)?.status;
+      if (mode === 'send' && status === 409) {
+        // Server already ran applyResidentsPull on verification mismatch; sync UI state & preview.
+        try {
+          await onSynced?.('Send verification mismatch; refreshed working copy from gate.');
+        } catch { /* keep the 409 error visible */ }
+        void gapi<SendPreview>('GET', '/send').then(
+          (preview) => { setSendPreview(preview); },
+          () => { setSendPreview(null); },
+        );
       }
     } finally {
       abortRef.current = null;
@@ -349,33 +350,66 @@ export function WebSerialModal({
   const changedBlocks = sendPreview ? Object.entries(sendPreview.changedBlocks).filter(([, list]) => list.length > 0) : [];
   const sendBlocked = mode === 'send' && (!isAdmin || readOnly || !canSend || !writesEnabled || previewLoading || !sendPreview);
 
+  const progressLabel = phase ? PHASE_LABELS[phase] : progress === 100 ? 'Complete' : 'Working…';
+
   return (
     <>
       {confirmDialog}
-      <Dialog
-        open={open}
-        onClose={handleClose}
-        maxWidth="sm"
-        fullWidth
-        slotProps={{
-          paper: {
-            sx: {
-              borderRadius: '24px',
-              bgcolor: 'var(--md-surface-low)',
-            },
-          },
-        }}
-      >
-        <DialogTitle sx={{ pb: 1 }}>
-          <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-            <UsbIcon color="primary" />
-            <Typography variant="h6" component="span" sx={{ fontWeight: 600 }}>
-              {MODE_TITLES[mode]}
-            </Typography>
-          </Stack>
-        </DialogTitle>
-        <DialogContent dividers>
-          <Stack spacing={2}>
+      <OverlayHost open={open}>
+        <Dialog
+          open
+          size="medium"
+          className="dk-dialog-wide"
+          style={{ '--dk-dialog-max-width': '640px' } as CSSProperties}
+          divider
+          noCloseOnScrimClick
+          onCancel={(event) => { if (running) event.preventDefault(); }}
+          onClose={handleClose}
+          headline={
+            <Inline gap={8} align="center">
+              <Icon name="usb" size={22} style={{ color: 'var(--mtrl-sys-color-primary)' }} />
+              <span>{MODE_TITLES[mode]}</span>
+            </Inline>
+          }
+          actions={
+            <>
+              {running ? (
+                <Button variant="outlined" className="dk-tone-error" onClick={handleCancel}>
+                  Cancel
+                </Button>
+              ) : (
+                <Button variant="text" onClick={handleClose}>
+                  Close
+                </Button>
+              )}
+              {mode === 'relays' ? (
+                <Button
+                  variant="filled"
+                  icon={ICON_SVG.refresh}
+                  loading={running}
+                  disabled={running || !supported}
+                  onClick={() => { void startTransfer(); }}
+                >
+                  {relayCodes ? 'Refresh relays' : 'Connect & read relays'}
+                </Button>
+              ) : (
+                <Button
+                  variant="filled"
+                  loading={running}
+                  disabled={running || !supported || sendBlocked}
+                  onClick={() => { void startTransfer(); }}
+                >
+                  {mode === 'residents'
+                    ? 'Pull residents'
+                    : mode === 'transactions'
+                      ? 'Pull activity'
+                      : 'Confirm & Send to gate'}
+                </Button>
+              )}
+            </>
+          }
+        >
+          <Stack gap={16}>
             {!supported && (
               <Alert severity="info">
                 Web Serial is not available in this browser. {LOCAL_SERIAL_UNSUPPORTED_NOTE}
@@ -383,15 +417,18 @@ export function WebSerialModal({
             )}
 
             {allowModeSwitch && (
-              <ToggleButtonGroup
-                size="small"
-                exclusive
-                fullWidth
+              <ButtonGroup
+                kind="connected"
+                selection="single"
+                required
+                equalWidth
+                size="s"
                 disabled={running}
                 value={mode}
-                aria-label="Local RS-232 operation"
-                onChange={(_, next: WebSerialMode | null) => {
-                  if (!next) return;
+                ariaLabel="Local RS-232 operation"
+                onChange={(event) => {
+                  const next = event.detail.value;
+                  if (typeof next !== 'string' || !isWebSerialMode(next)) return;
                   setMode(next);
                   setError('');
                   setSummary('');
@@ -399,63 +436,69 @@ export function WebSerialModal({
                   setProgress(null);
                 }}
               >
-                <ToggleButton value="residents">Pull residents</ToggleButton>
-                <ToggleButton value="transactions">Pull activity</ToggleButton>
-                <ToggleButton value="send" disabled={!isAdmin || readOnly || !canSend || !writesEnabled}>Send</ToggleButton>
-                {!is1812 && <ToggleButton value="relays">Live relays</ToggleButton>}
-              </ToggleButtonGroup>
+                <ButtonGroupItem value="residents" label="Pull residents" />
+                <ButtonGroupItem value="transactions" label="Pull activity" />
+                <ButtonGroupItem
+                  value="send"
+                  label="Send"
+                  disabled={!isAdmin || readOnly || !canSend || !writesEnabled}
+                />
+                {!is1812 && <ButtonGroupItem value="relays" label="Live relays" />}
+              </ButtonGroup>
             )}
 
-            <Paper elevation={0} sx={{ p: 1.75, borderRadius: '16px', bgcolor: 'var(--md-surface-high)' }}>
-              <Stack spacing={1.5}>
-                <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
-                  <FormControl size="small" fullWidth disabled={running || !supported}>
-                    <InputLabel id="web-serial-baud-label">Baud rate</InputLabel>
-                    <Select
-                      labelId="web-serial-baud-label"
-                      label="Baud rate"
-                      value={baudRate}
-                      onChange={(e) => updateBaud(Number(e.target.value) as SerialBaudRate)}
-                    >
-                      {SERIAL_BAUDS.map((b) => (
-                        <MenuItem key={b} value={b}>{b} baud</MenuItem>
-                      ))}
-                    </Select>
-                  </FormControl>
-                  <FormControl size="small" fullWidth disabled={running || !supported}>
-                    <InputLabel id="web-serial-flow-label">Flow control</InputLabel>
-                    <Select
-                      labelId="web-serial-flow-label"
-                      label="Flow control"
-                      value={flowControl}
-                      onChange={(e) => updateFlow(e.target.value as SerialFlowControl)}
-                    >
-                      <MenuItem value="hardware">Hardware (RTS/CTS)</MenuItem>
-                      <MenuItem value="none">None (3-wire cable)</MenuItem>
-                    </Select>
-                  </FormControl>
-                </Stack>
-                <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }} useFlexGap>
-                  <Chip
-                    size="small"
-                    icon={<UsbIcon />}
-                    color={port ? 'success' : 'default'}
+            <Surface level={4} pad={14} radius="lg">
+              <Stack gap={12}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12 }}>
+                  <Select
+                    variant="filled"
+                    label="Baud rate"
+                    value={String(baudRate)}
+                    disabled={running || !supported}
+                    onChange={(event) => {
+                      const next = Number(event.detail.value);
+                      if (SERIAL_BAUDS.includes(next as SerialBaudRate)) updateBaud(next as SerialBaudRate);
+                    }}
+                  >
+                    {SERIAL_BAUDS.map((b) => (
+                      <SelectOption key={b} value={String(b)} label={`${b} baud`} />
+                    ))}
+                  </Select>
+                  <Select
+                    variant="filled"
+                    label="Flow control"
+                    value={flowControl}
+                    disabled={running || !supported}
+                    onChange={(event) => {
+                      const next = event.detail.value;
+                      if (next === 'hardware' || next === 'none') updateFlow(next);
+                    }}
+                  >
+                    <SelectOption value="hardware" label="Hardware (RTS/CTS)" />
+                    <SelectOption value="none" label="None (3-wire cable)" />
+                  </Select>
+                </div>
+                <Inline gap={8} wrap align="center" justify="space-between">
+                  <StatusChip
+                    size="sm"
+                    icon="usb"
+                    tone={port ? 'success' : 'neutral'}
                     label={port ? `Selected: ${formatSerialPortLabel(port)}` : 'No serial port selected'}
                   />
                   <Button
-                    size="small"
+                    size="s"
                     variant="outlined"
                     disabled={running || !supported}
                     onClick={() => { void handleSelectPort(); }}
                   >
                     {port ? 'Change port' : 'Select port'}
                   </Button>
-                </Stack>
+                </Inline>
               </Stack>
-            </Paper>
+            </Surface>
 
             {mode === 'send' && (
-              <Stack spacing={1.25}>
+              <Stack gap={10}>
                 {!writesEnabled && (
                   <Alert severity="info">
                     {SERIES1812_WRITES_DISABLED_NOTE}
@@ -467,10 +510,10 @@ export function WebSerialModal({
                   </Alert>
                 )}
                 {writesEnabled && canSend && previewLoading && (
-                  <Typography variant="body2" color="text.secondary">Loading send preview…</Typography>
+                  <Typography variant="bodyMedium" tone="muted">Loading send preview…</Typography>
                 )}
                 {sendPreview && (
-                  <Stack spacing={1}>
+                  <Stack gap={8}>
                     <Alert severity="warning">
                       <strong>This changes the physical gate.</strong> {is1812 ? FULL_IMAGE_SYNC_1812_NOTE : FULL_IMAGE_SYNC_NOTE} A check pull runs immediately afterward to verify.
                     </Alert>
@@ -478,9 +521,9 @@ export function WebSerialModal({
                       <ChangesDiffTable changes={sendPreview.changes} fromLabel="Gate" toLabel="New" maxHeight={200} />
                     )}
                     {changedBlocks.length > 0 && (
-                      <Stack spacing={0.25}>
+                      <Stack gap={2}>
                         {changedBlocks.map(([file, list]) => (
-                          <Typography key={file} variant="caption" color="text.secondary">
+                          <Typography key={file} variant="bodySmall" tone="muted">
                             {file}: block(s) {list.join(', ')}
                           </Typography>
                         ))}
@@ -497,131 +540,107 @@ export function WebSerialModal({
             )}
 
             {mode === 'relays' && (
-              <Stack spacing={1.5}>
-                <Typography variant="body2" color="text.secondary">
+              <Stack gap={12}>
+                <Typography variant="bodyMedium" tone="muted">
                   Reads and controls relays directly over RS-232 while plugged in. Every toggle is immediately re-read and logged to gate history.
                 </Typography>
                 {relayCodes && (
-                  <Stack direction="row" spacing={1.25} useFlexGap sx={{ flexWrap: 'wrap' }}>
+                  <Inline gap={10} wrap>
                     {displayedRelays.map((r) => {
                       const heldOpen = relayCodes[r] === '1';
                       const label = relayLabel(prefs.relayLabels, r);
                       return (
                         <Button
                           key={r}
-                          variant={heldOpen ? 'contained' : 'outlined'}
-                          color={heldOpen ? 'warning' : 'inherit'}
+                          variant={heldOpen ? 'filled' : 'outlined'}
+                          shape="square"
+                          size="m"
+                          className={heldOpen ? 'dk-tone-warning' : undefined}
                           disabled={running || !isAdmin || readOnly}
                           onClick={() => { void handleToggleRelay(r); }}
-                          sx={{
-                            minWidth: 165,
-                            px: 1.75,
-                            py: 1.25,
-                            borderRadius: '14px',
-                            display: 'flex',
-                            flexDirection: 'column',
-                            alignItems: 'flex-start',
-                            textAlign: 'left',
-                          }}
+                          style={{ minWidth: 165 }}
                         >
-                          <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center' }}>
-                            {heldOpen ? <LockOpenOutlinedIcon fontSize="small" /> : <LockOutlinedIcon fontSize="small" color="action" />}
-                            <Typography variant="subtitle2" component="span" sx={{ fontWeight: 700 }}>{label}</Typography>
-                          </Stack>
-                          <Typography variant="caption" sx={{ opacity: 0.85 }}>
-                            {heldOpen ? 'Held open — tap to release' : 'Closed — tap to hold open'}
-                          </Typography>
+                          <Inline gap={8} align="center" as="span">
+                            <Icon name={heldOpen ? 'lockOpenOutlined' : 'lockOutlined'} size={18} />
+                            <span style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', textAlign: 'left', lineHeight: 1.25 }}>
+                              <Typography as="span" variant="titleSmall" style={{ fontWeight: 700 }}>{label}</Typography>
+                              <Typography as="span" variant="bodySmall" style={{ opacity: 0.85 }}>
+                                {heldOpen ? 'Held open — tap to release' : 'Closed — tap to hold open'}
+                              </Typography>
+                            </span>
+                          </Inline>
                         </Button>
                       );
                     })}
-                  </Stack>
+                  </Inline>
                 )}
               </Stack>
             )}
 
             {(running || progress !== null) && (
-              <Stack spacing={0.75}>
-                <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
-                  <Typography variant="caption" color="text.secondary">
-                    {phase ? PHASE_LABELS[phase] : progress === 100 ? 'Complete' : 'Working…'}
+              <Stack gap={6}>
+                <Inline gap={8} align="center" justify="space-between">
+                  <Typography variant="bodySmall" tone="muted">
+                    {progressLabel}
                   </Typography>
                   {progress !== null && (
-                    <Typography variant="caption" sx={{ fontWeight: 700, color: progress === 100 ? 'success.main' : 'primary.main' }}>
+                    <Typography
+                      variant="labelMedium"
+                      tone={progress === 100 ? 'success' : 'primary'}
+                      tabularNums
+                      style={{ fontWeight: 700 }}
+                    >
                       {progress}%
                     </Typography>
                   )}
-                </Stack>
-                <LinearProgress
-                  variant={progress !== null ? 'determinate' : 'indeterminate'}
-                  value={progress ?? 0}
-                  color={progress === 100 ? 'success' : 'primary'}
-                  sx={{ borderRadius: 1 }}
-                />
+                </Inline>
+                {progress !== null ? (
+                  <Progress
+                    key={progress === 100 ? 'complete' : 'determinate'}
+                    variant="linear"
+                    value={progress}
+                    max={100}
+                    indeterminate={false}
+                    ariaLabel="Serial transfer progress"
+                    className={progress === 100 ? 'dk-tone-success' : undefined}
+                  />
+                ) : (
+                  <Progress
+                    key="indeterminate"
+                    variant="linear"
+                    indeterminate
+                    ariaLabel="Serial transfer progress"
+                  />
+                )}
               </Stack>
             )}
 
             {log.length > 0 && (
-              <Box
-                component="pre"
-                ref={logRef}
-                sx={{
-                  m: 0,
-                  p: 1.25,
-                  maxHeight: 190,
-                  overflowY: 'auto',
-                  borderRadius: '12px',
-                  bgcolor: 'var(--md-surface-highest)',
-                  fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
-                  fontSize: '0.75rem',
-                  lineHeight: 1.45,
-                  whiteSpace: 'pre-wrap',
-                  wordBreak: 'break-word',
-                }}
-              >
-                {log.join('\n')}
-              </Box>
+              <Surface level={4} pad={0} radius="md">
+                <pre
+                  ref={logRef}
+                  style={{
+                    margin: 0,
+                    padding: 10,
+                    maxHeight: 190,
+                    overflowY: 'auto',
+                    fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+                    fontSize: '0.75rem',
+                    lineHeight: 1.45,
+                    whiteSpace: 'pre-wrap',
+                    wordBreak: 'break-word',
+                  }}
+                >
+                  {log.join('\n')}
+                </pre>
+              </Surface>
             )}
 
             {summary && <Alert severity="success">{summary}</Alert>}
             {error && <Alert severity="error">{error}</Alert>}
           </Stack>
-        </DialogContent>
-        <DialogActions sx={{ px: 2.5, py: 1.75 }}>
-          {running ? (
-            <Button variant="outlined" color="error" onClick={handleCancel}>
-              Cancel
-            </Button>
-          ) : (
-            <Button color="inherit" onClick={handleClose}>
-              Close
-            </Button>
-          )}
-          {mode === 'relays' ? (
-            <Button
-              variant="contained"
-              startIcon={<RefreshIcon />}
-              disabled={running || !supported}
-              onClick={() => { void startTransfer(); }}
-              sx={{ borderRadius: '999px' }}
-            >
-              {relayCodes ? 'Refresh relays' : 'Connect & read relays'}
-            </Button>
-          ) : (
-            <Button
-              variant="contained"
-              disabled={running || !supported || sendBlocked}
-              onClick={() => { void startTransfer(); }}
-              sx={{ borderRadius: '999px' }}
-            >
-              {mode === 'residents'
-                ? 'Pull residents'
-                : mode === 'transactions'
-                  ? 'Pull activity'
-                  : 'Confirm & Send to gate'}
-            </Button>
-          )}
-        </DialogActions>
-      </Dialog>
+        </Dialog>
+      </OverlayHost>
     </>
   );
 }

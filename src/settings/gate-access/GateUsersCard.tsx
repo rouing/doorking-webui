@@ -1,29 +1,24 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  Accordion,
-  AccordionDetails,
-  AccordionSummary,
-  Alert,
-  Button,
-  Chip,
-  IconButton,
-  Link,
-  Paper,
-  Stack,
-  ToggleButton,
-  ToggleButtonGroup,
-  Tooltip,
-  Typography,
-} from '@mui/material';
-import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
-import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { Button, ButtonGroup, ButtonGroupItem, IconButton, Tooltip } from 'material/react';
 import type { GateSsoProvider, GateUser } from '../../types.ts';
 import { errorText, useIsAdmin, type GateApi } from '../../api.ts';
 import { fmtDate, fmtIntlPhone, fmtTime, roleColor, roleLabel } from '../../format.ts';
 import { ssoModeBadgeLabel } from '../../lib/sso.ts';
 import { HelpTip } from '../../HelpTip.tsx';
+import {
+  Accordion,
+  Alert,
+  ICON_SVG,
+  Inline,
+  Link,
+  Stack,
+  StatusChip,
+  Surface,
+  Typography,
+  usePageDisabled,
+} from '../../ui/index.ts';
 import { EditGateUserDialog } from './EditGateUserDialog.tsx';
-import { mfaCounts, userEmailDisplay, USERS_PAGE } from './shared.tsx';
+import { mfaCounts, TooltipChip, userEmailDisplay, USERS_PAGE } from './shared.tsx';
 
 interface GateUsersCardProps {
   gapi: GateApi;
@@ -35,6 +30,25 @@ interface GateUsersCardProps {
   onSessionChange: () => void;
 }
 
+function EditUserButton({ username, disabled, onClick }: { username: string; disabled: boolean; onClick: () => void }) {
+  const id = useId();
+  return (
+    <>
+      <IconButton
+        id={id}
+        size="xs"
+        variant="standard"
+        disabled={disabled}
+        icon={ICON_SVG.editOutlined}
+        aria-label={`Edit ${username}`}
+        style={{ flexShrink: 0 }}
+        onClick={onClick}
+      />
+      <Tooltip for={id} text={`Edit ${username}`} position="top" />
+    </>
+  );
+}
+
 /**
  * Collapsible, compact list of who may use this gate (admins, editors, read-only staff, and residents), rendered as
  * paged bubble cards matching the Login Audit Log style.
@@ -44,6 +58,7 @@ interface GateUsersCardProps {
  */
 export function GateUsersCard({ gapi, me, emailEnabled, ssoProviders = [], refreshKey = 0, onReload, onSessionChange }: GateUsersCardProps) {
   const isAdmin = useIsAdmin();
+  const pageDisabled = usePageDisabled();
   const [expanded, setExpanded] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [users, setUsers] = useState<GateUser[]>([]);
@@ -111,43 +126,48 @@ export function GateUsersCard({ gapi, me, emailEnabled, ssoProviders = [], refre
         />
       )}
       <Accordion
-        variant="outlined"
-        disableGutters
         expanded={expanded}
-        onChange={(_, open) => setExpanded(open)}
-        slotProps={{ transition: { unmountOnExit: true } }}
+        onChange={setExpanded}
+        headerAction={<HelpTip of="gateRole" />}
+        summary={
+          <Inline as="span" gap={8} align="center" wrap>
+            <Typography as="span" variant="titleMedium" style={{ fontWeight: 600 }}>
+              Gate users
+            </Typography>
+            {loaded && <StatusChip size="sm" tone="primary" label={`${staffCount} staff`} />}
+            {loaded && residentCount > 0 && (
+              <StatusChip size="sm" tone="success" label={`${residentCount} resident${residentCount === 1 ? '' : 's'}`} />
+            )}
+          </Inline>
+        }
       >
-        <AccordionSummary expandIcon={<ExpandMoreIcon />}>
-        <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap', pr: 1 }}>
-          <Typography variant="h6" component="h2" sx={{ display: 'flex', alignItems: 'center' }}>
-            Gate users<HelpTip of="gateRole" />
-          </Typography>
-          {loaded && <Chip size="small" label={`${staffCount} staff`} color="primary" />}
-          {loaded && residentCount > 0 && <Chip size="small" label={`${residentCount} resident${residentCount === 1 ? '' : 's'}`} color="success" />}
-        </Stack>
-      </AccordionSummary>
-      <AccordionDetails sx={{ pt: 0 }}>
-        <Stack spacing={2}>
-          <Stack direction="row" spacing={1.5} useFlexGap sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
-            <Typography variant="body2" color="text.secondary">
+        <Stack gap={16}>
+          <Inline gap={12} align="center" justify="space-between" wrap>
+            <Typography variant="bodyMedium" tone="muted">
               <strong>Admin</strong>: full access. <strong>Editor</strong>: edits working copy only. <strong>Read only</strong>: view, pull &amp; cameras.
             </Typography>
-            <ToggleButtonGroup
-              size="small"
-              exclusive
+            <ButtonGroup
+              kind="connected"
+              selection="single"
+              required
+              size="s"
+              disabled={pageDisabled}
               value={filter}
-              aria-label="Filter gate users"
-              onChange={(_, next) => { if (next) setFilter(next); }}
+              ariaLabel="Filter gate users"
+              onChange={(event) => {
+                const next = event.detail.value;
+                if (next === 'all' || next === 'staff' || next === 'resident') setFilter(next);
+              }}
             >
-              <ToggleButton value="all">All ({users.length})</ToggleButton>
-              <ToggleButton value="staff">Staff ({staffCount})</ToggleButton>
-              <ToggleButton value="resident">Residents ({residentCount})</ToggleButton>
-            </ToggleButtonGroup>
-          </Stack>
+              <ButtonGroupItem value="all" label={`All (${users.length})`} />
+              <ButtonGroupItem value="staff" label={`Staff (${staffCount})`} />
+              <ButtonGroupItem value="resident" label={`Residents (${residentCount})`} />
+            </ButtonGroup>
+          </Inline>
           {loaded && !filtered.length ? (
-            <Typography variant="body2" color="text.secondary">No gate users in this view.</Typography>
+            <Typography variant="bodyMedium" tone="muted">No gate users in this view.</Typography>
           ) : (
-            <Stack spacing={1}>
+            <Stack gap={8}>
               {visible.map((user) => {
                 const mfa = mfaCounts(user);
                 const emailText = userEmailDisplay(user);
@@ -157,93 +177,86 @@ export function GateUsersCard({ gapi, me, emailEnabled, ssoProviders = [], refre
                 const assignedProvider = user.ssoProviderId
                   ? ssoProviders.find((p) => p.id === user.ssoProviderId)
                   : undefined;
+                const roleBadgeColor = roleColor(user.role);
                 return (
-                  <Paper key={user.username} elevation={0} sx={{ p: 1.5, borderRadius: 2, bgcolor: 'var(--md-stack-1)' }}>
-                    <Stack spacing={1}>
-                      <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
-                        <Stack direction="row" spacing={0.75} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap', minWidth: 0 }}>
-                          <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>{user.username}</Typography>
-                          {user.username === me && <Chip size="small" label="you" />}
-                          <Chip size="small" color={roleColor(user.role)} label={roleLabel(user.role)} />
+                  <Surface key={user.username} level={2} radius="md" pad={14}>
+                    <Stack gap={8}>
+                      <Inline gap={8} align="center" justify="space-between">
+                        <Inline gap={6} align="center" wrap style={{ minWidth: 0 }}>
+                          <Typography variant="titleSmall" style={{ fontWeight: 600 }}>{user.username}</Typography>
+                          {user.username === me && <StatusChip size="sm" label="you" />}
+                          <StatusChip
+                            size="sm"
+                            tone={roleBadgeColor === 'default' ? 'neutral' : roleBadgeColor}
+                            label={roleLabel(user.role)}
+                          />
                           {user.ssoProviders && user.ssoProviders.length > 0 && (
-                            <Tooltip title={`Linked SSO: ${user.ssoProviders.join(', ')}`}>
-                              <Chip size="small" label="SSO" color="primary" />
-                            </Tooltip>
+                            <TooltipChip label="SSO" tone="primary" tip={`Linked SSO: ${user.ssoProviders.join(', ')}`} />
                           )}
                           {ssoModeBadge && (
-                            <Tooltip title={assignedProvider ? `${ssoModeBadge} (${assignedProvider.name})` : ssoModeBadge}>
-                              <Chip
-                                size="small"
-                                color="primary"
-                                variant={user.ssoMode === 'required' ? 'filled' : 'outlined'}
-                                label={ssoModeBadge}
-                              />
-                            </Tooltip>
+                            <TooltipChip
+                              label={ssoModeBadge}
+                              tone="primary"
+                              tip={assignedProvider ? `${ssoModeBadge} (${assignedProvider.name})` : ssoModeBadge}
+                            />
                           )}
-                          {user.invited && <Chip size="small" label="Invited" color="warning" />}
+                          {user.invited && <StatusChip size="sm" label="Invited" tone="warning" />}
                           {mfa.total > 0 && (
-                            <Tooltip title={`MFA: ${mfa.summary}`}>
-                              <Chip size="small" color="info" label={`MFA (${mfa.total})`} />
-                            </Tooltip>
+                            <TooltipChip label={`MFA (${mfa.total})`} tone="primary" tip={`MFA: ${mfa.summary}`} />
                           )}
                           {user.portalUnits && user.portalUnits.map((unit) => (
-                            <Chip key={unit} size="small" variant="outlined" color="success" label={`Unit ${unit}`} />
+                            <StatusChip key={unit} size="sm" tone="success" label={`Unit ${unit}`} />
                           ))}
-                        </Stack>
+                        </Inline>
                         {isAdmin && user.username !== me && (
-                          <Tooltip title={`Edit ${user.username}`}>
-                            <IconButton
-                              size="small"
-                              aria-label={`Edit ${user.username}`}
-                              sx={{ flexShrink: 0 }}
-                              onClick={() => setEditingUsername(user.username)}
-                            >
-                              <EditOutlinedIcon fontSize="small" />
-                            </IconButton>
-                          </Tooltip>
+                          <EditUserButton
+                            username={user.username}
+                            disabled={pageDisabled}
+                            onClick={() => setEditingUsername(user.username)}
+                          />
                         )}
-                      </Stack>
-                      <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+                      </Inline>
+                      <Inline gap={8} align="center" wrap>
                         {emailText && (
-                          <Typography variant="caption" color="text.secondary">{emailText}</Typography>
+                          <Typography as="span" variant="labelSmall" tone="muted">{emailText}</Typography>
                         )}
                         {user.phone && (
-                          <Link href={`tel:${user.phone}`} variant="caption">{fmtIntlPhone(user.phone)}</Link>
+                          <Link href={`tel:${user.phone}`} style={{ fontSize: '0.75rem' }}>{fmtIntlPhone(user.phone)}</Link>
                         )}
                         <Typography
-                          variant="caption"
-                          color="text.secondary"
+                          as="span"
+                          variant="labelSmall"
+                          tone="muted"
                           title={user.lastSignIn ? fmtTime(user.lastSignIn) : undefined}
                         >
                           Last sign-in: {user.lastSignIn ? fmtDate(user.lastSignIn) : 'Never'}
                         </Typography>
                         {user.grantedBy && (
-                          <Typography variant="caption" color="text.secondary">
+                          <Typography as="span" variant="labelSmall" tone="muted">
                             Added by {user.grantedBy}
                           </Typography>
                         )}
-                      </Stack>
+                      </Inline>
                     </Stack>
-                  </Paper>
+                  </Surface>
                 );
               })}
             </Stack>
           )}
           {filtered.length > shown && (
-            <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center' }}>
-              <Button size="small" variant="outlined" onClick={() => setShown((n) => n + USERS_PAGE)}>
+            <Inline gap={12} align="center">
+              <Button size="s" variant="outlined" onClick={() => setShown((n) => n + USERS_PAGE)}>
                 Show {Math.min(USERS_PAGE, filtered.length - shown)} more
               </Button>
-              <Typography variant="caption" color="text.secondary">
+              <Typography as="span" variant="labelSmall" tone="muted">
                 Showing {shown} of {filtered.length}
               </Typography>
-            </Stack>
+            </Inline>
           )}
-          {info && <Typography variant="body2" color="text.secondary">{info}</Typography>}
+          {info && <Typography variant="bodyMedium" tone="muted">{info}</Typography>}
           {error && <Alert severity="error">{error}</Alert>}
         </Stack>
-      </AccordionDetails>
-    </Accordion>
+      </Accordion>
     </>
   );
 }

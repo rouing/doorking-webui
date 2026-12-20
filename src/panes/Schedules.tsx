@@ -1,32 +1,30 @@
 import { useCallback, useEffect, useState } from 'react';
-import {
-  Alert,
-  Button,
-  Card,
-  CardContent,
-  Checkbox,
-  FormControlLabel,
-  Paper,
-  Stack,
-  Switch,
-  Table,
-  TableBody,
-  TableCell,
-  TableContainer,
-  TableHead,
-  TableRow,
-  TextField,
-  Typography,
-} from '@mui/material';
-import { alpha } from '@mui/material/styles';
+import { Button, Checkbox, Switch } from 'material/react';
 import type { ConnType, GateCapabilities, Schedule, ScheduleAction, SchedulesReply, SystemFamily } from '../types.ts';
 import { errorText, type GateApi } from '../api.ts';
 import { useConfirm } from '../Confirm.tsx';
 import { fmtTime } from '../format.ts';
 import { isSeries1812, SCHEDULE_ACTIONS } from '../lib/shared.ts';
 import { SERIES1812_SCHEDULE_TCP_NOTE } from '../settings/relayNames1812.ts';
+import {
+  Alert,
+  DataTable,
+  FieldRow,
+  Inline,
+  NativeField,
+  Stack,
+  Surface,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
+  Typography,
+  usePageDisabled,
+} from '../ui/index.ts';
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const FAILED_ROW_BG = 'color-mix(in srgb, var(--mtrl-sys-color-error) 12%, transparent)';
 
 interface SchedulesProps {
   gapi: GateApi;
@@ -47,6 +45,7 @@ interface SchedulesProps {
  * @returns Rendered React element.
  */
 export function Schedules({ gapi, video, serverInitiated = true, systemFamily, connType, capabilities }: SchedulesProps) {
+  const pageDisabled = usePageDisabled();
   const is1812 = isSeries1812(systemFamily ?? capabilities?.systemFamily);
   const writesEnabled = capabilities?.writesEnabled !== false;
   const NAMES: Record<ScheduleAction, string> = { send: 'Send to gate', residents: 'Pull residents', transactions: 'Pull transactions',
@@ -79,7 +78,7 @@ export function Schedules({ gapi, video, serverInitiated = true, systemFamily, c
       setError(errorText(err));
     }
   }, [gapi]);
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { void load(); }, [load]);
 
   const fill = (schedule: Schedule | null) => {
     setEditing(schedule ? schedule.id : null);
@@ -103,7 +102,7 @@ export function Schedules({ gapi, video, serverInitiated = true, systemFamily, c
   }, [serverInitiated]);
 
   async function save() {
-    if (saving) return;
+    if (saving || pageDisabled) return;
     const allowed = serverInitiated
       ? (writesEnabled ? actions : actions.filter((a) => a !== 'send'))
       : actions.filter((a) => a === 'snapshots');
@@ -129,7 +128,7 @@ export function Schedules({ gapi, video, serverInitiated = true, systemFamily, c
   }
 
   const act = async (fn: () => Promise<unknown>) => {
-    if (actionBusy) return;
+    if (actionBusy || pageDisabled) return;
     setActionBusy(true);
     setError('');
     try { await fn(); } catch (err) { setError(errorText(err)); }
@@ -141,7 +140,7 @@ export function Schedules({ gapi, video, serverInitiated = true, systemFamily, c
     setInfo('Queued. Progress shows under Gate connection.');
   });
   const remove = async (schedule: Schedule) => {
-    if (actionBusy) return;
+    if (actionBusy || pageDisabled) return;
     if (!await confirm({ title: 'Delete this schedule?', action: 'Delete', color: 'red' })) return;
     await act(async () => {
       await gapi('DELETE', `/schedules/${encodeURIComponent(schedule.id)}`);
@@ -151,10 +150,10 @@ export function Schedules({ gapi, video, serverInitiated = true, systemFamily, c
   };
 
   return (
-    <Stack spacing={2}>
+    <Stack gap={16}>
       {dialog}
-      <Typography variant="h5">Schedules</Typography>
-      <Typography variant="body2" color="text.secondary">
+      <Typography variant="headlineSmall" as="h2">Schedules</Typography>
+      <Typography variant="bodyMedium" tone="muted">
         The server runs these at the set days and time (the server&apos;s local time), even when no one is signed in. They use the
         gate&apos;s saved connection (System Settings → Gate connection). A time missed while the server was stopped runs once when it starts. Send to gate runs
         only when the working copy has changes, and runs before the pulls.
@@ -172,114 +171,123 @@ export function Schedules({ gapi, video, serverInitiated = true, systemFamily, c
           Sending to this 1812 gate is currently disabled, so scheduled &ldquo;Send to gate&rdquo; actions are unavailable.
         </Alert>
       )}
-      <Card>
-        <CardContent>
-          <Stack spacing={2}>
-            <Typography variant="h6">{editing ? 'Edit schedule' : 'Add a schedule'}</Typography>
-            <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-              <Typography variant="body2" sx={{ fontWeight: 500, mr: 0.5 }}>Days:</Typography>
-              {DAYS.map((day, i) => (
-                <FormControlLabel
-                  key={day}
-                  control={<Checkbox size="small" checked={days.includes(i)} onChange={(event) => setDays(toggle(days, i, event.target.checked))} />}
-                  label={<Typography variant="body2">{day}</Typography>}
-                />
-              ))}
-            </Stack>
-            <Stack direction="row" spacing={1.5} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-              <Typography variant="body2" sx={{ fontWeight: 500 }}>Time</Typography>
-              <TextField
-                size="small"
-                type="time"
-                value={time}
-                slotProps={{ htmlInput: { 'aria-label': 'Schedule time' } }}
-                onChange={(event) => setTime(event.target.value)}
-              />
-              <Typography variant="body2" sx={{ fontWeight: 500 }}>Transfers:</Typography>
-              {SCHEDULE_ACTIONS.map((action) => {
-                const disabled = (!serverInitiated && action !== 'snapshots') || (action === 'send' && !writesEnabled);
-                return (
-                  <FormControlLabel
-                    key={action}
-                    disabled={disabled}
-                    control={
-                      <Switch
-                        size="small"
-                        disabled={disabled}
-                        checked={!disabled && actions.includes(action)}
-                        onChange={(event) => setActions(toggle(actions, action, event.target.checked))}
-                      />
-                    }
-                    label={<Typography variant="body2">{LABELS[action]}</Typography>}
+      <Surface level={1} pad={20}>
+        <Stack gap={16}>
+          <Typography variant="titleLarge" as="h3">{editing ? 'Edit schedule' : 'Add a schedule'}</Typography>
+          <Inline gap={8} align="center" wrap>
+            <Typography variant="bodyMedium" as="span" style={{ fontWeight: 500, marginRight: 4 }}>Days:</Typography>
+            {DAYS.map((day, i) => (
+              <FieldRow
+                key={day}
+                disabled={pageDisabled}
+                control={
+                  <Checkbox
+                    checked={days.includes(i)}
+                    disabled={pageDisabled}
+                    onChange={(event) => setDays(toggle(days, i, event.detail.checked))}
                   />
+                }
+                label={day}
+              />
+            ))}
+          </Inline>
+          <Inline gap={12} align="center" wrap>
+            <Typography variant="bodyMedium" as="span" style={{ fontWeight: 500 }}>Time</Typography>
+            <NativeField
+              type="time"
+              value={time}
+              aria-label="Schedule time"
+              disabled={pageDisabled}
+              onChange={(event) => setTime(event.target.value)}
+            />
+            <Typography variant="bodyMedium" as="span" style={{ fontWeight: 500 }}>Transfers:</Typography>
+            {SCHEDULE_ACTIONS.map((action) => {
+              const disabled = pageDisabled || (!serverInitiated && action !== 'snapshots') || (action === 'send' && !writesEnabled);
+              return (
+                <FieldRow
+                  key={action}
+                  disabled={disabled}
+                  control={
+                    <Switch
+                      disabled={disabled}
+                      checked={!disabled && actions.includes(action)}
+                      onChange={(event) => setActions(toggle(actions, action, event.detail.checked))}
+                    />
+                  }
+                  label={LABELS[action]}
+                />
+              );
+            })}
+            <FieldRow
+              disabled={pageDisabled}
+              control={
+                <Switch
+                  disabled={pageDisabled}
+                  checked={enabled}
+                  onChange={(event) => setEnabled(event.detail.checked)}
+                />
+              }
+              label="Enabled"
+            />
+          </Inline>
+          {formError && <Alert severity="error">{formError}</Alert>}
+          <Inline gap={12} align="center" wrap>
+            <Button variant="filled" disabled={saving || pageDisabled} onClick={save}>Save schedule</Button>
+            {editing && <Button variant="outlined" disabled={saving || pageDisabled} onClick={() => fill(null)}>Cancel edit</Button>}
+            {formInfo && <Typography variant="bodyMedium" tone="muted">{formInfo}</Typography>}
+          </Inline>
+        </Stack>
+      </Surface>
+      <Stack gap={12}>
+        <Typography variant="titleLarge" as="h3">Schedules for this gate</Typography>
+        <Inline gap={12} align="center" wrap>
+          <Button variant="outlined" size="s" disabled={pageDisabled} onClick={load}>Refresh</Button>
+          {info && <Typography variant="bodyMedium" tone="muted">{info}</Typography>}
+        </Inline>
+        {error && <Alert severity="error">{error}</Alert>}
+        <TableContainer>
+          <DataTable>
+            <TableHead>
+              <TableRow>
+                {['Days', 'Time', 'Transfers', 'Enabled', 'Saved by', 'Next run', 'Last run', 'Last result', ''].map((header, i) => (
+                  <TableCell header key={i}>{header}</TableCell>
+                ))}
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {(list?.schedules || []).map((schedule) => {
+                const result = schedule.queued ? 'Queued' : schedule.lastResult === 'failed' ? `Failed: ${schedule.lastError || ''}`
+                  : schedule.lastResult === 'done' ? `OK${schedule.lastError ? ` — ${schedule.lastError}` : ''}` : '';
+                return (
+                  <TableRow
+                    key={schedule.id}
+                    style={{
+                      backgroundColor: schedule.lastResult === 'failed' && !schedule.queued ? FAILED_ROW_BG : undefined,
+                      color: schedule.enabled ? undefined : 'var(--mtrl-sys-color-on-surface-variant)',
+                    }}
+                  >
+                    <TableCell>{schedule.days.length === 7 ? 'Every day' : schedule.days.map((day) => DAYS[day]).join(', ')}</TableCell>
+                    <TableCell>{schedule.time}</TableCell>
+                    <TableCell>{schedule.actions.map((action) => NAMES[action]).join(', ')}</TableCell>
+                    <TableCell>{schedule.enabled ? 'Yes' : 'No'}</TableCell>
+                    <TableCell>{schedule.user}</TableCell>
+                    <TableCell>{fmtTime(schedule.nextRun)}</TableCell>
+                    <TableCell>{fmtTime(schedule.lastRun)}</TableCell>
+                    <TableCell>{result}</TableCell>
+                    <TableCell>
+                      <Inline gap={8}>
+                        <Button size="xs" variant="outlined" disabled={saving || pageDisabled} onClick={() => fill(schedule)}>Edit</Button>
+                        <Button size="xs" variant="outlined" disabled={actionBusy || pageDisabled} onClick={() => runNow(schedule)}>Run now</Button>
+                        <Button size="xs" variant="outlined" className="dk-tone-error" disabled={actionBusy || pageDisabled} onClick={() => remove(schedule)}>Delete</Button>
+                      </Inline>
+                    </TableCell>
+                  </TableRow>
                 );
               })}
-              <FormControlLabel
-                control={<Switch size="small" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} />}
-                label={<Typography variant="body2">Enabled</Typography>}
-              />
-            </Stack>
-            {formError && <Alert severity="error">{formError}</Alert>}
-            <Stack direction="row" spacing={1.5} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-              <Button variant="contained" disabled={saving} onClick={save}>Save schedule</Button>
-              {editing && <Button variant="outlined" color="inherit" disabled={saving} onClick={() => fill(null)}>Cancel edit</Button>}
-              {formInfo && <Typography variant="body2" color="text.secondary">{formInfo}</Typography>}
-            </Stack>
-          </Stack>
-        </CardContent>
-      </Card>
-      <Card>
-        <CardContent>
-          <Typography variant="h6" gutterBottom>Schedules for this gate</Typography>
-          <Stack direction="row" spacing={1.5} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap', mb: 1.5 }}>
-            <Button variant="outlined" color="inherit" onClick={load}>Refresh</Button>
-            {info && <Typography variant="body2" color="text.secondary">{info}</Typography>}
-          </Stack>
-          {error && <Alert severity="error" sx={{ mb: 1.5 }}>{error}</Alert>}
-          <TableContainer component={Paper} variant="outlined">
-            <Table size="small">
-              <TableHead>
-                <TableRow>
-                  {['Days', 'Time', 'Transfers', 'Enabled', 'Saved by', 'Next run', 'Last run', 'Last result', ''].map((header, i) => (
-                    <TableCell key={i}>{header}</TableCell>
-                  ))}
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {(list?.schedules || []).map((schedule) => {
-                  const result = schedule.queued ? 'Queued' : schedule.lastResult === 'failed' ? `Failed: ${schedule.lastError || ''}`
-                    : schedule.lastResult === 'done' ? `OK${schedule.lastError ? ` — ${schedule.lastError}` : ''}` : '';
-                  return (
-                    <TableRow
-                      key={schedule.id}
-                      sx={{
-                        bgcolor: schedule.lastResult === 'failed' && !schedule.queued ? (theme) => alpha(theme.palette.error.main, 0.12) : undefined,
-                        color: schedule.enabled ? undefined : 'text.secondary',
-                      }}
-                    >
-                      <TableCell>{schedule.days.length === 7 ? 'Every day' : schedule.days.map((day) => DAYS[day]).join(', ')}</TableCell>
-                      <TableCell>{schedule.time}</TableCell>
-                      <TableCell>{schedule.actions.map((action) => NAMES[action]).join(', ')}</TableCell>
-                      <TableCell>{schedule.enabled ? 'Yes' : 'No'}</TableCell>
-                      <TableCell>{schedule.user}</TableCell>
-                      <TableCell>{fmtTime(schedule.nextRun)}</TableCell>
-                      <TableCell>{fmtTime(schedule.lastRun)}</TableCell>
-                      <TableCell>{result}</TableCell>
-                      <TableCell>
-                        <Stack direction="row" spacing={1}>
-                          <Button size="small" variant="outlined" color="inherit" disabled={saving} onClick={() => fill(schedule)}>Edit</Button>
-                          <Button size="small" variant="outlined" color="inherit" disabled={actionBusy} onClick={() => runNow(schedule)}>Run now</Button>
-                          <Button size="small" variant="outlined" color="error" disabled={actionBusy} onClick={() => remove(schedule)}>Delete</Button>
-                        </Stack>
-                      </TableCell>
-                    </TableRow>
-                  );
-                })}
-              </TableBody>
-            </Table>
-          </TableContainer>
-        </CardContent>
-      </Card>
+            </TableBody>
+          </DataTable>
+        </TableContainer>
+      </Stack>
     </Stack>
   );
 }

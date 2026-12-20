@@ -1,54 +1,69 @@
 import { useEffect, useRef, useState, type FormEvent, type PointerEvent } from 'react';
 import {
-  Alert,
   AppBar,
-  Box,
+  BottomSheet,
   Button,
-  ButtonBase,
-  Chip,
-  Container,
   Divider,
-  Drawer,
-  Fab,
+  ExtendedFab,
   IconButton,
-  LinearProgress,
-  Link,
-  Paper,
-  Stack,
+  Progress,
   TextField,
-  Toolbar,
-  Typography,
-  useTheme,
-} from '@mui/material';
-import AddIcon from '@mui/icons-material/Add';
-import ArrowBackIcon from '@mui/icons-material/ArrowBack';
-import Brightness6OutlinedIcon from '@mui/icons-material/Brightness6Outlined';
-import ChevronRightIcon from '@mui/icons-material/ChevronRight';
-import FenceOutlinedIcon from '@mui/icons-material/FenceOutlined';
-import LogoutOutlinedIcon from '@mui/icons-material/LogoutOutlined';
-import MeetingRoomOutlinedIcon from '@mui/icons-material/MeetingRoomOutlined';
-import PersonOutlinedIcon from '@mui/icons-material/PersonOutlined';
-import type { ConnType, GateInfo, Job, SystemFamily } from './types.ts';
+} from 'material/react';
+import type { ConnType, GateInfo, GateRole, Job, SystemFamily } from './types.ts';
 import { api, errorText, type SocialHashNotice } from './api.ts';
 import { useBackLayer } from './back.ts';
 import { startWebTrace } from './firebase.ts';
 import { useConfirm } from './Confirm.tsx';
 import { GateBrandHeader } from './components/GateBrandHeader.tsx';
 import { resolveBrandAsset } from './lib/branding.ts';
-import { roleColor, roleLabel } from './format.ts';
+import { roleLabel } from './format.ts';
 import { usePhone } from './phone.ts';
-import { fmtPhone } from './lib/shared.ts';
+import {
+  addGatePayload, CONN_TYPE_HELP, CONN_TYPE_LABELS, connTypeOptions, DEFAULT_CONN_TYPE, defaultNetPortFor, EMPTY_GATE_LINK_FORM, fmtPhone, formatClaimCode, GATE_CONFIG_KEYS, isClientConnType,
+  isDirectConnType, isSeries1812, LOCAL_SERIAL_UNSUPPORTED_NOTE, SERIAL_BAUDS, SERIES1812_GATE_CONFIG_KEYS,
+} from './lib/shared.ts';
 import { HiddenStaffGatesBanner } from './account/SocialSignIn.tsx';
 import { UserSettings } from './account/UserSettings.tsx';
 import { Choice, Field } from './panes/fields.tsx';
 import { ConfigFields } from './settings/GateConfig.tsx';
-import {
-  addGatePayload, CONN_TYPE_HELP, CONN_TYPE_LABELS, connTypeOptions, DEFAULT_CONN_TYPE, defaultNetPortFor, EMPTY_GATE_LINK_FORM, formatClaimCode, GATE_CONFIG_KEYS, isClientConnType,
-  isDirectConnType, isSeries1812, LOCAL_SERIAL_UNSUPPORTED_NOTE, SERIAL_BAUDS, SERIES1812_GATE_CONFIG_KEYS,
-} from './lib/shared.ts';
 import { runWebSerialAddGate, saveWebSerialPrefs } from './serial/local-sync.ts';
 import { isWebSerialSupported, requestSerialPort, type SerialBaudRate, type SerialFlowControl } from './serial/web-serial-stream.ts';
+import {
+  Alert,
+  Container,
+  ICON_SVG,
+  Icon,
+  Inline,
+  InteractiveRow,
+  Link,
+  Stack,
+  StatusChip,
+  Surface,
+  Typography,
+  useColorMode,
+  type StatusChipTone,
+} from './ui/index.ts';
 import type { SignedIn } from './App.tsx';
+
+const ROLE_TONE: Record<GateRole, StatusChipTone> = {
+  admin: 'primary',
+  editor: 'warning',
+  resident: 'success',
+  readonly: 'neutral',
+};
+
+function GateMetaChips({ gate }: { gate: GateInfo }) {
+  return (
+    <>
+      <StatusChip size="sm" tone="neutral" label={fmtPhone(gate.phoneNumber)} />
+      <StatusChip size="sm" tone={ROLE_TONE[gate.role]} label={roleLabel(gate.role)} />
+      {isSeries1812(gate) && <StatusChip size="sm" tone="primary" label="1812" />}
+      {gate.connType && gate.connType !== DEFAULT_CONN_TYPE && (
+        <StatusChip size="sm" tone="neutral" label={CONN_TYPE_LABELS[gate.connType] ?? gate.connType} />
+      )}
+    </>
+  );
+}
 
 /**
  * Gate label.
@@ -60,6 +75,7 @@ export const gateLabel = (gate: GateInfo) => gate.siteName || `Gate ${gate.phone
 
 interface AddGateProps {
   session: SignedIn;
+  hideHeading?: boolean;
   onAdded: (openedPhoneNumber?: string) => void;
 }
 
@@ -74,7 +90,7 @@ const SYSTEM_FAMILY_OPTIONS = [
  * Local RS-232 via Web Serial) and gate configuration. The gate is added (with this user as its admin) only when the
  * initial residents pull succeeds.
  */
-function AddGate({ session, onAdded }: AddGateProps) {
+function AddGate({ session, hideHeading = false, onAdded }: AddGateProps) {
   const [form, setForm] = useState(EMPTY_ADD_FORM);
   const [systemFamily, setSystemFamily] = useState<SystemFamily>('series30');
   const [connType, setConnType] = useState<ConnType>(DEFAULT_CONN_TYPE);
@@ -109,13 +125,16 @@ function AddGate({ session, onAdded }: AddGateProps) {
     const reply = await api<{ job: Job | null }>('GET', '/api/gate-add').catch(() => undefined);
     if (!mounted.current) return;
     if (reply === undefined) {
-      if (checking.current) timer.current = setTimeout(poll, 3000);
-      else setBusy(false);
+      if (checking.current) {
+        timer.current = setTimeout(() => { void poll(); }, 3000);
+        return;
+      }
+      setBusy(false);
       return;
     }
     const latest = reply.job;
     setJob(latest);
-    if (latest && latest.state === 'running') { checking.current = true; timer.current = setTimeout(poll, 3000); return; }
+    if (latest && latest.state === 'running') { checking.current = true; timer.current = setTimeout(() => { void poll(); }, 3000); return; }
     checking.current = false;
     setBusy(false);
     if (latest && latest.state === 'done') {
@@ -125,7 +144,7 @@ function AddGate({ session, onAdded }: AddGateProps) {
   };
   useEffect(() => {
     mounted.current = true;
-    poll();
+    void poll();
     return () => { mounted.current = false; clearTimeout(timer.current); };
   }, []);
 
@@ -148,19 +167,14 @@ function AddGate({ session, onAdded }: AddGateProps) {
       ...prev,
       netPort: !prev.netPort.trim() || prev.netPort.trim() === prevDefaultPort ? nextDefaultPort : prev.netPort,
     }));
-    if (nextFamily === 'series1812') {
-      setFlowControl('none');
-      setCfg((prev) => ({
-        ...prev,
-        modelNumber: !prev.modelNumber || prev.modelNumber === session.defaults.modelNumber ? '1812' : prev.modelNumber,
-      }));
-    } else {
-      setFlowControl('hardware');
-      setCfg((prev) => ({
-        ...prev,
-        modelNumber: !prev.modelNumber || prev.modelNumber === '1812' ? (session.defaults.modelNumber || '') : prev.modelNumber,
-      }));
-    }
+    const isNext1812 = nextFamily === 'series1812';
+    setFlowControl(isNext1812 ? 'none' : 'hardware');
+    setCfg((prev) => ({
+      ...prev,
+      modelNumber: isNext1812
+        ? (!prev.modelNumber || prev.modelNumber === session.defaults.modelNumber ? '1812' : prev.modelNumber)
+        : (!prev.modelNumber || prev.modelNumber === '1812' ? (session.defaults.modelNumber || '') : prev.modelNumber),
+    }));
     setError('');
     setSerialLog([]);
     setSerialProgress(null);
@@ -232,7 +246,7 @@ function AddGate({ session, onAdded }: AddGateProps) {
       await api('POST', '/api/gates', addGatePayload(form, connType, submitCfg, systemFamily));
       setJob(null);
       checking.current = true;
-      poll();
+      void poll();
     } catch (err) { setError(errorText(err)); setBusy(false); }
   }
 
@@ -241,9 +255,9 @@ function AddGate({ session, onAdded }: AddGateProps) {
   const allowedPorts = transports?.allowedPorts ?? [];
   return (
     <form onSubmit={add} autoComplete="off">
-      <Stack spacing={2}>
-        <Typography variant="h6" component="h2">Add a gate</Typography>
-        <Typography variant="body2" color="text.secondary">
+      <Stack gap={16}>
+        {!hideHeading && <Typography variant="titleLarge" as="h2">Add a gate</Typography>}
+        <Typography variant="bodyMedium" tone="muted">
           {client
             ? 'Connect your computer to the entry panel with a USB-to-RS-232 adapter. The browser pulls the initial board image; only when that works is the gate added, with you as its admin.'
             : direct
@@ -251,8 +265,8 @@ function AddGate({ session, onAdded }: AddGateProps) {
               : 'Enter the gate\'s details. The app signs in to DKS Cloud with the gate\'s DKS login and pulls the residents; only when that works is the gate added, with you as its admin.'}
           {' '}If the gate is already managed here, ask one of its gate admins to add you instead.
         </Typography>
-        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 2 }}>
-          <Box sx={{ gridColumn: '1 / -1' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 16 }}>
+          <div style={{ gridColumn: '1 / -1' }}>
             <Field label="System family">
               <Choice
                 value={systemFamily}
@@ -262,8 +276,8 @@ function AddGate({ session, onAdded }: AddGateProps) {
                 onChange={(next) => changeSystemFamily(next as SystemFamily)}
               />
             </Field>
-          </Box>
-          <Box sx={{ gridColumn: '1 / -1' }}>
+          </div>
+          <div style={{ gridColumn: '1 / -1' }}>
             <Field label="Connection type" help="connType">
               <Choice
                 value={connType}
@@ -281,54 +295,62 @@ function AddGate({ session, onAdded }: AddGateProps) {
                   setSerialProgress(null);
                 }}
               />
-              <Typography variant="caption" color="text.secondary">{CONN_TYPE_HELP[connType]}</Typography>
+              <Typography variant="bodySmall" tone="muted">{CONN_TYPE_HELP[connType]}</Typography>
             </Field>
-          </Box>
+          </div>
           <Field label={phoneOptional ? 'System phone (optional)' : 'System phone'} help="systemPhone">
             <TextField
+              variant="outlined"
               value={form.phoneNumber}
-              onChange={(event) => set('phoneNumber', event.target.value)}
+              aria-label={phoneOptional ? 'System phone (optional)' : 'System phone'}
               required={!phoneOptional}
-              fullWidth
-              helperText={phoneOptional ? 'Leave blank to assign an internal ID' : undefined}
-              slotProps={{ htmlInput: { inputMode: 'tel' } }}
+              supportingText={phoneOptional ? 'Leave blank to assign an internal ID' : undefined}
+              inputmode="tel"
               disabled={busy}
+              style={{ width: '100%' }}
+              onInput={(event) => set('phoneNumber', event.detail.value)}
             />
           </Field>
           <Field label="Master code" help="gateMasterCode">
             <TextField
+              variant="outlined"
               type="password"
               value={form.masterCode}
-              onChange={(event) => set('masterCode', event.target.value)}
+              aria-label="Master code"
               required
-              fullWidth
-              slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 4 } }}
-              autoComplete="off"
+              inputmode="numeric"
+              maxlength={4}
+              autocomplete="off"
               disabled={busy}
+              style={{ width: '100%' }}
+              onInput={(event) => set('masterCode', event.detail.value)}
             />
           </Field>
           {connType === 'network_tcp' && (
             <>
               <Field label="Host / IP">
                 <TextField
+                  variant="outlined"
                   value={form.netHost}
-                  onChange={(event) => set('netHost', event.target.value)}
+                  aria-label="Host / IP"
                   required
-                  fullWidth
-                  autoComplete="off"
-                  slotProps={{ htmlInput: { 'aria-label': 'Host / IP' } }}
+                  autocomplete="off"
                   disabled={busy}
+                  style={{ width: '100%' }}
+                  onInput={(event) => set('netHost', event.detail.value)}
                 />
               </Field>
               <Field label="Port">
                 <TextField
+                  variant="outlined"
                   value={form.netPort}
                   placeholder={String(defaultPort)}
-                  onChange={(event) => set('netPort', event.target.value)}
-                  fullWidth
-                  helperText={allowedPorts.length > 0 ? `Default: ${defaultPort} · Allowed: ${allowedPorts.join(', ')}` : `Default: ${defaultPort}`}
-                  slotProps={{ htmlInput: { inputMode: 'numeric', 'aria-label': 'Port' } }}
+                  aria-label="Port"
+                  supportingText={allowedPorts.length > 0 ? `Default: ${defaultPort} · Allowed: ${allowedPorts.join(', ')}` : `Default: ${defaultPort}`}
+                  inputmode="numeric"
                   disabled={busy}
+                  style={{ width: '100%' }}
+                  onInput={(event) => set('netPort', event.detail.value)}
                 />
               </Field>
             </>
@@ -337,14 +359,15 @@ function AddGate({ session, onAdded }: AddGateProps) {
             <>
               <Field label="Serial device">
                 <TextField
+                  variant="outlined"
                   value={form.serialDevice}
-                  onChange={(event) => set('serialDevice', event.target.value)}
+                  aria-label="Serial device"
                   required
-                  fullWidth
                   placeholder="/dev/ttyUSB0 or COM3"
-                  autoComplete="off"
-                  slotProps={{ htmlInput: { 'aria-label': 'Serial device' } }}
+                  autocomplete="off"
                   disabled={busy}
+                  style={{ width: '100%' }}
+                  onInput={(event) => set('serialDevice', event.detail.value)}
                 />
               </Field>
               <Field label="Baud rate">
@@ -362,44 +385,50 @@ function AddGate({ session, onAdded }: AddGateProps) {
             <>
               <Field label="Bridge Device ID (16 hex)">
                 <TextField
+                  variant="outlined"
                   value={form.bridgeDevice ?? ''}
-                  onChange={(event) => set('bridgeDevice', event.target.value)}
+                  aria-label="Bridge Device ID"
                   required
-                  fullWidth
                   placeholder="0123456789ABCDEF"
-                  autoComplete="off"
-                  slotProps={{ htmlInput: { maxLength: 24, 'aria-label': 'Bridge Device ID' } }}
+                  autocomplete="off"
+                  maxlength={24}
                   disabled={busy}
+                  style={{ width: '100%' }}
+                  onInput={(event) => set('bridgeDevice', event.detail.value)}
                 />
               </Field>
               <Field label="Claim code">
                 <TextField
+                  variant="outlined"
                   value={form.bridgeClaimCode ?? ''}
-                  onChange={(event) => set('bridgeClaimCode', formatClaimCode(event.target.value))}
+                  aria-label="Claim code"
                   required
-                  fullWidth
                   placeholder="XXXX-XXXX"
-                  autoComplete="off"
-                  slotProps={{ htmlInput: { maxLength: 9, 'aria-label': 'Claim code' } }}
+                  autocomplete="off"
+                  maxlength={9}
                   disabled={busy}
+                  style={{ width: '100%' }}
+                  onInput={(event) => set('bridgeClaimCode', formatClaimCode(event.detail.value))}
                 />
               </Field>
-              <Box sx={{ gridColumn: '1 / -1' }}>
+              <div style={{ gridColumn: '1 / -1' }}>
                 <Field label="Bridge name (optional)">
                   <TextField
+                    variant="outlined"
                     value={form.bridgeName ?? ''}
-                    onChange={(event) => set('bridgeName', event.target.value)}
-                    fullWidth
+                    aria-label="Bridge name"
                     placeholder="Main Gate Bridge"
-                    autoComplete="off"
-                    slotProps={{ htmlInput: { maxLength: 64, 'aria-label': 'Bridge name' } }}
+                    autocomplete="off"
+                    maxlength={64}
                     disabled={busy}
+                    style={{ width: '100%' }}
+                    onInput={(event) => set('bridgeName', event.detail.value)}
                   />
                 </Field>
-                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.75 }}>
+                <Typography variant="bodySmall" tone="muted" style={{ marginTop: 6 }}>
                   Or add this gate with another connection type first and register its bridge in System Settings → Bridge devices.
                 </Typography>
-              </Box>
+              </div>
             </>
           )}
           {client && (
@@ -428,63 +457,76 @@ function AddGate({ session, onAdded }: AddGateProps) {
             <>
               <Field label="DKS user" help="dksLogin">
                 <TextField
+                  variant="outlined"
                   value={form.dksUser}
-                  onChange={(event) => set('dksUser', event.target.value)}
+                  aria-label="DKS user"
                   required
-                  fullWidth
-                  autoComplete="off"
+                  autocomplete="off"
                   disabled={busy}
+                  style={{ width: '100%' }}
+                  onInput={(event) => set('dksUser', event.detail.value)}
                 />
               </Field>
               <Field label="DKS password" help="dksLogin">
                 <TextField
+                  variant="outlined"
                   type="password"
                   value={form.dksPassword}
-                  onChange={(event) => set('dksPassword', event.target.value)}
+                  aria-label="DKS password"
                   required
-                  fullWidth
-                  autoComplete="new-password"
+                  autocomplete="new-password"
                   disabled={busy}
+                  style={{ width: '100%' }}
+                  onInput={(event) => set('dksPassword', event.detail.value)}
                 />
               </Field>
               <Field label="DKS System Phone (optional)" help="dksPhone">
                 <TextField
+                  variant="outlined"
                   value={form.dksPhone}
-                  onChange={(event) => set('dksPhone', event.target.value)}
-                  fullWidth
-                  helperText="Optional — only if this panel shares a DKS System ID with another gate"
-                  slotProps={{ htmlInput: { inputMode: 'tel', 'aria-label': 'DKS System Phone' } }}
+                  aria-label="DKS System Phone"
+                  supportingText="Optional — only if this panel shares a DKS System ID with another gate"
+                  inputmode="tel"
                   disabled={busy}
+                  style={{ width: '100%' }}
+                  onInput={(event) => set('dksPhone', event.detail.value)}
                 />
               </Field>
             </>
           )}
-        </Box>
+        </div>
         {client && !webSerialSupported && (
           <Alert severity="info">
             Adding a Local RS-232 gate requires desktop Chrome, Edge, or Opera over HTTPS (or localhost) with a USB-to-RS-232 adapter.
           </Alert>
         )}
-        <Typography variant="body2" sx={{ fontWeight: 500 }}>Gate configuration (must match the gate)</Typography>
+        <Typography variant="titleSmall">Gate configuration (must match the gate)</Typography>
         <ConfigFields config={cfg} onChange={setCfg} disabled={busy} lock255AreaCodes={client} systemFamily={systemFamily} />
-        <Stack direction="row" spacing={2} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-          <Button type="submit" variant="contained" loading={busy} disabled={busy || (client && !webSerialSupported)}>
+        <Inline gap={12} wrap align="center">
+          <Button type="submit" variant="filled" loading={busy} disabled={busy || (client && !webSerialSupported)}>
             {client ? 'Select Serial Port & Pull Gate' : 'Add gate'}
           </Button>
           {client && busy && (
-            <Button variant="outlined" color="error" onClick={() => serialAbortRef.current?.abort()}>
+            <Button variant="outlined" className="dk-tone-error" onClick={() => serialAbortRef.current?.abort()}>
               Cancel
             </Button>
           )}
-        </Stack>
+        </Inline>
         {error && <Alert severity="error">{error}</Alert>}
         {client && (busy || serialProgress !== null) && (
-          <LinearProgress
-            variant={serialProgress !== null ? 'determinate' : 'indeterminate'}
-            value={serialProgress ?? 0}
-            color={serialProgress === 100 ? 'success' : 'primary'}
-            sx={{ borderRadius: 1 }}
-          />
+          serialProgress !== null ? (
+            <Progress
+              key={serialProgress === 100 ? 'complete' : 'determinate'}
+              variant="linear"
+              value={serialProgress}
+              max={100}
+              indeterminate={false}
+              aria-label="Gate pull progress"
+              className={serialProgress === 100 ? 'dk-tone-success' : undefined}
+            />
+          ) : (
+            <Progress key="indeterminate" variant="linear" indeterminate aria-label="Gate pull progress" />
+          )
         )}
         {client && serialLog.length > 0 && (
           <pre className="job-log">{serialLog.join('\n')}</pre>
@@ -530,7 +572,7 @@ export function Gates({
   onDismissSocialLinkNotice,
   onChange,
 }: GatesProps) {
-  const isDark = useTheme().palette.mode === 'dark';
+  const isDark = useColorMode();
   const [gates, setGates] = useState<GateInfo[] | null>(null);
   const [error, setError] = useState('');
   const [settings, setSettings] = useState(initialSettings);
@@ -564,23 +606,25 @@ export function Gates({
           setGates(reply.gates);
           trace?.putAttribute('result', 'success');
           trace?.putMetric('gate_count', reply.gates.length);
-        } else {
-          trace?.putAttribute('result', 'superseded');
+          trace?.stop();
+          return;
         }
+        trace?.putAttribute('result', 'superseded');
         trace?.stop();
       },
       (err) => {
         if (loadReqId.current === id) {
           setError(errorText(err));
           trace?.putAttribute('result', 'error');
-        } else {
-          trace?.putAttribute('result', 'superseded');
+          trace?.stop();
+          return;
         }
+        trace?.putAttribute('result', 'superseded');
         trace?.stop();
       },
     );
   };
-  useEffect(() => { load(); }, []);
+  useEffect(() => { void load(); }, []);
 
   const selectGate = async (gate: GateInfo, trigger: 'manual' | 'auto') => {
     const trace = startWebTrace('gate_select');
@@ -625,7 +669,7 @@ export function Gates({
       body: 'You will no longer see this gate. Its data stays for its other users. A gate admin can add you again.' })) return;
     setSelectedGatePhone(null);
     await run(() => api('DELETE', `/api/gates/${encodeURIComponent(gate.phoneNumber)}`));
-    load();
+    void load();
   };
 
   const signOut = () => run(async () => { await api('DELETE', '/api/session'); onChange(); });
@@ -653,92 +697,110 @@ export function Gates({
     }
   };
 
+  const handleAdded = (openedPhoneNumber?: string) => {
+    setAddSheetOpen(false);
+    if (openedPhoneNumber) {
+      void run(async () => {
+        await api('PUT', '/api/session/gate', { phoneNumber: openedPhoneNumber });
+        onChange();
+      });
+      return;
+    }
+    void load();
+  };
+
   if (phone) {
     return (
-      <Box
+      <div
         onClick={() => { if (selectedGatePhone !== null) setSelectedGatePhone(null); }}
-        sx={{ minHeight: '100dvh', bgcolor: 'var(--md-surface)' }}
+        style={{ minHeight: '100dvh', backgroundColor: 'var(--mtrl-sys-color-surface)' }}
       >
         {dialog}
-        <AppBar
-          position="sticky"
-          color="default"
-          elevation={0}
-          sx={{ bgcolor: 'var(--md-surface)', color: 'text.primary', borderBottom: 'none', pt: 'env(safe-area-inset-top)' }}
+        <div
+          style={{
+            position: 'sticky',
+            top: 0,
+            zIndex: 50,
+            paddingTop: 'env(safe-area-inset-top)',
+            backgroundColor: 'var(--mtrl-sys-color-surface)',
+          }}
         >
-          <Toolbar sx={{ minHeight: '64px !important', px: settings ? 0.5 : 2, gap: 0.5 }}>
-            {settings && (
-              <IconButton aria-label="Back to gates" onClick={() => setSettings(false)} sx={{ color: 'text.primary' }}>
-                <ArrowBackIcon />
-              </IconButton>
-            )}
-            <Box sx={{ flex: 1, minWidth: 0 }}>
-              <Typography noWrap sx={{ fontSize: '1.375rem', lineHeight: 1.25, fontWeight: 500 }}>
-                {settings ? 'User Settings' : 'Your Gates'}
-              </Typography>
-              <Typography noWrap sx={{ fontSize: '0.75rem', lineHeight: 1.33, fontWeight: 500, color: 'text.secondary' }}>
-                {session.user}
-              </Typography>
-            </Box>
-            {!settings && (
-              <>
-                <IconButton aria-label="User Settings" onClick={() => setSettings(true)} sx={{ color: 'text.primary' }}>
-                  <PersonOutlinedIcon />
-                </IconButton>
-                <IconButton aria-label="Toggle dark mode" onClick={toggleTheme} sx={{ color: 'text.primary' }}>
-                  <Brightness6OutlinedIcon />
-                </IconButton>
-                <IconButton aria-label="Sign out" onClick={signOut} sx={{ color: 'text.primary' }}>
-                  <LogoutOutlinedIcon />
-                </IconButton>
-              </>
-            )}
-          </Toolbar>
-        </AppBar>
+          <div
+            style={{
+              position: 'relative',
+              height: 64,
+              marginLeft: 'env(safe-area-inset-left)',
+              marginRight: 'env(safe-area-inset-right)',
+            }}
+          >
+            <AppBar
+              type="small"
+              insetLayout="wide"
+              noScroll
+              headline={settings ? 'User Settings' : 'Your Gates'}
+              subtitle={session.user}
+              aria-label={settings ? 'User Settings' : 'Your Gates'}
+              leading={settings ? (
+                <IconButton aria-label="Back to gates" icon={ICON_SVG.arrowBack} onClick={() => setSettings(false)} />
+              ) : undefined}
+              trailing={!settings ? (
+                <Inline gap={0} align="center" style={{ flexShrink: 0 }}>
+                  <IconButton aria-label="User Settings" icon={ICON_SVG.personOutlined} onClick={() => setSettings(true)} />
+                  <IconButton aria-label="Toggle dark mode" icon={ICON_SVG.brightness6Outlined} onClick={() => { void toggleTheme(); }} />
+                  <IconButton aria-label="Sign out" icon={ICON_SVG.logoutOutlined} onClick={() => { void signOut(); }} />
+                </Inline>
+              ) : undefined}
+            />
+          </div>
+        </div>
 
-        <Box sx={{ px: 2, pt: 1.5, pb: 'calc(env(safe-area-inset-bottom) + 96px)' }}>
+        <div
+          style={{
+            padding: '12px 16px calc(env(safe-area-inset-bottom) + 96px)',
+            paddingLeft: 'max(16px, env(safe-area-inset-left))',
+            paddingRight: 'max(16px, env(safe-area-inset-right))',
+          }}
+        >
           {settings ? (
             <UserSettings
               session={session}
               onSaved={onChange}
-              onSignOut={signOut}
+              onSignOut={() => { void signOut(); }}
               socialLinkNotice={socialLinkNotice}
               onDismissSocialLinkNotice={onDismissSocialLinkNotice}
             />
           ) : (
-            <Stack spacing={1.5}>
-              {session.hasHiddenStaffGates && <HiddenStaffGatesBanner onSignOut={signOut} />}
+            <Stack gap={12}>
+              {session.hasHiddenStaffGates && <HiddenStaffGatesBanner onSignOut={() => { void signOut(); }} />}
               {error && <Alert severity="error">{error}</Alert>}
               {gates && !gates.length && (
-                <Paper elevation={0} sx={{ p: 2, borderRadius: '12px', bgcolor: 'var(--md-surface-low)' }}>
-                  <Typography variant="subtitle1" sx={{ fontWeight: 500, mb: 0.5 }}>No gates yet</Typography>
-                  <Typography variant="body2" color="text.secondary">
+                <Surface level={1} radius="md" pad={16}>
+                  <Typography variant="titleMedium" style={{ marginBottom: 4 }}>No gates yet</Typography>
+                  <Typography variant="bodyMedium" tone="muted">
                     {session.isResidentOnly
                       ? 'Ask your property manager to enable Resident Portal access for your unit.'
                       : 'Tap + Add gate below using the gate phone number, master code, and DKS Cloud login.'}
                   </Typography>
-                </Paper>
+                </Surface>
               )}
               {(gates || []).map((gate) => {
                 const isSelected = selectedGatePhone === gate.phoneNumber && gate.role !== 'resident';
                 const isBanner = isBannerCard(gate);
                 return (
-                  <Stack key={gate.phoneNumber} direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-                    <Paper
-                      elevation={0}
-                      sx={{
+                  <Inline key={gate.phoneNumber} gap={8} align="center">
+                    <Surface
+                      level={1}
+                      radius="md"
+                      style={{
                         flex: 1,
                         minWidth: 0,
-                        borderRadius: '12px',
-                        bgcolor: isSelected ? 'var(--md-secondary-container)' : 'var(--md-surface-low)',
-                        outline: isSelected ? '1.5px solid' : 'none',
-                        outlineColor: 'primary.main',
                         overflow: 'hidden',
+                        backgroundColor: isSelected ? 'var(--mtrl-sys-color-secondary-container)' : undefined,
+                        outline: isSelected ? '1.5px solid var(--mtrl-sys-color-primary)' : undefined,
                         transition: 'background-color 150ms ease',
                       }}
                     >
-                      <ButtonBase
-                        type="button"
+                      <InteractiveRow
                         onPointerDown={startGateLongPress(gate)}
                         onPointerMove={moveGateLongPress}
                         onPointerUp={cancelLongPress}
@@ -755,20 +817,16 @@ export function Gates({
                             setSelectedGatePhone(null);
                             return;
                           }
-                          open(gate);
+                          void open(gate);
                         }}
-                        sx={{
-                          width: '100%',
-                          textAlign: 'left',
-                          p: 2,
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: 1.5,
+                        style={{
+                          padding: 16,
+                          gap: 12,
                           userSelect: 'none',
                           WebkitTouchCallout: 'none',
                         }}
                       >
-                        <Stack spacing={0.75} sx={{ flex: 1, minWidth: 0 }}>
+                        <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 6 }}>
                           <GateBrandHeader
                             siteName={gateLabel(gate)}
                             logoUrl={gate.logoUrl}
@@ -779,165 +837,115 @@ export function Gates({
                             surface="compact"
                             maxHeight={isBanner ? 44 : 32}
                             maxWidth={isBanner ? 260 : 92}
+                            titleVariant="titleMedium"
+                            titleAs="span"
                             noWrap
-                            titleSx={{ fontSize: '1rem', fontWeight: 500, lineHeight: 1.35 }}
-                            fallback={<FenceOutlinedIcon sx={{ color: 'primary.main', flexShrink: 0 }} />}
+                            titleStyle={{ fontWeight: 500 }}
+                            fallback={<Icon name="fenceOutlined" size={22} style={{ color: 'var(--mtrl-sys-color-primary)' }} />}
                           />
-                          <Stack direction="row" sx={{ gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
-                            <Chip size="small" label={fmtPhone(gate.phoneNumber)} sx={{ height: 26, fontSize: '0.75rem', fontWeight: 500 }} />
-                            <Chip size="small" color={roleColor(gate.role)} label={roleLabel(gate.role)} sx={{ height: 26, fontSize: '0.75rem', fontWeight: 500 }} />
-                            {isSeries1812(gate) && (
-                              <Chip size="small" variant="outlined" color="info" label="1812" sx={{ height: 26, fontSize: '0.75rem', fontWeight: 500 }} />
-                            )}
-                            {gate.connType && gate.connType !== DEFAULT_CONN_TYPE && (
-                              <Chip size="small" variant="outlined" label={CONN_TYPE_LABELS[gate.connType] ?? gate.connType} sx={{ height: 26, fontSize: '0.75rem', fontWeight: 500 }} />
-                            )}
-                          </Stack>
-                        </Stack>
-                        <ChevronRightIcon sx={{ color: 'text.secondary', flexShrink: 0 }} />
-                      </ButtonBase>
-                    </Paper>
+                          <span style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+                            <GateMetaChips gate={gate} />
+                          </span>
+                        </span>
+                        <Icon name="chevronRight" size={22} style={{ color: 'var(--mtrl-sys-color-on-surface-variant)' }} />
+                      </InteractiveRow>
+                    </Surface>
                     {isSelected && (
                       <IconButton
-                        aria-label={`Leave ${gateLabel(gate)}`}
+                        variant="tonal"
+                        shape="square"
+                        className="dk-tone-error"
+                        icon={ICON_SVG.meetingRoomOutlined}
+                        ariaLabel={`Leave ${gateLabel(gate)}`}
+                        style={{ flexShrink: 0 }}
                         onClick={(event) => {
                           event.stopPropagation();
                           void leave(gate);
                         }}
-                        sx={{
-                          width: 48,
-                          height: 48,
-                          borderRadius: '12px',
-                          flexShrink: 0,
-                          bgcolor: 'var(--md-error-container)',
-                          color: 'var(--md-on-error-container)',
-                          '&:hover': { bgcolor: 'var(--md-error-container)', filter: 'brightness(0.95)' },
-                        }}
-                      >
-                        <MeetingRoomOutlinedIcon />
-                      </IconButton>
+                      />
                     )}
-                  </Stack>
+                  </Inline>
                 );
               })}
             </Stack>
           )}
-        </Box>
+        </div>
 
         {!settings && !session.isResidentOnly && (
           <>
-            <Fab
-              variant="extended"
+            <ExtendedFab
+              icon={ICON_SVG.add}
+              aria-label="Add gate"
               onClick={() => setAddSheetOpen(true)}
-              sx={{
+              style={{
                 position: 'fixed',
                 right: 'calc(env(safe-area-inset-right) + 16px)',
                 bottom: 'calc(env(safe-area-inset-bottom) + 20px)',
                 zIndex: 1050,
-                height: 56,
-                borderRadius: '16px',
-                bgcolor: 'var(--md-primary-container)',
-                color: 'var(--md-on-primary-container)',
-                textTransform: 'none',
-                fontWeight: 600,
-                px: 2.25,
-                boxShadow: 3,
-                '&:hover': { bgcolor: 'var(--md-primary-container)', filter: 'brightness(0.96)' },
               }}
             >
-              <AddIcon sx={{ mr: 1 }} />
               Add gate
-            </Fab>
-            <Drawer
-              anchor="bottom"
+            </ExtendedFab>
+            <BottomSheet
+              modal
+              expanded={addSheetOpen}
               open={addSheetOpen}
+              headline="Add a gate"
+              aria-label="Add a gate"
               onClose={() => setAddSheetOpen(false)}
-              slotProps={{
-                paper: {
-                  sx: {
-                    maxHeight: '92dvh',
-                    overflowY: 'auto',
-                    borderTopLeftRadius: 28,
-                    borderTopRightRadius: 28,
-                    bgcolor: 'var(--md-surface-low)',
-                    pb: 'env(safe-area-inset-bottom)',
-                  },
-                },
-              }}
             >
-              <Box sx={{ width: 32, height: 4, borderRadius: 2, bgcolor: 'text.disabled', mx: 'auto', mt: 1.5, mb: 0.5, opacity: 0.4 }} />
-              <Box sx={{ px: 2.5, py: 1.5 }}>
-                <AddGate
-                  session={session}
-                  onAdded={(openedPhoneNumber) => {
-                    setAddSheetOpen(false);
-                    if (openedPhoneNumber) {
-                      void run(async () => {
-                        await api('PUT', '/api/session/gate', { phoneNumber: openedPhoneNumber });
-                        onChange();
-                      });
-                    } else {
-                      void load();
-                    }
-                  }}
-                />
-              </Box>
-            </Drawer>
+              <div style={{ padding: '4px 0 env(safe-area-inset-bottom)' }}>
+                <AddGate session={session} hideHeading onAdded={handleAdded} />
+              </div>
+            </BottomSheet>
           </>
         )}
-      </Box>
+      </div>
     );
   }
 
   return (
-    <Container maxWidth="md" sx={{ px: { xs: 2, sm: 3 }, pt: { xs: 3, sm: 5 }, pb: 4 }}>
+    <Container maxWidth="md" style={{ paddingTop: 40, paddingBottom: 32 }}>
       {dialog}
-      <Paper elevation={0} sx={{
-        p: { xs: 0, sm: 3 },
-        border: 'none',
-        borderRadius: '16px',
-        bgcolor: { xs: 'transparent', sm: 'var(--md-surface-high)' },
-      }}>
-        <Stack direction="row" spacing={1.5} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap', mb: 3 }}>
-          <Typography variant="h5" component="h1">{settings ? 'User Settings' : 'Your Gates'}</Typography>
-          <Typography variant="body2" color="text.secondary">{session.user}</Typography>
-          <Box sx={{ flexGrow: 1 }} />
-          <Link href="/help" target="_blank" rel="noopener" variant="body2">Help</Link>
-          <Button variant="outlined" color="inherit" size="small" onClick={() => setSettings(!settings)}>
+      <Surface level={1} radius="lg" pad={24}>
+        <Inline gap={12} wrap align="center" style={{ marginBottom: 24 }}>
+          <Typography variant="headlineSmall" as="h1">{settings ? 'User Settings' : 'Your Gates'}</Typography>
+          <Typography variant="bodyMedium" tone="muted">{session.user}</Typography>
+          <span style={{ flexGrow: 1 }} />
+          <Link href="/help" target="_blank" rel="noopener">Help</Link>
+          <Button variant="outlined" size="s" onClick={() => setSettings(!settings)}>
             {settings ? 'Back to gates' : 'User Settings'}
           </Button>
-          <Button variant="outlined" color="inherit" size="small" onClick={signOut}>Sign out</Button>
-        </Stack>
+          <Button variant="outlined" size="s" onClick={() => { void signOut(); }}>Sign out</Button>
+        </Inline>
         {settings ? (
           <UserSettings
             session={session}
             onSaved={onChange}
-            onSignOut={signOut}
+            onSignOut={() => { void signOut(); }}
             socialLinkNotice={socialLinkNotice}
             onDismissSocialLinkNotice={onDismissSocialLinkNotice}
           />
         ) : (
           <>
             {session.hasHiddenStaffGates && (
-              <Box sx={{ mb: 2 }}>
-                <HiddenStaffGatesBanner onSignOut={signOut} />
-              </Box>
+              <div style={{ marginBottom: 16 }}>
+                <HiddenStaffGatesBanner onSignOut={() => { void signOut(); }} />
+              </div>
             )}
             {gates && !gates.length && (
-              <Typography color="text.secondary">No gates yet. Add one below, or ask a gate admin to add you to theirs.</Typography>
+              <Typography variant="bodyMedium" tone="muted">
+                No gates yet. Add one below, or ask a gate admin to add you to theirs.
+              </Typography>
             )}
-            <Stack spacing={1.5}>
+            <Stack gap={12}>
               {(gates || []).map((gate) => {
                 const isBanner = isBannerCard(gate);
                 return (
-                  <Stack key={gate.phoneNumber} direction={{ xs: 'column', sm: 'row' }} spacing={0.75} sx={{ alignItems: { xs: 'stretch', sm: 'stretch' } }}>
-                    <Paper elevation={0} sx={{ flex: 1, minWidth: 0, borderRadius: '12px', bgcolor: 'var(--md-surface-lowest)', overflow: 'hidden' }}>
-                      <ButtonBase
-                        type="button"
-                        onClick={() => open(gate)}
-                        sx={{ width: '100%', textAlign: 'left', p: 2, display: 'flex', alignItems: 'center', gap: 1.5 }}
-                      >
-                        <Box sx={{ flex: 1, minWidth: 0 }}>
+                  <Inline key={gate.phoneNumber} gap={6} align="stretch">
+                    <Surface level={2} radius="md" style={{ flex: 1, minWidth: 0, overflow: 'hidden' }}>
+                      <InteractiveRow onClick={() => { void open(gate); }} style={{ padding: 16, gap: 12 }}>
+                        <span style={{ flex: 1, minWidth: 0 }}>
                           <GateBrandHeader
                             siteName={gateLabel(gate)}
                             logoUrl={gate.logoUrl}
@@ -948,56 +956,43 @@ export function Gates({
                             surface="compact"
                             maxHeight={isBanner ? 48 : 36}
                             maxWidth={isBanner ? 320 : 180}
-                            titleVariant="subtitle1"
-                            titleSx={{ fontWeight: 600, overflowWrap: 'anywhere' }}
-                            fallback={<FenceOutlinedIcon sx={{ color: 'primary.main', flexShrink: 0 }} />}
+                            titleVariant="titleMedium"
+                            titleAs="span"
+                            titleStyle={{ fontWeight: 600, overflowWrap: 'anywhere' }}
+                            fallback={<Icon name="fenceOutlined" size={22} style={{ color: 'var(--mtrl-sys-color-primary)' }} />}
                           />
-                        </Box>
-                        <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexShrink: 0, flexWrap: 'wrap' }} useFlexGap>
-                          <Chip size="small" label={fmtPhone(gate.phoneNumber)} sx={{ fontWeight: 500 }} />
-                          <Chip size="small" label={roleLabel(gate.role)} color={roleColor(gate.role)} />
-                          {isSeries1812(gate) && (
-                            <Chip size="small" variant="outlined" color="info" label="1812" sx={{ fontWeight: 500 }} />
-                          )}
-                          {gate.connType && gate.connType !== DEFAULT_CONN_TYPE && (
-                            <Chip size="small" variant="outlined" label={CONN_TYPE_LABELS[gate.connType] ?? gate.connType} sx={{ fontWeight: 500 }} />
-                          )}
-                          <ChevronRightIcon color="action" aria-hidden="true" />
-                        </Stack>
-                      </ButtonBase>
-                    </Paper>
+                        </span>
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexShrink: 0, flexWrap: 'wrap' }}>
+                          <GateMetaChips gate={gate} />
+                          <Icon name="chevronRight" size={20} style={{ color: 'var(--mtrl-sys-color-on-surface-variant)' }} />
+                        </span>
+                      </InteractiveRow>
+                    </Surface>
                     {gate.role !== 'resident' && (
-                      <Button variant="text" color="error" size="small"
-                        sx={{ alignSelf: { xs: 'flex-end', sm: 'center' }, flexShrink: 0 }} onClick={() => leave(gate)}>
+                      <Button
+                        variant="text"
+                        size="s"
+                        className="dk-tone-error"
+                        style={{ alignSelf: 'center', flexShrink: 0 }}
+                        onClick={() => { void leave(gate); }}
+                      >
                         Leave
                       </Button>
                     )}
-                  </Stack>
+                  </Inline>
                 );
               })}
             </Stack>
-            {error && <Alert severity="error" sx={{ mt: 2 }}>{error}</Alert>}
+            {error && <Alert severity="error" style={{ marginTop: 16 }}>{error}</Alert>}
             {!session.isResidentOnly && (
               <>
-                <Divider sx={{ my: 3 }} />
-                <AddGate
-                  session={session}
-                  onAdded={(openedPhoneNumber) => {
-                    if (openedPhoneNumber) {
-                      void run(async () => {
-                        await api('PUT', '/api/session/gate', { phoneNumber: openedPhoneNumber });
-                        onChange();
-                      });
-                    } else {
-                      void load();
-                    }
-                  }}
-                />
+                <Divider style={{ marginBlock: 24 }} />
+                <AddGate session={session} onAdded={handleAdded} />
               </>
             )}
           </>
         )}
-      </Paper>
+      </Surface>
     </Container>
   );
 }

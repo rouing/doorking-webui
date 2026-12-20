@@ -1,25 +1,12 @@
 import {
-  Alert,
-  Box,
   Button,
   Checkbox,
-  Chip,
-  CircularProgress,
   Divider,
-  FormControlLabel,
-  MenuItem,
-  Paper,
-  Stack,
+  LoadingIndicator,
+  Select,
+  SelectOption,
   Switch,
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableRow,
-  TextField,
-  Typography,
-} from '@mui/material';
-import CheckCircleIcon from '@mui/icons-material/CheckCircle';
+} from 'material/react';
 import type {
   BridgeAtCommandResult,
   BridgeDeviceInfo,
@@ -29,7 +16,27 @@ import type {
   BridgeRadioSettings,
 } from '../../types.ts';
 import type { UsbRadioKind } from '../../lib/shared.ts';
-import { Field } from '../../panes/fields.tsx';
+import { EMPTY_OPTION_VALUE, Field } from '../../panes/fields.tsx';
+import { usePhone } from '../../phone.ts';
+import {
+  Alert,
+  DataTable,
+  FieldRow,
+  Icon,
+  Inline,
+  NativeField,
+  Stack,
+  StatusChip,
+  Surface,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
+  TextArea,
+  Typography,
+  usePageDisabled,
+} from '../../ui/index.ts';
 import {
   E220_AIR_RATE_OPTIONS,
   E220_BAUD_OPTIONS,
@@ -151,230 +158,297 @@ export function RadioTab({
   onSaveRadio,
   onRunAt,
 }: RadioTabProps) {
+  const phone = usePhone();
+  const pageDisabled = usePageDisabled();
+  const fieldDensity = phone ? 'default' : 'compact';
+  const cardPad = phone ? 12 : 16;
+  const effectiveReadsDisabled = pageDisabled || readsDisabled;
+  const effectiveWritesDisabled = pageDisabled || writesDisabled;
+  const effectiveRadioDisabled = pageDisabled || radioDisabled;
+  const effectiveRecoverDisabled = pageDisabled || recoverDisabled;
+
+  const atSupportText = atText.trim()
+    ? atListError ?? (atFirstError ? `Line ${atFirstError.index + 1}: ${atFirstError.reason}` : `${atValidCount} valid command(s)`)
+    : 'Enter 1 to 8 RC-9 AT commands, one per line.';
+
   return (
-    <Stack spacing={2}>
+    <Stack gap={16}>
       {detectedRadio === 'sh-l1a' && e220Supported && (
-        <Paper elevation={0} sx={{ p: { xs: 1.5, sm: 2 }, borderRadius: 2, bgcolor: 'var(--md-stack-3)', minWidth: 0, maxWidth: '100%', overflow: 'hidden' }}>
-          <Stack spacing={2}>
-            <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
+        <Surface level={3} radius="lg" pad={cardPad} style={{ minWidth: 0, maxWidth: '100%', overflow: 'hidden' }}>
+          <Stack gap={16}>
+            <Typography as="span" variant="titleMedium" style={{ fontWeight: 600 }}>
               SH-L1A (USB) Radio Config
             </Typography>
             <Alert severity="info">
               Flip the SH-L1A slide switch to <strong>Config</strong>, click <strong>Read Radio</strong>, adjust settings, click <strong>Save to Radio</strong>, then flip the switch back to <strong>Data</strong>.
             </Alert>
-            <Stack direction="row" spacing={1.5} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+            <Inline gap={12} align="center" wrap>
               <Button
-                size="small"
-                variant="contained"
-                disabled={readsDisabled || e220Loading || e220Saving}
+                size="s"
+                variant="filled"
+                disabled={effectiveReadsDisabled || e220Loading || e220Saving}
                 onClick={onReadE220}
               >
                 Read Radio
               </Button>
               <Button
-                size="small"
+                size="s"
                 variant="outlined"
-                disabled={writesDisabled || !e220Draft || e220Loading || e220Saving}
+                disabled={effectiveWritesDisabled || !e220Draft || e220Loading || e220Saving}
                 onClick={onApplyDoorkingPreset}
               >
                 Apply DoorKing 19200 Preset
               </Button>
               {e220MatchesPreset && (
-                <CheckCircleIcon
-                  aria-label="DoorKing 19200 preset active"
-                  sx={{ fontSize: 22, color: 'success.main', flexShrink: 0 }}
+                <Icon
+                  name="checkCircle"
+                  size={22}
+                  label="DoorKing 19200 preset active"
+                  style={{ color: 'var(--mtrl-sys-color-success)' }}
                 />
               )}
-              {(e220Loading || e220Saving) && <CircularProgress size={18} />}
-            </Stack>
+              {(e220Loading || e220Saving) && <LoadingIndicator size={18} aria-label="Updating radio config" />}
+            </Inline>
 
             {e220Error && <Alert severity="error">{e220Error}</Alert>}
 
             {e220Config && e220Draft && e220Band && (
-              <Stack spacing={2}>
-                <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
-                  <Chip size="small" variant="outlined" label={`Model: ${e220Config.devType}`} />
-                  <Chip size="small" variant="outlined" label={`Firmware: v${e220Config.verMajor}.${e220Config.verMinor} (${e220Config.fwCode})`} />
-                  <Chip size="small" variant="outlined" label={`Band: ${e220Band.label}`} />
-                  <Chip
-                    size="small"
-                    variant="outlined"
-                    color="primary"
+              <Stack gap={16}>
+                <Inline gap={8} wrap>
+                  <StatusChip size="sm" tone="neutral" label={`Model: ${e220Config.devType}`} />
+                  <StatusChip size="sm" tone="neutral" label={`Firmware: v${e220Config.verMajor}.${e220Config.verMinor} (${e220Config.fwCode})`} />
+                  <StatusChip size="sm" tone="neutral" label={`Band: ${e220Band.label}`} />
+                  <StatusChip
+                    size="sm"
+                    tone="primary"
                     label={`Frequency: ${e220LiveFreqKhz !== null ? `${(e220LiveFreqKhz / 1000).toFixed(3)} MHz` : '—'}`}
                   />
-                  <Chip size="small" variant="outlined" label={`Key: ${e220Config.keySet ? 'Set' : 'Default (0)'}`} />
-                </Stack>
+                  <StatusChip size="sm" tone="neutral" label={`Key: ${e220Config.keySet ? 'Set' : 'Default (0)'}`} />
+                </Inline>
 
-                <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} useFlexGap sx={{ flexWrap: 'wrap' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))', gap: 12 }}>
                   <Field label="UART Baud">
-                    <TextField
-                      select
-                      size="small"
-                      value={e220Draft.baudIdx}
-                      disabled={writesDisabled || e220Loading || e220Saving}
-                      helperText={e220Draft.baudIdx !== 4 ? 'DoorKing requires 19200 bps.' : 'Matches DoorKing 19200'}
-                      sx={{ width: { xs: '100%', sm: 'auto' } }}
-                      onChange={(e) => setE220Draft({ ...e220Draft, baudIdx: Number(e.target.value) })}
+                    <Select
+                      variant="filled"
+                      density={fieldDensity}
+                      aria-label="UART Baud"
+                      value={String(e220Draft.baudIdx)}
+                      disabled={effectiveWritesDisabled || e220Loading || e220Saving}
+                      supportingText={e220Draft.baudIdx !== 4 ? 'DoorKing requires 19200 bps.' : 'Matches DoorKing 19200'}
+                      onChange={(e) => {
+                        const next = Number(e.detail.value);
+                        if (Number.isFinite(next)) setE220Draft({ ...e220Draft, baudIdx: next });
+                      }}
                     >
                       {E220_BAUD_OPTIONS.map((baud, idx) => (
-                        <MenuItem key={baud} value={idx}>
-                          {baud === 19200 ? '19200 bps (DoorKing)' : `${baud} bps`}
-                        </MenuItem>
+                        <SelectOption
+                          key={baud}
+                          value={String(idx)}
+                          label={baud === 19200 ? '19200 bps (DoorKing)' : `${baud} bps`}
+                        />
                       ))}
-                    </TextField>
+                    </Select>
                   </Field>
 
                   <Field label="Parity">
-                    <TextField
-                      select
-                      size="small"
-                      value={e220Draft.parityIdx}
-                      disabled={writesDisabled || e220Loading || e220Saving}
-                      sx={{ width: { xs: '100%', sm: 'auto' } }}
-                      onChange={(e) => setE220Draft({ ...e220Draft, parityIdx: Number(e.target.value) })}
+                    <Select
+                      variant="filled"
+                      density={fieldDensity}
+                      aria-label="Parity"
+                      value={String(e220Draft.parityIdx)}
+                      disabled={effectiveWritesDisabled || e220Loading || e220Saving}
+                      onChange={(e) => {
+                        const next = Number(e.detail.value);
+                        if (Number.isFinite(next)) setE220Draft({ ...e220Draft, parityIdx: next });
+                      }}
                     >
                       {E220_PARITY_OPTIONS.map((parity, idx) => (
-                        <MenuItem key={parity} value={idx}>{parity}</MenuItem>
+                        <SelectOption key={parity} value={String(idx)} label={parity} />
                       ))}
-                    </TextField>
+                    </Select>
                   </Field>
 
                   <Field label="Air Rate">
-                    <TextField
-                      select
-                      size="small"
-                      value={e220Draft.airRateIdx}
-                      disabled={writesDisabled || e220Loading || e220Saving}
+                    <Select
+                      variant="filled"
+                      density={fieldDensity}
+                      aria-label="Air Rate"
+                      value={String(e220Draft.airRateIdx)}
+                      disabled={effectiveWritesDisabled || e220Loading || e220Saving}
                       error={e220Draft.airRateIdx < 5}
-                      helperText={e220Draft.airRateIdx < 5 ? 'Air rate below 19.2 Kbps may throttle DoorKing 19200 traffic.' : undefined}
-                      sx={{ width: { xs: '100%', sm: 'auto' } }}
-                      onChange={(e) => setE220Draft({ ...e220Draft, airRateIdx: Number(e.target.value) })}
+                      supportingText={e220Draft.airRateIdx < 5 ? 'Air rate below 19.2 Kbps may throttle DoorKing 19200 traffic.' : undefined}
+                      onChange={(e) => {
+                        const next = Number(e.detail.value);
+                        if (Number.isFinite(next)) setE220Draft({ ...e220Draft, airRateIdx: next });
+                      }}
                     >
                       {E220_AIR_RATE_OPTIONS.map((rate, idx) => (
-                        <MenuItem key={rate} value={idx}>{rate}</MenuItem>
+                        <SelectOption key={rate} value={String(idx)} label={rate} />
                       ))}
-                    </TextField>
+                    </Select>
                   </Field>
 
                   <Field label="Packet Size">
-                    <TextField
-                      select
-                      size="small"
-                      value={e220Draft.packetSizeIdx}
-                      disabled={writesDisabled || e220Loading || e220Saving}
-                      sx={{ width: { xs: '100%', sm: 'auto' } }}
-                      onChange={(e) => setE220Draft({ ...e220Draft, packetSizeIdx: Number(e.target.value) })}
+                    <Select
+                      variant="filled"
+                      density={fieldDensity}
+                      aria-label="Packet Size"
+                      value={String(e220Draft.packetSizeIdx)}
+                      disabled={effectiveWritesDisabled || e220Loading || e220Saving}
+                      onChange={(e) => {
+                        const next = Number(e.detail.value);
+                        if (Number.isFinite(next)) setE220Draft({ ...e220Draft, packetSizeIdx: next });
+                      }}
                     >
                       {E220_PACKET_SIZE_OPTIONS.map((bytes, idx) => (
-                        <MenuItem key={bytes} value={idx}>{bytes} B</MenuItem>
+                        <SelectOption key={bytes} value={String(idx)} label={`${bytes} B`} />
                       ))}
-                    </TextField>
+                    </Select>
                   </Field>
 
                   <Field label="TX Power">
-                    <TextField
-                      select
-                      size="small"
-                      value={e220Draft.powerIdx}
-                      disabled={writesDisabled || e220Loading || e220Saving}
-                      sx={{ width: { xs: '100%', sm: 'auto' } }}
-                      onChange={(e) => setE220Draft({ ...e220Draft, powerIdx: Number(e.target.value) })}
+                    <Select
+                      variant="filled"
+                      density={fieldDensity}
+                      aria-label="TX Power"
+                      value={String(e220Draft.powerIdx)}
+                      disabled={effectiveWritesDisabled || e220Loading || e220Saving}
+                      onChange={(e) => {
+                        const next = Number(e.detail.value);
+                        if (Number.isFinite(next)) setE220Draft({ ...e220Draft, powerIdx: next });
+                      }}
                     >
                       {getE220PowerOptions(e220Config.capDbm).map((dbm, idx) => (
-                        <MenuItem key={dbm} value={idx}>{dbm} dBm{idx === 0 ? ' (Max)' : ''}</MenuItem>
+                        <SelectOption key={dbm} value={String(idx)} label={`${dbm} dBm${idx === 0 ? ' (Max)' : ''}`} />
                       ))}
-                    </TextField>
+                    </Select>
                   </Field>
 
                   <Field label="WOR Cycle">
-                    <TextField
-                      select
-                      size="small"
-                      value={e220Draft.worCycleIdx}
-                      disabled={writesDisabled || e220Loading || e220Saving}
-                      sx={{ width: { xs: '100%', sm: 'auto' } }}
-                      onChange={(e) => setE220Draft({ ...e220Draft, worCycleIdx: Number(e.target.value) })}
+                    <Select
+                      variant="filled"
+                      density={fieldDensity}
+                      aria-label="WOR Cycle"
+                      value={String(e220Draft.worCycleIdx)}
+                      disabled={effectiveWritesDisabled || e220Loading || e220Saving}
+                      onChange={(e) => {
+                        const next = Number(e.detail.value);
+                        if (Number.isFinite(next)) setE220Draft({ ...e220Draft, worCycleIdx: next });
+                      }}
                     >
                       {E220_WOR_CYCLE_OPTIONS.map((ms, idx) => (
-                        <MenuItem key={ms} value={idx}>{ms} ms</MenuItem>
+                        <SelectOption key={ms} value={String(idx)} label={`${ms} ms`} />
                       ))}
-                    </TextField>
+                    </Select>
                   </Field>
 
                   <Field label="Address (0–65535)">
-                    <TextField
-                      size="small"
+                    <NativeField
                       type="number"
+                      min={0}
+                      max={65535}
                       value={e220Draft.address}
-                      disabled={writesDisabled || e220Loading || e220Saving}
+                      disabled={effectiveWritesDisabled || e220Loading || e220Saving}
                       error={Boolean(e220Errors.address)}
-                      helperText={e220Errors.address}
-                      sx={{ width: { xs: '100%', sm: 'auto' } }}
-                      slotProps={{ htmlInput: { min: 0, max: 65535 } }}
+                      supportingText={e220Errors.address}
+                      aria-label="Address"
+                      fullWidth
                       onChange={(e) => setE220Draft({ ...e220Draft, address: Number(e.target.value) })}
                     />
                   </Field>
 
                   <Field label={`Channel (0–${e220Band.maxChannel})`}>
-                    <TextField
-                      size="small"
+                    <NativeField
                       type="number"
+                      min={0}
+                      max={e220Band.maxChannel}
                       value={e220Draft.channel}
-                      disabled={writesDisabled || e220Loading || e220Saving}
+                      disabled={effectiveWritesDisabled || e220Loading || e220Saving}
                       error={Boolean(e220Errors.channel)}
-                      helperText={
+                      supportingText={
                         e220Errors.channel
                         ?? (e220LiveFreqKhz !== null ? `${(e220LiveFreqKhz / 1000).toFixed(3)} MHz` : undefined)
                       }
-                      sx={{ width: { xs: '100%', sm: 'auto' } }}
-                      slotProps={{ htmlInput: { min: 0, max: e220Band.maxChannel } }}
+                      aria-label="Channel"
+                      fullWidth
                       onChange={(e) => setE220Draft({ ...e220Draft, channel: Number(e.target.value) })}
                     />
                   </Field>
 
                   <Field label="Encryption Key (0–65535)">
-                    <TextField
-                      size="small"
+                    <NativeField
                       type="number"
+                      min={0}
+                      max={65535}
                       placeholder="0 = unencrypted (write-only)"
                       value={e220KeyText}
-                      disabled={writesDisabled || e220Loading || e220Saving}
+                      disabled={effectiveWritesDisabled || e220Loading || e220Saving}
                       error={Boolean(e220Errors.key)}
-                      helperText={e220Errors.key ?? 'E220 keys are write-only (read returns 0). Re-enter your key on every Save, or leave blank for 0.'}
-                      sx={{ width: { xs: '100%', sm: 'auto' } }}
-                      slotProps={{ htmlInput: { min: 0, max: 65535 } }}
+                      supportingText={e220Errors.key ?? 'E220 keys are write-only (read returns 0). Re-enter your key on every Save, or leave blank for 0.'}
+                      aria-label="Encryption Key"
+                      fullWidth
                       onChange={(e) => setE220KeyText(e.target.value)}
                     />
                   </Field>
-                </Stack>
+                </div>
 
-                <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} useFlexGap sx={{ flexWrap: 'wrap' }}>
-                  <FormControlLabel
-                    sx={{ ml: 0, mr: 0 }}
-                    control={<Switch size="small" checked={e220Draft.fixedMode} disabled={writesDisabled || e220Loading || e220Saving} onChange={(e) => setE220Draft({ ...e220Draft, fixedMode: e.target.checked })} />}
+                <Inline gap={16} wrap>
+                  <FieldRow
+                    disabled={effectiveWritesDisabled || e220Loading || e220Saving}
+                    control={
+                      <Switch
+                        checked={e220Draft.fixedMode}
+                        disabled={effectiveWritesDisabled || e220Loading || e220Saving}
+                        onChange={(e) => setE220Draft({ ...e220Draft, fixedMode: e.detail.checked })}
+                      />
+                    }
                     label="Fixed Transmit Mode (off = Transparent)"
                   />
-                  <FormControlLabel
-                    sx={{ ml: 0, mr: 0 }}
-                    control={<Switch size="small" checked={e220Draft.rssiByte} disabled={writesDisabled || e220Loading || e220Saving} onChange={(e) => setE220Draft({ ...e220Draft, rssiByte: e.target.checked })} />}
+                  <FieldRow
+                    disabled={effectiveWritesDisabled || e220Loading || e220Saving}
+                    control={
+                      <Switch
+                        checked={e220Draft.rssiByte}
+                        disabled={effectiveWritesDisabled || e220Loading || e220Saving}
+                        onChange={(e) => setE220Draft({ ...e220Draft, rssiByte: e.detail.checked })}
+                      />
+                    }
                     label="Append RSSI Byte"
                   />
-                  <FormControlLabel
-                    sx={{ ml: 0, mr: 0 }}
-                    control={<Switch size="small" checked={e220Draft.channelRssi} disabled={writesDisabled || e220Loading || e220Saving} onChange={(e) => setE220Draft({ ...e220Draft, channelRssi: e.target.checked })} />}
+                  <FieldRow
+                    disabled={effectiveWritesDisabled || e220Loading || e220Saving}
+                    control={
+                      <Switch
+                        checked={e220Draft.channelRssi}
+                        disabled={effectiveWritesDisabled || e220Loading || e220Saving}
+                        onChange={(e) => setE220Draft({ ...e220Draft, channelRssi: e.detail.checked })}
+                      />
+                    }
                     label="Channel RSSI"
                   />
-                  <FormControlLabel
-                    sx={{ ml: 0, mr: 0 }}
-                    control={<Switch size="small" checked={e220Draft.lbt} disabled={writesDisabled || e220Loading || e220Saving} onChange={(e) => setE220Draft({ ...e220Draft, lbt: e.target.checked })} />}
+                  <FieldRow
+                    disabled={effectiveWritesDisabled || e220Loading || e220Saving}
+                    control={
+                      <Switch
+                        checked={e220Draft.lbt}
+                        disabled={effectiveWritesDisabled || e220Loading || e220Saving}
+                        onChange={(e) => setE220Draft({ ...e220Draft, lbt: e.detail.checked })}
+                      />
+                    }
                     label="LBT"
                   />
-                  <FormControlLabel
-                    sx={{ ml: 0, mr: 0 }}
-                    control={<Switch size="small" checked={e220Draft.worTx} disabled={writesDisabled || e220Loading || e220Saving} onChange={(e) => setE220Draft({ ...e220Draft, worTx: e.target.checked })} />}
+                  <FieldRow
+                    disabled={effectiveWritesDisabled || e220Loading || e220Saving}
+                    control={
+                      <Switch
+                        checked={e220Draft.worTx}
+                        disabled={effectiveWritesDisabled || e220Loading || e220Saving}
+                        onChange={(e) => setE220Draft({ ...e220Draft, worTx: e.detail.checked })}
+                      />
+                    }
                     label="WOR TX Mode"
                   />
-                </Stack>
+                </Inline>
 
                 {e220Draft.rssiByte && (
                   <Alert severity="error">
@@ -382,25 +456,25 @@ export function RadioTab({
                   </Alert>
                 )}
 
-                <Box>
+                <div>
                   <Button
-                    size="small"
-                    variant="contained"
-                    disabled={writesDisabled || e220Loading || e220Saving || hasE220Errors}
+                    size="s"
+                    variant="filled"
+                    disabled={effectiveWritesDisabled || e220Loading || e220Saving || hasE220Errors}
                     onClick={onSaveE220}
                   >
                     Save to Radio
                   </Button>
-                </Box>
+                </div>
               </Stack>
             )}
           </Stack>
-        </Paper>
+        </Surface>
       )}
       {detectedRadio === 'waveshare' && (
-        <Paper elevation={0} sx={{ p: { xs: 1.5, sm: 2 }, borderRadius: 2, bgcolor: 'var(--md-stack-3)', minWidth: 0, maxWidth: '100%', overflow: 'hidden' }}>
-          <Stack spacing={2}>
-            <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
+        <Surface level={3} radius="lg" pad={cardPad} style={{ minWidth: 0, maxWidth: '100%', overflow: 'hidden' }}>
+          <Stack gap={16}>
+            <Typography as="span" variant="titleMedium" style={{ fontWeight: 600 }}>
               Waveshare (USB) Radio &amp; AT
             </Typography>
             {radioDisabledReason && (
@@ -414,97 +488,104 @@ export function RadioTab({
                 Radio state is <strong>{effectiveBridge.radio}</strong>. Use Recover Radio to return the stick to normal stream mode.
               </Alert>
             )}
-            <Stack direction="row" spacing={1.5} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+            <Inline gap={12} align="center" wrap>
               <Button
-                variant={effectiveBridge.radio && effectiveBridge.radio !== 'ok' ? 'contained' : 'outlined'}
-                color="warning"
-                disabled={recoverDisabled || radioBusy}
+                variant={effectiveBridge.radio && effectiveBridge.radio !== 'ok' ? 'filled' : 'outlined'}
+                className="dk-tone-warning"
+                disabled={effectiveRecoverDisabled || radioBusy}
                 onClick={onRecoverRadio}
               >
                 Recover Radio
               </Button>
               <Button
-                size="small"
+                size="s"
                 variant="outlined"
-                disabled={readsDisabled || radioLoading}
+                disabled={effectiveReadsDisabled || radioLoading}
                 onClick={onRefreshRadio}
               >
                 Refresh radio info
               </Button>
               {radioInfo && (
-                <Typography variant="caption" color="text.secondary">
+                <Typography as="span" variant="bodySmall" tone="muted">
                   {radioInfo.cachedAt ? `Last ${radioInfo.cachedSource ?? 'set'}: ${radioInfo.cachedAt}` : 'Not known yet'}
                 </Typography>
               )}
-            </Stack>
+            </Inline>
 
             <Divider />
 
-            <Stack spacing={1.5}>
-              <Typography variant="subtitle2">
+            <Stack gap={12}>
+              <Typography as="span" variant="titleSmall">
                 Radio settings ({radioDiffCount} / {MAX_RADIO_CHANGES} changed)
               </Typography>
               {radioDiffTooMany && (
                 <Alert severity="error">At most {MAX_RADIO_CHANGES} radio fields can be changed at once.</Alert>
               )}
-              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} useFlexGap sx={{ flexWrap: 'wrap' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 12 }}>
                 {RADIO_FIELD_SPECS.map((spec) => {
                   const val = radioDraft[spec.key];
                   const errText = radioRangeErrors[spec.key];
                   if (spec.key === 'bw') {
                     return (
                       <Field key={spec.key} label={spec.label}>
-                        <TextField
-                          select
-                          size="small"
-                          value={val ?? ''}
-                          disabled={radioDisabled || radioBusy}
-                          sx={{ width: { xs: '100%', sm: 'auto' }, minWidth: { sm: 140 } }}
+                        <Select
+                          variant="filled"
+                          density={fieldDensity}
+                          aria-label={spec.label}
+                          value={val === undefined ? EMPTY_OPTION_VALUE : String(val)}
+                          disabled={effectiveRadioDisabled || radioBusy}
                           onChange={(e) => {
-                            const raw = e.target.value;
-                            setRadioDraft({ ...radioDraft, bw: raw === '' ? undefined : Number(raw) });
+                            const raw = e.detail.value;
+                            setRadioDraft({
+                              ...radioDraft,
+                              bw: raw === '' || raw === EMPTY_OPTION_VALUE ? undefined : Number(raw),
+                            });
                           }}
                         >
-                          <MenuItem value="">—</MenuItem>
-                          <MenuItem value={0}>0 (125 kHz)</MenuItem>
-                          <MenuItem value={1}>1 (250 kHz)</MenuItem>
-                          <MenuItem value={2}>2 (500 kHz)</MenuItem>
-                        </TextField>
+                          <SelectOption value={EMPTY_OPTION_VALUE} label="—" />
+                          <SelectOption value="0" label="0 (125 kHz)" />
+                          <SelectOption value="1" label="1 (250 kHz)" />
+                          <SelectOption value="2" label="2 (500 kHz)" />
+                        </Select>
                       </Field>
                     );
                   }
                   if (spec.key === 'lbt') {
                     return (
                       <Field key={spec.key} label={spec.label}>
-                        <TextField
-                          select
-                          size="small"
-                          value={val ?? ''}
-                          disabled={radioDisabled || radioBusy}
-                          sx={{ width: { xs: '100%', sm: 'auto' }, minWidth: { sm: 120 } }}
+                        <Select
+                          variant="filled"
+                          density={fieldDensity}
+                          aria-label={spec.label}
+                          value={val === undefined ? EMPTY_OPTION_VALUE : String(val)}
+                          disabled={effectiveRadioDisabled || radioBusy}
                           onChange={(e) => {
-                            const raw = e.target.value;
-                            setRadioDraft({ ...radioDraft, lbt: raw === '' ? undefined : Number(raw) });
+                            const raw = e.detail.value;
+                            setRadioDraft({
+                              ...radioDraft,
+                              lbt: raw === '' || raw === EMPTY_OPTION_VALUE ? undefined : Number(raw),
+                            });
                           }}
                         >
-                          <MenuItem value="">—</MenuItem>
-                          <MenuItem value={0}>0 (Off)</MenuItem>
-                          <MenuItem value={1}>1 (On)</MenuItem>
-                        </TextField>
+                          <SelectOption value={EMPTY_OPTION_VALUE} label="—" />
+                          <SelectOption value="0" label="0 (Off)" />
+                          <SelectOption value="1" label="1 (On)" />
+                        </Select>
                       </Field>
                     );
                   }
                   return (
                     <Field key={spec.key} label={spec.label}>
-                      <TextField
-                        size="small"
+                      <NativeField
                         type="number"
+                        min={spec.min}
+                        max={spec.max}
                         value={val ?? ''}
-                        disabled={radioDisabled || radioBusy}
+                        disabled={effectiveRadioDisabled || radioBusy}
                         error={Boolean(errText)}
-                        helperText={errText}
-                        sx={{ width: { xs: '100%', sm: 'auto' } }}
-                        slotProps={{ htmlInput: { min: spec.min, max: spec.max } }}
+                        supportingText={errText}
+                        aria-label={spec.label}
+                        fullWidth
                         onChange={(e) => {
                           const raw = e.target.value.trim();
                           setRadioDraft({ ...radioDraft, [spec.key]: raw === '' ? undefined : Number(raw) });
@@ -513,72 +594,95 @@ export function RadioTab({
                     </Field>
                   );
                 })}
-              </Stack>
-              <FormControlLabel
-                control={<Checkbox size="small" checked={radioAck} disabled={radioDisabled || radioBusy} onChange={(e) => setRadioAck(e.target.checked)} />}
+              </div>
+              <FieldRow
+                disabled={effectiveRadioDisabled || radioBusy}
+                control={
+                  <Checkbox
+                    checked={radioAck}
+                    disabled={effectiveRadioDisabled || radioBusy}
+                    onChange={(e) => setRadioAck(e.detail.checked)}
+                  />
+                }
                 label="The radio at the gate will be changed to match"
               />
-              <Box>
-                <Button variant="contained" disabled={!radioSubmitAllowed} onClick={onSaveRadio}>
+              <div>
+                <Button variant="filled" disabled={pageDisabled || !radioSubmitAllowed} onClick={onSaveRadio}>
                   Save radio settings
                 </Button>
-              </Box>
+              </div>
             </Stack>
 
             <Divider />
 
-            <Stack spacing={1.5}>
-              <Typography variant="subtitle2">Advanced AT commands (max 8)</Typography>
-              <TextField
-                multiline
+            <Stack gap={12}>
+              <Typography as="span" variant="titleSmall">Advanced AT commands (max 8)</Typography>
+              <TextArea
+                rows={4}
                 fullWidth
-                minRows={3}
-                maxRows={8}
+                monospace
                 placeholder={'AT+VER\nAT+SF?'}
                 value={atText}
-                disabled={radioDisabled || radioBusy}
+                disabled={effectiveRadioDisabled || radioBusy}
                 error={Boolean(atText.trim()) && !atValid}
-                helperText={
-                  atText.trim()
-                    ? atListError ?? (atFirstError ? `Line ${atFirstError.index + 1}: ${atFirstError.reason}` : `${atValidCount} valid command(s)`)
-                    : 'Enter 1 to 8 RC-9 AT commands, one per line.'
-                }
+                supportingText={atSupportText}
+                aria-label="Advanced AT commands"
                 onChange={(e) => setAtText(e.target.value)}
               />
-              <FormControlLabel
-                control={<Checkbox size="small" checked={atAck} disabled={radioDisabled || radioBusy} onChange={(e) => setAtAck(e.target.checked)} />}
+              <FieldRow
+                disabled={effectiveRadioDisabled || radioBusy}
+                control={
+                  <Checkbox
+                    checked={atAck}
+                    disabled={effectiveRadioDisabled || radioBusy}
+                    onChange={(e) => setAtAck(e.detail.checked)}
+                  />
+                }
                 label="The radio at the gate will be changed to match"
               />
-              <Box>
-                <Button variant="outlined" disabled={!atSubmitAllowed} onClick={onRunAt}>
+              <div>
+                <Button variant="outlined" disabled={pageDisabled || !atSubmitAllowed} onClick={onRunAt}>
                   Run AT commands
                 </Button>
-              </Box>
+              </div>
               {atResults && atResults.length > 0 && (
-                <Box sx={{ width: '100%', overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>
-                  <Table size="small">
+                <TableContainer embedded>
+                  <DataTable>
                     <TableHead>
                       <TableRow>
-                        <TableCell>Command</TableCell>
-                        <TableCell>Reply</TableCell>
-                        <TableCell>OK</TableCell>
+                        <TableCell header>Command</TableCell>
+                        <TableCell header>Reply</TableCell>
+                        <TableCell header>OK</TableCell>
                       </TableRow>
                     </TableHead>
                     <TableBody>
                       {atResults.map((row, idx) => (
                         <TableRow key={`${row.command}-${idx}`}>
-                          <TableCell sx={{ fontFamily: 'monospace' }}>{row.command}</TableCell>
-                          <TableCell sx={{ fontFamily: 'monospace', overflowWrap: 'anywhere' }}>{row.reply || '—'}</TableCell>
-                          <TableCell>{row.ok ? 'Yes' : 'No'}</TableCell>
+                          <TableCell
+                            data-label="Command"
+                            style={{ fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace' }}
+                          >
+                            {row.command}
+                          </TableCell>
+                          <TableCell
+                            data-label="Reply"
+                            style={{
+                              fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+                              overflowWrap: 'anywhere',
+                            }}
+                          >
+                            {row.reply || '—'}
+                          </TableCell>
+                          <TableCell data-label="OK">{row.ok ? 'Yes' : 'No'}</TableCell>
                         </TableRow>
                       ))}
                     </TableBody>
-                  </Table>
-                </Box>
+                  </DataTable>
+                </TableContainer>
               )}
             </Stack>
           </Stack>
-        </Paper>
+        </Surface>
       )}
     </Stack>
   );

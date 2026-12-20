@@ -4,28 +4,23 @@
  * Modal for generating a copy-paste-ready resident welcome message and downloading an auto-filled
  * `ResidentInstructions.pdf` handout (DoorKing form 1834-066).
  */
-import { useEffect, useRef, useState } from 'react';
-import {
-  Alert,
-  Box,
-  Button,
-  Checkbox,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
-  FormControlLabel,
-  IconButton,
-  Stack,
-  TextField,
-  Typography,
-} from '@mui/material';
-import CloseIcon from '@mui/icons-material/Close';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { Button, Checkbox, Dialog, TextField } from 'material/react';
 import { buildWelcomeMessage } from '../lib/shared.ts';
 import { apiBlob, errorText, gateUrl, useReadOnly } from '../api.ts';
 import { downloadBlob } from '../csv.ts';
 import { useBackLayer } from '../back.ts';
+import { usePhone } from '../phone.ts';
 import { Field } from './fields.tsx';
+import {
+  Alert,
+  FieldRow,
+  Inline,
+  OverlayHost,
+  Stack,
+  TextArea,
+  Typography,
+} from '../ui/index.ts';
 
 export interface WelcomeResidentInfo {
   name: string;
@@ -46,6 +41,12 @@ interface WelcomeInstructionsDialogProps {
   onAdminPhoneSaved?: () => Promise<void>;
 }
 
+const DIALOG_FIELDS_STYLE: CSSProperties = {
+  display: 'grid',
+  gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+  gap: 16,
+};
+
 /**
  * Displays a ready-to-copy resident welcome message and downloads a pre-filled `ResidentInstructions.pdf`.
  *
@@ -56,6 +57,7 @@ export function WelcomeInstructionsDialog({
   open, onOpenChange, phone, siteName, resident, defaultAdminPhone, defaultGrantDigit, onAdminPhoneSaved,
 }: WelcomeInstructionsDialogProps) {
   const readOnly = useReadOnly();
+  const phoneMode = usePhone();
   const [adminPhone, setAdminPhone] = useState(defaultAdminPhone);
   const [saveAdminPhone, setSaveAdminPhone] = useState(true);
   const [grantDigit, setGrantDigit] = useState(defaultGrantDigit || '9');
@@ -66,7 +68,7 @@ export function WelcomeInstructionsDialog({
   const [info, setInfo] = useState('');
   const [error, setError] = useState('');
 
-  useBackLayer(open, () => onOpenChange(false));
+  useBackLayer(open, () => { if (!busyPdf) onOpenChange(false); });
   useEffect(() => () => { window.clearTimeout(copiedTimer.current); }, []);
 
   useEffect(() => {
@@ -133,77 +135,95 @@ export function WelcomeInstructionsDialog({
   };
 
   return (
-    <Dialog open={open} onClose={() => onOpenChange(false)} maxWidth="sm" fullWidth onClick={(event) => event.stopPropagation()}>
-      <DialogTitle sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
-        <span>Resident welcome &amp; instructions{resident.name ? ` · ${resident.name}` : ''}</span>
-        <IconButton size="small" aria-label="Close" onClick={() => onOpenChange(false)}>
-          <CloseIcon fontSize="small" />
-        </IconButton>
-      </DialogTitle>
-      <DialogContent dividers>
-        <Stack spacing={2}>
-          <Typography variant="body2" color="text.secondary">
+    <OverlayHost open={open}>
+      <Dialog
+        open
+        size="medium"
+        noCloseOnScrimClick
+        headline={`Resident welcome & instructions${resident.name ? ` · ${resident.name}` : ''}`}
+        onCancel={(event) => { if (busyPdf) event.preventDefault(); }}
+        onClose={() => { if (!busyPdf) onOpenChange(false); }}
+        actions={
+          <Inline gap={8} align="center" justify="space-between" wrap style={{ width: '100%' }}>
+            <Inline gap={8} align="center" wrap>
+              <Button variant="filled" loading={busyPdf} onClick={downloadPdf} disabled={busyPdf}>
+                {busyPdf ? 'Generating PDF…' : 'Download ResidentInstructions.pdf'}
+              </Button>
+              <Button variant="outlined" onClick={copyMessage}>
+                {copied ? 'Copied!' : 'Copy welcome message'}
+              </Button>
+              {customMessage !== null && (
+                <Button variant="text" size="xs" onClick={() => setCustomMessage(null)}>Reset text</Button>
+              )}
+            </Inline>
+            <Button variant="text" disabled={busyPdf} onClick={() => onOpenChange(false)}>Close</Button>
+          </Inline>
+        }
+      >
+        <Stack gap={16} onClick={(event) => event.stopPropagation()}>
+          <Typography variant="bodyMedium" tone="muted">
             Copy a ready-to-send welcome message or download the pre-filled DoorKing <strong>ResidentInstructions.pdf</strong> handout
             (with manager phone, Touch-Tone grant access digit, directory code, and 4-digit entry code filled in).
           </Typography>
-          <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 2 }}>
+          <div style={DIALOG_FIELDS_STYLE}>
             <Field label="Building manager / HOA phone #">
               <TextField
-                size="small"
-                fullWidth
+                density={phoneMode ? 'default' : 'compact'}
                 value={adminPhone}
                 placeholder="(214) 555-0100"
-                slotProps={{ htmlInput: { maxLength: 30, 'aria-label': 'Building manager or HOA phone number' } }}
-                onChange={(event) => { setAdminPhone(event.target.value); setCustomMessage(null); }}
+                maxlength={30}
+                ariaLabel="Building manager or HOA phone number"
+                disabled={busyPdf}
+                style={{ width: '100%' }}
+                onInput={(event) => { setAdminPhone(event.detail.value); setCustomMessage(null); }}
               />
               {!readOnly && (
-                <FormControlLabel
-                  control={<Checkbox size="small" checked={saveAdminPhone} onChange={(event) => setSaveAdminPhone(event.target.checked)} />}
-                  label={<Typography variant="caption" color="text.secondary">Remember this phone # for this gate</Typography>}
-                  sx={{ mt: 0.25 }}
+                <FieldRow
+                  disabled={busyPdf}
+                  control={
+                    <Checkbox
+                      checked={saveAdminPhone}
+                      disabled={busyPdf}
+                      aria-label="Remember this phone number for this gate"
+                      onChange={(event) => setSaveAdminPhone(event.detail.checked)}
+                    />
+                  }
+                  label={
+                    <Typography variant="bodySmall" tone="muted" as="span">
+                      Remember this phone # for this gate
+                    </Typography>
+                  }
                 />
               )}
             </Field>
             <Field label="Touch-Tone grant access key">
               <TextField
-                size="small"
-                fullWidth
+                density={phoneMode ? 'default' : 'compact'}
                 value={grantDigit}
                 placeholder="9"
-                slotProps={{ htmlInput: { maxLength: 4, 'aria-label': 'Touch-Tone grant access key' } }}
-                onChange={(event) => { setGrantDigit(event.target.value); setCustomMessage(null); }}
+                maxlength={4}
+                ariaLabel="Touch-Tone grant access key"
+                supportingText="Pre-filled from Relay 0 tone open setting."
+                disabled={busyPdf}
+                style={{ width: '100%' }}
+                onInput={(event) => { setGrantDigit(event.detail.value); setCustomMessage(null); }}
               />
-              <Typography variant="caption" color="text.secondary">Pre-filled from Relay 0 tone open setting.</Typography>
             </Field>
-          </Box>
+          </div>
           <Field label="Welcome message (email or SMS)">
-            <TextField
-              multiline
-              minRows={10}
+            <TextArea
+              rows={10}
               fullWidth
+              monospace
               value={message}
-              slotProps={{ htmlInput: { 'aria-label': 'Welcome message' } }}
+              aria-label="Welcome message"
               onChange={(event) => setCustomMessage(event.target.value)}
             />
           </Field>
           {error && <Alert severity="error">{error}</Alert>}
           {info && <Alert severity="success">{info}</Alert>}
         </Stack>
-      </DialogContent>
-      <DialogActions sx={{ px: 3, py: 2, flexWrap: 'wrap', gap: 1, justifyContent: 'space-between' }}>
-        <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-          <Button variant="contained" onClick={downloadPdf} disabled={busyPdf}>
-            {busyPdf ? 'Generating PDF…' : 'Download ResidentInstructions.pdf'}
-          </Button>
-          <Button variant="outlined" onClick={copyMessage}>
-            {copied ? 'Copied!' : 'Copy welcome message'}
-          </Button>
-          {customMessage !== null && (
-            <Button variant="text" color="inherit" size="small" onClick={() => setCustomMessage(null)}>Reset text</Button>
-          )}
-        </Stack>
-        <Button color="inherit" onClick={() => onOpenChange(false)}>Close</Button>
-      </DialogActions>
-    </Dialog>
+      </Dialog>
+    </OverlayHost>
   );
 }

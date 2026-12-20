@@ -1,15 +1,7 @@
-import {
-  Button,
-  CircularProgress,
-  FormControlLabel,
-  LinearProgress,
-  Paper,
-  Radio,
-  RadioGroup,
-  Stack,
-  Typography,
-} from '@mui/material';
+import { useRef } from 'react';
+import { Button, Progress, Radio, Radios } from 'material/react';
 import type { BleOtaProgress } from '../../bridge/web-bluetooth.ts';
+import { Inline, Stack, Surface, Typography } from '../../ui/index.ts';
 
 interface CarrierBleOtaPanelProps {
   boardVariant: string;
@@ -40,99 +32,118 @@ export function CarrierBleOtaPanel({
   onStart,
   onAbort,
 }: CarrierBleOtaPanelProps) {
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const progressComplete = Boolean(otaProgress && otaProgress.percent >= 100);
+
   return (
-    <Paper elevation={0} sx={{ p: 1.5, borderRadius: 2, bgcolor: 'var(--md-stack-3)' }}>
-      <Stack spacing={1.25}>
-        <Typography variant="subtitle2">Bluetooth Firmware Update (BLE OTA)</Typography>
-        <RadioGroup
+    <Surface level={4} radius="lg" pad={12}>
+      <Stack gap={10}>
+        <Typography as="span" variant="titleSmall">Bluetooth Firmware Update (BLE OTA)</Typography>
+        <Radios
           value={otaSource}
-          onChange={(e) => setOtaSource(e.target.value as 'github' | 'local')}
+          aria-label="Bluetooth firmware source"
+          onChange={(e) => {
+            const next = e.detail.value;
+            if (next === 'github' || next === 'local') setOtaSource(next);
+          }}
         >
-          <FormControlLabel
+          <Radio
             value="github"
             disabled={otaBusy || busy || !gatePhone}
-            control={<Radio size="small" />}
             label={
               gatePhone
                 ? `Latest from GitHub (${boardVariant})`
                 : 'Latest from GitHub (open from a gate to fetch)'
             }
           />
-          <FormControlLabel
+          <Radio
             value="local"
             disabled={otaBusy || busy}
-            control={<Radio size="small" />}
             label="Local app .bin file"
           />
-        </RadioGroup>
+        </Radios>
 
         {otaSource === 'local' && (
-          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ alignItems: { sm: 'center' } }}>
+          <Inline gap={8} align="center" wrap>
+            <input
+              ref={fileInputRef}
+              type="file"
+              style={{ display: 'none' }}
+              accept=".bin,application/octet-stream"
+              onChange={(e) => {
+                const file = e.target.files?.[0] ?? null;
+                setOtaLocalFile(file);
+              }}
+            />
             <Button
               variant="outlined"
-              component="label"
-              size="small"
+              size="s"
               disabled={otaBusy || busy}
+              onClick={() => fileInputRef.current?.click()}
             >
               Choose .bin
-              <input
-                type="file"
-                hidden
-                accept=".bin,application/octet-stream"
-                onChange={(e) => {
-                  const file = e.target.files?.[0] ?? null;
-                  setOtaLocalFile(file);
-                }}
-              />
             </Button>
-            <Typography variant="caption" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
+            <Typography as="span" variant="bodySmall" tone="muted" style={{ overflowWrap: 'anywhere' }}>
               {otaLocalFile
                 ? `${otaLocalFile.name} (${(otaLocalFile.size / 1024).toFixed(0)} KB)`
                 : 'No file selected'}
             </Typography>
-          </Stack>
+          </Inline>
         )}
 
-        <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+        <Inline gap={8} align="center" wrap>
           <Button
-            variant="contained"
+            variant="filled"
+            loading={otaBusy}
             disabled={
               otaBusy
               || busy
               || (otaSource === 'github' && !gatePhone)
               || (otaSource === 'local' && !otaLocalFile)
             }
-            startIcon={otaBusy ? <CircularProgress size={16} color="inherit" /> : undefined}
             onClick={onStart}
           >
             {otaBusy ? 'Installing...' : 'Install over Bluetooth'}
           </Button>
           {otaBusy && (
-            <Button variant="outlined" color="error" onClick={onAbort}>
+            <Button variant="outlined" className="dk-tone-error" onClick={onAbort}>
               Abort
             </Button>
           )}
-        </Stack>
+        </Inline>
 
         {(otaBusy || otaStage || otaProgress) && (
-          <Stack spacing={0.75}>
-            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ justifyContent: 'space-between', alignItems: { sm: 'center' } }}>
-              <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
+          <Stack gap={6}>
+            <Inline gap={8} justify="space-between" align="center" wrap>
+              <Typography as="span" variant="bodyMedium" tone="muted" style={{ overflowWrap: 'anywhere' }}>
                 {otaStage || 'Updating...'}
               </Typography>
               {otaProgress && (
-                <Typography variant="caption" sx={{ fontFamily: 'monospace', fontWeight: 600 }}>
+                <Typography as="span" variant="bodySmall" mono style={{ fontWeight: 600 }}>
                   {otaProgress.percent}% · {(otaProgress.bytes / 1024).toFixed(0)} / {(otaProgress.total / 1024).toFixed(0)} KB · {otaProgress.kbps.toFixed(1)} KB/s
                 </Typography>
               )}
-            </Stack>
-            <LinearProgress
-              variant={otaProgress ? 'determinate' : 'indeterminate'}
-              value={otaProgress ? otaProgress.percent : undefined}
-            />
+            </Inline>
+            {otaProgress ? (
+              <Progress
+                key={progressComplete ? 'complete' : 'determinate'}
+                variant="linear"
+                value={otaProgress.percent}
+                max={100}
+                className={progressComplete ? 'dk-tone-success' : undefined}
+                ariaLabel="Bluetooth firmware update progress"
+              />
+            ) : (
+              <Progress
+                key="indeterminate"
+                variant="linear"
+                indeterminate
+                ariaLabel="Bluetooth firmware update progress"
+              />
+            )}
           </Stack>
         )}
       </Stack>
-    </Paper>
+    </Surface>
   );
 }

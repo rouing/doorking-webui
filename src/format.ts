@@ -14,7 +14,7 @@ export { doorKingCsv, downloadCsv, downloadText } from './csv.ts';
 export const roleLabel = (role: GateRole): string =>
   (role === 'admin' ? 'Admin' : role === 'editor' ? 'Editor' : role === 'resident' ? 'Resident' : 'Read only');
 
-/** MUI Chip color for a gate access role. */
+/** Chip color token for a gate access role. */
 export const roleColor = (role: GateRole): 'primary' | 'warning' | 'success' | 'default' =>
   (role === 'admin' ? 'primary' : role === 'editor' ? 'warning' : role === 'resident' ? 'success' : 'default');
 

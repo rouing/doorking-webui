@@ -1,14 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Alert, Box, Button, CircularProgress, CssBaseline, IconButton, Stack, ThemeProvider, Typography } from '@mui/material';
-import { StyledEngineProvider } from '@mui/material/styles';
-import CloseIcon from '@mui/icons-material/Close';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Button, LoadingIndicator } from 'material/react';
 import type { SessionReply } from './types.ts';
 import {
   api, consumeInitialHash, errorText, lsGet, lsSet, onSignedOut,
   type InitialEmailLink, type InitialHashState, type SocialHashNotice,
 } from './api.ts';
 import { detectWebSurface, startWebTrace } from './firebase.ts';
-import { createAppTheme } from './theme.ts';
+import { Alert, ColorModeProvider, M3_DARK, M3_LIGHT, Stack, Typography } from './ui/index.ts';
 import { StepUpDialog } from './account/Passkeys.tsx';
 import { APPROVAL_KEY } from './account/ApproveDevice.tsx';
 import { EmailLink, FirstSetup, ForcedPasswordChange } from './account/SignInPages.tsx';
@@ -49,7 +47,7 @@ function readInitialHashOnce(): InitialHashState {
   return consumedInitialHash;
 }
 
-export function defaultDarkMode(): boolean {
+function defaultDarkMode(): boolean {
   const saved = lsGet<boolean | null>('dk-theme', null);
   if (typeof saved === 'boolean') return saved;
   return typeof window !== 'undefined'
@@ -57,30 +55,28 @@ export function defaultDarkMode(): boolean {
     && window.matchMedia('(prefers-color-scheme: dark)').matches;
 }
 
-function useSyncThemeColor(dark: boolean, paperColor: string) {
-  // The phone's status bar and the page background follow the page's light or dark mode (index.html has the
-  // system-based colours until now).
-  useEffect(() => {
-    document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
-    document.querySelectorAll('meta[name="theme-color"]').forEach((meta, i) => {
-      if (i) { meta.remove(); return; }
+function useSyncThemeColor(dark: boolean) {
+  useLayoutEffect(() => {
+    const mode = dark ? 'dark' : 'light';
+    const surfaceColor = dark ? M3_DARK.surface : M3_LIGHT.surface;
+    const root = document.documentElement;
+    root.dataset.themeMode = mode;
+    root.style.colorScheme = mode;
+    document.querySelectorAll('meta[name="theme-color"]').forEach((meta, index) => {
+      if (index) { meta.remove(); return; }
       meta.removeAttribute('media');
-      meta.setAttribute('content', paperColor);
+      meta.setAttribute('content', surfaceColor);
     });
-  }, [dark, paperColor]);
+  }, [dark]);
 }
 
 function OpenAppShell() {
   const [dark, setDark] = useState(defaultDarkMode);
-  const theme = useMemo(() => createAppTheme(dark), [dark]);
-  useSyncThemeColor(dark, theme.palette.background.paper);
+  useSyncThemeColor(dark);
   return (
-    <StyledEngineProvider enableCssLayer>
-      <ThemeProvider theme={theme}>
-        <CssBaseline />
-        <OpenAppPage onDarkChange={setDark} />
-      </ThemeProvider>
-    </StyledEngineProvider>
+    <ColorModeProvider dark={dark}>
+      <OpenAppPage onDarkChange={setDark} />
+    </ColorModeProvider>
   );
 }
 
@@ -120,8 +116,11 @@ function MainApp() {
             const regs = await navigator.serviceWorker?.getRegistrations();
             if (regs?.length) {
               for (const reg of regs) {
-                if (reg.waiting) reg.waiting.postMessage({ type: 'SKIP_WAITING' });
-                else await reg.unregister();
+                if (reg.waiting) {
+                  reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+                  continue;
+                }
+                await reg.unregister();
               }
             }
           } catch { /* ignore */ }
@@ -145,8 +144,10 @@ function MainApp() {
     try {
       const reply = await api<SessionReply>('GET', buildSessionUrl(window.location.search));
       initialLoadDone.current = true;
-      if (reply.loggedIn) lsSet('dk-theme', reply.dark);
-      else clearPortalCache();
+      if (reply.loggedIn) {
+        lsSet('dk-theme', reply.dark);
+      }
+      if (!reply.loggedIn) clearPortalCache();
       setSession(reply);
       setError('');
       trace?.putAttribute('result', 'success');
@@ -160,24 +161,24 @@ function MainApp() {
   }, []);
 
   useEffect(() => {
-    onSignedOut(() => { reload(); });
-    reload();
+    onSignedOut(() => { void reload(); });
+    void reload();
   }, [reload]);
   // Not reached yet (offline, or the server restarting): try again when the connection comes back.
   useEffect(() => {
     if (!error || session) return undefined;
-    window.addEventListener('online', reload);
-    return () => window.removeEventListener('online', reload);
+    const handleOnline = () => { void reload(); };
+    window.addEventListener('online', handleOnline);
+    return () => window.removeEventListener('online', handleOnline);
   }, [error, session, reload]);
 
   const dark = session && session.loggedIn ? session.dark : defaultDarkMode();
-  const theme = useMemo(() => createAppTheme(dark), [dark]);
-  useSyncThemeColor(dark, theme.palette.background.paper);
+  useSyncThemeColor(dark);
 
   const linkDone = () => {
     window.history.replaceState(null, '', window.location.pathname + window.location.search);
     setLink(null);
-    reload();
+    void reload();
   };
 
   const authSocialError = socialNotice?.scope === 'auth' && !socialNotice.ok ? socialNotice.text : '';
@@ -203,17 +204,23 @@ function MainApp() {
     }
     if (error && !session) {
       return (
-        <Stack spacing={2} sx={{ alignItems: 'flex-start', m: { xs: 2, sm: 4 } }}>
+        <Stack gap={16} align="flex-start" style={{ margin: 'clamp(16px, 4vw, 32px)' }}>
           <Alert severity="error" role="alert">
-            Can't reach the gate server. Check your internet connection, then try again. It tries again by itself when the connection
+            Can&apos;t reach the gate server. Check your internet connection, then try again. It tries again by itself when the connection
             comes back.
           </Alert>
-          <Button variant="contained" onClick={() => { setError(''); reload(); }}>Try again</Button>
-          <Typography variant="caption" color="text.secondary">Details: {error}</Typography>
+          <Button variant="filled" onClick={() => { setError(''); void reload(); }}>Try again</Button>
+          <Typography variant="bodySmall" tone="muted">Details: {error}</Typography>
         </Stack>
       );
     }
-    if (!session) return <Box sx={{ display: 'flex', justifyContent: 'center', p: 8 }}><CircularProgress /></Box>;
+    if (!session) {
+      return (
+        <div style={{ display: 'flex', justifyContent: 'center', padding: 64 }}>
+          <LoadingIndicator aria-label="Loading" />
+        </div>
+      );
+    }
     if (!session.loggedIn) {
       return session.setup
         ? <FirstSetup onDone={reload} />
@@ -235,7 +242,7 @@ function MainApp() {
         <BridgeConsoleApprove
           onDone={() => {
             window.history.replaceState(null, '', '/');
-            reload();
+            void reload();
           }}
         />
       );
@@ -248,7 +255,7 @@ function MainApp() {
           initialSettings={Boolean(linkSocialNotice)}
           socialLinkNotice={linkSocialNotice}
           onDismissSocialLinkNotice={clearSocialNotice}
-          onChange={() => { setChoseGateList(false); setPortalMode(false); reload(); }}
+          onChange={() => { setChoseGateList(false); setPortalMode(false); void reload(); }}
         />
       );
     }
@@ -261,7 +268,7 @@ function MainApp() {
           initialTab={linkSocialNotice ? 'account' : undefined}
           socialLinkNotice={linkSocialNotice}
           onDismissSocialLinkNotice={clearSocialNotice}
-          onChange={() => { setChoseGateList(true); setPortalMode(false); reload(); }}
+          onChange={() => { setChoseGateList(true); setPortalMode(false); void reload(); }}
           onSessionReload={reload}
           onBackToStaff={session.gate.role !== 'resident' ? () => setPortalMode(false) : undefined}
         />
@@ -281,19 +288,13 @@ function MainApp() {
     );
   };
   return (
-    <StyledEngineProvider enableCssLayer>
-      <ThemeProvider theme={theme}>
-        <CssBaseline />
+    <ColorModeProvider dark={dark}>
       {ssoNotice && (
         <Alert
           severity={ssoNotice.ok ? 'success' : 'error'}
           role="alert"
-          sx={{ m: 2 }}
-          action={
-            <IconButton size="small" color="inherit" aria-label="Dismiss" onClick={() => setSsoNotice(null)}>
-              <CloseIcon fontSize="small" />
-            </IconButton>
-          }
+          style={{ margin: 16 }}
+          onClose={() => setSsoNotice(null)}
         >
           {ssoNotice.text}
         </Alert>
@@ -302,12 +303,8 @@ function MainApp() {
         <Alert
           severity={socialNotice.ok ? 'success' : 'error'}
           role="alert"
-          sx={{ m: 2 }}
-          action={
-            <IconButton size="small" color="inherit" aria-label="Dismiss" onClick={clearSocialNotice}>
-              <CloseIcon fontSize="small" />
-            </IconButton>
-          }
+          style={{ margin: 16 }}
+          onClose={clearSocialNotice}
         >
           {socialNotice.text}
         </Alert>
@@ -316,12 +313,8 @@ function MainApp() {
         <Alert
           severity="info"
           role="status"
-          sx={{ m: 2 }}
-          action={
-            <IconButton size="small" color="inherit" aria-label="Dismiss" onClick={() => setApprovalNotice(false)}>
-              <CloseIcon fontSize="small" />
-            </IconButton>
-          }
+          style={{ margin: 16 }}
+          onClose={() => setApprovalNotice(false)}
         >
           Approval code received. Sign in, then open User Settings → Passkeys and click Add a passkey (within 10 minutes).
         </Alert>
@@ -338,7 +331,6 @@ function MainApp() {
           && (session.gate.role === 'resident' || portalMode),
         )}
       />
-      </ThemeProvider>
-    </StyledEngineProvider>
+    </ColorModeProvider>
   );
 }

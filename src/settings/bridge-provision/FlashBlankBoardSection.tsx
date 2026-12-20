@@ -1,24 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  Alert,
-  Box,
   Button,
+  ButtonGroup,
+  ButtonGroupItem,
   Checkbox,
-  Chip,
-  CircularProgress,
-  Collapse,
-  FormControlLabel,
-  LinearProgress,
-  MenuItem,
-  Paper,
+  LoadingIndicator,
+  Progress,
   Radio,
-  RadioGroup,
-  Stack,
-  TextField,
-  ToggleButton,
-  ToggleButtonGroup,
-  Typography,
-} from '@mui/material';
+  Radios,
+  Select,
+  SelectOption,
+} from 'material/react';
 import type { BridgeBoardVariant, GithubBridgeOtaLatest } from '../../types.ts';
 import {
   errorText,
@@ -28,6 +20,18 @@ import {
 } from '../../api.ts';
 import { openBridgeSerialProvisioner, requestBridgeSerialPort } from '../../bridge/web-serial-prov.ts';
 import { flashEsp32P4OverWebSerial, type BridgeFlashMode } from '../../bridge/web-flasher.ts';
+import { usePhone } from '../../phone.ts';
+import {
+  Alert,
+  Collapse,
+  FieldRow,
+  Inline,
+  Stack,
+  StatusChip,
+  Surface,
+  Typography,
+} from '../../ui/index.ts';
+import { isBridgeBoardVariant } from '../bridge-admin/shared.ts';
 import {
   BOARD_VARIANT_OPTIONS,
   isChooserCancelled,
@@ -37,21 +41,25 @@ import {
 
 export function FlashBlankBoardSection({
   visible,
-  open,
   supported,
   gatePhone,
   bridgeUrl,
   onFeedback,
   onSwitchToUsbProv,
+  onBusyChange,
 }: {
   visible: boolean;
-  open: boolean;
   supported: boolean;
   gatePhone?: string;
   bridgeUrl?: string | null;
   onFeedback: (feedback: Feedback | null) => void;
   onSwitchToUsbProv: () => void;
+  onBusyChange?: (busy: boolean) => void;
 }) {
+  const phone = usePhone();
+  const fieldDensity = phone ? 'default' : 'compact';
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
   const [flashMode, setFlashMode] = useState<BridgeFlashMode>('merged');
   const [variant, setVariant] = useState<BridgeBoardVariant>('p4-eth');
   const [source, setSource] = useState<'github' | 'local'>('github');
@@ -86,23 +94,24 @@ export function FlashBlankBoardSection({
     }
   }, []);
 
-  useEffect(() => {
-    if (!open) {
-      abortRef.current?.abort();
-      abortRef.current = null;
-      setFlashing(false);
-      setStage('');
-      setProgress(null);
-      setLogs([]);
-      setFlashedResult(null);
-    }
-  }, [open]);
+  useEffect(() => () => {
+    abortRef.current?.abort();
+    abortRef.current = null;
+  }, []);
 
   useEffect(() => {
-    if (open && visible && source === 'github' && !ghLatest && !ghLoading && !ghError) {
+    onBusyChange?.(flashing);
+  }, [flashing, onBusyChange]);
+
+  useEffect(() => () => {
+    onBusyChange?.(false);
+  }, [onBusyChange]);
+
+  useEffect(() => {
+    if (visible && source === 'github' && !ghLatest && !ghLoading && !ghError) {
       void loadGithubLatest(false);
     }
-  }, [open, visible, source, ghLatest, ghLoading, ghError, loadGithubLatest]);
+  }, [visible, source, ghLatest, ghLoading, ghError, loadGithubLatest]);
 
   const appendLog = useCallback((line: string) => {
     setLogs((prev) => (prev.length >= 250 ? [...prev.slice(-249), line] : [...prev, line]));
@@ -202,7 +211,7 @@ export function FlashBlankBoardSection({
             let configured = false;
             let lastErr: unknown = null;
             for (let attempt = 1; attempt <= 4 && !configured; attempt++) {
-              if (controller.signal.aborted) throw lastErr ?? new DOMException('Aborted', 'AbortError');
+              if (controller.signal.aborted) throw lastErr instanceof Error ? lastErr : new DOMException('Aborted', 'AbortError');
               let session: Awaited<ReturnType<typeof openBridgeSerialProvisioner>> | null = null;
               try {
                 session = await openBridgeSerialProvisioner(port);
@@ -266,9 +275,16 @@ export function FlashBlankBoardSection({
   const percent = progress && progress.total > 0
     ? Math.min(100, Math.round((progress.written / progress.total) * 100))
     : null;
+  const githubRadioLabel = flashMode === 'app' && !gatePhone
+    ? 'Latest GitHub Release (open from a gate to fetch app-bin)'
+    : 'Latest GitHub Release';
+  const localRadioLabel = flashMode === 'app' ? 'Local app .bin file' : 'Local *-merged.bin file';
+  const autoConfigLabel = bridgeUrl
+    ? `Configure this server URL (${bridgeUrl}) after flashing`
+    : 'Configure this server URL after flashing';
 
   return (
-    <Stack spacing={2}>
+    <Stack gap={16}>
       <Alert severity="info">
         Connect the board&apos;s USB-C UART0 port. If auto-reset fails, hold <strong>BOOT</strong> while tapping{' '}
         <strong>RESET</strong>.
@@ -281,86 +297,93 @@ export function FlashBlankBoardSection({
         </Alert>
       )}
 
-      <Paper elevation={0} sx={{ p: 1.5, borderRadius: 2, bgcolor: 'var(--md-stack-3)' }}>
-        <Stack spacing={1}>
-          <Typography variant="subtitle2">Flash mode</Typography>
-          <ToggleButtonGroup
-            exclusive
-            size="small"
-            fullWidth
-            value={flashMode}
+      <Surface level={4} radius="lg" pad={12}>
+        <Stack gap={8}>
+          <Typography as="span" variant="titleSmall">Flash mode</Typography>
+          <ButtonGroup
+            kind="connected"
+            selection="single"
+            required
+            equalWidth
+            size="s"
+            orientation={phone ? 'vertical' : 'horizontal'}
             disabled={flashing}
-            sx={{ flexDirection: { xs: 'column', sm: 'row' } }}
-            onChange={(_, next: BridgeFlashMode | null) => {
-              if (!next) return;
+            value={flashMode}
+            ariaLabel="Flash mode"
+            style={{ width: '100%' }}
+            onChange={(e) => {
+              const next = e.detail.value;
+              if (next !== 'merged' && next !== 'app') return;
               setFlashMode(next);
               setLocalFile(null);
             }}
           >
-            <ToggleButton value="merged">Full Flash (0x0, Factory / Blank Board)</ToggleButton>
-            <ToggleButton value="app">App-Only Update (0x30000, Preserves Wi-Fi &amp; NVS)</ToggleButton>
-          </ToggleButtonGroup>
-          <Typography variant="caption" color="text.secondary">
+            <ButtonGroupItem value="merged" label="Full Flash (0x0, Factory / Blank Board)" />
+            <ButtonGroupItem value="app" label="App-Only Update (0x30000, Preserves Wi-Fi & NVS)" />
+          </ButtonGroup>
+          <Typography variant="bodySmall" tone="muted">
             {flashMode === 'app'
               ? 'Flashes only ota_0 at 0x30000 with eraseAll disabled — preserves NVS, deviceId, Wi-Fi credentials, server URL, and Security 2 keys.'
               : 'Flashes the full merged image (bootloader, partition table, and app) at 0x0 for blank or factory boards.'}
           </Typography>
         </Stack>
-      </Paper>
+      </Surface>
 
-      <TextField
-        select
-        size="small"
+      <Select
+        variant="filled"
+        density={fieldDensity}
         label="Board variant"
         value={variant}
         disabled={flashing}
-        onChange={(e) => setVariant(e.target.value as BridgeBoardVariant)}
-        fullWidth
+        onChange={(e) => {
+          const next = e.detail.value;
+          if (typeof next === 'string' && isBridgeBoardVariant(next)) setVariant(next);
+        }}
       >
         {BOARD_VARIANT_OPTIONS.map((opt) => (
-          <MenuItem key={opt.value} value={opt.value}>
-            {opt.label}
-          </MenuItem>
+          <SelectOption key={opt.value} value={opt.value} label={opt.label} />
         ))}
-      </TextField>
+      </Select>
 
-      <Paper elevation={0} sx={{ p: 1.5, borderRadius: 2, bgcolor: 'var(--md-stack-3)' }}>
-        <Stack spacing={1}>
-          <Typography variant="subtitle2">Firmware source</Typography>
-          <RadioGroup value={source} onChange={(e) => setSource(e.target.value as 'github' | 'local')}>
-            <FormControlLabel
+      <Surface level={4} radius="lg" pad={12}>
+        <Stack gap={8}>
+          <Typography as="span" variant="titleSmall">Firmware source</Typography>
+          <Radios
+            value={source}
+            aria-label="Firmware source"
+            onChange={(e) => {
+              const next = e.detail.value;
+              if (next === 'github' || next === 'local') setSource(next);
+            }}
+          >
+            <Radio
               value="github"
               disabled={flashing || (flashMode === 'app' && !gatePhone)}
-              control={<Radio size="small" />}
-              label={(
-                <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-                  <span>
-                    {flashMode === 'app' && !gatePhone
-                      ? 'Latest GitHub Release (open from a gate to fetch app-bin)'
-                      : 'Latest GitHub Release'}
-                  </span>
-                  {ghLoading && <CircularProgress size={14} />}
-                  {ghLatest && <Chip size="small" variant="outlined" label={`${ghLatest.tag || ghLatest.version}`} />}
-                  {!ghLoading && (
-                    <Button
-                      size="small"
-                      variant="text"
-                      disabled={flashing}
-                      onClick={(e) => { e.preventDefault(); void loadGithubLatest(true); }}
-                    >
-                      Refresh
-                    </Button>
-                  )}
-                </Stack>
-              )}
+              label={githubRadioLabel}
             />
-            <FormControlLabel
+            <Radio
               value="local"
               disabled={flashing}
-              control={<Radio size="small" />}
-              label={flashMode === 'app' ? 'Local app .bin file' : 'Local *-merged.bin file'}
+              label={localRadioLabel}
             />
-          </RadioGroup>
+          </Radios>
+
+          <Inline gap={8} align="center" wrap>
+            {ghLoading && <LoadingIndicator size={16} aria-label="Checking GitHub releases" />}
+            {ghLatest && (
+              <StatusChip size="sm" tone="neutral" label={`${ghLatest.tag || ghLatest.version}`} />
+            )}
+            {!ghLoading && (
+              <Button
+                size="s"
+                variant="text"
+                disabled={flashing}
+                onClick={() => { void loadGithubLatest(true); }}
+              >
+                Refresh release info
+              </Button>
+            )}
+          </Inline>
 
           {source === 'github' && ghError && (
             <Alert severity="warning">
@@ -370,71 +393,84 @@ export function FlashBlankBoardSection({
           )}
 
           {source === 'local' && (
-            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ alignItems: { sm: 'center' } }}>
-              <Button variant="outlined" component="label" size="small" disabled={flashing}>
+            <Inline gap={8} align="center" wrap>
+              <input
+                ref={fileInputRef}
+                type="file"
+                style={{ display: 'none' }}
+                accept=".bin,application/octet-stream"
+                onChange={(e) => setLocalFile(e.target.files?.[0] ?? null)}
+              />
+              <Button
+                variant="outlined"
+                size="s"
+                disabled={flashing}
+                onClick={() => fileInputRef.current?.click()}
+              >
                 {flashMode === 'app' ? 'Choose .bin' : 'Choose *-merged.bin'}
-                <input
-                  type="file"
-                  hidden
-                  accept=".bin,application/octet-stream"
-                  onChange={(e) => setLocalFile(e.target.files?.[0] ?? null)}
-                />
               </Button>
-              <Typography variant="caption" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
+              <Typography as="span" variant="bodySmall" tone="muted" style={{ overflowWrap: 'anywhere' }}>
                 {localFile
                   ? `${localFile.name} (${(localFile.size / (1024 * 1024)).toFixed(2)} MB)`
                   : 'No file selected'}
               </Typography>
-            </Stack>
+            </Inline>
           )}
         </Stack>
-      </Paper>
+      </Surface>
 
-      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
+      <Inline gap={12} wrap>
         {flashMode === 'merged' && (
-          <FormControlLabel
-            control={<Checkbox size="small" checked={eraseAll} disabled={flashing} onChange={(e) => setEraseAll(e.target.checked)} />}
+          <FieldRow
+            disabled={flashing}
+            control={
+              <Checkbox
+                checked={eraseAll}
+                disabled={flashing}
+                onChange={(e) => setEraseAll(e.detail.checked)}
+              />
+            }
             label="Erase flash before writing"
           />
         )}
-        <FormControlLabel
-          control={<Checkbox size="small" checked={manualBootMode} disabled={flashing} onChange={(e) => setManualBootMode(e.target.checked)} />}
-          label="Manual download mode (already held BOOT + RST)"
-        />
-      </Stack>
-
-      {flashMode === 'merged' && (
-        <FormControlLabel
-          sx={{
-            alignItems: 'flex-start',
-            '& .MuiFormControlLabel-label': { overflowWrap: 'anywhere', minWidth: 0 },
-          }}
+        <FieldRow
+          disabled={flashing}
           control={
             <Checkbox
-              size="small"
-              checked={Boolean(bridgeUrl) && autoConfigureServer}
-              disabled={flashing || !bridgeUrl}
-              onChange={(e) => setAutoConfigureServer(e.target.checked)}
+              checked={manualBootMode}
+              disabled={flashing}
+              onChange={(e) => setManualBootMode(e.detail.checked)}
             />
           }
-          label={
-            bridgeUrl
-              ? `Configure this server URL (${bridgeUrl}) after flashing`
-              : 'Configure this server URL after flashing'
+          label="Manual download mode (already held BOOT + RST)"
+        />
+      </Inline>
+
+      {flashMode === 'merged' && (
+        <FieldRow
+          disabled={flashing || !bridgeUrl}
+          control={
+            <Checkbox
+              checked={Boolean(bridgeUrl) && autoConfigureServer}
+              disabled={flashing || !bridgeUrl}
+              aria-label="Configure server URL after flashing"
+              onChange={(e) => setAutoConfigureServer(e.detail.checked)}
+            />
           }
+          label={<span style={{ overflowWrap: 'anywhere' }}>{autoConfigLabel}</span>}
         />
       )}
 
-      <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+      <Inline gap={8} align="center" wrap>
         <Button
-          variant="contained"
+          variant="filled"
+          loading={flashing}
           disabled={
             !supported
             || flashing
             || (flashMode === 'app' && source === 'github' && !gatePhone)
             || (source === 'local' && !localFile)
           }
-          startIcon={flashing ? <CircularProgress size={16} color="inherit" /> : undefined}
           onClick={handleFlash}
         >
           {flashing
@@ -445,46 +481,62 @@ export function FlashBlankBoardSection({
         </Button>
 
         {flashedResult && (
-          <Button variant="outlined" color="success" onClick={onSwitchToUsbProv}>
+          <Button variant="outlined" className="dk-tone-success" onClick={onSwitchToUsbProv}>
             Provision over USB-C
           </Button>
         )}
 
         {logs.length > 0 && (
-          <Button size="small" color="inherit" onClick={() => setShowLogs((prev) => !prev)}>
+          <Button size="s" variant="text" onClick={() => setShowLogs((prev) => !prev)}>
             {showLogs ? 'Hide logs' : `Show logs (${logs.length})`}
           </Button>
         )}
-      </Stack>
+      </Inline>
 
       {(flashing || stage || progress) && (
-        <Stack spacing={0.75}>
-          <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center' }}>
-            <Typography variant="body2" color="text.secondary">
+        <Stack gap={6}>
+          <Inline gap={8} justify="space-between" align="center">
+            <Typography as="span" variant="bodyMedium" tone="muted">
               {stage || 'Working...'}
             </Typography>
             {percent !== null && (
-              <Typography variant="caption" sx={{ fontFamily: 'monospace', fontWeight: 600 }}>
+              <Typography as="span" variant="bodySmall" mono style={{ fontWeight: 600 }}>
                 {percent}%
               </Typography>
             )}
-          </Stack>
-          <LinearProgress variant={percent !== null ? 'determinate' : 'indeterminate'} value={percent ?? undefined} />
+          </Inline>
+          {percent !== null ? (
+            <Progress
+              key={percent === 100 ? 'complete' : 'determinate'}
+              variant="linear"
+              value={percent}
+              max={100}
+              className={percent === 100 ? 'dk-tone-success' : undefined}
+              ariaLabel="Firmware flash progress"
+            />
+          ) : (
+            <Progress
+              key="indeterminate"
+              variant="linear"
+              indeterminate
+              ariaLabel="Firmware flash progress"
+            />
+          )}
         </Stack>
       )}
 
-      <Collapse in={showLogs && logs.length > 0}>
-        <Box
-          component="pre"
-          sx={{
-            m: 0,
-            p: 1.5,
+      <Collapse open={showLogs && logs.length > 0}>
+        <Surface
+          as="pre"
+          level={4}
+          radius="md"
+          pad={12}
+          style={{
+            margin: 0,
             maxHeight: 220,
             maxWidth: '100%',
             overflow: 'auto',
-            borderRadius: 1.5,
-            bgcolor: 'var(--md-surface-low)',
-            fontFamily: 'monospace',
+            fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
             fontSize: '0.75rem',
             lineHeight: 1.45,
             whiteSpace: 'pre-wrap',
@@ -493,7 +545,7 @@ export function FlashBlankBoardSection({
           }}
         >
           {logs.join('\n')}
-        </Box>
+        </Surface>
       </Collapse>
     </Stack>
   );

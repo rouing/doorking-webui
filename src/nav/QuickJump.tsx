@@ -5,12 +5,17 @@
  * entry codes, phone numbers, notes, recent transactions, and pages.
  */
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import {
-  Box, Chip, Dialog, DialogContent, DialogTitle, IconButton, List, ListItemButton, ListItemText, TextField, Typography,
-} from '@mui/material';
-import CloseIcon from '@mui/icons-material/Close';
+import { Dialog, TextField } from 'material/react';
 import type { GateCapabilities, ResidentRow, TransactionRow } from '../types.ts';
 import { useBackLayer } from '../back.ts';
+import {
+  InteractiveRow,
+  OverlayHost,
+  Stack,
+  StatusChip,
+  Typography,
+  type StatusChipTone,
+} from '../ui/index.ts';
 import type { NavKey } from './pages.ts';
 import { searchGate, type QuickJumpHit } from './quickJumpSearch.ts';
 
@@ -26,10 +31,10 @@ interface QuickJumpProps {
   onOpenTransaction: (transaction: TransactionRow) => void;
 }
 
-const KIND_BADGE: Record<QuickJumpHit['kind'], { label: string; color: 'primary' | 'warning' | 'default' }> = {
-  resident: { label: 'Directory', color: 'primary' },
-  transaction: { label: 'Activity', color: 'warning' },
-  page: { label: 'Page', color: 'default' },
+const KIND_BADGE: Record<QuickJumpHit['kind'], { label: string; tone: StatusChipTone }> = {
+  resident: { label: 'Directory', tone: 'primary' },
+  transaction: { label: 'Activity', tone: 'warning' },
+  page: { label: 'Page', tone: 'neutral' },
 };
 
 /**
@@ -52,7 +57,8 @@ export function QuickJump({
 }: QuickJumpProps) {
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState(0);
-  const itemRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const inputRef = useRef<HTMLElement | null>(null);
+  const itemRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const scrollOnSelect = useRef(false);
 
   useBackLayer(open, () => onOpenChange(false));
@@ -69,7 +75,11 @@ export function QuickJump({
   }, [open, onOpenChange]);
 
   useEffect(() => {
-    if (open) { setQuery(''); setSelected(0); }
+    if (!open) return;
+    setQuery('');
+    setSelected(0);
+    const frame = requestAnimationFrame(() => inputRef.current?.focus());
+    return () => cancelAnimationFrame(frame);
   }, [open]);
 
   const hits = useMemo(
@@ -87,9 +97,15 @@ export function QuickJump({
 
   const choose = (hit: QuickJumpHit) => {
     onOpenChange(false);
-    if (hit.kind === 'page') onGoPage(hit.page);
-    else if (hit.kind === 'resident') onOpenResident(hit.resident);
-    else onOpenTransaction(hit.transaction);
+    if (hit.kind === 'page') {
+      onGoPage(hit.page);
+      return;
+    }
+    if (hit.kind === 'resident') {
+      onOpenResident(hit.resident);
+      return;
+    }
+    onOpenTransaction(hit.transaction);
   };
 
   const handleKeyDown = (event: KeyboardEvent) => {
@@ -98,68 +114,83 @@ export function QuickJump({
       event.preventDefault();
       scrollOnSelect.current = true;
       setSelected((current) => (current + 1) % hits.length);
-    } else if (event.key === 'ArrowUp') {
+      return;
+    }
+    if (event.key === 'ArrowUp') {
       event.preventDefault();
       scrollOnSelect.current = true;
       setSelected((current) => (current - 1 + hits.length) % hits.length);
-    } else if (event.key === 'Enter') {
+      return;
+    }
+    if (event.key === 'Enter') {
       event.preventDefault();
       choose(hits[Math.min(selected, hits.length - 1)]);
     }
   };
 
   return (
-    <Dialog open={open} onClose={() => onOpenChange(false)} maxWidth="sm" fullWidth onKeyDown={handleKeyDown}>
-      <DialogTitle sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', pb: 1 }}>
-        Quick jump
-        <IconButton size="small" aria-label="Close" onClick={() => onOpenChange(false)}>
-          <CloseIcon fontSize="small" />
-        </IconButton>
-      </DialogTitle>
-      <DialogContent sx={{ pt: '4px !important' }}>
-        <TextField
-          autoFocus
-          fullWidth
-          placeholder="Search residents, cards, entry codes, phones, notes, or pages…"
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          slotProps={{ htmlInput: { 'aria-label': 'Search residents, cards, entry codes, phones, notes, or pages' } }}
-        />
-        <Box sx={{ mt: 1.5, maxHeight: 360, overflowY: 'auto' }}>
-          {hits.length === 0 ? (
-            <Typography variant="body2" color="text.secondary" sx={{ py: 1 }}>No matches.</Typography>
-          ) : (
-            <List dense role="listbox" aria-label="Search results" disablePadding>
-              {hits.map((hit, index) => {
-                const active = index === selected;
-                const badge = KIND_BADGE[hit.kind];
-                return (
-                  <ListItemButton
-                    key={hit.id}
-                    ref={(el) => { itemRefs.current[index] = el; }}
-                    role="option"
-                    aria-selected={active}
-                    selected={active}
-                    onMouseEnter={() => setSelected(index)}
-                    onClick={() => choose(hit)}
-                    sx={{ borderRadius: 1.5, gap: 1.5 }}
-                  >
-                    <ListItemText
-                      primary={hit.title}
-                      secondary={hit.subtitle}
-                      slotProps={{
-                        primary: { variant: 'body2', noWrap: true, sx: { fontWeight: 500 } },
-                        secondary: { variant: 'caption', noWrap: true },
+    <OverlayHost open={open}>
+      <Dialog
+        open
+        size="medium"
+        headline="Quick jump"
+        closeButton
+        onClose={() => onOpenChange(false)}
+        onKeyDown={handleKeyDown}
+      >
+        <Stack gap={12}>
+          <TextField
+            ref={(el) => { inputRef.current = el; }}
+            variant="outlined"
+            placeholder="Search residents, cards, entry codes, phones, notes, or pages…"
+            value={query}
+            aria-label="Search residents, cards, entry codes, phones, notes, or pages"
+            style={{ width: '100%' }}
+            onInput={(event) => setQuery(event.detail.value)}
+          />
+          <div style={{ maxHeight: 360, overflowY: 'auto' }}>
+            {hits.length === 0 ? (
+              <Typography variant="bodyMedium" tone="muted" style={{ paddingBlock: 8 }}>No matches.</Typography>
+            ) : (
+              <Stack role="listbox" aria-label="Search results" gap={2}>
+                {hits.map((hit, index) => {
+                  const active = index === selected;
+                  const badge = KIND_BADGE[hit.kind];
+                  return (
+                    <InteractiveRow
+                      key={hit.id}
+                      ref={(el) => { itemRefs.current[index] = el; }}
+                      role="option"
+                      aria-selected={active}
+                      onMouseEnter={() => setSelected(index)}
+                      onClick={() => choose(hit)}
+                      style={{
+                        borderRadius: 10,
+                        padding: '8px 12px',
+                        gap: 12,
+                        backgroundColor: active ? 'var(--mtrl-sys-color-secondary-container)' : undefined,
+                        color: active ? 'var(--mtrl-sys-color-on-secondary-container)' : undefined,
                       }}
-                    />
-                    <Chip size="small" label={badge.label} color={badge.color} variant="outlined" sx={{ flexShrink: 0 }} />
-                  </ListItemButton>
-                );
-              })}
-            </List>
-          )}
-        </Box>
-      </DialogContent>
-    </Dialog>
+                    >
+                      <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
+                        <Typography variant="bodyMedium" as="span" noWrap style={{ fontWeight: 500 }}>
+                          {hit.title}
+                        </Typography>
+                        {hit.subtitle && (
+                          <Typography variant="bodySmall" as="span" noWrap tone={active ? undefined : 'muted'}>
+                            {hit.subtitle}
+                          </Typography>
+                        )}
+                      </span>
+                      <StatusChip size="sm" tone={badge.tone} label={badge.label} style={{ flexShrink: 0 }} />
+                    </InteractiveRow>
+                  );
+                })}
+              </Stack>
+            )}
+          </div>
+        </Stack>
+      </Dialog>
+    </OverlayHost>
   );
 }

@@ -1,27 +1,24 @@
-import { useState, type ReactNode } from 'react';
+import { useState, type CSSProperties, type ReactNode } from 'react';
+import { Button, IconButton } from 'material/react';
+import type { GateSettingRow } from '../types.ts';
+import { errorText, useDraftActions } from '../api.ts';
+import { HelpTip } from '../HelpTip.tsx';
+import { usePhone } from '../phone.ts';
 import {
   Alert,
-  Box as MuiBox,
-  Button,
-  ButtonBase,
-  Checkbox,
-  Chip,
-  FormControlLabel,
-  IconButton,
-  Paper,
+  DataTable,
+  ICON_SVG,
+  Inline,
+  NativeField,
   Stack,
-  Table,
   TableCell,
   TableContainer,
   TableHead,
   TableRow,
   Typography,
-} from '@mui/material';
-import CloseIcon from '@mui/icons-material/Close';
-import type { GateSettingRow } from '../types.ts';
-import { errorText, useDraftActions } from '../api.ts';
-import { HelpTip } from '../HelpTip.tsx';
-import { usePhone } from '../phone.ts';
+  usePageDisabled,
+  type StatusChipTone,
+} from '../ui/index.ts';
 import { DAY_MASK_LETTERS, DAY_MASK_NAMES } from './settingValue1812.ts';
 import type { GateSettings } from './useGateSettings.ts';
 
@@ -29,9 +26,25 @@ export const DAY_LETTERS: readonly string[] = DAY_MASK_LETTERS;
 export const DAY_NAMES: readonly string[] = DAY_MASK_NAMES;
 export const CLEAR_NOTE = 'Clear sets every setting on this page back to unset.'; // the gate stores relays 0-18; values for the others are kept unchanged
 
-export const UNSAVED_BG = 'rgba(33, 150, 243, 0.16)';
-export const PENDING_BG = 'rgba(76, 175, 80, 0.16)';
-export const INVALID_BG = 'rgba(244, 67, 54, 0.18)';
+export const UNSAVED_BG = 'color-mix(in srgb, var(--mtrl-sys-color-primary) 14%, transparent)';
+export const PENDING_BG = 'color-mix(in srgb, var(--mtrl-sys-color-success) 14%, transparent)';
+export const INVALID_BG = 'color-mix(in srgb, var(--mtrl-sys-color-error) 16%, transparent)';
+
+/** Layer a translucent status tint over a `<Surface level={1}>` without replacing its opaque background color. */
+export function cardTintStyle(bg: string | undefined): CSSProperties | undefined {
+  return bg ? { backgroundImage: `linear-gradient(${bg}, ${bg})` } : undefined;
+}
+
+/** Blend a translucent status tint against the filled input surface so Material text fields and selects stay opaque. */
+export function filledInputTintStyle(bg: string | undefined): CSSProperties | undefined {
+  if (!bg) return undefined;
+  const opaque = bg.replace('transparent', 'var(--mtrl-sys-color-surface-container-highest)');
+  return {
+    '--dk-input-tint': opaque,
+    '--mtrl-text-field-filled-color': opaque,
+    '--mtrl-text-field-error-fill': opaque,
+  } as CSSProperties;
+}
 
 /**
  * How rowState judges a row: edited / pending override what the fields say (rows that also show relay columns);
@@ -63,12 +76,12 @@ export function settingStatusPill({ edited, pending, active, custom = false }: {
   pending: boolean;
   active: boolean;
   custom?: boolean;
-}): { label: string; color: 'primary' | 'success' | 'info' | 'default' } {
-  if (edited) return { label: 'Unsaved', color: 'primary' };
-  if (pending) return { label: 'Not sent', color: 'success' };
-  if (!active) return { label: 'Unused', color: 'default' };
-  if (custom) return { label: 'Custom', color: 'info' };
-  return { label: 'Active', color: 'success' };
+}): { label: string; tone: StatusChipTone } {
+  if (edited) return { label: 'Unsaved', tone: 'primary' };
+  if (pending) return { label: 'Not sent', tone: 'success' };
+  if (!active) return { label: 'Unused', tone: 'neutral' };
+  if (custom) return { label: 'Custom', tone: 'primary' };
+  return { label: 'Active', tone: 'success' };
 }
 
 interface BoxProps {
@@ -81,7 +94,8 @@ interface BoxProps {
 }
 
 /**
- * A checkbox, with an optional label and "?" tip (help: a key in HELP).
+ * Lightweight light-DOM checkbox (`.dk-checkbox`) with an optional label and "?" tip (`help`: a key in HELP).
+ * Avoids mounting hundreds of Shadow DOM checkboxes in dense relay/elevator matrix tables.
  *
  * @param props - Component props.
  * @param props.checked - Checked.
@@ -90,31 +104,39 @@ interface BoxProps {
  * @param props.label - Display label.
  * @param props.help - A key in HELP.
  * @param props.ariaLabel - Accessible label when rendered without visible text or with a short letter label.
- * @returns Operation result.
+ * @returns Rendered React element.
  */
 export function Box({ checked, onChange, disabled, label, help, ariaLabel }: BoxProps) {
+  const pageDisabled = usePageDisabled();
+  const isDisabled = Boolean(disabled || pageDisabled);
   const box = (
-    <Checkbox
-      size="small"
+    <input
+      type="checkbox"
+      className="dk-checkbox"
       checked={checked}
-      disabled={disabled}
-      onChange={(_, isChecked) => onChange(isChecked)}
-      slotProps={ariaLabel ? { input: { 'aria-label': ariaLabel } } : undefined}
-      sx={label ? undefined : { p: 0.5 }}
+      disabled={isDisabled}
+      aria-label={ariaLabel}
+      onChange={(event) => onChange(event.target.checked)}
     />
   );
   if (!label) return box;
   return (
-    <FormControlLabel
-      sx={{ mr: 0 }}
-      control={box}
-      label={
-        <MuiBox component="span" sx={{ display: 'inline-flex', alignItems: 'center', fontSize: '0.875rem' }}>
-          {label}
-          {help && <HelpTip of={help} />}
-        </MuiBox>
-      }
-    />
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+      <label
+        style={{
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: 6,
+          fontSize: '0.875rem',
+          cursor: isDisabled ? 'default' : 'pointer',
+          opacity: isDisabled ? 0.6 : undefined,
+        }}
+      >
+        {box}
+        <span>{label}</span>
+      </label>
+      {help && <HelpTip of={help} />}
+    </span>
   );
 }
 
@@ -128,25 +150,41 @@ interface TogglePillProps {
 
 /** Compact clickable toggle pill used for day-of-week and relay bitmasks on schedule and APB cards. */
 export function TogglePill({ label, active, ariaLabel, disabled = false, onToggle }: TogglePillProps) {
+  const pageDisabled = usePageDisabled();
+  const isDisabled = disabled || pageDisabled;
   return (
-    <Chip
-      size="small"
-      clickable={!disabled}
-      disabled={disabled}
+    <button
+      type="button"
+      disabled={isDisabled}
       role="checkbox"
       aria-checked={active}
       aria-label={ariaLabel}
-      label={label}
-      color={active ? 'primary' : 'default'}
-      variant={active ? 'filled' : 'outlined'}
-      onClick={disabled ? undefined : () => onToggle(!active)}
-      sx={{
-        minWidth: 30,
-        height: 26,
+      onClick={isDisabled ? undefined : () => onToggle(!active)}
+      style={{
+        display: 'inline-flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        minWidth: 32,
+        height: 28,
+        padding: '0 10px',
+        borderRadius: 9999,
+        border: 'none',
+        fontFamily: 'inherit',
+        fontSize: '0.8125rem',
         fontWeight: active ? 700 : 500,
-        '& .MuiChip-label': { px: 0.75 },
+        cursor: isDisabled ? 'default' : 'pointer',
+        opacity: isDisabled ? 0.5 : 1,
+        backgroundColor: active
+          ? 'var(--mtrl-sys-color-primary-container)'
+          : 'var(--mtrl-sys-color-surface-container-highest)',
+        color: active
+          ? 'var(--mtrl-sys-color-on-primary-container)'
+          : 'var(--mtrl-sys-color-on-surface-variant)',
+        transition: 'background-color 140ms ease, color 140ms ease',
       }}
-    />
+    >
+      {label}
+    </button>
   );
 }
 
@@ -162,41 +200,51 @@ export function WeekdayRow({
   disabled?: boolean;
   onToggle: (dayIndex: number, next: boolean) => void;
 }) {
+  const pageDisabled = usePageDisabled();
+  const isDisabled = disabled || pageDisabled;
   return (
-    <MuiBox
-      sx={{
+    <div
+      style={{
         display: 'grid',
         gridTemplateColumns: 'repeat(7, minmax(0, 1fr))',
-        gap: '4px',
+        gap: 4,
         width: '100%',
       }}
     >
       {DAY_LETTERS.map((letter, day) => {
         const active = bits[day] === '1';
         return (
-          <ButtonBase
+          <button
             key={day}
             type="button"
-            disabled={disabled}
+            disabled={isDisabled}
             role="checkbox"
             aria-checked={active}
             aria-label={`${labelPrefix} ${DAY_NAMES[day]}`}
             onClick={() => onToggle(day, !active)}
-            sx={{
+            style={{
               height: 36,
-              borderRadius: '10px',
+              border: 'none',
+              borderRadius: 10,
+              fontFamily: 'inherit',
               fontSize: '0.75rem',
               fontWeight: active ? 700 : 500,
-              bgcolor: active ? 'var(--md-primary-container)' : 'var(--md-surface-highest)',
-              color: active ? 'var(--md-on-primary-container)' : 'text.secondary',
+              cursor: isDisabled ? 'default' : 'pointer',
+              opacity: isDisabled ? 0.5 : 1,
+              backgroundColor: active
+                ? 'var(--mtrl-sys-color-primary-container)'
+                : 'var(--mtrl-sys-color-surface-container-highest)',
+              color: active
+                ? 'var(--mtrl-sys-color-on-primary-container)'
+                : 'var(--mtrl-sys-color-on-surface-variant)',
               transition: 'background-color 140ms ease, color 140ms ease',
             }}
           >
             {letter}
-          </ButtonBase>
+          </button>
         );
       })}
-    </MuiBox>
+    </div>
   );
 }
 
@@ -210,69 +258,35 @@ interface TimeBoxProps {
 
 /**
  * Native time input (displays 12-hour AM/PM in US locales while storing 24-hour "HH:MM" for the gate).
- * Renders with floating label and clear button on Board Settings cards.
+ * Renders via `NativeField` with an optional clear button on Board Settings cards.
  */
 export function TimeBox({ label, value, onChange, ariaLabel, fullWidth = false }: TimeBoxProps) {
+  const pageDisabled = usePageDisabled();
+  const wrapperStyle: CSSProperties = fullWidth ? { flex: 1, minWidth: 0 } : { minWidth: 0 };
   return (
-    <MuiBox
-      sx={{
-        position: 'relative',
-        flex: fullWidth ? 1 : undefined,
-        minWidth: 0,
-        display: 'flex',
-        alignItems: 'center',
-        border: '1px solid var(--md-outline)',
-        borderRadius: '12px',
-        bgcolor: 'transparent',
-        px: 1.5,
-        height: 48,
-      }}
-    >
-      {label && (
-        <Typography
-          component="span"
-          sx={{
-            position: 'absolute',
-            top: -8,
-            left: 10,
-            px: 0.5,
-            fontSize: '0.7rem',
-            lineHeight: 1.2,
-            color: 'text.secondary',
-            bgcolor: 'var(--md-surface-low)',
-          }}
-        >
-          {label}
-        </Typography>
-      )}
-      <input
-        type="time"
-        aria-label={ariaLabel || label}
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        style={{
-          border: 'none',
-          outline: 'none',
-          background: 'transparent',
-          color: 'inherit',
-          font: 'inherit',
-          fontSize: '0.875rem',
-          width: '100%',
-          minWidth: 0,
-          fontVariantNumeric: 'tabular-nums',
-        }}
-      />
-      {value && (
-        <IconButton
-          size="small"
-          aria-label={`Clear ${label || 'time'}`}
-          onClick={() => onChange('')}
-          sx={{ p: 0.25, ml: 0.25, color: 'text.secondary' }}
-        >
-          <CloseIcon sx={{ fontSize: 16 }} />
-        </IconButton>
-      )}
-    </MuiBox>
+    <NativeField
+      type="time"
+      label={label}
+      aria-label={ariaLabel || label}
+      value={value}
+      disabled={pageDisabled || undefined}
+      fullWidth={fullWidth}
+      wrapperStyle={wrapperStyle}
+      style={{ fontVariantNumeric: 'tabular-nums' }}
+      onChange={(event) => onChange(event.target.value)}
+      trailingAction={
+        value && !pageDisabled ? (
+          <IconButton
+            type="button"
+            variant="standard"
+            size="xs"
+            aria-label={`Clear ${label || 'time'}`}
+            icon={ICON_SVG.close}
+            onClick={() => onChange('')}
+          />
+        ) : undefined
+      }
+    />
   );
 }
 
@@ -300,13 +314,14 @@ interface GroupPageProps {
   headerRight?: ReactNode;
   clearValue?: (setting: GateSettingRow) => string | undefined;
   help?: string;
-  /** When true, renders `children` directly instead of wrapping in a `<TableContainer><Table>`. */
+  /** When true, renders `children` directly instead of wrapping in a `<TableContainer><DataTable>`. */
   bare?: boolean;
   children: ReactNode;
 }
 
 export function GroupPage({ title, intro, settings, group, buttons, headerRight, clearValue, help, bare = false, children }: GroupPageProps) {
   const phone = usePhone();
+  const pageDisabled = usePageDisabled();
   const [saved, setSaved] = useState('');
   const [saveError, setSaveError] = useState('');
   const fields = settings.fields.filter((setting) => setting.group === group);
@@ -333,39 +348,42 @@ export function GroupPage({ title, intro, settings, group, buttons, headerRight,
   const info = !settings.reply ? '' : settings.saving ? 'Saving…' : saved && !unsaved ? saved
     : [unsaved ? `${unsaved} unsaved change(s)` : '', pending ? `${pending} saved, not sent` : ''].filter(Boolean).join(' · ');
   return (
-    <Stack spacing={phone ? 1.25 : 2}>
-      <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
-        <Stack sx={{ flex: 1, minWidth: 0 }}>
+    <Stack gap={phone ? 10 : 16}>
+      <Inline gap={10} align="center" justify="space-between" style={{ width: '100%' }}>
+        <Stack gap={2} style={{ flex: 1, minWidth: 0 }}>
           <Typography
-            component="h1"
-            sx={{
+            as="h1"
+            variant={phone ? 'titleLarge' : 'headlineSmall'}
+            style={{
               display: 'flex',
               alignItems: 'center',
               minWidth: 0,
-              fontSize: phone ? '1.375rem' : '1.5rem',
-              lineHeight: 1.25,
               fontWeight: phone ? 500 : 700,
+              margin: 0,
             }}
           >
-            {title}{help && <HelpTip of={help} />}
+            <span>{title}</span>
+            {help && <HelpTip of={help} />}
           </Typography>
           {phone && unsaved > 0 && (
-            <Typography variant="caption" color="primary">
+            <Typography variant="labelMedium" tone="primary">
               {unsaved} unsaved change(s) — tap Gate tab to Save or Discard.
             </Typography>
           )}
         </Stack>
-        <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexShrink: 0 }}>
+        <Inline gap={8} align="center" style={{ flexShrink: 0 }}>
           {headerRight}
           {clearValue && (
             <Button
-              size="small"
-              variant="contained"
-              color="error"
-              disabled={!canClear || settings.saving}
-              sx={{ flexShrink: 0, minHeight: 36, px: 2, borderRadius: '999px' }}
+              size="s"
+              variant="filled"
+              className="dk-tone-error"
+              disabled={!canClear || settings.saving || pageDisabled}
               onClick={() => {
-                for (const setting of fields) { const v = clearValue(setting); if (v !== undefined) settings.edit(setting, v); }
+                for (const setting of fields) {
+                  const v = clearValue(setting);
+                  if (v !== undefined) settings.edit(setting, v);
+                }
                 setSaved('');
                 setSaveError('');
               }}
@@ -373,20 +391,20 @@ export function GroupPage({ title, intro, settings, group, buttons, headerRight,
               Clear
             </Button>
           )}
-        </Stack>
-      </Stack>
-      {!phone && <Typography variant="body2" color="text.secondary">{intro}</Typography>}
+        </Inline>
+      </Inline>
+      {!phone && <Typography variant="bodyMedium" tone="muted">{intro}</Typography>}
       {(buttons || (!phone && info)) && (
-        <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+        <Inline gap={8} align="center" wrap>
           {buttons}
-          {!phone && info && <Typography variant="body2" color="text.secondary">{info}</Typography>}
-        </Stack>
+          {!phone && info && <Typography variant="bodyMedium" tone="muted">{info}</Typography>}
+        </Inline>
       )}
       {!settings.reply && settings.error && <Alert severity="error">{settings.error}</Alert>}
       {saveError && <Alert severity="error">{saveError}</Alert>}
       {settings.reply && fields.length > 0 && (bare ? children : (
-        <TableContainer component={Paper} variant="outlined" sx={{ width: 'fit-content', maxWidth: '100%' }}>
-          <Table size="small">{children}</Table>
+        <TableContainer style={{ width: 'fit-content', maxWidth: '100%' }}>
+          <DataTable>{children}</DataTable>
         </TableContainer>
       ))}
     </Stack>
@@ -407,7 +425,9 @@ interface HeadProps {
 export function Head({ cols }: HeadProps) {
   return (
     <TableHead>
-      <TableRow>{cols.map((column, i) => <TableCell key={i}>{column}</TableCell>)}</TableRow>
+      <TableRow>
+        {cols.map((column, i) => <TableCell key={i} header>{column}</TableCell>)}
+      </TableRow>
     </TableHead>
   );
 }

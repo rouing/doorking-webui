@@ -1,13 +1,15 @@
-import { useRef, useState, type MouseEvent } from 'react';
-import { Box, Button, Divider, ListItemIcon, Menu, MenuItem, Typography } from '@mui/material';
-import CheckIcon from '@mui/icons-material/Check';
-import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown';
+import { useRef, useState, type CSSProperties } from 'react';
+import { Button, Menu, MenuItem } from 'material/react';
 import type { GateInfo } from '../types.ts';
 import { api, errorText } from '../api.ts';
 import { useBackLayer } from '../back.ts';
 import { GateBrandHeader } from '../components/GateBrandHeader.tsx';
 import { roleLabel } from '../format.ts';
 import { gateLabel } from '../Gates.tsx';
+import { ICON_SVG } from '../ui/index.ts';
+
+const ALL_GATES_VALUE = '__dk_all_gates__';
+const BLANK_ICON_SVG = '<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"></svg>';
 
 interface GateSwitcherProps {
   gate: GateInfo; // the open gate
@@ -25,16 +27,15 @@ interface GateSwitcherProps {
  * @returns Rendered React element.
  */
 export function GateSwitcher({ gate, onSwitch, onAllGates }: GateSwitcherProps) {
-  const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null);
+  const [triggerEl, setTriggerEl] = useState<HTMLElement | null>(null);
+  const [open, setOpen] = useState(false);
   const [gates, setGates] = useState<GateInfo[] | null>(null);
   const [error, setError] = useState('');
   const reqId = useRef(0);
-  const open = Boolean(anchorEl);
-  const close = () => setAnchorEl(null);
+  const close = () => setOpen(false);
   useBackLayer(open, close);
 
-  const openMenu = (event: MouseEvent<HTMLButtonElement>) => {
-    setAnchorEl(event.currentTarget);
+  const loadGates = () => {
     const id = ++reqId.current;
     api<{ gates: GateInfo[] }>('GET', '/api/gates').then(
       (reply) => { if (reqId.current === id) { setGates(reply.gates); setError(''); } },
@@ -42,26 +43,41 @@ export function GateSwitcher({ gate, onSwitch, onAllGates }: GateSwitcherProps) 
     );
   };
 
+  const handleOpen = () => {
+    setOpen(true);
+    loadGates();
+  };
+
+  const handleSelect = (event: CustomEvent<{ value: string }>) => {
+    const selected = event.detail.value;
+    close();
+    if (selected === ALL_GATES_VALUE) {
+      onAllGates();
+      return;
+    }
+    const target = gates?.find((other) => other.phoneNumber === selected);
+    if (!target || target.phoneNumber === gate.phoneNumber) return;
+    onSwitch(target);
+  };
+
   return (
     <>
       <Button
+        ref={setTriggerEl}
         type="button"
-        fullWidth
-        color="inherit"
-        endIcon={<KeyboardArrowDownIcon />}
+        variant="text"
+        size="s"
+        className="dk-btn-full dk-btn-between"
+        icon={ICON_SVG.keyboardArrowDown}
+        iconPosition="end"
         aria-label={`${gateLabel(gate)}: switch gate`}
         aria-haspopup="menu"
         aria-expanded={open ? 'true' : undefined}
-        onClick={openMenu}
-        sx={{
-          justifyContent: 'space-between',
+        style={{
+          '--mtrl-button-text-color': 'var(--mtrl-sys-color-on-surface)',
           textAlign: 'left',
-          px: 1,
-          py: 0.75,
-          fontWeight: 700,
-          fontSize: '0.95rem',
-          lineHeight: 1.3,
-        }}
+          minHeight: 40,
+        } as CSSProperties}
       >
         <GateBrandHeader
           siteName={gateLabel(gate)}
@@ -73,59 +89,38 @@ export function GateSwitcher({ gate, onSwitch, onAllGates }: GateSwitcherProps) 
           surface="compact"
           maxHeight={gate.logoMode === 'replace_name' ? 32 : 28}
           maxWidth={gate.logoMode === 'replace_name' ? 160 : 68}
-          titleVariant="subtitle2"
-          titleComponent="span"
-          titleSx={{ fontWeight: 700, overflowWrap: 'anywhere', textAlign: 'left' }}
-          sx={{ flex: 1 }}
+          titleVariant="titleSmall"
+          titleAs="span"
+          titleStyle={{ fontWeight: 700, overflowWrap: 'anywhere', textAlign: 'left' }}
+          style={{ flex: 1 }}
         />
       </Button>
-      <Menu
-        anchorEl={anchorEl}
-        open={open}
-        onClose={close}
-        anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }}
-        transformOrigin={{ vertical: 'top', horizontal: 'left' }}
-        slotProps={{ paper: { sx: { minWidth: 220, maxWidth: 'min(360px, 90vw)' } } }}
-      >
-        <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600, px: 2, py: 0.5, display: 'block' }}>
-          Your Gates
-        </Typography>
-        {!gates && !error && <MenuItem disabled>Loading…</MenuItem>}
-        {error && <MenuItem disabled>{error}</MenuItem>}
-        {gates?.map((other) => (
-          <MenuItem
-            key={other.phoneNumber}
-            selected={other.phoneNumber === gate.phoneNumber}
-            onClick={() => { close(); if (other.phoneNumber !== gate.phoneNumber) onSwitch(other); }}
-          >
-            <ListItemIcon sx={{ minWidth: 28 }}>
-              {other.phoneNumber === gate.phoneNumber && <CheckIcon fontSize="small" aria-label="Open now" />}
-            </ListItemIcon>
-            <Box sx={{ flex: 1, minWidth: 0 }}>
-              <GateBrandHeader
-                siteName={gateLabel(other)}
-                logoUrl={other.logoUrl}
-                logoDarkUrl={other.logoDarkUrl}
-                bannerUrl={other.bannerUrl}
-                bannerDarkUrl={other.bannerDarkUrl}
-                logoMode={other.logoMode}
-                surface="compact"
-                maxHeight={24}
-                maxWidth={other.logoMode === 'replace_name' ? 160 : 48}
-                titleVariant="body2"
-                noWrap
-              />
-            </Box>
-            {other.role !== 'admin' && (
-              <Typography variant="caption" color="text.secondary" sx={{ ml: 1.5, flexShrink: 0 }}>
-                {roleLabel(other.role)}
-              </Typography>
-            )}
-          </MenuItem>
-        ))}
-        <Divider />
-        <MenuItem onClick={() => { close(); onAllGates(); }}>Switch Gate</MenuItem>
-      </Menu>
+      {triggerEl && (
+        <Menu
+          anchor={triggerEl}
+          open={open}
+          position="bottom-start"
+          aria-label="Your Gates"
+          onOpen={handleOpen}
+          onClose={close}
+          onSelect={handleSelect}
+        >
+          <MenuItem sectionLabel label="Your Gates" />
+          {!gates && !error && <MenuItem disabled label="Loading…" />}
+          {error && <MenuItem disabled label={error} />}
+          {gates?.map((other) => (
+            <MenuItem
+              key={other.phoneNumber}
+              value={other.phoneNumber}
+              label={gateLabel(other)}
+              supportingText={other.role !== 'admin' ? roleLabel(other.role) : undefined}
+              icon={other.phoneNumber === gate.phoneNumber ? ICON_SVG.check : BLANK_ICON_SVG}
+            />
+          ))}
+          <MenuItem divider />
+          <MenuItem value={ALL_GATES_VALUE} label="Switch Gate" />
+        </Menu>
+      )}
     </>
   );
 }

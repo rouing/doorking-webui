@@ -1,19 +1,9 @@
 import type { FormEvent } from 'react';
-import {
-  Alert,
-  Button,
-  Checkbox,
-  CircularProgress,
-  Divider,
-  FormControlLabel,
-  Stack,
-  TextField,
-  Typography,
-} from '@mui/material';
-import ContentCopyIcon from '@mui/icons-material/ContentCopy';
-import OpenInNewIcon from '@mui/icons-material/OpenInNew';
+import { Button, Checkbox, Divider, TextField } from 'material/react';
 import { formatClaimCode } from '../../lib/shared.ts';
 import { Field } from '../../panes/fields.tsx';
+import { usePhone } from '../../phone.ts';
+import { Alert, FieldRow, ICON_SVG, Icon, Inline, Stack, Typography } from '../../ui/index.ts';
 
 interface LanProvisionTabProps {
   effectiveBridgeUrl: string | null;
@@ -52,127 +42,147 @@ export function LanProvisionTab({
   lanClaiming,
   onSubmitClaim,
 }: LanProvisionTabProps) {
+  const phone = usePhone();
+  const fieldDensity = phone ? 'default' : 'compact';
+
   return (
-    <Stack spacing={2}>
-      <Typography variant="body2" color="text.secondary">
+    <Stack gap={16}>
+      <Typography variant="bodyMedium" tone="muted">
         Open the bridge&apos;s built-in Local Setup Page over HTTP on your LAN. This works in every browser
         (including iOS Safari and Firefox) with zero Mixed Content, and runs pure-JS Security 2 on{' '}
         <code>http://</code> when the bridge is already linked.
       </Typography>
 
       {effectiveBridgeUrl ? (
-        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ alignItems: { sm: 'center' } }}>
-          <TextField
-            size="small"
-            label="Server Bridge URL"
-            value={effectiveBridgeUrl}
-            fullWidth
-            slotProps={{ input: { readOnly: true } }}
-          />
+        <Inline gap={8} align={phone ? 'stretch' : 'center'} wrap>
+          <div style={{ flex: '1 1 260px', minWidth: 0 }}>
+            <TextField
+              variant="filled"
+              density={fieldDensity}
+              label="Server Bridge URL"
+              value={effectiveBridgeUrl}
+              readonly
+              aria-label="Server Bridge URL"
+            />
+          </div>
           <Button
-            size="small"
+            size="s"
             variant="outlined"
-            startIcon={<ContentCopyIcon />}
+            icon={ICON_SVG.contentCopy}
             onClick={() => { onCopy('bridgeUrl', effectiveBridgeUrl); }}
-            sx={{ flexShrink: 0 }}
+            style={{ flexShrink: 0 }}
           >
             {copiedLabel === 'bridgeUrl' ? 'Copied' : 'Copy'}
           </Button>
-        </Stack>
+        </Inline>
       ) : (
         <Alert severity="warning">
-          This server does not have a public Bridge WebSocket URL configured (`transports.bridgeUrl`).
+          This server does not have a public Bridge WebSocket URL configured (<code>transports.bridgeUrl</code>).
         </Alert>
       )}
 
-      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ alignItems: { sm: 'flex-start' } }}>
-        <TextField
-          size="small"
-          label="Bridge IP or .local hostname"
-          placeholder="192.168.1.50 or dks-bridge-1234.local"
-          value={lanHost}
-          error={Boolean(lanHandoff.error)}
-          helperText={lanHandoff.error || 'Enter the bridge LAN IPv4 address or <hostname>.local.'}
-          fullWidth
-          onChange={(e) => setLanHost(e.target.value)}
-        />
-        <Stack direction="row" spacing={1} useFlexGap sx={{ flexShrink: 0, flexWrap: 'wrap', pt: { sm: 0.25 } }}>
-          <Button
-            variant="contained"
-            endIcon={<OpenInNewIcon />}
-            disabled={!lanHandoff.url}
-            component="a"
-            href={lanHandoff.url || undefined}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Open
-          </Button>
+      <Inline gap={12} align={phone ? 'stretch' : 'flex-start'} wrap>
+        <div style={{ flex: '1 1 260px', minWidth: 0 }}>
+          <TextField
+            variant="filled"
+            density={fieldDensity}
+            label="Bridge IP or .local hostname"
+            placeholder="192.168.1.50 or dks-bridge-1234.local"
+            value={lanHost}
+            error={Boolean(lanHandoff.error)}
+            supportingText={lanHandoff.error || 'Enter the bridge LAN IPv4 address or <hostname>.local.'}
+            onInput={(e) => setLanHost(e.detail.value)}
+          />
+        </div>
+        <Inline gap={8} wrap style={{ flexShrink: 0, paddingTop: phone ? 0 : 4 }}>
+          {lanHandoff.url ? (
+            <a
+              className="dk-link-btn dk-link-btn-tonal"
+              href={lanHandoff.url}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <span>Open</span>
+              <Icon name="openInNew" size={16} />
+            </a>
+          ) : (
+            <Button variant="tonal" disabled>
+              Open
+            </Button>
+          )}
           <Button
             variant="outlined"
-            startIcon={<ContentCopyIcon />}
+            icon={ICON_SVG.contentCopy}
             disabled={!lanHandoff.url}
             onClick={() => { onCopy('handoff', lanHandoff.url); }}
           >
             {copiedLabel === 'handoff' ? 'Copied' : 'Copy link'}
           </Button>
-        </Stack>
-      </Stack>
+        </Inline>
+      </Inline>
 
       <Divider />
 
       <form onSubmit={onSubmitClaim} autoComplete="off">
-        <Stack spacing={1.5}>
-          <Typography variant="subtitle2">Register bridge to this gate</Typography>
-          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} useFlexGap sx={{ alignItems: { sm: 'flex-end' }, flexWrap: 'wrap' }}>
-            <Field label="Device ID (16 hex)">
-              <TextField
-                size="small"
-                value={lanDeviceId}
-                required
-                placeholder="0123456789ABCDEF"
-                sx={{ width: { xs: '100%', sm: 'auto' } }}
-                slotProps={{ htmlInput: { maxLength: 24 } }}
-                onChange={(e) => setLanDeviceId(e.target.value)}
-              />
-            </Field>
-            <Field label="Name">
-              <TextField
-                size="small"
-                value={lanName}
-                required
-                placeholder="Main Gate Bridge"
-                sx={{ width: { xs: '100%', sm: 'auto' } }}
-                slotProps={{ htmlInput: { maxLength: 64 } }}
-                onChange={(e) => setLanName(e.target.value)}
-              />
-            </Field>
-            <Field label="Claim code">
-              <TextField
-                size="small"
-                value={lanClaimCode}
-                required
-                placeholder="XXXX-XXXX"
-                sx={{ width: { xs: '100%', sm: 'auto' } }}
-                slotProps={{ htmlInput: { maxLength: 9 } }}
-                onChange={(e) => setLanClaimCode(formatClaimCode(e.target.value))}
-              />
-            </Field>
+        <Stack gap={12}>
+          <Typography as="span" variant="titleSmall">Register bridge to this gate</Typography>
+          <Inline gap={12} align="flex-end" wrap>
+            <div style={{ flex: phone ? '1 1 100%' : '0 1 190px', minWidth: 0 }}>
+              <Field label="Device ID (16 hex)">
+                <TextField
+                  variant="filled"
+                  density={fieldDensity}
+                  value={lanDeviceId}
+                  required
+                  placeholder="0123456789ABCDEF"
+                  maxlength={24}
+                  aria-label="Device ID"
+                  onInput={(e) => setLanDeviceId(e.detail.value)}
+                />
+              </Field>
+            </div>
+            <div style={{ flex: phone ? '1 1 100%' : '0 1 190px', minWidth: 0 }}>
+              <Field label="Name">
+                <TextField
+                  variant="filled"
+                  density={fieldDensity}
+                  value={lanName}
+                  required
+                  placeholder="Main Gate Bridge"
+                  maxlength={64}
+                  aria-label="Name"
+                  onInput={(e) => setLanName(e.detail.value)}
+                />
+              </Field>
+            </div>
+            <div style={{ flex: phone ? '1 1 100%' : '0 1 150px', minWidth: 0 }}>
+              <Field label="Claim code">
+                <TextField
+                  variant="filled"
+                  density={fieldDensity}
+                  value={lanClaimCode}
+                  required
+                  placeholder="XXXX-XXXX"
+                  maxlength={9}
+                  aria-label="Claim code"
+                  onInput={(e) => setLanClaimCode(formatClaimCode(e.detail.value))}
+                />
+              </Field>
+            </div>
             <Button
               type="submit"
-              variant="contained"
+              variant="filled"
+              loading={lanClaiming}
               disabled={lanClaiming}
-              startIcon={lanClaiming ? <CircularProgress size={16} color="inherit" /> : undefined}
             >
               Register bridge
             </Button>
-          </Stack>
-          <FormControlLabel
+          </Inline>
+          <FieldRow
             control={
               <Checkbox
-                size="small"
                 checked={lanAssign}
-                onChange={(e) => setLanAssign(e.target.checked)}
+                onChange={(e) => setLanAssign(e.detail.checked)}
               />
             }
             label="Switch gate to Serial Bridge after registering"

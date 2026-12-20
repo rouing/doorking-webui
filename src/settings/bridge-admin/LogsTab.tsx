@@ -1,6 +1,8 @@
-import { Alert, Box, Button, CircularProgress, Stack, TextField } from '@mui/material';
+import { Button, LoadingIndicator, TextField } from 'material/react';
 import type { BridgeLogsPage } from '../../types.ts';
 import { Field } from '../../panes/fields.tsx';
+import { usePhone } from '../../phone.ts';
+import { Alert, Inline, NativeField, Stack, Surface, usePageDisabled } from '../../ui/index.ts';
 
 interface LogsTabProps {
   logs: BridgeLogsPage | null;
@@ -25,52 +27,63 @@ export function LogsTab({
   onRefresh,
   onLoadNewer,
 }: LogsTabProps) {
+  const phone = usePhone();
+  const pageDisabled = usePageDisabled();
+  const fieldDensity = phone ? 'default' : 'compact';
+
   return (
-    <Stack spacing={1.5}>
-      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} useFlexGap sx={{ alignItems: { sm: 'flex-end' }, flexWrap: 'wrap' }}>
-        <Field label="Since byte">
-          <TextField
-            size="small"
-            value={logsSince}
-            onChange={(e) => setLogsSince(e.target.value)}
-            sx={{ width: { xs: '100%', sm: 'auto' } }}
-            slotProps={{ htmlInput: { 'aria-label': 'Logs since byte' } }}
-          />
-        </Field>
-        <Field label="Max bytes">
-          <TextField
-            size="small"
-            type="number"
-            value={logsMax}
-            onChange={(e) => setLogsMax(e.target.value)}
-            sx={{ width: { xs: '100%', sm: 'auto' } }}
-            slotProps={{ htmlInput: { min: 1, max: 2048, 'aria-label': 'Logs max bytes' } }}
-          />
-        </Field>
-        <Button size="small" variant="outlined" disabled={readsDisabled || logsLoading} onClick={onRefresh}>
+    <Stack gap={12}>
+      <Inline gap={12} align="flex-end" wrap>
+        <div style={{ flex: phone ? '1 1 100%' : '0 1 140px', minWidth: 0 }}>
+          <Field label="Since byte">
+            <TextField
+              variant="filled"
+              density={fieldDensity}
+              value={logsSince}
+              disabled={pageDisabled}
+              aria-label="Logs since byte"
+              onInput={(e) => setLogsSince(e.detail.value)}
+            />
+          </Field>
+        </div>
+        <div style={{ flex: phone ? '1 1 100%' : '0 1 140px', minWidth: 0 }}>
+          <Field label="Max bytes">
+            <NativeField
+              type="number"
+              min={1}
+              max={2048}
+              value={logsMax}
+              disabled={pageDisabled}
+              aria-label="Logs max bytes"
+              fullWidth
+              onChange={(e) => setLogsMax(e.target.value)}
+            />
+          </Field>
+        </div>
+        <Button size="s" variant="outlined" disabled={pageDisabled || readsDisabled || logsLoading} onClick={onRefresh}>
           Refresh
         </Button>
         <Button
-          size="small"
-          variant="contained"
-          disabled={readsDisabled || logsLoading || !logs}
+          size="s"
+          variant="filled"
+          disabled={pageDisabled || readsDisabled || logsLoading || !logs}
           onClick={() => { if (logs) onLoadNewer(logs.next); }}
         >
           Load newer
         </Button>
-        {logsLoading && <CircularProgress size={16} />}
-      </Stack>
+        {logsLoading && <LoadingIndicator size={16} aria-label="Loading logs" />}
+      </Inline>
       {logs?.lost && (
         <Alert severity="warning">Older lines were overwritten.</Alert>
       )}
-      <Box
-        component="pre"
-        sx={{
-          p: 1.5,
-          m: 0,
-          borderRadius: 1,
-          bgcolor: 'var(--md-stack-3)',
-          fontFamily: 'monospace',
+      <Surface
+        as="pre"
+        level={4}
+        radius="sm"
+        pad={12}
+        style={{
+          margin: 0,
+          fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
           fontSize: '0.75rem',
           maxHeight: 320,
           maxWidth: '100%',
@@ -81,7 +94,7 @@ export function LogsTab({
         }}
       >
         {logs ? (logs.lines.length > 0 ? logs.lines.join('\n') : 'No log output.') : 'No log output loaded.'}
-      </Box>
+      </Surface>
     </Stack>
   );
 }

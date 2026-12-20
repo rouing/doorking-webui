@@ -1,7 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import {
-  Alert, Button, Checkbox, Container, Divider, FormControlLabel, Link, Paper, Stack, TextField, Typography,
-} from '@mui/material';
+import { Button, Checkbox, Divider } from 'material/react';
 import { browserSupportsWebAuthn, sendSignal, startAuthentication, type AuthenticationResponseJSON } from '@simplewebauthn/browser';
 import type {
   AuthLookupReply, GateBranding, PublicSocialProviderInfo, SsoProviderInfo, SsoProviderSummary,
@@ -15,9 +13,11 @@ import {
 import { resolveLoginSsoState } from './lib/sso.ts';
 import { passkeyError, savePasskeyAfterSignIn } from './account/Passkeys.tsx';
 import { usePasskeyAutofill, type PasskeyOptions } from './account/passkeyAutofill.ts';
-import { ForgotPassword } from './account/SignInPages.tsx';
+import { HiddenFormSubmit, PasswordField } from './account/passwords.tsx';
+import { AUTH_CONTAINER_STYLE, ForgotPassword } from './account/SignInPages.tsx';
 import { startSso } from './account/SingleSignOn.tsx';
 import { SocialProviderButtons, startSocialAuth } from './account/SocialSignIn.tsx';
+import { Alert, Container, FieldRow, Link, NativeField, Stack, Surface, Typography } from './ui/index.ts';
 
 interface LoginProps {
   onSignedIn: () => void;
@@ -279,7 +279,7 @@ export function Login({
       trace?.putAttribute('result', 'success');
       logWebEvent('auth_sign_in', { method: 'password', surface, result: 'success' });
       onSignedIn();
-      savePasskeyAfterSignIn();
+      void savePasskeyAfterSignIn();
     } catch (err) {
       trace?.putAttribute('result', 'error');
       setError(errorText(err));
@@ -290,26 +290,19 @@ export function Login({
   }
 
   return (
-    <Container maxWidth="xs" sx={{ px: { xs: 2, sm: 3 }, pt: { xs: 4, sm: 6 }, pb: 4 }}>
-      <Paper
-        elevation={0}
-        sx={{
-          p: { xs: 2.5, sm: 3.5 },
-          border: 'none',
-          borderRadius: '16px',
-          bgcolor: 'var(--md-surface-high)',
-        }}
-      >
+    <Container maxWidth="xs" style={AUTH_CONTAINER_STYLE}>
+      <Surface level={1} pad={24}>
         {forgot ? (
-          <>
-            <Typography variant="h5" component="h1" sx={{ mb: 2 }}>Reset your password</Typography>
+          <Stack gap={16}>
+            <Typography variant="headlineSmall" as="h1">Reset your password</Typography>
             <ForgotPassword onBack={() => setForgot(false)} />
-          </>
+          </Stack>
         ) : (
           <form onSubmit={submit} autoComplete="off">
-            <Stack spacing={2}>
+            {!ssoState.hidePassword && <HiddenFormSubmit disabled={busy} />}
+            <Stack gap={16}>
               {effectiveBranding ? (
-                <Stack spacing={0.5} sx={{ alignItems: 'flex-start', transition: 'opacity 180ms ease' }}>
+                <Stack gap={4} align="flex-start" style={{ transition: 'opacity 180ms ease' }}>
                   <GateBrandHeader
                     siteName={effectiveBranding.siteName}
                     logoUrl={effectiveBranding.logoUrl}
@@ -320,24 +313,25 @@ export function Login({
                     surface="hero"
                     maxHeight={48}
                     maxWidth={220}
-                    titleVariant="h5"
-                    titleComponent="h1"
-                    sx={{ width: '100%' }}
+                    titleVariant="headlineSmall"
+                    titleAs="h1"
+                    style={{ width: '100%' }}
                   />
-                  <Typography variant="caption" color="text.secondary">
+                  <Typography variant="bodySmall" tone="muted">
                     DoorKing Gate Portal
                   </Typography>
                 </Stack>
               ) : (
-                <Typography variant="h5" component="h1">DoorKing Gate Portal</Typography>
+                <Typography variant="headlineSmall" as="h1">DoorKing Gate Portal</Typography>
               )}
-              <Typography variant="body2" color="text.secondary">
+              <Typography variant="bodyMedium" tone="muted">
                 <strong>Residents:</strong> sign in with your email and password (or passkey).{' '}
                 <strong>Administrators &amp; staff:</strong> sign in with your account{ssoState.providers.length > 0 ? ' or work sign-in below' : ''}.{' '}
                 <Link href="/help" target="_blank" rel="noopener">User guide</Link>
               </Typography>
-              <TextField
+              <NativeField
                 label="Email or username"
+                name="username"
                 value={user}
                 placeholder="you@example.com"
                 onChange={(event) => setUser(event.target.value)}
@@ -346,37 +340,41 @@ export function Login({
                   void runLookup(user);
                 }}
                 required
-                fullWidth
                 autoComplete="username webauthn"
+                fullWidth
               />
               {!ssoState.hidePassword && (
-                <TextField
+                <PasswordField
                   label="Password"
-                  type="password"
+                  name="password"
                   value={password}
-                  onChange={(event) => setPassword(event.target.value)}
+                  onChange={setPassword}
                   required
-                  fullWidth
                   autoComplete="current-password"
                 />
               )}
-              <FormControlLabel
-                control={<Checkbox size="small" checked={remember} onChange={(event) => setRemember(event.target.checked)} />}
-                label={<Typography variant="body2">Remember email / username</Typography>}
-                sx={{ mt: '-8px !important' }}
+              <FieldRow
+                control={
+                  <Checkbox
+                    checked={remember}
+                    onChange={(event) => setRemember(event.detail.checked)}
+                  />
+                }
+                label="Remember email / username"
+                style={{ marginTop: -6 }}
               />
               {ssoState.hidePassword ? (
-                <Stack spacing={1.5} sx={{ transition: 'opacity 180ms ease' }}>
-                  <Typography variant="body2" color="text.secondary">
+                <Stack gap={12} style={{ transition: 'opacity 180ms ease' }}>
+                  <Typography variant="bodyMedium" tone="muted">
                     Your organization requires single sign-on for this account.
                   </Typography>
                   {ssoState.primaryProviders.map((provider) => (
                     <Button
                       key={provider.id}
                       type="button"
-                      variant="contained"
-                      fullWidth
+                      variant="filled"
                       disabled={busy}
+                      className="dk-btn-full"
                       onClick={() => launchSso(provider)}
                     >
                       Sign in with {provider.name}
@@ -384,24 +382,32 @@ export function Login({
                   ))}
                 </Stack>
               ) : (
-                <Button type="submit" variant="contained" fullWidth loading={busy}>Sign in</Button>
+                <Button type="submit" variant="filled" loading={busy} disabled={busy} className="dk-btn-full">
+                  Sign in
+                </Button>
               )}
               {browserSupportsWebAuthn() && (
-                <Button type="button" variant="outlined" fullWidth disabled={busy} onClick={withPasskey}>
+                <Button
+                  type="button"
+                  variant="outlined"
+                  disabled={busy}
+                  className="dk-btn-full"
+                  onClick={withPasskey}
+                >
                   Sign in with a passkey
                 </Button>
               )}
               {ssoState.secondaryProviders.length > 0 && (
-                <Stack spacing={1.5} sx={{ transition: 'opacity 180ms ease' }}>
-                  <Divider sx={{ my: 0.5 }} />
-                  <Typography variant="caption" color="text.secondary">Staff &amp; administrators only</Typography>
+                <Stack gap={12} style={{ transition: 'opacity 180ms ease' }}>
+                  <Divider style={{ marginBlock: 4 }} />
+                  <Typography variant="bodySmall" tone="muted">Staff &amp; administrators only</Typography>
                   {ssoState.secondaryProviders.map((provider) => (
                     <Button
                       key={provider.id}
                       type="button"
                       variant="outlined"
-                      fullWidth
                       disabled={busy}
+                      className="dk-btn-full"
                       onClick={() => launchSso(provider)}
                     >
                       Sign in with {provider.name}
@@ -411,21 +417,18 @@ export function Login({
               )}
               {emailEnabled && !ssoState.hidePassword && (
                 <Link
-                  component="button"
-                  type="button"
-                  variant="body2"
                   onClick={() => setForgot(true)}
-                  sx={{ verticalAlign: 'baseline', textAlign: 'left', alignSelf: 'flex-start' }}
+                  style={{ alignSelf: 'flex-start', fontSize: 'var(--mtrl-sys-typescale-body-medium-font-size)' }}
                 >
                   Forgot your password?
                 </Link>
               )}
               {social.length > 0 && (
-                <Stack spacing={1.25}>
-                  <Divider sx={{ my: 0.5 }} />
-                  <Stack spacing={0.25}>
-                    <Typography variant="subtitle2" component="h2">Resident Portal Sign-In</Typography>
-                    <Typography variant="caption" color="text.secondary">
+                <Stack gap={10}>
+                  <Divider style={{ marginBlock: 4 }} />
+                  <Stack gap={2}>
+                    <Typography variant="titleSmall" as="h2">Resident Portal Sign-In</Typography>
+                    <Typography variant="bodySmall" tone="muted">
                       For residents only &mdash; staff &amp; admins should sign in above
                     </Typography>
                   </Stack>
@@ -449,7 +452,7 @@ export function Login({
             </Stack>
           </form>
         )}
-      </Paper>
+      </Surface>
     </Container>
   );
 }

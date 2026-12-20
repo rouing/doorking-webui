@@ -6,19 +6,8 @@
  *  - Set up over USB-C (Web Serial UART0 via `web-serial-prov.ts`)
  *  - Set up over Bluetooth (`p4-wifi6` / `p4-nano` via `web-bluetooth.ts`)
  */
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import {
-  Alert,
-  Button,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
-  Stack,
-  Tab,
-  Tabs,
-  Typography,
-} from '@mui/material';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react';
+import { Button, Dialog, Tab, Tabs } from 'material/react';
 import type { BridgeDeviceInfo } from '../types.ts';
 import { errorText, type GateApi } from '../api.ts';
 import { useBackLayer } from '../back.ts';
@@ -33,10 +22,17 @@ import {
   isWebBluetoothSupported,
   requestBridgeBluetoothDevice,
 } from '../bridge/web-bluetooth.ts';
+import { Alert, OverlayHost, Stack, Typography } from '../ui/index.ts';
 import type { CarrierConnection, Feedback } from './bridge-provision/shared.tsx';
 import { LanProvisionTab } from './bridge-provision/LanProvisionTab.tsx';
 import { CarrierProvisionSection } from './bridge-provision/CarrierProvisionSection.tsx';
 import { FlashBlankBoardSection } from './bridge-provision/FlashBlankBoardSection.tsx';
+
+type ProvisionTab = 'lan' | 'usb' | 'ble' | 'flash';
+
+function isProvisionTab(value: string): value is ProvisionTab {
+  return value === 'lan' || value === 'usb' || value === 'ble' || value === 'flash';
+}
 
 interface BridgeProvisionDialogProps {
   open: boolean;
@@ -59,11 +55,10 @@ export function BridgeProvisionDialog({
   bridgeUrl,
   onClaimed,
 }: BridgeProvisionDialogProps) {
-  useBackLayer(open, onClose);
   const openRef = useRef(open);
   openRef.current = open;
 
-  const [tab, setTab] = useState(0);
+  const [tab, setTab] = useState<ProvisionTab>('lan');
   const [feedback, setFeedback] = useState<Feedback | null>(null);
   const [copiedLabel, setCopiedLabel] = useState('');
 
@@ -74,6 +69,15 @@ export function BridgeProvisionDialog({
   const [lanClaimCode, setLanClaimCode] = useState('');
   const [lanAssign, setLanAssign] = useState(false);
   const [lanClaiming, setLanClaiming] = useState(false);
+  const [usbBusy, setUsbBusy] = useState(false);
+  const [bleBusy, setBleBusy] = useState(false);
+  const [flashBusy, setFlashBusy] = useState(false);
+  const inFlight = lanClaiming || usbBusy || bleBusy || flashBusy;
+  useBackLayer(open, () => {
+    if (inFlight) return true;
+    onClose();
+    return undefined;
+  });
 
   const serialSupported = isWebSerialSupported();
   const bleSupported = isWebBluetoothSupported();
@@ -207,36 +211,49 @@ export function BridgeProvisionDialog({
   };
 
   return (
-    <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth>
-      <DialogTitle sx={{ px: { xs: 1.5, sm: 2 }, py: 1.5 }}>
-        Set up a Serial Bridge{gatePhone ? ` for ${gatePhone}` : ''}
-      </DialogTitle>
-      <DialogContent dividers sx={{ p: { xs: 1.5, sm: 2 }, overflowX: 'hidden' }}>
-        <Stack spacing={2} sx={{ minWidth: 0, maxWidth: '100%' }}>
-          <Tabs
-            value={tab}
-            onChange={(_, next: number) => {
-              setTab(next);
-              setFeedback(null);
-            }}
-            variant="scrollable"
-            scrollButtons="auto"
-            allowScrollButtonsMobile
-            sx={{ maxWidth: '100%', borderBottom: 1, borderColor: 'divider' }}
-          >
-            <Tab label="LAN" />
-            <Tab label="USB (Serial)" />
-            <Tab label="Bluetooth" />
-            <Tab label="Flash Blank Board" />
-          </Tabs>
+    <OverlayHost open={open}>
+      <Dialog
+        open
+        size="medium"
+        className="dk-dialog-wide"
+        style={{ '--dk-dialog-max-width': '640px' } as CSSProperties}
+        divider
+        noCloseOnScrimClick
+        onCancel={(event) => { if (inFlight) event.preventDefault(); }}
+        headline={`Set up a Serial Bridge${gatePhone ? ` for ${gatePhone}` : ''}`}
+        onClose={onClose}
+        actions={
+          <Button variant="text" onClick={onClose}>Close</Button>
+        }
+      >
+        <Stack gap={16} style={{ minWidth: 0, maxWidth: '100%', overflowX: 'hidden' }}>
+          <div style={{ borderBottom: '1px solid var(--mtrl-sys-color-outline-variant)', maxWidth: '100%' }}>
+            <Tabs
+              value={tab}
+              scrollable
+              aria-label="Bridge provisioning method"
+              onChange={(e) => {
+                const next = e.detail.value;
+                if (typeof next === 'string' && isProvisionTab(next)) {
+                  setTab(next);
+                  setFeedback(null);
+                }
+              }}
+            >
+              <Tab value="lan" label="LAN" />
+              <Tab value="usb" label="USB (Serial)" />
+              <Tab value="ble" label="Bluetooth" />
+              <Tab value="flash" label="Flash Blank Board" />
+            </Tabs>
+          </div>
 
           {feedback && (
-            <Alert severity={feedback.severity} role={feedback.severity === 'error' ? 'alert' : undefined}>
+            <Alert severity={feedback.severity} role={feedback.severity === 'error' ? 'alert' : 'status'}>
               {feedback.text}
             </Alert>
           )}
 
-          {tab === 0 && (
+          {tab === 'lan' && (
             <LanProvisionTab
               effectiveBridgeUrl={effectiveBridgeUrl}
               copiedLabel={copiedLabel}
@@ -253,13 +270,12 @@ export function BridgeProvisionDialog({
               lanAssign={lanAssign}
               setLanAssign={setLanAssign}
               lanClaiming={lanClaiming}
-              onSubmitClaim={handleLanClaim}
+              onSubmitClaim={(e) => { void handleLanClaim(e); }}
             />
           )}
 
           <CarrierProvisionSection
-            visible={tab === 1}
-            open={open}
+            visible={tab === 'usb'}
             openRef={openRef}
             supported={serialSupported}
             unsupportedMessage={(
@@ -276,16 +292,16 @@ export function BridgeProvisionDialog({
             onFeedback={setFeedback}
             submitClaim={submitClaim}
             onClaimed={onClaimed}
+            onBusyChange={setUsbBusy}
             startConnect={startSerialConnect}
           />
 
           <CarrierProvisionSection
-            visible={tab === 2}
-            open={open}
+            visible={tab === 'ble'}
             openRef={openRef}
             supported={bleSupported}
             intro={(
-              <Typography variant="body2" color="text.secondary">
+              <Typography variant="bodyMedium" tone="muted">
                 Bluetooth provisioning is available on <strong>p4-wifi6</strong> and <strong>p4-nano</strong> bridges only.{' '}
                 <strong>p4-eth</strong> boards have no Bluetooth radio — use <strong>LAN</strong> or{' '}
                 <strong>USB (Serial)</strong>.
@@ -305,26 +321,24 @@ export function BridgeProvisionDialog({
             onFeedback={setFeedback}
             submitClaim={submitClaim}
             onClaimed={onClaimed}
+            onBusyChange={setBleBusy}
             startConnect={startBleConnect}
           />
 
           <FlashBlankBoardSection
-            visible={tab === 3}
-            open={open}
+            visible={tab === 'flash'}
             supported={serialSupported}
             gatePhone={gatePhone}
             bridgeUrl={effectiveBridgeUrl}
             onFeedback={setFeedback}
+            onBusyChange={setFlashBusy}
             onSwitchToUsbProv={() => {
-              setTab(1);
+              setTab('usb');
               setFeedback(null);
             }}
           />
         </Stack>
-      </DialogContent>
-      <DialogActions sx={{ px: { xs: 1.5, sm: 2 }, py: 1.5 }}>
-        <Button color="inherit" onClick={onClose}>Close</Button>
-      </DialogActions>
-    </Dialog>
+      </Dialog>
+    </OverlayHost>
   );
 }

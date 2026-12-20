@@ -1,7 +1,23 @@
-import { useState, type KeyboardEvent, type MouseEvent } from 'react';
-import { Box, IconButton, Popover, Tooltip, Typography, useMediaQuery } from '@mui/material';
-import { HelpOutlineOutlined as HelpOutlineIcon } from '@mui/icons-material';
+import { useId, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent } from 'react';
+import { Tooltip } from 'material/react';
 import { HELP } from './help.ts';
+import { Icon, Popover, Typography } from './ui/index.ts';
+
+const NO_HOVER_QUERY = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+  ? window.matchMedia('(hover: none)')
+  : null;
+
+function useTouchPointer(): boolean {
+  return useSyncExternalStore(
+    (onChange) => {
+      if (!NO_HOVER_QUERY) return () => {};
+      NO_HOVER_QUERY.addEventListener('change', onChange);
+      return () => NO_HOVER_QUERY.removeEventListener('change', onChange);
+    },
+    () => Boolean(NO_HOVER_QUERY?.matches),
+    () => false,
+  );
+}
 
 interface HelpTipProps {
   of?: string;
@@ -9,8 +25,8 @@ interface HelpTipProps {
 }
 
 /**
- * A small "?" icon button that shows more detail on hover/focus (desktop) or tap popover (touch screens).
- * Uses `component="span"` with `role="button"` so ancestor `<fieldset disabled>` wrappers on read-only pages
+ * A small "?" icon button that shows more detail on hover/focus (desktop) or tap/click popover.
+ * Uses `<span role="button">` so ancestor `<fieldset disabled>` wrappers on read-only pages
  * do not disable help icons.
  *
  * @param props - Component props.
@@ -19,45 +35,48 @@ interface HelpTipProps {
  * @returns Rendered React element.
  */
 export function HelpTip({ of, text }: HelpTipProps) {
-  const touch = useMediaQuery('(hover: none)');
+  const touch = useTouchPointer();
+  const triggerId = useId();
   const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null);
   const content = text ?? (of ? HELP[of] : undefined);
   if (!content) return null;
 
-  const stop = (event: MouseEvent<HTMLElement> | KeyboardEvent<HTMLElement>) => {
-    event.preventDefault();
-    event.stopPropagation();
+  const togglePopover = (target: HTMLElement) => {
+    setAnchorEl((current) => (current ? null : target));
   };
 
-  if (!touch) {
-    return (
-      <Tooltip title={<Box sx={{ maxWidth: 320, whiteSpace: 'normal' }}>{content}</Box>} arrow>
-        <IconButton component="span" role="button" tabIndex={0} size="small" aria-label="More information"
-          onClick={stop}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter' || event.key === ' ') stop(event);
-          }}
-          sx={{ ml: 0.5, p: 0.25, color: 'text.secondary', verticalAlign: 'middle' }}>
-          <HelpOutlineIcon sx={{ fontSize: 16 }} />
-        </IconButton>
-      </Tooltip>
-    );
-  }
+  const handleClick = (event: MouseEvent<HTMLSpanElement>) => {
+    event.preventDefault();
+    event.stopPropagation();
+    togglePopover(event.currentTarget);
+  };
+
+  const handleKeyDown = (event: KeyboardEvent<HTMLSpanElement>) => {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    event.preventDefault();
+    event.stopPropagation();
+    togglePopover(event.currentTarget);
+  };
 
   return (
     <>
-      <IconButton component="span" size="small" aria-label="More information"
-        onClick={(event) => { stop(event); setAnchorEl(anchorEl ? null : event.currentTarget); }}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter' || event.key === ' ') event.stopPropagation();
-        }}
-        sx={{ ml: 0.5, p: 0.5, color: 'text.secondary', verticalAlign: 'middle' }}>
-        <HelpOutlineIcon sx={{ fontSize: 16 }} />
-      </IconButton>
-      <Popover open={Boolean(anchorEl)} anchorEl={anchorEl} onClose={() => setAnchorEl(null)}
-        anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }}
-        onClick={(event) => event.stopPropagation()}>
-        <Typography variant="body2" sx={{ p: 1.5, maxWidth: 'min(340px, 90vw)' }}>{content}</Typography>
+      <span
+        id={triggerId}
+        role="button"
+        tabIndex={0}
+        aria-label="More information"
+        aria-expanded={Boolean(anchorEl)}
+        className="dk-helptip-trigger"
+        onClick={handleClick}
+        onKeyDown={handleKeyDown}
+      >
+        <Icon name="helpOutlineOutlined" size={16} />
+      </span>
+      {!touch && !anchorEl && <Tooltip for={triggerId} text={content} position="top" />}
+      <Popover open={Boolean(anchorEl)} anchorEl={anchorEl} onClose={() => setAnchorEl(null)}>
+        <div onClick={(event) => event.stopPropagation()}>
+          <Typography variant="bodyMedium">{content}</Typography>
+        </div>
       </Popover>
     </>
   );

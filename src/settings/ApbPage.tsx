@@ -1,22 +1,24 @@
 import type { ReactNode } from 'react';
-import {
-  Chip,
-  Paper,
-  Stack,
-  Switch,
-  TableBody,
-  TableCell,
-  TableRow,
-  TextField,
-  Typography,
-} from '@mui/material';
+import { Switch } from 'material/react';
 import { Choice } from '../panes/fields.tsx';
 import type { GateSettingRow } from '../types.ts';
 import type { GateApi } from '../api.ts';
 import { relayLabel } from '../format.ts';
 import { HelpTip } from '../HelpTip.tsx';
 import { usePhone } from '../phone.ts';
-import { GroupPage, Head, rowState, setBit, TimeBox, TogglePill, WeekdayRow } from './GroupPage.tsx';
+import {
+  Inline,
+  NativeField,
+  Stack,
+  StatusChip,
+  Surface,
+  TableBody,
+  TableCell,
+  TableRow,
+  Typography,
+  usePageDisabled,
+} from '../ui/index.ts';
+import { cardTintStyle, GroupPage, Head, rowState, setBit, TimeBox, TogglePill, WeekdayRow } from './GroupPage.tsx';
 import { useGateSettings, type GateSettings } from './useGateSettings.ts';
 
 const MAX_RELAYS = 10;
@@ -49,7 +51,7 @@ interface GateChoiceProps {
  * @returns Rendered React element.
  */
 function GateChoice({ value, options, onChange, ariaLabel }: GateChoiceProps) {
-  return <Choice size="1" value={value} ariaLabel={ariaLabel} options={options.includes(value) ? options : [...options, value]} onChange={onChange} />;
+  return <Choice value={value} ariaLabel={ariaLabel} options={options.includes(value) ? options : [...options, value]} onChange={onChange} />;
 }
 
 interface RelayPicksProps {
@@ -77,7 +79,7 @@ function RelayPicks({ settings, setting, name, shown }: RelayPicksProps) {
     settings.edit(setting, [...on].sort((a, b) => a - b).join(','));
   };
   return (
-    <Stack direction="row" spacing={0.75} useFlexGap sx={{ flexWrap: 'wrap' }}>
+    <Inline gap={6} wrap>
       {shown.map((relay) => {
         const active = on.has(relay);
         const label = name(relay);
@@ -92,7 +94,7 @@ function RelayPicks({ settings, setting, name, shown }: RelayPicksProps) {
           />
         );
       })}
-    </Stack>
+    </Inline>
   );
 }
 
@@ -112,37 +114,44 @@ interface ResyncProps {
  * @returns Rendered React element.
  */
 function Resync({ settings, all, list }: ResyncProps) {
+  const pageDisabled = usePageDisabled();
   const enabled = settings.current(all) === 'Yes';
   const cur = settings.current(list);
   const slots = (cur || ',,,,').split(',');
   return (
-    <Stack spacing={1.25}>
-      <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
-        <Typography variant="body2" color="text.secondary">
+    <Stack gap={10}>
+      <Inline gap={8} align="center" justify="space-between">
+        <Typography variant="bodyMedium" tone="muted">
           Clear in/out state on all devices (optional: restrict to up to 5 specific device IDs below)
         </Typography>
         <Switch
-          size="small"
           checked={enabled}
-          slotProps={{ input: { 'aria-label': 'Re-Sync All Devices' } }}
-          onChange={(_, on) => {
+          disabled={pageDisabled}
+          aria-label="Re-Sync All Devices"
+          onChange={(event) => {
+            const on = event.detail.checked;
             settings.edit(all, on ? 'Yes' : 'No');
             if (!on && cur) settings.edit(list, '');
           }}
         />
-      </Stack>
+      </Inline>
       {enabled && (
-        <Stack spacing={0.75}>
-          <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 500 }}>Re-Sync List (optional device IDs)</Typography>
-          <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
+        <Stack gap={6}>
+          <Typography variant="labelMedium" tone="muted" style={{ fontWeight: 500 }}>
+            Re-Sync List (optional device IDs)
+          </Typography>
+          <Inline gap={8} wrap>
             {Array.from({ length: 5 }, (_, i) => (
-              <TextField
+              <NativeField
                 key={i}
-                size="small"
                 type="number"
+                min={1}
+                max={65535}
                 value={slots[i] ?? ''}
-                slotProps={{ htmlInput: { min: 1, max: 65535, 'aria-label': `Re-Sync device ${i + 1}` } }}
-                sx={{ width: '9ch', '& .MuiInputBase-input': { py: 0.5, px: 1, fontSize: '0.85rem' } }}
+                disabled={pageDisabled || undefined}
+                aria-label={`Re-Sync device ${i + 1}`}
+                wrapperStyle={{ width: '9ch' }}
+                style={{ fontVariantNumeric: 'tabular-nums' }}
                 onChange={(event) => {
                   const next = Array.from({ length: 5 }, (__, j) => slots[j] ?? '');
                   next[i] = event.target.value.trim();
@@ -151,7 +160,7 @@ function Resync({ settings, all, list }: ResyncProps) {
                 }}
               />
             ))}
-          </Stack>
+          </Inline>
         </Stack>
       )}
     </Stack>
@@ -189,13 +198,13 @@ interface ApbPageProps {
 export function ApbPage({ gapi, relayLabels, relays: shown }: ApbPageProps) {
   const settings = useGateSettings(gapi);
   const phone = usePhone();
-  const field = (key: string) => settings.field(key);
+  const pageDisabled = usePageDisabled();
   const name = (relay: number) => relayLabel(relayLabels, relay);
-  const modeField = field('apbMode');
+  const modeField = settings.field('apbMode');
   const apbOn = Boolean(modeField && settings.current(modeField) !== 'Off');
-  const schedEnabledField = field('apbScheduleEnabled');
-  const schedTimeField = field('apbScheduleTime');
-  const schedDaysField = field('apbScheduleDays');
+  const schedEnabledField = settings.field('apbScheduleEnabled');
+  const schedTimeField = settings.field('apbScheduleTime');
+  const schedDaysField = settings.field('apbScheduleDays');
   const schedOn = Boolean(schedEnabledField && settings.current(schedEnabledField) === 'Yes');
 
   const allRows: ApbRowConfig[] = [
@@ -210,21 +219,21 @@ export function ApbPage({ gapi, relayLabels, relays: shown }: ApbPageProps) {
     },
     {
       label: 'Relays In',
-      fields: [field('apbRelaysIn')],
+      fields: [settings.field('apbRelaysIn')],
       render: ([setting]) => <RelayPicks settings={settings} setting={setting} name={name} shown={shown} />,
       inline: false,
       visible: apbOn,
     },
     {
       label: 'Relays Out',
-      fields: [field('apbRelaysOut')],
+      fields: [settings.field('apbRelaysOut')],
       render: ([setting]) => <RelayPicks settings={settings} setting={setting} name={name} shown={shown} />,
       inline: false,
       visible: apbOn,
     },
     {
       label: 'Record Facility Counter Every',
-      fields: [field('apbCounterEvery')],
+      fields: [settings.field('apbCounterEvery')],
       render: ([setting]) => (
         <GateChoice value={settings.current(setting)} ariaLabel="Record Facility Counter Every" options={['Off', '15 Mins', '30 Mins', 'Hour']} onChange={(value) => settings.edit(setting, value)} />
       ),
@@ -233,14 +242,17 @@ export function ApbPage({ gapi, relayLabels, relays: shown }: ApbPageProps) {
     },
     {
       label: 'Reset Facility Counter to',
-      fields: [field('apbCounterReset')],
+      fields: [settings.field('apbCounterReset')],
       render: ([setting]) => (
-        <TextField
-          size="small"
+        <NativeField
           type="number"
+          min={0}
+          max={65535}
           value={settings.current(setting)}
-          slotProps={{ htmlInput: { min: 0, max: 65535, 'aria-label': 'Reset Facility Counter to' } }}
-          sx={{ width: '10ch', '& .MuiInputBase-input': { py: 0.5, px: 1, fontSize: '0.85rem' } }}
+          disabled={pageDisabled || undefined}
+          aria-label="Reset Facility Counter to"
+          wrapperStyle={{ width: '10ch' }}
+          style={{ fontVariantNumeric: 'tabular-nums' }}
           onChange={(event) => settings.edit(setting, event.target.value.trim())}
         />
       ),
@@ -249,7 +261,7 @@ export function ApbPage({ gapi, relayLabels, relays: shown }: ApbPageProps) {
     },
     {
       label: 'Re-Sync',
-      fields: [field('apbResyncAll'), field('apbResyncList')],
+      fields: [settings.field('apbResyncAll'), settings.field('apbResyncList')],
       render: ([a, setting]) => <Resync settings={settings} all={a} list={setting} />,
       inline: false,
       visible: apbOn,
@@ -258,20 +270,20 @@ export function ApbPage({ gapi, relayLabels, relays: shown }: ApbPageProps) {
       label: 'Enable Scheduled Re-Sync All',
       fields: [schedEnabledField, schedTimeField, schedDaysField],
       render: ([en, tm, dy]) => (
-        <Stack spacing={1.25}>
-          <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
-            <Typography variant="body2" color="text.secondary">
+        <Stack gap={10}>
+          <Inline gap={8} align="center" justify="space-between">
+            <Typography variant="bodyMedium" tone="muted">
               Automatically re-sync all devices on a recurring schedule
             </Typography>
             <Switch
-              size="small"
               checked={settings.current(en) === 'Yes'}
-              slotProps={{ input: { 'aria-label': 'Enable Scheduled Re-Sync All' } }}
-              onChange={(_, on) => settings.edit(en, on ? 'Yes' : 'No')}
+              disabled={pageDisabled}
+              aria-label="Enable Scheduled Re-Sync All"
+              onChange={(event) => settings.edit(en, event.detail.checked ? 'Yes' : 'No')}
             />
-          </Stack>
+          </Inline>
           {schedOn && (
-            <Stack spacing={1.25}>
+            <Stack gap={10}>
               <TimeBox label="Re-Sync time" fullWidth value={settings.current(tm)} ariaLabel="Scheduled Re-Sync All time" onChange={(value) => settings.edit(tm, value)} />
               <WeekdayRow
                 bits={settings.current(dy)}
@@ -291,44 +303,43 @@ export function ApbPage({ gapi, relayLabels, relays: shown }: ApbPageProps) {
   if (phone) {
     return (
       <GroupPage settings={settings} group="Anti-Pass Back" title="Anti-Pass Back" help="apb" bare clearValue={(setting) => CLEAR[setting.key]} intro={intro}>
-        <Stack spacing={1.25} sx={{ width: '100%' }}>
+        <Stack gap={10} style={{ width: '100%' }}>
           {rows.map(({ label, fields, render, inline }) => {
             if (!allDefined(fields)) return null;
             const row = rowState(settings, fields, { pendingText: 'Not sent' });
-            const statusColor = row.status === 'unsaved' ? 'primary' : row.status ? 'success' : undefined;
+            const statusTone = row.status === 'unsaved' ? 'primary' : row.status ? 'success' : 'neutral';
             return (
-              <Paper
+              <Surface
                 key={label}
-                elevation={0}
-                sx={{
-                  p: 2,
-                  borderRadius: '12px',
-                  bgcolor: row.style.background || 'var(--md-surface-low)',
-                }}
+                level={1}
+                pad={16}
+                radius="card"
+                style={cardTintStyle(row.style.background)}
               >
                 {inline ? (
-                  <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
-                    <Typography variant="body2" sx={{ fontWeight: 500, display: 'flex', alignItems: 'center', minWidth: 0 }}>
+                  <Inline gap={8} align="center" justify="space-between">
+                    <Typography variant="bodyMedium" as="div" style={{ fontWeight: 500, display: 'flex', alignItems: 'center', minWidth: 0 }}>
                       <span>{label}</span>
                       {ROW_HELP[label] && <HelpTip of={ROW_HELP[label]} />}
                     </Typography>
-                    <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center', flexShrink: 0 }}>
-                      {row.status && <Chip size="small" color={statusColor} label={row.status === 'unsaved' ? 'Unsaved' : row.status} />}
+                    <Inline gap={6} align="center" style={{ flexShrink: 0 }}>
+                      {row.status && <StatusChip size="sm" tone={statusTone} label={row.status === 'unsaved' ? 'Unsaved' : row.status} />}
                       {render(fields)}
-                    </Stack>
-                  </Stack>
+                    </Inline>
+                  </Inline>
                 ) : (
-                  <Stack spacing={0.75}>
-                    <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
-                      <Typography variant="body2" sx={{ fontWeight: 500, display: 'flex', alignItems: 'center' }}>
-                        {label}{ROW_HELP[label] && <HelpTip of={ROW_HELP[label]} />}
+                  <Stack gap={6}>
+                    <Inline gap={8} align="center" justify="space-between">
+                      <Typography variant="bodyMedium" as="div" style={{ fontWeight: 500, display: 'flex', alignItems: 'center' }}>
+                        <span>{label}</span>
+                        {ROW_HELP[label] && <HelpTip of={ROW_HELP[label]} />}
                       </Typography>
-                      {row.status && <Chip size="small" color={statusColor} label={row.status === 'unsaved' ? 'Unsaved' : row.status} />}
-                    </Stack>
+                      {row.status && <StatusChip size="sm" tone={statusTone} label={row.status === 'unsaved' ? 'Unsaved' : row.status} />}
+                    </Inline>
                     {render(fields)}
                   </Stack>
                 )}
-              </Paper>
+              </Surface>
             );
           })}
         </Stack>
@@ -343,10 +354,15 @@ export function ApbPage({ gapi, relayLabels, relays: shown }: ApbPageProps) {
           if (!allDefined(fields)) return null;
           const row = rowState(settings, fields, { pendingText: 'saved, not sent' });
           return (
-            <TableRow key={label} sx={{ backgroundColor: row.style.background }}>
-              <TableCell>{label}{ROW_HELP[label] && <HelpTip of={ROW_HELP[label]} />}</TableCell>
+            <TableRow key={label} style={{ backgroundColor: row.style.background }}>
+              <TableCell>
+                <span style={{ display: 'inline-flex', alignItems: 'center' }}>
+                  <span>{label}</span>
+                  {ROW_HELP[label] && <HelpTip of={ROW_HELP[label]} />}
+                </span>
+              </TableCell>
               <TableCell>{render(fields)}</TableCell>
-              <TableCell><Typography variant="caption" color="text.secondary">{row.status}</Typography></TableCell>
+              <TableCell><Typography variant="labelMedium" tone="muted">{row.status}</Typography></TableCell>
             </TableRow>
           );
         })}

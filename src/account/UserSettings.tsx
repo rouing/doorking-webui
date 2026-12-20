@@ -4,11 +4,7 @@
  * The signed-in user's own settings page.
  */
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import {
-  Alert, Button, Card, CardContent, Chip, CircularProgress, Divider, FormControlLabel, Stack, Switch,
-  TextField, Typography,
-} from '@mui/material';
-import LogoutIcon from '@mui/icons-material/Logout';
+import { Button, Divider, Switch, TextField } from 'material/react';
 import type { AlertCategory, AlertPrefs, BiometricKeyInfo } from '../types.ts';
 import { ALERT_CATEGORIES, resolveAlertPrefs } from '../lib/shared.ts';
 import { api, errorText, type SocialHashNotice } from '../api.ts';
@@ -18,12 +14,14 @@ import {
 } from '../firebase.ts';
 import { fmtIntlPhone, fmtTime } from '../format.ts';
 import type { SignedIn } from '../App.tsx';
-import { Field } from '../panes/fields.tsx';
+import {
+  Alert, FieldRow, ICON_SVG, Inline, NativeField, Stack, StatusChip, Surface, Typography,
+} from '../ui/index.ts';
 import { Passkeys } from './Passkeys.tsx';
 import { PushNotificationsCard } from './PushNotifications.tsx';
 import { SingleSignOn } from './SingleSignOn.tsx';
 import { HiddenStaffGatesBanner, SocialAccountsCard } from './SocialSignIn.tsx';
-import { PasswordForm } from './passwords.tsx';
+import { HiddenFormSubmit, PasswordField, PasswordForm } from './passwords.tsx';
 
 interface AiClientInfo {
   id: string;
@@ -154,14 +152,18 @@ export function UserSettings({
     }, (err) => {
       if (alive) setRelayError(`Could not load gate relay visibility: ${errorText(err)}`);
     });
+    if (hybridSocialSession) {
+      setAiClients([]);
+    }
     if (!hybridSocialSession) {
       void api<{ clients?: AiClientInfo[] }>('GET', '/api/me/ai-clients').then((reply) => {
         if (alive) setAiClients(reply.clients || []);
       }, (err) => {
         if (alive) setAiError(`Could not load connected AI clients: ${errorText(err)}`);
       });
-    } else {
-      setAiClients([]);
+    }
+    if (securityLocked) {
+      setBiometricKeys([]);
     }
     if (!securityLocked) {
       void api<{ keys?: BiometricKeyInfo[] }>('GET', '/api/me/biometric-keys').then((reply) => {
@@ -169,8 +171,6 @@ export function UserSettings({
       }, (err) => {
         if (alive) setBiometricError(`Could not load fingerprint step-up keys: ${errorText(err)}`);
       });
-    } else {
-      setBiometricKeys([]);
     }
     return () => { alive = false; };
   }, [session.user, hybridSocialSession, securityLocked]);
@@ -214,9 +214,10 @@ export function UserSettings({
     const prevPortal = portalRelays;
     const nextMap: Record<string, number[]> = { ...hiddenRelays };
     const set = new Set(nextMap[gatePhone] || []);
-    if (visible) set.delete(relay); else set.add(relay);
+    if (visible) set.delete(relay);
+    if (!visible) set.add(relay);
     if (set.size) nextMap[gatePhone] = [...set].sort((a, b) => a - b);
-    else delete nextMap[gatePhone];
+    if (!set.size) delete nextMap[gatePhone];
     setHiddenRelays(nextMap);
     setPortalRelays((prev) => prev.map((g) => (
       g.phone !== gatePhone ? g : { ...g, relays: g.relays.map((r) => (r.relay === relay ? { ...r, hidden: !visible } : r)) }
@@ -331,9 +332,10 @@ export function UserSettings({
           severity: 'success',
           text: `Saved as ${fmtIntlPhone(reply.phone)} and updated call-box unit ${unitsLabel}.${syncNote}`,
         });
-      } else {
-        setPhoneFeedback({ severity: 'success', text: reply.phone ? `Saved as ${fmtIntlPhone(reply.phone)}.` : 'Phone number removed.' });
+        onSaved();
+        return;
       }
+      setPhoneFeedback({ severity: 'success', text: reply.phone ? `Saved as ${fmtIntlPhone(reply.phone)}.` : 'Phone number removed.' });
       onSaved();
     } catch (err) {
       setPhoneFeedback({ severity: 'error', text: `Not saved: ${errorText(err)}` });
@@ -357,11 +359,11 @@ export function UserSettings({
   };
 
   return (
-    <Stack spacing={2.5}>
+    <Stack gap={20}>
       {dialog}
-      <Stack spacing={0.5}>
-        <Typography variant="h5" component="h1">{resident ? 'Account' : 'User Settings'}</Typography>
-        <Typography variant="body2" color="text.secondary">
+      <Stack gap={4}>
+        <Typography variant="headlineSmall" as="h1">{resident ? 'Account' : 'User Settings'}</Typography>
+        <Typography variant="bodyMedium" tone="muted">
           Settings for your account, <strong>{session.email || session.user}</strong>. They follow you to any browser you sign in from.
         </Typography>
       </Stack>
@@ -376,241 +378,245 @@ export function UserSettings({
         </Alert>
       )}
 
-      <Card>
-        <CardContent>
-          <Stack spacing={1.5}>
-            <Typography variant="h6" component="h2">Appearance</Typography>
-            <FormControlLabel
-              control={
-                <Switch
-                  checked={session.dark}
-                  onChange={(_, checked) => toggleSetting({ dark: checked }, setAppearanceError)}
-                />
-              }
-              label="Dark mode"
-            />
-            {appearanceError && <Alert severity="error" role="alert">{appearanceError}</Alert>}
-          </Stack>
-        </CardContent>
-      </Card>
+      <Surface level={1} pad={20}>
+        <Stack gap={12}>
+          <Typography variant="titleLarge" as="h2">Appearance</Typography>
+          <FieldRow
+            control={
+              <Switch
+                checked={session.dark}
+                onChange={(event) => { void toggleSetting({ dark: event.detail.checked }, setAppearanceError); }}
+              />
+            }
+            label="Dark mode"
+          />
+          {appearanceError && <Alert severity="error" role="alert">{appearanceError}</Alert>}
+        </Stack>
+      </Surface>
 
       {(portalRelays.length > 0 || relayError) && (
-        <Card>
-          <CardContent>
-            <Stack spacing={1.5}>
-              <Typography variant="h6" component="h2">Visible gate relays</Typography>
-              {portalRelays.length > 0 && (
-                <>
-                  <Typography variant="body2" color="text.secondary">
-                    Choose which gate open buttons appear in Resident View, the Android app, and Android Auto.
-                  </Typography>
-                  {portalRelays.map((group) => (
-                    <Stack key={group.phone} spacing={0.5}>
-                      {portalRelays.length > 1 && (
-                        <Typography variant="subtitle2" color="text.secondary">{group.siteName || group.phone}</Typography>
-                      )}
-                      {group.relays.map((opt) => (
-                        <FormControlLabel
+        <Surface level={1} pad={20}>
+          <Stack gap={12}>
+            <Typography variant="titleLarge" as="h2">Visible gate relays</Typography>
+            {portalRelays.length > 0 && (
+              <>
+                <Typography variant="bodyMedium" tone="muted">
+                  Choose which gate open buttons appear in Resident View, the Android app, and Android Auto.
+                </Typography>
+                {portalRelays.map((group) => (
+                  <Stack key={group.phone} gap={4}>
+                    {portalRelays.length > 1 && (
+                      <Typography variant="titleSmall" tone="muted">{group.siteName || group.phone}</Typography>
+                    )}
+                    {group.relays.map((opt) => {
+                      const relayName = opt.name || `Relay ${opt.relay}`;
+                      return (
+                        <FieldRow
                           key={opt.relay}
                           control={
                             <Switch
-                              size="small"
                               checked={!opt.hidden}
-                              onChange={(_, checked) => toggleRelayVisibility(group.phone, opt.relay, checked)}
+                              onChange={(event) => { void toggleRelayVisibility(group.phone, opt.relay, event.detail.checked); }}
                             />
                           }
-                          label={opt.name || `Relay ${opt.relay}`}
+                          label={relayName}
                         />
-                      ))}
-                    </Stack>
-                  ))}
-                </>
-              )}
-              {relayError && <Alert severity="error" role="alert">{relayError}</Alert>}
-            </Stack>
-          </CardContent>
-        </Card>
+                      );
+                    })}
+                  </Stack>
+                ))}
+              </>
+            )}
+            {relayError && <Alert severity="error" role="alert">{relayError}</Alert>}
+          </Stack>
+        </Surface>
       )}
 
-      <Card>
-        <CardContent>
-          {securityLocked ? (
-            <Stack spacing={1.5} sx={{ maxWidth: 480 }}>
-              <Typography variant="h6" component="h2">Email</Typography>
-              {session.email ? (
-                <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-                  <Typography variant="body2">Confirmed: <strong>{session.email}</strong></Typography>
-                  <Chip size="small" color="success" label="confirmed" />
-                </Stack>
-              ) : (
-                <Typography variant="body2" color="text.secondary">No email address on file.</Typography>
+      <Surface level={1} pad={20}>
+        {securityLocked && (
+          <Stack gap={12} style={{ maxWidth: 480 }}>
+            <Typography variant="titleLarge" as="h2">Email</Typography>
+            {session.email && (
+              <Inline gap={8} align="center" wrap>
+                <Typography variant="bodyMedium">Confirmed: <strong>{session.email}</strong></Typography>
+                <StatusChip size="sm" tone="success" label="confirmed" />
+              </Inline>
+            )}
+            {!session.email && (
+              <Typography variant="bodyMedium" tone="muted">No email address on file.</Typography>
+            )}
+            <Typography variant="bodySmall" tone="muted">
+              Sign out and sign in with your password, passkey, or staff SSO to change your email address.
+            </Typography>
+          </Stack>
+        )}
+        {!securityLocked && (
+          <form onSubmit={(event) => { void saveEmail(event); }} autoComplete="off">
+            <HiddenFormSubmit disabled={savingEmail} />
+            <Stack gap={16} style={{ maxWidth: 480 }}>
+              <Typography variant="titleLarge" as="h2">Email</Typography>
+              <Typography variant="bodyMedium" tone="muted">
+                Used for password resets, security alerts and notifications. Each email can belong to one account only. A new address works
+                once you open the confirmation link sent to it.
+              </Typography>
+              {session.email && (
+                <Inline gap={8} align="center" wrap>
+                  <Typography variant="bodyMedium">Confirmed: <strong>{session.email}</strong></Typography>
+                  <StatusChip size="sm" tone="success" label="confirmed" />
+                </Inline>
               )}
-              <Typography variant="caption" color="text.secondary">
-                Sign out and sign in with your password, passkey, or staff SSO to change your email address.
-              </Typography>
-            </Stack>
-          ) : (
-            <form onSubmit={saveEmail} autoComplete="off">
-              <Stack spacing={2} sx={{ maxWidth: 480 }}>
-                <Typography variant="h6" component="h2">Email</Typography>
-                <Typography variant="body2" color="text.secondary">
-                  Used for password resets, security alerts and notifications. Each email can belong to one account only. A new address works
-                  once you open the confirmation link sent to it.
-                </Typography>
-                {session.email && (
-                  <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-                    <Typography variant="body2">Confirmed: <strong>{session.email}</strong></Typography>
-                    <Chip size="small" color="success" label="confirmed" />
-                  </Stack>
-                )}
-                {session.pendingEmail && (
-                  <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-                    <Typography variant="body2">Waiting for confirmation: <strong>{session.pendingEmail}</strong></Typography>
-                    <Chip size="small" color="warning" label="check your inbox" />
-                    {session.emailEnabled && (
-                      <Button size="small" variant="outlined" onClick={resend}>Send the link again</Button>
-                    )}
-                  </Stack>
-                )}
-                {!session.emailEnabled && (
-                  <Alert severity="warning">This server can&apos;t send email yet, so addresses can&apos;t be confirmed for now.</Alert>
-                )}
-                <TextField type="email" size="small" fullWidth value={email} onChange={(event) => setEmail(event.target.value)}
-                  slotProps={{ htmlInput: { 'aria-label': 'Email address' } }} />
-                {session.hasPassword && emailChanges && (
-                  <Field label="Your current password">
-                    <TextField type="password" size="small" fullWidth value={emailPassword} autoComplete="current-password"
-                      onChange={(event) => setEmailPassword(event.target.value)} />
-                  </Field>
-                )}
-                <Stack direction="row" spacing={1.5} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-                  <Button type="submit" variant="contained" disabled={savingEmail}
-                    startIcon={savingEmail ? <CircularProgress size={16} color="inherit" /> : undefined}>
-                    Save email
-                  </Button>
-                </Stack>
-                {emailFeedback && (
-                  <Alert severity={emailFeedback.severity} role={emailFeedback.severity === 'error' ? 'alert' : undefined}>
-                    {emailFeedback.text}
-                  </Alert>
-                )}
-              </Stack>
-            </form>
-          )}
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardContent>
-          <form onSubmit={savePhone} autoComplete="off">
-            <Stack spacing={2} sx={{ maxWidth: 480 }}>
-              <Typography variant="h6" component="h2">{resident ? 'Call-box phone number' : 'Phone'}</Typography>
-              <Typography variant="body2" color="text.secondary">
-                {resident
-                  ? 'Linked to your gate directory listing. Updating your 10-digit US/Canada phone number here updates your unit\'s call-box number and syncs to the gate on the next send.'
-                  : 'Optional. Admins of your gates can see it, to reach you. A 10-digit number is taken as US/Canada; for other countries start with + and the country code.'}
-              </Typography>
-              <TextField type="tel" size="small" fullWidth value={phone} placeholder="(214) 555-0100 or +44 20 7946 0958"
-                slotProps={{ htmlInput: { inputMode: 'tel', 'aria-label': 'Phone number' } }}
-                onChange={(event) => setPhone(event.target.value)} />
-              <Stack direction="row" spacing={1.5} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-                <Button type="submit" variant="contained" disabled={savingPhone}
-                  startIcon={savingPhone ? <CircularProgress size={16} color="inherit" /> : undefined}>
-                  Save phone
+              {session.pendingEmail && (
+                <Inline gap={8} align="center" wrap>
+                  <Typography variant="bodyMedium">Waiting for confirmation: <strong>{session.pendingEmail}</strong></Typography>
+                  <StatusChip size="sm" tone="warning" label="check your inbox" />
+                  {session.emailEnabled && (
+                    <Button size="xs" variant="outlined" onClick={() => { void resend(); }}>Send the link again</Button>
+                  )}
+                </Inline>
+              )}
+              {!session.emailEnabled && (
+                <Alert severity="warning">This server can&apos;t send email yet, so addresses can&apos;t be confirmed for now.</Alert>
+              )}
+              <NativeField
+                type="email"
+                fullWidth
+                autoComplete="email"
+                value={email}
+                aria-label="Email address"
+                onChange={(event) => setEmail(event.target.value)}
+              />
+              {session.hasPassword && emailChanges && (
+                <PasswordField
+                  label="Your current password"
+                  value={emailPassword}
+                  autoComplete="current-password"
+                  onChange={setEmailPassword}
+                />
+              )}
+              <Inline gap={12} align="center" wrap>
+                <Button type="submit" variant="filled" loading={savingEmail} disabled={savingEmail}>
+                  Save email
                 </Button>
-              </Stack>
-              {phoneFeedback && (
-                <Alert severity={phoneFeedback.severity} role={phoneFeedback.severity === 'error' ? 'alert' : undefined}>
-                  {phoneFeedback.text}
+              </Inline>
+              {emailFeedback && (
+                <Alert severity={emailFeedback.severity} role={emailFeedback.severity === 'error' ? 'alert' : 'status'}>
+                  {emailFeedback.text}
                 </Alert>
               )}
             </Stack>
           </form>
-        </CardContent>
-      </Card>
+        )}
+      </Surface>
 
-      <Card>
-        <CardContent>
-          <Stack spacing={1.5}>
-            <Typography variant="h6" component="h2">Notifications</Typography>
-            <Typography variant="body2" color="text.secondary">
-              Email alerts go to your confirmed email; push alerts go to your registered devices below. Security emails
-              (password or passkey changes, password resets) are always sent.
+      <Surface level={1} pad={20}>
+        <form onSubmit={(event) => { void savePhone(event); }} autoComplete="off">
+          <HiddenFormSubmit disabled={savingPhone} />
+          <Stack gap={16} style={{ maxWidth: 480 }}>
+            <Typography variant="titleLarge" as="h2">{resident ? 'Call-box phone number' : 'Phone'}</Typography>
+            <Typography variant="bodyMedium" tone="muted">
+              {resident
+                ? 'Linked to your gate directory listing. Updating your 10-digit US/Canada phone number here updates your unit\'s call-box number and syncs to the gate on the next send.'
+                : 'Optional. Admins of your gates can see it, to reach you. A 10-digit number is taken as US/Canada; for other countries start with + and the country code.'}
             </Typography>
-            <FormControlLabel
-              control={
-                <Switch
-                  checked={session.notifyAccess}
-                  onChange={(_, checked) => toggleSetting({ notifyAccess: checked }, setNotifyError)}
-                />
-              }
-              label="When I'm given access to a gate, removed from one, or my role changes"
+            <TextField
+              variant="filled"
+              type="tel"
+              inputmode="tel"
+              value={phone}
+              placeholder="(214) 555-0100 or +44 20 7946 0958"
+              aria-label="Phone number"
+              onInput={(event) => setPhone(event.detail.value)}
+              style={{ width: '100%' }}
             />
-            {!resident && !session.isResidentOnly && !hybridSocialSession && (
-              <>
-                <Divider />
-                <Stack spacing={0.5}>
-                  <Typography variant="subtitle2" component="h3">Gate Alerts</Typography>
-                  <Typography variant="caption" color="text.secondary">
-                    Choose which alerts you receive by email and push for gates you administer.
-                  </Typography>
-                </Stack>
-                <Stack spacing={1}>
-                  {ALERT_CATEGORIES.map((cat) => {
-                    const pref = alertPrefs[cat.key];
-                    return (
-                      <Stack
-                        key={cat.key}
-                        direction={{ xs: 'column', sm: 'row' }}
-                        spacing={1.25}
-                        sx={{
-                          p: 1.5,
-                          borderRadius: '12px',
-                          bgcolor: 'var(--md-surface-lowest)',
-                          alignItems: { sm: 'center' },
-                          justifyContent: 'space-between',
-                        }}
-                      >
-                        <Stack spacing={0.25} sx={{ minWidth: 0, flex: 1 }}>
-                          <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>{cat.label}</Typography>
-                          <Typography variant="caption" color="text.secondary">{cat.description}</Typography>
-                        </Stack>
-                        <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', flexShrink: 0 }}>
-                          <FormControlLabel
-                            sx={{ m: 0 }}
-                            control={
-                              <Switch
-                                size="small"
-                                checked={pref.email}
-                                onChange={(_, checked) => { void toggleAlertChannel(cat.key, 'email', checked); }}
-                                slotProps={{ input: { 'aria-label': `${cat.label} email alerts` } }}
-                              />
-                            }
-                            label={<Typography variant="caption" color="text.secondary">Email</Typography>}
-                          />
-                          <FormControlLabel
-                            sx={{ m: 0 }}
-                            control={
-                              <Switch
-                                size="small"
-                                checked={pref.push}
-                                onChange={(_, checked) => { void toggleAlertChannel(cat.key, 'push', checked); }}
-                                slotProps={{ input: { 'aria-label': `${cat.label} push alerts` } }}
-                              />
-                            }
-                            label={<Typography variant="caption" color="text.secondary">Push</Typography>}
-                          />
-                        </Stack>
-                      </Stack>
-                    );
-                  })}
-                </Stack>
-              </>
+            <Inline gap={12} align="center" wrap>
+              <Button type="submit" variant="filled" loading={savingPhone} disabled={savingPhone}>
+                Save phone
+              </Button>
+            </Inline>
+            {phoneFeedback && (
+              <Alert severity={phoneFeedback.severity} role={phoneFeedback.severity === 'error' ? 'alert' : 'status'}>
+                {phoneFeedback.text}
+              </Alert>
             )}
-            {notifyError && <Alert severity="error" role="alert">{notifyError}</Alert>}
           </Stack>
-        </CardContent>
-      </Card>
+        </form>
+      </Surface>
+
+      <Surface level={1} pad={20}>
+        <Stack gap={12}>
+          <Typography variant="titleLarge" as="h2">Notifications</Typography>
+          <Typography variant="bodyMedium" tone="muted">
+            Email alerts go to your confirmed email; push alerts go to your registered devices below. Security emails
+            (password or passkey changes, password resets) are always sent.
+          </Typography>
+          <FieldRow
+            control={
+              <Switch
+                checked={session.notifyAccess}
+                onChange={(event) => { void toggleSetting({ notifyAccess: event.detail.checked }, setNotifyError); }}
+              />
+            }
+            label="When I'm given access to a gate, removed from one, or my role changes"
+          />
+          {!resident && !session.isResidentOnly && !hybridSocialSession && (
+            <>
+              <Divider />
+              <Stack gap={4}>
+                <Typography variant="titleSmall" as="h3">Gate Alerts</Typography>
+                <Typography variant="bodySmall" tone="muted">
+                  Choose which alerts you receive by email and push for gates you administer.
+                </Typography>
+              </Stack>
+              <Stack gap={8}>
+                {ALERT_CATEGORIES.map((cat) => {
+                  const pref = alertPrefs[cat.key];
+                  return (
+                    <Surface key={cat.key} level={2} pad={12} radius="md">
+                      <Inline gap={12} align="center" justify="space-between" wrap>
+                        <Stack gap={2} style={{ minWidth: 0, flex: '1 1 14rem' }}>
+                          <Typography variant="titleSmall">{cat.label}</Typography>
+                          <Typography variant="bodySmall" tone="muted">{cat.description}</Typography>
+                        </Stack>
+                        <Inline gap={12} align="center" style={{ flexShrink: 0 }}>
+                          <FieldRow
+                            control={
+                              <Switch
+                                checked={pref.email}
+                                aria-label={`${cat.label} email alerts`}
+                                onChange={(event) => { void toggleAlertChannel(cat.key, 'email', event.detail.checked); }}
+                              />
+                            }
+                            label={
+                              <Typography as="span" variant="bodySmall" tone="muted">
+                                Email
+                              </Typography>
+                            }
+                          />
+                          <FieldRow
+                            control={
+                              <Switch
+                                checked={pref.push}
+                                aria-label={`${cat.label} push alerts`}
+                                onChange={(event) => { void toggleAlertChannel(cat.key, 'push', event.detail.checked); }}
+                              />
+                            }
+                            label={
+                              <Typography as="span" variant="bodySmall" tone="muted">
+                                Push
+                              </Typography>
+                            }
+                          />
+                        </Inline>
+                      </Inline>
+                    </Surface>
+                  );
+                })}
+              </Stack>
+            </>
+          )}
+          {notifyError && <Alert severity="error" role="alert">{notifyError}</Alert>}
+        </Stack>
+      </Surface>
 
       {!hybridSocialSession && <PushNotificationsCard />}
       <SocialAccountsCard
@@ -622,198 +628,188 @@ export function UserSettings({
       {!securityLocked && <Passkeys askPassword={session.hasPassword} stepUpMinutes={session.stepUpMinutes} />}
 
       {!securityLocked && (
-        <Card>
-          <CardContent>
-            <Stack spacing={1.5}>
-              <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
-                <Typography variant="h6" component="h2">Fingerprint step-up keys</Typography>
-                {biometricKeys.length > 0 && <Chip size="small" color="primary" label={`${biometricKeys.length}`} />}
-              </Stack>
-              <Typography variant="body2" color="text.secondary">
-                Hardware-backed Android signing keys used for fingerprint step-up confirmations and passkey approvals. Revoking a key removes it from your account.
-              </Typography>
-              {biometricError && <Alert severity="error" role="alert">{biometricError}</Alert>}
-              {biometricKeys.length === 0 ? (
-                <Typography variant="body2" color="text.secondary">No fingerprint step-up keys registered.</Typography>
-              ) : (
-                <Stack spacing={1}>
-                  {biometricKeys.map((key) => (
-                    <Stack
-                      key={key.id}
-                      direction={{ xs: 'column', sm: 'row' }}
-                      spacing={1.25}
-                      sx={{
-                        p: 1.5,
-                        borderRadius: '12px',
-                        bgcolor: 'var(--md-surface-lowest)',
-                        alignItems: { sm: 'center' },
-                        justifyContent: 'space-between',
-                      }}
-                    >
-                      <Stack spacing={0.25} sx={{ minWidth: 0 }}>
-                        <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>{key.label.trim() || 'Android device'}</Typography>
-                        <Typography variant="caption" color="text.secondary">
+        <Surface level={1} pad={20}>
+          <Stack gap={12}>
+            <Inline gap={8} align="center" justify="space-between">
+              <Typography variant="titleLarge" as="h2">Fingerprint step-up keys</Typography>
+              {biometricKeys.length > 0 && <StatusChip size="sm" tone="primary" label={`${biometricKeys.length}`} />}
+            </Inline>
+            <Typography variant="bodyMedium" tone="muted">
+              Hardware-backed Android signing keys used for fingerprint step-up confirmations and passkey approvals. Revoking a key removes it from your account.
+            </Typography>
+            {biometricError && <Alert severity="error" role="alert">{biometricError}</Alert>}
+            {biometricKeys.length === 0 && (
+              <Typography variant="bodyMedium" tone="muted">No fingerprint step-up keys registered.</Typography>
+            )}
+            {biometricKeys.length > 0 && (
+              <Stack gap={8}>
+                {biometricKeys.map((key) => (
+                  <Surface key={key.id} level={2} pad={12} radius="md">
+                    <Inline gap={12} align="center" justify="space-between" wrap>
+                      <Stack gap={2} style={{ minWidth: 0, flex: '1 1 12rem' }}>
+                        <Typography variant="titleSmall">{key.label.trim() || 'Android device'}</Typography>
+                        <Typography variant="bodySmall" tone="muted">
                           Added {fmtTime(key.createdAt)} · Last used {key.lastUsedAt ? fmtTime(key.lastUsedAt) : 'never'}
                         </Typography>
                       </Stack>
                       <Button
-                        size="small"
+                        size="xs"
                         variant="outlined"
-                        color="error"
+                        className="dk-tone-error"
+                        loading={biometricBusyId === key.id}
                         disabled={biometricBusyId !== ''}
                         onClick={() => { void revokeBiometricKey(key); }}
-                        sx={{ alignSelf: { xs: 'flex-start', sm: 'center' }, flexShrink: 0 }}
+                        style={{ flexShrink: 0 }}
                       >
-                        {biometricBusyId === key.id ? 'Revoking…' : 'Revoke'}
+                        Revoke
                       </Button>
-                    </Stack>
-                  ))}
-                </Stack>
-              )}
-            </Stack>
-          </CardContent>
-        </Card>
+                    </Inline>
+                  </Surface>
+                ))}
+              </Stack>
+            )}
+          </Stack>
+        </Surface>
       )}
 
       {!hybridSocialSession && (
-        <Card>
-          <CardContent>
-            <Stack spacing={1.5}>
-              <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
-                <Typography variant="h6" component="h2">Connected AI Clients</Typography>
-                {aiClients.length > 0 && <Chip size="small" color="primary" label={`${aiClients.length}`} />}
-              </Stack>
-              <Typography variant="body2" color="text.secondary">
-                AI assistants (such as Gemini or Claude) authorized via MCP OAuth to access your DoorKing account. Revoking immediately ends that client&apos;s access.
-              </Typography>
-              {aiError && <Alert severity="error" role="alert">{aiError}</Alert>}
-              {aiClients.length === 0 ? (
-                <Typography variant="body2" color="text.secondary">No connected AI clients.</Typography>
-              ) : (
-                <Stack spacing={1}>
-                  {aiClients.map((client) => (
-                    <Stack
-                      key={client.id}
-                      direction={{ xs: 'column', sm: 'row' }}
-                      spacing={1.25}
-                      sx={{
-                        p: 1.5,
-                        borderRadius: '12px',
-                        bgcolor: 'var(--md-surface-lowest)',
-                        alignItems: { sm: 'center' },
-                        justifyContent: 'space-between',
-                      }}
-                    >
-                      <Stack spacing={0.5} sx={{ minWidth: 0 }}>
-                        <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>{client.clientName}</Typography>
-                        <Stack direction="row" spacing={0.75} useFlexGap sx={{ flexWrap: 'wrap' }}>
+        <Surface level={1} pad={20}>
+          <Stack gap={12}>
+            <Inline gap={8} align="center" justify="space-between">
+              <Typography variant="titleLarge" as="h2">Connected AI Clients</Typography>
+              {aiClients.length > 0 && <StatusChip size="sm" tone="primary" label={`${aiClients.length}`} />}
+            </Inline>
+            <Typography variant="bodyMedium" tone="muted">
+              AI assistants (such as Gemini or Claude) authorized via MCP OAuth to access your DoorKing account. Revoking immediately ends that client&apos;s access.
+            </Typography>
+            {aiError && <Alert severity="error" role="alert">{aiError}</Alert>}
+            {aiClients.length === 0 && (
+              <Typography variant="bodyMedium" tone="muted">No connected AI clients.</Typography>
+            )}
+            {aiClients.length > 0 && (
+              <Stack gap={8}>
+                {aiClients.map((client) => (
+                  <Surface key={client.id} level={2} pad={12} radius="md">
+                    <Inline gap={12} align="center" justify="space-between" wrap>
+                      <Stack gap={4} style={{ minWidth: 0, flex: '1 1 14rem' }}>
+                        <Typography variant="titleSmall">{client.clientName}</Typography>
+                        <Inline gap={6} wrap>
                           {client.relaySummary.flatMap((g) => g.relays.map((r) => (
-                            <Chip key={`${g.phone}-${r.relay}`} size="small" color="primary" label={client.relaySummary.length > 1 ? `${g.siteName}: ${r.name}` : r.name} />
+                            <StatusChip
+                              key={`${g.phone}-${r.relay}`}
+                              size="sm"
+                              tone="primary"
+                              label={client.relaySummary.length > 1 ? `${g.siteName}: ${r.name}` : r.name}
+                            />
                           )))}
-                          {client.allowActivity && <Chip size="small" label="Recent activity" />}
-                          {client.scopes.includes('doorking:stage') && <Chip size="small" color="warning" label="Staging & relays" />}
-                          {client.relaySummary.length === 0 && !client.scopes.includes('doorking:stage') && <Chip size="small" label="Read-only" />}
-                        </Stack>
-                        <Typography variant="caption" color="text.secondary">
+                          {client.allowActivity && <StatusChip size="sm" tone="neutral" label="Recent activity" />}
+                          {client.scopes.includes('doorking:stage') && <StatusChip size="sm" tone="warning" label="Staging & relays" />}
+                          {client.relaySummary.length === 0 && !client.scopes.includes('doorking:stage') && (
+                            <StatusChip size="sm" tone="neutral" label="Read-only" />
+                          )}
+                        </Inline>
+                        <Typography variant="bodySmall" tone="muted">
                           Connected {fmtTime(client.createdAt)} · Last used {fmtTime(client.lastSeen)}
                         </Typography>
                       </Stack>
                       <Button
-                        size="small"
+                        size="xs"
                         variant="outlined"
-                        color="error"
-                        disabled={aiBusyId === client.id}
-                        onClick={() => revokeAiClient(client.id)}
-                        sx={{ alignSelf: { xs: 'flex-start', sm: 'center' }, flexShrink: 0 }}
+                        className="dk-tone-error"
+                        loading={aiBusyId === client.id}
+                        disabled={aiBusyId !== ''}
+                        onClick={() => { void revokeAiClient(client.id); }}
+                        style={{ flexShrink: 0 }}
                       >
-                        {aiBusyId === client.id ? 'Revoking…' : 'Revoke'}
+                        Revoke
                       </Button>
-                    </Stack>
-                  ))}
-                </Stack>
-              )}
-            </Stack>
-          </CardContent>
-        </Card>
+                    </Inline>
+                  </Surface>
+                ))}
+              </Stack>
+            )}
+          </Stack>
+        </Surface>
       )}
 
       {webFirebaseConfigured && (
-        <Card>
-          <CardContent>
-            <Stack spacing={1.5}>
-              <Typography variant="h6" component="h2">Privacy &amp; diagnostics</Typography>
-              <FormControlLabel
-                control={
-                  <Switch
-                    checked={diagnosticsEnabled}
-                    disabled={togglingDiagnostics}
-                    onChange={(_, checked) => { void toggleDiagnostics(checked); }}
-                  />
-                }
-                label="Anonymous analytics & performance"
-              />
-              <Typography variant="body2" color="text.secondary">
-                Sends anonymous usage counts and performance timings with ads disabled and zero personal info, phone numbers, or gate codes. You can turn this off anytime.
-              </Typography>
-              <Stack direction="row" spacing={1.5} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-                <Button
-                  size="small"
-                  variant="outlined"
-                  disabled={!diagnosticsEnabled || testingDiagnostics}
-                  startIcon={testingDiagnostics ? <CircularProgress size={14} color="inherit" /> : undefined}
-                  onClick={() => { void runTestDiagnostic(); }}
-                >
-                  Send test diagnostic
-                </Button>
-              </Stack>
-              {diagnosticsFeedback && (
-                <Alert
-                  severity={diagnosticsFeedback.severity}
-                  role={diagnosticsFeedback.severity === 'error' ? 'alert' : undefined}
-                >
-                  {diagnosticsFeedback.text}
-                </Alert>
-              )}
-            </Stack>
-          </CardContent>
-        </Card>
+        <Surface level={1} pad={20}>
+          <Stack gap={12}>
+            <Typography variant="titleLarge" as="h2">Privacy &amp; diagnostics</Typography>
+            <FieldRow
+              control={
+                <Switch
+                  checked={diagnosticsEnabled}
+                  disabled={togglingDiagnostics}
+                  onChange={(event) => { void toggleDiagnostics(event.detail.checked); }}
+                />
+              }
+              label="Anonymous analytics & performance"
+            />
+            <Typography variant="bodyMedium" tone="muted">
+              Sends anonymous usage counts and performance timings with ads disabled and zero personal info, phone numbers, or gate codes. You can turn this off anytime.
+            </Typography>
+            <Inline gap={12} align="center" wrap>
+              <Button
+                size="xs"
+                variant="outlined"
+                loading={testingDiagnostics}
+                disabled={!diagnosticsEnabled || testingDiagnostics}
+                onClick={() => { void runTestDiagnostic(); }}
+              >
+                Send test diagnostic
+              </Button>
+            </Inline>
+            {diagnosticsFeedback && (
+              <Alert
+                severity={diagnosticsFeedback.severity}
+                role={diagnosticsFeedback.severity === 'error' ? 'alert' : 'status'}
+              >
+                {diagnosticsFeedback.text}
+              </Alert>
+            )}
+          </Stack>
+        </Surface>
       )}
 
       {!securityLocked && (
-        <Card>
-          <CardContent>
-            <Stack spacing={2}>
-              <Typography variant="h6" component="h2">Password</Typography>
-              {!session.passwordAllowed ? (
-                <Typography variant="body2" color="text.secondary">
-                  Password sign-in is turned off for your account: you sign in with single sign-on (or a passkey).
+        <Surface level={1} pad={20}>
+          <Stack gap={16}>
+            <Typography variant="titleLarge" as="h2">Password</Typography>
+            {!session.passwordAllowed && (
+              <Typography variant="bodyMedium" tone="muted">
+                Password sign-in is turned off for your account: you sign in with single sign-on (or a passkey).
+              </Typography>
+            )}
+            {session.passwordAllowed && !session.hasPassword && (
+              <Typography variant="bodyMedium" tone="muted">
+                Your account has no password: you sign in with single sign-on, social login, or a passkey. To set one, use &ldquo;Forgot your password?&rdquo; on the
+                sign-in page; it needs a confirmed email.
+              </Typography>
+            )}
+            {session.passwordAllowed && session.hasPassword && (
+              <>
+                <Typography variant="bodyMedium" tone="muted">
+                  Only you can change your password. Changing it signs you out on every other browser.
                 </Typography>
-              ) : !session.hasPassword ? (
-                <Typography variant="body2" color="text.secondary">
-                  Your account has no password: you sign in with single sign-on, social login, or a passkey. To set one, use &ldquo;Forgot your password?&rdquo; on the
-                  sign-in page; it needs a confirmed email.
-                </Typography>
-              ) : (
-                <>
-                  <Typography variant="body2" color="text.secondary">
-                    Only you can change your password. Changing it signs you out on every other browser.
-                  </Typography>
-                  <PasswordForm submitLabel="Change password" onChanged={() => {}} />
-                </>
-              )}
-            </Stack>
-          </CardContent>
-        </Card>
+                <PasswordForm submitLabel="Change password" onChanged={() => {}} />
+              </>
+            )}
+          </Stack>
+        </Surface>
       )}
 
       {onSignOut && (
-        <Card>
-          <CardContent>
-            <Button variant="contained" color="error" fullWidth startIcon={<LogoutIcon />} onClick={onSignOut}>
-              Sign out
-            </Button>
-          </CardContent>
-        </Card>
+        <Surface level={1} pad={20}>
+          <Button
+            variant="filled"
+            className="dk-btn-full dk-tone-error"
+            icon={ICON_SVG.logout}
+            onClick={onSignOut}
+          >
+            Sign out
+          </Button>
+        </Surface>
       )}
     </Stack>
   );

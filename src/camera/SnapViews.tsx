@@ -1,23 +1,18 @@
-import { useCallback, useEffect, useRef } from 'react';
-import {
-  Alert,
-  Box,
-  Button,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
-  IconButton,
-  LinearProgress,
-  Paper,
-  Stack,
-  Typography,
-} from '@mui/material';
-import CloseIcon from '@mui/icons-material/Close';
-import RefreshIcon from '@mui/icons-material/Refresh';
+import { useCallback, useEffect, useRef, type CSSProperties } from 'react';
+import { Button, Dialog, IconButton, Progress } from 'material/react';
 import type { TransactionRow } from '../types.ts';
 import { useBackLayer } from '../back.ts';
 import { startWebTrace, type WebTraceHandle } from '../firebase.ts';
+import {
+  Alert,
+  ICON_SVG,
+  Inline,
+  OverlayHost,
+  Stack,
+  StatusChip,
+  Surface,
+  Typography,
+} from '../ui/index.ts';
 import { channelsForTransaction, fileChannel, frameCaption, isVideo, posterOf, shiftedTime, snapFiles, type Snaps } from './snapshots.ts';
 
 interface SnapTileProps {
@@ -122,16 +117,26 @@ function SnapTile({ transaction, file, thumb, snaps, onOpen }: SnapTileProps) {
       : `Get ${label} again from the recorder`;
 
   return (
-    <Paper variant="outlined" sx={{ p: 1, display: 'flex', flexDirection: 'column', gap: 1 }}>
-      <Box sx={{ position: 'relative' }}>
+    <Surface
+      level={4}
+      pad={8}
+      radius="md"
+      style={{
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 8,
+        border: '1px solid var(--mtrl-sys-color-outline-variant)',
+      }}
+    >
+      <div style={{ position: 'relative' }}>
         {!saved ? (
-          <Box
+          <div
             className="snap-missing"
             title={title}
-            sx={{ width: '100%', height: 180, boxSizing: 'border-box', cursor: 'default' }}
+            style={{ width: '100%', height: 180, boxSizing: 'border-box', cursor: 'default' }}
           >
             No {video ? 'video' : 'picture'}
-          </Box>
+          </div>
         ) : video ? (
           <video
             className="snap-full"
@@ -157,22 +162,22 @@ function SnapTile({ transaction, file, thumb, snaps, onOpen }: SnapTileProps) {
           />
         )}
         {partial ? <span className="snap-partial">Partial ({partial} s)</span> : null}
-      </Box>
-      <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
-        <Typography variant="caption" color="text.secondary">{label}</Typography>
+      </div>
+      <Inline gap={8} align="center" justify="space-between">
+        <Typography variant="bodySmall" tone="muted">{label}</Typography>
         <IconButton
-          size="small"
+          variant="standard"
+          size="xs"
           disabled={busy}
-          color={failed ? 'error' : 'default'}
-          aria-label={refreshTitle}
+          className={failed ? 'dk-tone-error' : undefined}
+          ariaLabel={refreshTitle}
           title={refreshTitle}
-          onClick={(event) => { event.stopPropagation(); snaps.refresh(transaction.minute, file); }}
-        >
-          <RefreshIcon fontSize="small" />
-        </IconButton>
-      </Stack>
-      {failed && <Alert severity="error" sx={{ py: 0 }}>Not refreshed: {failed}</Alert>}
-    </Paper>
+          icon={ICON_SVG.refresh}
+          onClick={(event) => { event.stopPropagation(); void snaps.refresh(transaction.minute, file); }}
+        />
+      </Inline>
+      {failed && <Alert severity="error">Not refreshed: {failed}</Alert>}
+    </Surface>
   );
 }
 
@@ -192,16 +197,21 @@ interface SnapBarProps {
 function SnapBar({ minute, snaps }: SnapBarProps) {
   const counts = snaps.byMinute[minute];
   const now = minute === snaps.current;
+  const barLabel = now ? `Downloading ${snaps.noun}: ${counts.done} of ${counts.frames}` : 'Waiting for its turn in the snapshot run';
   return (
-    <Stack
-      direction="row"
-      spacing={1}
-      sx={{ display: 'inline-flex', alignItems: 'center' }}
-      title={now ? `Downloading ${snaps.noun}: ${counts.done} of ${counts.frames}` : 'Waiting for its turn in the snapshot run'}
-    >
-      <LinearProgress variant="determinate" value={(counts.done / (counts.frames || 1)) * 100} sx={{ width: 60 }} />
-      <Typography variant="caption" color="text.secondary">{now ? `${counts.done} of ${counts.frames}` : 'Waiting'}</Typography>
-    </Stack>
+    <Inline gap={8} align="center" style={{ display: 'inline-flex' }} title={barLabel}>
+      <Progress
+        variant="linear"
+        indeterminate={false}
+        value={(counts.done / (counts.frames || 1)) * 100}
+        max={100}
+        ariaLabel="Snapshot download progress"
+        style={{ width: 60 }}
+      />
+      <Typography variant="bodySmall" tone="muted" tabularNums>
+        {now ? `${counts.done} of ${counts.frames}` : 'Waiting'}
+      </Typography>
+    </Inline>
   );
 }
 
@@ -224,14 +234,14 @@ interface SnapCellProps {
 export function SnapCell({ transaction, snaps, onOpen }: SnapCellProps) {
   if (!transaction.camera) {
     return (
-      <Typography variant="caption" color="text.secondary" title="Gate data transfers, hold-open events and other gate commands don't get camera footage">
+      <Typography variant="bodySmall" tone="muted" title="Gate data transfers, hold-open events and other gate commands don't get camera footage">
         —
       </Typography>
     );
   }
   if (snaps.settings && channelsForTransaction(snaps.settings, transaction).length === 0) {
     return (
-      <Typography variant="caption" color="text.secondary" title="No camera assigned to this gate relay">
+      <Typography variant="bodySmall" tone="muted" title="No camera assigned to this gate relay">
         —
       </Typography>
     );
@@ -240,22 +250,22 @@ export function SnapCell({ transaction, snaps, onOpen }: SnapCellProps) {
   const bar = snaps.byMinute[transaction.minute] ? <SnapBar minute={transaction.minute} snaps={snaps} /> : null;
   const getButton = (title: string) => (
     <Button
-      size="small"
+      size="xs"
       variant="outlined"
       disabled={snaps.running}
-      sx={{ whiteSpace: 'nowrap' }}
+      style={{ whiteSpace: 'nowrap' }}
       title={snaps.running ? 'Wait for the snapshot run to finish' : title}
-      onClick={(event) => { event.stopPropagation(); snaps.runMinute(transaction.minute); }}
+      onClick={(event) => { event.stopPropagation(); void snaps.runMinute(transaction.minute); }}
     >
       {snaps.video ? 'Get video' : 'Get pictures'}
     </Button>
   );
   if (snapshot && snapshot.status === 'removed') {
     return bar || (
-      <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-        <Typography variant="caption" color="text.secondary" title={snapshot.error || ''}>Removed</Typography>
+      <Inline gap={8} align="center">
+        <StatusChip size="sm" tone="neutral" label="Removed" title={snapshot.error || undefined} />
         {getButton(`${snapshot.error ? `${snapshot.error}. ` : ''}Get the camera ${snaps.noun} again from the recorder (it works while the recorder still has this footage)`)}
-      </Stack>
+      </Inline>
     );
   }
   if (!snapshot || (snaps.video && snapshot.files.length && !snapshot.files.some(isVideo))) {
@@ -268,18 +278,18 @@ export function SnapCell({ transaction, snaps, onOpen }: SnapCellProps) {
   }
   if (firsts.size === 0 && !bar) {
     return (
-      <Typography variant="caption" color="text.secondary">
+      <Typography variant="bodySmall" tone="muted">
         —
       </Typography>
     );
   }
   return (
-    <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
+    <Inline gap={4} align="center">
       {[...firsts.values()].map((file) => (
         <SnapTile key={file} transaction={transaction} file={file} thumb snaps={snaps} onOpen={() => onOpen(transaction)} />
       ))}
       {bar}
-    </Stack>
+    </Inline>
   );
 }
 
@@ -304,28 +314,34 @@ export function SnapViewer({ transaction, snaps, onClose }: SnapViewerProps) {
   if (snapshot) for (const file of snapFiles(snaps.settings, snapshot, transaction)) byChannel.set(fileChannel(file), [...(byChannel.get(fileChannel(file)) || []), file]);
   const isOpen = Boolean(transaction && snapshot);
   useBackLayer(isOpen, onClose);
+  const headline = transaction ? `${transaction.date} ${transaction.time} · ${transaction.name || transaction.eventType || ''}` : '';
   return (
-    <Dialog open={isOpen} onClose={onClose} maxWidth="lg" fullWidth>
-      <DialogTitle sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
-        <span>{transaction ? `${transaction.date} ${transaction.time} · ${transaction.name || transaction.eventType || ''}` : ''}</span>
-        <IconButton size="small" aria-label="Close" onClick={onClose}>
-          <CloseIcon fontSize="small" />
-        </IconButton>
-      </DialogTitle>
-      <DialogContent dividers>
-        <Stack spacing={2}>
+    <OverlayHost open={isOpen}>
+      <Dialog
+        open
+        size="medium"
+        className="dk-dialog-wide"
+        style={{ '--dk-dialog-max-width': '820px' } as CSSProperties}
+        headline={headline}
+        closeButton
+        divider
+        onClose={onClose}
+        actions={
+          <Button variant="text" onClick={onClose}>
+            Close
+          </Button>
+        }
+      >
+        <Stack gap={16}>
           {transaction && [...byChannel].sort((a, b) => a[0] - b[0]).map(([ch, files]) => (
-            <Box key={ch} className={files.length === 1 ? 'snap-grid one' : 'snap-grid'}>
+            <div key={ch} className={files.length === 1 ? 'snap-grid one' : 'snap-grid'}>
               {files.map((file) => (
                 <SnapTile key={file} transaction={transaction} file={file} thumb={false} snaps={snaps} />
               ))}
-            </Box>
+            </div>
           ))}
         </Stack>
-      </DialogContent>
-      <DialogActions sx={{ px: 3, py: 1.5 }}>
-        <Button color="inherit" onClick={onClose}>Close</Button>
-      </DialogActions>
-    </Dialog>
+      </Dialog>
+    </OverlayHost>
   );
 }

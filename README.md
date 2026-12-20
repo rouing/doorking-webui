@@ -1,7 +1,7 @@
 <div align="center">
   <img src="docs/icon.png" alt="DoorKing Gate Manager" width="96" />
   <h1>DoorKing Gate Manager — Web UI</h1>
-  <p><em>Standalone React 19, Material UI (MUI 9), and Vite 8 Progressive Web App (PWA) for managing DoorKing telephone-entry gates and the Resident Self-Service Portal through <a href="https://github.com/rouing/doorking-api"><code>doorking-api</code></a>.</em></p>
+  <p><em>Standalone React 19, Material 3 Expressive (<a href="https://github.com/floor/material"><code>floor/material</code></a>), and Vite 8 Progressive Web App (PWA) for managing DoorKing telephone-entry gates and the Resident Self-Service Portal through <a href="https://github.com/rouing/doorking-api"><code>doorking-api</code></a>.</em></p>
   <p>
     <a href="https://github.com/rouing/doorking-webui/actions/workflows/docker.yml"><img src="https://img.shields.io/github/actions/workflow/status/rouing/doorking-webui/docker.yml?branch=main&style=flat-square&logo=githubactions&logoColor=white&label=GHCR%20build" alt="GHCR Build" /></a>
     <a href="https://github.com/rouing/doorking-webui/tags"><img src="https://img.shields.io/github/v/tag/rouing/doorking-webui?style=flat-square&label=version&color=0078D4" alt="Version" /></a>
@@ -12,7 +12,7 @@
   <p>
     <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/Node.js-%3E%3D24-339933?style=flat-square&logo=nodedotjs&logoColor=white" alt="Node.js >= 24" /></a>
     <a href="https://react.dev/"><img src="https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react&logoColor=black" alt="React 19" /></a>
-    <a href="https://mui.com/"><img src="https://img.shields.io/badge/MUI-9-007FFF?style=flat-square&logo=mui&logoColor=white" alt="MUI 9" /></a>
+    <a href="https://github.com/floor/material"><img src="https://img.shields.io/badge/Material%203-floor%2Fmaterial%203.20-00639B?style=flat-square&logo=materialdesign&logoColor=white" alt="Material 3 floor/material 3.20" /></a>
     <a href="https://vite.dev/"><img src="https://img.shields.io/badge/Vite-8-646CFF?style=flat-square&logo=vite&logoColor=white" alt="Vite 8" /></a>
     <a href="https://web.dev/explore/progressive-web-apps"><img src="https://img.shields.io/badge/PWA-Installable-5A0FC8?style=flat-square&logo=pwa&logoColor=white" alt="PWA Installable" /></a>
     <img src="https://img.shields.io/badge/Arch-ARM64%20%C2%B7%20x64-0078D4?style=flat-square" alt="Arch ARM64 · x64" />
@@ -31,7 +31,9 @@
 
 ### Material 3 Expressive Shell & PWA
 
-- **Responsive desktop and mobile layouts** with light/dark theme switching.
+- **Responsive desktop and mobile layouts** built on [`floor/material`](https://github.com/floor/material) (`material@3.20.2`, `material/react`) and local M3 Expressive primitives in `src/ui/` (`Surface`, `DataTable`, `Accordion`, `Alert`, `Popover`, `OverlayHost`, `StatusChip`, `FieldRow`, `NativeField`, `Typography`, and layout helpers), with no MUI or Emotion runtime dependencies.
+- **Cool-blue L0–L4 tonal surfaces & pre-paint theme boot**: `src/ui/tokens.css` defines all 53 `--mtrl-sys-color-*` baseline tokens (without importing `material/styles/base-elements`), 15 typescale roles, and L0–L4 tonal surface levels (`surface`, `surface-container-low`, `surface-container`, `surface-container-high`, `surface-container-highest`) in light mode and lifted cool-blue dark mode (`#181C20` canvas). `public/theme-boot.js` sets `data-theme-mode` and `<meta name="theme-color">` before first paint so reloads do not flash. `src/ui/theme.ts` mirrors those hex values in pure TypeScript so `test/theme.test.ts` checks CIE `L*` surface monotonicity and WCAG 2.1 AA contrast (`>= 4.5:1` text and paired roles, `>= 3.0:1` `outline`).
+- **Deterministic Material Symbols SVG icon codegen**: `npm run gen:icons` compiles the fixed 87-icon manifest in `scripts/gen-icons.mjs` from `@iconify-json/material-symbols` (dev-only) into inline SVG paths in `src/ui/icons.tsx` (`ICON_PATHS`, `ICON_SVG`, `<Icon />`, and `registerMaterialIcons()` for `material/core/icons`). Icons add no runtime icon-pack dependency; `npm run check:icons` verifies `src/ui/icons.tsx` matches the manifest.
 - **History-aware mobile Back navigation** (`back.ts`) that returns to the previous page or tab across Staff and Resident views and handles switching between the Resident and Staff portals.
 - **QuickJump command palette** (`Cmd/Ctrl+K`) for jumping between gates, residents, and settings panes.
 - **Installable Service Worker** built with `vite-plugin-pwa` (`injectManifest`) and Workbox.
@@ -46,7 +48,7 @@
 ### Gate Administration
 
 - **Directory**:
-  - Desktop `<Table>` with inline expanded `RecentTransactions`; mobile borderless tonal cards, Extended FAB, slide-up `ResidentForm`, and collapsible `MobileRecentTransactions` pill cards.
+  - Desktop `<DataTable>` with inline expanded `RecentTransactions`; mobile borderless tonal cards, Extended FAB, slide-up `ResidentForm`, and collapsible `MobileRecentTransactions` pill cards.
   - NANP and international E.164 phone parsing and formatting via `libphonenumber-js`.
   - Visible-only search matching (never matches masked phone or entry code digits while hidden) and duplicate detection across directory codes, entry codes, and card numbers.
   - Bulk edits, DoorKing CSV import/export (including comma-separated card numbers plus `H` hidden, `FL` floor, and `ER` elevator reference columns), and printable resident PDFs.
@@ -228,11 +230,12 @@ docker run -p 8080:8080 doorking-webui
 Run TypeScript typechecking across application and test configs plus the Node.js test runner:
 
 ```bash
+npm run check:icons
 npm run typecheck
 npm test
 ```
 
-(Or invoke `node --test` directly.)
+`npm test` runs `node --test`, including `test/theme.test.ts` (CIE `L*` surface monotonicity, WCAG 2.1 AA contrast, and `tokens.css` parity against `src/ui/theme.ts` and `material`'s 53 baseline color tokens). After changing the icon manifest in `scripts/gen-icons.mjs`, regenerate `src/ui/icons.tsx` with `npm run gen:icons`.
 
 ---
 
@@ -241,7 +244,7 @@ npm test
 | Repository | Description |
 |---|---|
 | [`rouing/doorking-api`](https://github.com/rouing/doorking-api) | Headless Fastify REST API, DKS Cloud sync engine, Dahua P2P camera integration, and PostgreSQL backend |
-| [`rouing/doorking-webui`](https://github.com/rouing/doorking-webui) | React 19 + Material UI (MUI 9) Progressive Web App for administrators and the Resident Self-Service Portal |
+| [`rouing/doorking-webui`](https://github.com/rouing/doorking-webui) | React 19 + Material 3 Expressive (`floor/material`) Progressive Web App for administrators and the Resident Self-Service Portal |
 | [`rouing/doorking-mcp`](https://github.com/rouing/doorking-mcp) | Model Context Protocol (MCP) server for AI assistants (`stdio` and Streamable HTTP with OAuth 2.1) |
 | [`rouing/doorking-android`](https://github.com/rouing/doorking-android) | Native Android app (Jetpack Compose, Glance home-screen widget, Wear OS companion, Android Auto, FCM) |
 | [`rouing/doorking-win`](https://github.com/rouing/doorking-win) | Native Windows 11 desktop app (WinUI 3 / Windows App SDK) |
@@ -268,3 +271,5 @@ DoorKing Gate Manager is an independent open-source project and is not affiliate
 ## License
 
 Licensed under the [MIT License](LICENSE).
+
+*Last reviewed: 2026-12-20*

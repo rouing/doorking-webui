@@ -1,9 +1,11 @@
-import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
-import { Alert, Box, Stack, TextField, Typography } from '@mui/material';
+import { useState, type CSSProperties } from 'react';
+import { TextField } from 'material/react';
 import type { GateSettingRow } from '../types.ts';
 import { errorText, useDraftActions, type GateApi } from '../api.ts';
 import { ConflictList } from '../panes/WorkingCopyBar.tsx';
-import { INVALID_BG, PENDING_BG, UNSAVED_BG } from './GroupPage.tsx';
+import { usePhone } from '../phone.ts';
+import { Alert, Stack, Typography, usePageDisabled } from '../ui/index.ts';
+import { filledInputTintStyle, INVALID_BG, PENDING_BG, UNSAVED_BG } from './GroupPage.tsx';
 import { gsShow, type GateSettings } from './useGateSettings.ts';
 
 const HINTS: [string, string][] = [['holiday', 'MM/DD'], ['Tone', '1-9'], ['EntryCodeRange', '0000'], ['outsideLineDigit', '0-9']];
@@ -36,34 +38,6 @@ export function settingTitle(settings: GateSettings, setting: GateSettingRow) {
     + `\n${fileName} offset 0x${setting.offset.toString(16)}${setting.editable ? '' : ' (read-only)'}`;
 }
 
-/**
- * Width in px that fits `max` of the widest character in the input's font as the browser draws it (its fonts, zoom and
- * minimum font size included), plus the input's text indent and border and a little room for the caret; null until
- * the input is on screen.
- */
-const SPARE_PX = 28; // room past a full-length message so it never touches the edge or scrolls
-
-function useFitWidth(input: RefObject<HTMLInputElement | null>, max: number | null) {
-  const [width, setWidth] = useState<number | null>(null);
-  useLayoutEffect(() => {
-    const el = input.current;
-    const parent = el?.parentElement;
-    if (!el || !parent || !max) return;
-    const cs = getComputedStyle(el);
-    const probe = document.createElement('span');
-    probe.textContent = 'W'.repeat(max);
-    Object.assign(probe.style, { position: 'absolute', visibility: 'hidden', whiteSpace: 'pre', fontFamily: cs.fontFamily,
-      fontSize: cs.fontSize, fontWeight: cs.fontWeight, fontStyle: cs.fontStyle, letterSpacing: cs.letterSpacing });
-    parent.append(probe);
-    const text = probe.getBoundingClientRect().width;
-    probe.remove();
-    const indent = parseFloat(cs.textIndent) || 0;
-    const root = parent.getBoundingClientRect().width - el.getBoundingClientRect().width;
-    setWidth(Math.ceil(text + indent * 2 + root + SPARE_PX));
-  }, [input, max]);
-  return width;
-}
-
 interface SettingInputProps {
   settings: GateSettings;
   setting: GateSettingRow;
@@ -82,45 +56,40 @@ interface SettingInputProps {
  * @returns Rendered React element.
  */
 export function SettingInput({ settings, setting, invalid }: SettingInputProps) {
+  const phone = usePhone();
+  const pageDisabled = usePageDisabled();
   const max = setting.maxLength;
-  const ref = useRef<HTMLInputElement>(null);
-  const fit = useFitWidth(ref, max);
-  const width = fit ? `${fit}px` : max ? `calc(${max}ch + 24px)`
-    : setting.editable ? '9ch' : `calc(${Math.max(9, settings.current(setting).length)}ch + 24px)`;
+  const width = max
+    ? `calc(${max}ch + 32px)`
+    : setting.editable
+      ? '9ch'
+      : `calc(${Math.max(9, settings.current(setting).length)}ch + 28px)`;
   const bg = invalid ? INVALID_BG : settingTone(settings, setting);
+  const style = {
+    width,
+    minWidth: width,
+    flexShrink: 0,
+    opacity: setting.editable ? undefined : 0.7,
+    ...filledInputTintStyle(bg),
+    ...(max ? { '--mtrl-ref-typeface-plain': 'ui-monospace, SFMono-Regular, Menlo, monospace' } : {}),
+  } as CSSProperties;
+
   return (
     <TextField
-      inputRef={ref}
-      size="small"
+      variant="filled"
+      density={phone ? 'default' : 'compact'}
       value={settings.current(setting)}
       error={Boolean(invalid)}
-      helperText={invalid}
+      supportingText={invalid}
       title={invalid ? `${invalid}\n${settingTitle(settings, setting)}` : settingTitle(settings, setting)}
       placeholder={HINTS.find(([k]) => setting.key.includes(k))?.[1] || ''}
       className={max ? 'lcd-input' : undefined}
-      slotProps={{
-        htmlInput: {
-          readOnly: !setting.editable,
-          maxLength: max ?? undefined,
-          'aria-label': setting.name,
-          'aria-invalid': Boolean(invalid) || undefined,
-        },
-      }}
-      sx={{
-        width,
-        minWidth: width,
-        flexShrink: 0,
-        opacity: setting.editable ? undefined : 0.7,
-        '& .MuiInputBase-root': { backgroundColor: bg },
-        '& .MuiInputBase-input': {
-          py: 0.5,
-          px: 1,
-          fontSize: '0.85rem',
-          ...(max ? { fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace' } : {}),
-        },
-        '& .MuiFormHelperText-root': { mx: 0 },
-      }}
-      onChange={(event) => settings.edit(setting, event.target.value)}
+      readonly={!setting.editable || undefined}
+      disabled={pageDisabled || undefined}
+      maxlength={max ?? undefined}
+      ariaLabel={setting.name}
+      style={style}
+      onInput={(event) => settings.edit(setting, event.detail.value)}
     />
   );
 }
@@ -172,21 +141,21 @@ export function SettingsBar({ settings, gapi, onReload, blocked }: SettingsBarPr
   ].filter(Boolean).join(' · ');
 
   return (
-    <Stack spacing={1.5}>
-      <Typography variant="body2" color="text.secondary">
+    <Stack gap={12}>
+      <Typography variant="bodyMedium" tone="muted">
         Edits go to the working copy (use <strong>Gate → Save to working copy</strong> to keep changes).
       </Typography>
       {blocked && <Alert severity="error">{blocked}</Alert>}
       {!loaded && settings.error && <Alert severity="error">{settings.error}</Alert>}
-      {status && <Typography variant="body2" color="text.secondary">{status}</Typography>}
+      {status && <Typography variant="bodyMedium" tone="muted">{status}</Typography>}
       <ConflictList conflicts={settings.conflicts} gapi={gapi} onDecided={async () => { await settings.load(); await onReload(); }} />
       {result && (
         <Alert severity={result.color === 'red' ? 'error' : 'info'}>
-          <Box component="strong">{result.title}</Box>
+          <strong>{result.title}</strong>
           {result.lines.length > 0 && (
-            <Box component="ul" sx={{ m: 0, pl: 2.5 }}>
+            <ul style={{ margin: 0, paddingLeft: 20 }}>
               {result.lines.map((line, i) => <li key={i}>{line}</li>)}
-            </Box>
+            </ul>
           )}
         </Alert>
       )}

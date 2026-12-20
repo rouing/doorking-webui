@@ -1,14 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Box, Button, IconButton, Paper, Stack, Typography } from '@mui/material';
-import CloseIcon from '@mui/icons-material/Close';
-import OpenInFullIcon from '@mui/icons-material/OpenInFull';
-import PhotoCameraIcon from '@mui/icons-material/PhotoCamera';
-import RemoveIcon from '@mui/icons-material/Remove';
+import { Button, IconButton } from 'material/react';
 import { Choice } from '../panes/fields.tsx';
 import type { CameraSettings } from '../types.ts';
 import { gateUrl } from '../api.ts';
 import { useBackLayer } from '../back.ts';
 import { startWebTrace, type WebTraceHandle } from '../firebase.ts';
+import { Alert, ICON_SVG, Inline, Stack, Surface, Typography } from '../ui/index.ts';
 
 const PAUSE_MS = 10 * 60000;
 type Status = { kind: 'connecting' | 'playing' } | { kind: 'stopped'; text: string; retry: boolean; isError?: boolean };
@@ -124,41 +121,38 @@ export function LiveView({ phone, settings, hideFloatingToggle = false, openSign
     <>
       {!hideFloatingToggle && (
         <IconButton
-          color="primary"
+          variant="tonal"
+          size="s"
           title="View Camera"
-          aria-label="View Camera"
+          ariaLabel="View Camera"
+          icon={ICON_SVG.photoCamera}
           onClick={toggleOpen}
           className="live-toggle"
-          sx={{
-            bgcolor: 'background.paper',
-            border: 1,
-            borderColor: 'divider',
-            boxShadow: 2,
-            '&:hover': { bgcolor: 'action.hover' },
+          style={{
+            borderRadius: '50%',
+            boxShadow: '0 4px 12px color-mix(in srgb, var(--mtrl-sys-color-shadow) 22%, transparent)',
           }}
-        >
-          <PhotoCameraIcon />
-        </IconButton>
+        />
       )}
       {dock !== 'closed' && (
-        <Paper
-          elevation={6}
+        <Surface
+          level={3}
+          pad={12}
+          radius="lg"
           className="live-window"
-          sx={{
+          style={{
             top: 56,
             right: 14,
             width: 420,
             maxWidth: 'calc(100vw - 28px)',
-            p: 1.5,
-            border: 1,
-            borderColor: 'divider',
+            border: '1px solid var(--mtrl-sys-color-outline-variant)',
+            boxShadow: '0 8px 24px color-mix(in srgb, var(--mtrl-sys-color-shadow) 28%, transparent)',
           }}
         >
-          <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap', mb: dock === 'open' ? 1 : 0 }}>
-            <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>View Camera</Typography>
+          <Inline gap={8} wrap align="center" style={{ marginBottom: dock === 'open' ? 8 : 0 }}>
+            <Typography variant="titleSmall" style={{ fontWeight: 700 }}>View Camera</Typography>
             {settings.channels.length > 1 && (
               <Choice
-                size="1"
                 title="Channel"
                 ariaLabel="Channel"
                 value={channel}
@@ -167,26 +161,30 @@ export function LiveView({ phone, settings, hideFloatingToggle = false, openSign
               />
             )}
             <Choice
-              size="1"
               title="Quality"
               ariaLabel="Quality"
               value={quality}
               onChange={(value) => { setQuality(value); start(); }}
               options={[['low', 'Low quality'], ['high', 'High quality']]}
             />
-            <Box sx={{ flexGrow: 1 }} />
+            <div style={{ flexGrow: 1 }} />
             <IconButton
-              size="small"
-              aria-label={dock === 'min' ? 'Restore' : 'Minimize'}
+              variant="standard"
+              size="xs"
+              ariaLabel={dock === 'min' ? 'Restore' : 'Minimize'}
               title={dock === 'min' ? 'Restore' : 'Minimize'}
+              icon={dock === 'min' ? ICON_SVG.openInFull : ICON_SVG.remove}
               onClick={() => { setDock(dock === 'min' ? 'open' : 'min'); if (dock === 'min') start(); }}
-            >
-              {dock === 'min' ? <OpenInFullIcon fontSize="small" /> : <RemoveIcon fontSize="small" />}
-            </IconButton>
-            <IconButton size="small" aria-label="Close" title="Close" onClick={() => setDock('closed')}>
-              <CloseIcon fontSize="small" />
-            </IconButton>
-          </Stack>
+            />
+            <IconButton
+              variant="standard"
+              size="xs"
+              ariaLabel="Close"
+              title="Close"
+              icon={ICON_SVG.close}
+              onClick={() => setDock('closed')}
+            />
+          </Inline>
           {dock === 'open' && (
             <div className="live-body">
               {src && (
@@ -211,16 +209,24 @@ export function LiveView({ phone, settings, hideFloatingToggle = false, openSign
                   }}
                 />
               )}
-              {status.kind === 'connecting' && <Typography variant="body2">Connecting to the recorder…</Typography>}
+              {status.kind === 'connecting' && (
+                <Typography variant="bodyMedium" style={{ color: 'inherit' }}>
+                  Connecting to the recorder…
+                </Typography>
+              )}
               {status.kind === 'stopped' && (
-                <Stack spacing={1.5} sx={{ alignItems: 'center', p: 2, maxWidth: '100%' }}>
+                <Stack gap={12} align="center" style={{ padding: 16, maxWidth: '100%' }}>
                   <Alert severity={status.isError ? 'error' : 'info'}>{status.text}</Alert>
-                  {status.retry && <Button variant="contained" size="small" onClick={start}>Try again</Button>}
+                  {status.retry && (
+                    <Button variant="filled" size="s" onClick={start}>
+                      Try again
+                    </Button>
+                  )}
                 </Stack>
               )}
             </div>
           )}
-        </Paper>
+        </Surface>
       )}
     </>
   );

@@ -2,7 +2,7 @@
   "name": "doorking-web-ui",
   "version": "1.0.0",
   "private": true,
-  "description": "Standalone React + MUI + PWA frontend for DoorKing Gate Manager (REST API client).",
+  "description": "Standalone React + Material 3 Expressive + PWA frontend for DoorKing Gate Manager (REST API client).",
   "type": "module",
   "engines": {
     "node": ">=24"
@@ -12,19 +12,18 @@
     "build": "vite build",
     "deploy:www": "vite build && rm -rf /var/www/doorking-web-ui/* && cp -a dist/. /var/www/doorking-web-ui/",
     "preview": "vite preview",
+    "gen:icons": "node scripts/gen-icons.mjs",
+    "check:icons": "node scripts/gen-icons.mjs --check",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.test.json",
     "test": "node --test"
   },
   "dependencies": {
-    "@emotion/react": "^11.14.0",
-    "@emotion/styled": "^11.14.1",
-    "@mui/icons-material": "^9.5.0",
-    "@mui/material": "^9.5.0",
     "@simplewebauthn/browser": "^14.0.0",
     "@tanstack/react-virtual": "^3.14.26",
     "esptool-js": "^0.7.1",
     "firebase": "^13.4.0",
     "libphonenumber-js": "^1.13.17",
+    "material": "^3.20.2",
     "papaparse": "^5.7.1",
     "qrcode": "^1.5.4",
     "react": "^19.3.1",
@@ -32,6 +31,7 @@
     "workbox-window": "^7.4.1"
   },
   "devDependencies": {
+    "@iconify-json/material-symbols": "^1.2.103",
     "@types/node": "^24.19.2",
     "@types/papaparse": "^5.5.2",
     "@types/qrcode": "^1.5.6",

@@ -1,18 +1,5 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
-import { Box, Button, ButtonBase, Chip, Divider, IconButton, Paper, Stack, Typography } from '@mui/material';
-import { alpha } from '@mui/material/styles';
-import CheckIcon from '@mui/icons-material/Check';
-import CheckCircleIcon from '@mui/icons-material/CheckCircle';
-import ContentCopyOutlinedIcon from '@mui/icons-material/ContentCopyOutlined';
-import CreditCardOutlinedIcon from '@mui/icons-material/CreditCardOutlined';
-import DeleteOutlinedIcon from '@mui/icons-material/DeleteOutlined';
-import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
-import ExpandLessIcon from '@mui/icons-material/ExpandLess';
-import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
-import KeyOutlinedIcon from '@mui/icons-material/KeyOutlined';
-import PictureAsPdfOutlinedIcon from '@mui/icons-material/PictureAsPdfOutlined';
-import RadioButtonUncheckedIcon from '@mui/icons-material/RadioButtonUnchecked';
-import SensorsOutlinedIcon from '@mui/icons-material/SensorsOutlined';
+import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
+import { Button, Divider, IconButton } from 'material/react';
 import type { DeviceRange, ResidentRow, TransactionRow } from '../../types.ts';
 import { cardKind, phoneFull } from '../../format.ts';
 import { deviceNameFor } from '../../lib/shared.ts';
@@ -21,6 +8,16 @@ import type { Snaps } from '../../camera/snapshots.ts';
 import { errorText, type GateApi } from '../../api.ts';
 import { MobileRecentTransactions } from './DirectoryHistory.tsx';
 import type { DuplicateIndex } from './shared.ts';
+import {
+  ICON_SVG,
+  Icon,
+  Inline,
+  InteractiveRow,
+  Stack,
+  StatusChip,
+  Surface,
+  Typography,
+} from '../../ui/index.ts';
 
 interface ConfirmOptions {
   title: string;
@@ -63,6 +60,24 @@ interface DirectoryMobileCardsProps {
   onReload: () => Promise<void>;
   onError: (msg: string) => void;
 }
+
+const SR_ONLY_STYLE: CSSProperties = {
+  position: 'absolute',
+  width: 1,
+  height: 1,
+  padding: 0,
+  margin: -1,
+  overflow: 'hidden',
+  clip: 'rect(0, 0, 0, 0)',
+  whiteSpace: 'nowrap',
+  border: 0,
+};
+
+const CARD_ICON = {
+  remote: 'sensorsOutlined',
+  fob: 'keyOutlined',
+  card: 'creditCardOutlined',
+} as const;
 
 export function DirectoryMobileCards({
   visibleRows,
@@ -118,39 +133,38 @@ export function DirectoryMobileCards({
   };
 
   return (
-    <Stack spacing={1.25}>
-      <Box component="span" role="status" aria-live="polite" sx={{ position: 'absolute', width: 1, height: 1, p: 0, m: -1, overflow: 'hidden', clip: 'rect(0, 0, 0, 0)', whiteSpace: 'nowrap', border: 0 }}>
+    <Stack gap={10}>
+      <span role="status" aria-live="polite" style={SR_ONLY_STYLE}>
         {copiedCard ? `Copied card ${copiedCard}` : ''}
-      </Box>
+      </span>
       {visibleRows.map((resident) => {
         const isSelecting = !readOnly && (selectionMode || selected.size > 0);
         const isSelected = !readOnly && selected.has(resident.directoryCode);
         const isOpen = !isSelecting && open === resident.directoryCode;
         const phoneText = !vendor ? phoneFull(resident) : '';
         const hasDup = dupCell(resident, 'directoryCode') || dupCell(resident, 'entryCode') || dupCell(resident, 'cards') || dupCell(resident, 'deviceNumber');
+        const surfaceBg = isSelected || resident.directoryCode === highlight
+          ? 'color-mix(in srgb, var(--mtrl-sys-color-primary) 14%, var(--mtrl-sys-color-surface-container-low))'
+          : hasDup
+            ? 'color-mix(in srgb, var(--mtrl-sys-color-error) 10%, var(--mtrl-sys-color-surface-container-low))'
+            : undefined;
         return (
-          <Paper
+          <Surface
             key={resident.directoryCode}
-            elevation={0}
+            level={1}
+            radius="md"
+            pad={16}
             data-code={resident.directoryCode}
             data-selected={isSelected || undefined}
-            sx={{
-              p: 2,
-              borderRadius: '12px',
-              bgcolor: isSelected || resident.directoryCode === highlight
-                ? (theme) => alpha(theme.palette.primary.main, 0.14)
-                : hasDup
-                  ? (theme) => alpha(theme.palette.error.main, 0.1)
-                  : 'var(--md-surface-low)',
-              outline: isSelected ? '2px solid' : undefined,
-              outlineColor: isSelected ? 'primary.main' : undefined,
-              outlineOffset: isSelected ? '-2px' : undefined,
-              color: resident.hidden && !vendor ? 'text.secondary' : undefined,
+            style={{
+              backgroundColor: surfaceBg,
+              outline: isSelected ? '2px solid var(--mtrl-sys-color-primary)' : undefined,
+              outlineOffset: isSelected ? -2 : undefined,
+              color: resident.hidden && !vendor ? 'var(--mtrl-sys-color-on-surface-variant)' : undefined,
             }}
           >
-            <Stack spacing={1}>
-              <ButtonBase
-                type="button"
+            <Stack gap={8}>
+              <InteractiveRow
                 aria-expanded={isSelecting ? undefined : isOpen}
                 aria-pressed={isSelecting ? isSelected : undefined}
                 onPointerDown={(event) => {
@@ -173,198 +187,212 @@ export function DirectoryMobileCards({
                   }
                   setOpen(isOpen ? null : resident.directoryCode);
                 }}
-                sx={{
+                style={{
                   display: 'block',
-                  width: '100%',
-                  textAlign: 'left',
-                  borderRadius: '8px',
-                  cursor: 'pointer',
+                  padding: 0,
+                  borderRadius: 8,
                   userSelect: !readOnly ? 'none' : undefined,
                   WebkitUserSelect: !readOnly ? 'none' : undefined,
                   WebkitTouchCallout: !readOnly ? 'none' : undefined,
                 }}
               >
-                <Stack spacing={1}>
-                  <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+                <Stack gap={8} as="span">
+                  <Inline gap={8} align="center" as="span">
                     {isSelecting && (
-                      isSelected ? (
-                        <CheckCircleIcon sx={{ fontSize: 22, color: 'primary.main', flexShrink: 0 }} />
-                      ) : (
-                        <RadioButtonUncheckedIcon sx={{ fontSize: 22, color: 'text.disabled', flexShrink: 0 }} />
-                      )
+                      <Icon
+                        name={isSelected ? 'checkCircle' : 'radioButtonUnchecked'}
+                        size={22}
+                        style={{
+                          color: isSelected
+                            ? 'var(--mtrl-sys-color-primary)'
+                            : 'var(--mtrl-sys-color-on-surface-variant)',
+                        }}
+                      />
                     )}
                     <Typography
-                      sx={{
-                        fontSize: '1rem',
-                        lineHeight: 1.4,
-                        fontWeight: 500,
-                        flex: 1,
-                        minWidth: 0,
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap',
-                      }}
+                      variant="titleMedium"
+                      noWrap
+                      as="span"
+                      style={{ flex: 1, minWidth: 0, fontWeight: 500 }}
                     >
                       {resident.name || '(Unnamed)'}
                     </Typography>
-                    <Chip
-                      size="small"
-                      color="primary"
+                    <StatusChip
+                      size="sm"
+                      tone="primary"
                       label={vendor ? `#${resident.directoryCode}` : `Unit ${resident.directoryCode}`}
-                      sx={{ height: 26, fontSize: '0.75rem', fontWeight: 500 }}
                     />
                     {!isSelecting && (
-                      isOpen ? (
-                        <ExpandLessIcon sx={{ fontSize: 22, color: 'text.secondary', flexShrink: 0 }} />
-                      ) : (
-                        <ExpandMoreIcon sx={{ fontSize: 22, color: 'text.secondary', flexShrink: 0 }} />
-                      )
+                      <Icon
+                        name={isOpen ? 'expandLess' : 'expandMore'}
+                        size={22}
+                        style={{ color: 'var(--mtrl-sys-color-on-surface-variant)' }}
+                      />
                     )}
-                  </Stack>
-                  <Stack direction="row" sx={{ gap: '6px', alignItems: 'center', flexWrap: 'wrap' }}>
+                  </Inline>
+                  <Inline gap={6} align="center" wrap as="span">
                     {resident.entryCode && (
-                      <Chip
-                        size="small"
-                        color={dupCell(resident, 'entryCode') ? 'error' : 'success'}
+                      <StatusChip
+                        size="sm"
+                        tone={dupCell(resident, 'entryCode') ? 'error' : 'success'}
                         label={`#${resident.entryCode}`}
-                        sx={{ height: 26, fontSize: '0.75rem', fontWeight: 500 }}
                       />
                     )}
                     {phoneText && (
-                      <Chip size="small" label={phoneText} sx={{ height: 26, fontSize: '0.75rem', fontWeight: 500 }} />
+                      <StatusChip size="sm" label={phoneText} />
                     )}
                     {resident.cards.length > 0 && (
-                      <Chip
-                        size="small"
+                      <StatusChip
+                        size="sm"
                         label={`${resident.cards.length} card${resident.cards.length === 1 ? '' : 's'}`}
-                        sx={{ height: 26, fontSize: '0.75rem', fontWeight: 500 }}
                       />
                     )}
                     {resident.portalEnabled && !vendor && (
-                      <Chip size="small" color="success" label="Portal" sx={{ height: 26, fontSize: '0.75rem', fontWeight: 500 }} />
+                      <StatusChip size="sm" tone="success" label="Portal" />
                     )}
                     {vendor && (
-                      <Chip size="small" label="Vendor" sx={{ height: 26, fontSize: '0.75rem', fontWeight: 500 }} />
+                      <StatusChip size="sm" label="Vendor" />
                     )}
                     {resident.hidden && !vendor && (
-                      <Chip size="small" color="warning" label="Hidden" sx={{ height: 26, fontSize: '0.75rem', fontWeight: 500 }} />
+                      <StatusChip size="sm" tone="warning" label="Hidden" />
                     )}
                     {is1812 && (resident.deviceOnly || resident.type === 'Device') && (
-                      <Chip size="small" label="Device-Only" sx={{ height: 26, fontSize: '0.75rem', fontWeight: 500 }} />
+                      <StatusChip size="sm" label="Device-Only" />
                     )}
                     {is1812 && resident.devType && resident.deviceNumber && (
-                      <Chip
-                        size="small"
-                        color={dupCell(resident, 'deviceNumber') ? 'error' : undefined}
+                      <StatusChip
+                        size="sm"
+                        tone={dupCell(resident, 'deviceNumber') ? 'error' : 'neutral'}
                         label={`${DEV_TYPE_LABELS_1812[resident.devType]} ${resident.deviceNumber}`}
-                        sx={{ height: 26, fontSize: '0.75rem', fontWeight: 500 }}
                       />
                     )}
                     {is1812 && hasDirCodeAnomaly1812(resident) && (
-                      <Chip size="small" color="warning" label="DirCode mismatch" sx={{ height: 26, fontSize: '0.75rem', fontWeight: 500 }} />
+                      <StatusChip size="sm" tone="warning" label="DirCode mismatch" />
                     )}
                     {hasDup && (
-                      <Chip size="small" color="error" label="Duplicate" sx={{ height: 26, fontSize: '0.75rem', fontWeight: 500 }} />
+                      <StatusChip size="sm" tone="error" label="Duplicate" />
                     )}
-                  </Stack>
+                  </Inline>
                 </Stack>
-              </ButtonBase>
+              </InteractiveRow>
 
               {isOpen && (
-                <Stack spacing={1.25} sx={{ pt: 0.5 }}>
+                <Stack gap={10} style={{ paddingTop: 4 }}>
                   <Divider />
                   {resident.cards.length > 0 && (
-                    <Paper elevation={0} sx={{ p: 1.5, borderRadius: '16px', bgcolor: 'var(--md-surface-high)' }}>
-                      <Stack spacing={1}>
-                        <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
-                          <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600 }}>
-                            Access cards &amp; remotes
-                          </Typography>
-                          <Chip size="small" color="primary" label={`${resident.cards.length}`} sx={{ height: 22 }} />
-                        </Stack>
-                        <Stack spacing="4px">
-                          {resident.cards.map((cardNum, idx) => {
-                            const devLabel = deviceNameFor(devices, cardNum) || 'Access Card';
-                            const kindOfCard = cardKind(devLabel);
-                            const isDupCard = dups.card.has(cardNum);
-                            const topR = idx === 0 ? '12px' : '4px';
-                            const botR = idx === resident.cards.length - 1 ? '12px' : '4px';
-                            return (
-                              <Paper
-                                key={cardNum}
-                                elevation={0}
-                                sx={{
-                                  px: 1.5,
-                                  py: 1,
-                                  borderRadius: `${topR} ${topR} ${botR} ${botR}`,
-                                  bgcolor: isDupCard ? 'var(--md-error-container)' : 'var(--md-surface-lowest)',
-                                }}
-                              >
-                                <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center' }}>
-                                  {kindOfCard === 'remote' ? (
-                                    <SensorsOutlinedIcon sx={{ fontSize: 18, color: 'primary.main' }} />
-                                  ) : kindOfCard === 'fob' ? (
-                                    <KeyOutlinedIcon sx={{ fontSize: 18, color: 'primary.main' }} />
-                                  ) : (
-                                    <CreditCardOutlinedIcon sx={{ fontSize: 18, color: 'primary.main' }} />
-                                  )}
-                                  <Box sx={{ flex: 1, minWidth: 0 }}>
-                                    <Typography variant="caption" color="text.secondary" sx={{ display: 'block', lineHeight: 1.2 }}>
-                                      {devLabel}
-                                    </Typography>
-                                    <Typography sx={{ fontFamily: 'monospace', fontWeight: 700, fontSize: '0.875rem' }}>
-                                      #{cardNum}
-                                    </Typography>
-                                  </Box>
-                                  <IconButton
-                                    size="small"
-                                    aria-label={copiedCard === cardNum ? `Copied card ${cardNum}` : `Copy card ${cardNum}`}
-                                    onClick={() => handleCopyCard(cardNum)}
-                                    sx={{ color: 'text.secondary' }}
+                    <Stack gap={8}>
+                      <Inline align="center" justify="space-between" style={{ paddingInline: 6 }}>
+                        <Typography variant="labelMedium" tone="muted" as="span">
+                          Access cards &amp; remotes
+                        </Typography>
+                        <StatusChip size="sm" tone="primary" label={`${resident.cards.length}`} />
+                      </Inline>
+                      <Stack gap={4}>
+                        {resident.cards.map((cardNum, idx) => {
+                          const devLabel = deviceNameFor(devices, cardNum) || 'Access Card';
+                          const kindOfCard = cardKind(devLabel);
+                          const isDupCard = dups.card.has(cardNum);
+                          const isCopied = copiedCard === cardNum;
+                          const topR = idx === 0 ? '12px' : '4px';
+                          const botR = idx === resident.cards.length - 1 ? '12px' : '4px';
+                          return (
+                            <Surface
+                              key={cardNum}
+                              level={2}
+                              radius="none"
+                              style={{
+                                padding: '8px 12px',
+                                borderRadius: `${topR} ${topR} ${botR} ${botR}`,
+                                backgroundColor: isDupCard ? 'var(--mtrl-sys-color-error-container)' : undefined,
+                                color: isDupCard ? 'var(--mtrl-sys-color-on-error-container)' : undefined,
+                              }}
+                            >
+                              <Inline gap={10} align="center">
+                                <Icon
+                                  name={CARD_ICON[kindOfCard]}
+                                  size={18}
+                                  style={{
+                                    color: isDupCard
+                                      ? 'var(--mtrl-sys-color-on-error-container)'
+                                      : 'var(--mtrl-sys-color-primary)',
+                                  }}
+                                />
+                                <Stack gap={0} style={{ flex: 1, minWidth: 0 }}>
+                                  <Typography
+                                    variant="bodySmall"
+                                    tone={isDupCard ? undefined : 'muted'}
+                                    as="span"
+                                    style={{ lineHeight: 1.2 }}
                                   >
-                                    {copiedCard === cardNum ? (
-                                      <CheckIcon color="success" sx={{ fontSize: 16 }} />
-                                    ) : (
-                                      <ContentCopyOutlinedIcon sx={{ fontSize: 16 }} />
-                                    )}
-                                  </IconButton>
+                                    {devLabel}
+                                  </Typography>
+                                  <Typography
+                                    variant="bodyMedium"
+                                    mono
+                                    as="span"
+                                    style={{ fontWeight: 700 }}
+                                  >
+                                    #{cardNum}
+                                  </Typography>
                                 </Stack>
-                              </Paper>
-                            );
-                          })}
-                        </Stack>
+                                <IconButton
+                                  variant="standard"
+                                  size="xs"
+                                  ariaLabel={isCopied ? `Copied card ${cardNum}` : `Copy card ${cardNum}`}
+                                  icon={isCopied ? ICON_SVG.check : ICON_SVG.contentCopyOutlined}
+                                  className={isCopied ? 'dk-tone-success' : undefined}
+                                  onClick={(event) => {
+                                    event.stopPropagation();
+                                    handleCopyCard(cardNum);
+                                  }}
+                                  style={isCopied || !isDupCard ? undefined : {
+                                    color: 'var(--mtrl-sys-color-on-error-container)',
+                                    '--mtrl-sys-color-on-surface-variant': 'var(--mtrl-sys-color-on-error-container)',
+                                  } as CSSProperties}
+                                />
+                              </Inline>
+                            </Surface>
+                          );
+                        })}
                       </Stack>
-                    </Paper>
+                    </Stack>
                   )}
                   {resident.note && (
-                    <Typography variant="body2" color="text.secondary">
+                    <Typography variant="bodyMedium" tone="muted">
                       Note: {resident.note}
                     </Typography>
                   )}
                   <MobileRecentTransactions resident={resident} tx={tx} snaps={snaps} onOpenSnap={onOpenSnap} />
-                  <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+                  <Inline gap={8} align="center">
                     {!readOnly && (
                       <Button
-                        variant="contained"
-                        startIcon={<EditOutlinedIcon sx={{ fontSize: 18 }} />}
+                        variant="filled"
                         onClick={() => onEdit(resident)}
-                        sx={{ flex: 1, minHeight: 44, borderRadius: '14px' }}
+                        style={{ flex: 1 }}
                       >
-                        Edit
+                        <Inline gap={6} align="center" as="span">
+                          <Icon name="editOutlined" size={18} />
+                          <span>Edit</span>
+                        </Inline>
                       </Button>
                     )}
                     {!vendor && (
                       <Button
                         variant="outlined"
-                        startIcon={<PictureAsPdfOutlinedIcon sx={{ fontSize: 18 }} />}
                         onClick={() => onWelcome(resident)}
-                        sx={{ flex: 1, minHeight: 44, borderRadius: '14px' }}
+                        style={{ flex: 1 }}
                       >
-                        PDF
+                        <Inline gap={6} align="center" as="span">
+                          <Icon name="pictureAsPdfOutlined" size={18} />
+                          <span>PDF</span>
+                        </Inline>
                       </Button>
                     )}
                     {!readOnly && (
                       <IconButton
+                        variant="tonal"
+                        className="dk-tone-error"
+                        icon={ICON_SVG.deleteOutlined}
                         aria-label={`Delete ${resident.name || resident.directoryCode}`}
                         onClick={async () => {
                           if (!await confirm({
@@ -381,23 +409,13 @@ export function DirectoryMobileCards({
                             onError(errorText(err));
                           }
                         }}
-                        sx={{
-                          width: 44,
-                          height: 44,
-                          borderRadius: '14px',
-                          bgcolor: 'var(--md-error-container)',
-                          color: 'var(--md-on-error-container)',
-                          '&:hover': { bgcolor: 'var(--md-error-container)', filter: 'brightness(0.95)' },
-                        }}
-                      >
-                        <DeleteOutlinedIcon />
-                      </IconButton>
+                      />
                     )}
-                  </Stack>
+                  </Inline>
                 </Stack>
               )}
             </Stack>
-          </Paper>
+          </Surface>
         );
       })}
     </Stack>

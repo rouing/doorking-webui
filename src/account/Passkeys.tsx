@@ -3,13 +3,8 @@
  *
  * Passkeys: the step-up dialog for sensitive actions and the user's passkey list.
  */
-import { useEffect, useRef, useState, type FormEvent } from 'react';
-import {
-  Alert, Box, Button, Card, CardContent, Chip, CircularProgress, Dialog, DialogActions, DialogContent,
-  DialogContentText, DialogTitle, Paper, Stack,
-  TextField, Tooltip, Typography,
-} from '@mui/material';
-import PhoneAndroidOutlinedIcon from '@mui/icons-material/PhoneAndroidOutlined';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { Button, Dialog, Divider, LoadingIndicator, TextField, Tooltip } from 'material/react';
 import { browserSupportsWebAuthn, getBrowserCapabilities, sendSignal, startAuthentication, startRegistration } from '@simplewebauthn/browser';
 import type { PasskeyInfo } from '../types.ts';
 import { api, errorText, onStepUp } from '../api.ts';
@@ -18,7 +13,11 @@ import { useConfirm } from '../Confirm.tsx';
 import { fmtTime } from '../format.ts';
 import { usePhone } from '../phone.ts';
 import { Field } from '../panes/fields.tsx';
+import {
+  Alert, ICON_SVG, Inline, OverlayHost, Stack, StatusChip, Surface, Typography,
+} from '../ui/index.ts';
 import { ApproveDevice, APPROVAL_KEY } from './ApproveDevice.tsx';
+import { HiddenFormSubmit, PasswordField } from './passwords.tsx';
 import { formatCountdown, usePushApproval } from './usePushApproval.ts';
 
 // Short browser name parsed from a User-Agent string.
@@ -103,6 +102,23 @@ export async function savePasskeyAfterSignIn(): Promise<void> {
 }
 
 /**
+ * Synced status badge with a sibling `material/react` Tooltip bound via `useId()`.
+ */
+function SyncedPasskeyBadge() {
+  const chipId = useId();
+  return (
+    <>
+      <StatusChip id={chipId} size="sm" tone="neutral" label="synced" tabIndex={0} />
+      <Tooltip
+        for={chipId}
+        text="Backed up by your passkey provider, so it is on your other devices too"
+        position="top"
+      />
+    </>
+  );
+}
+
+/**
  * The "Confirm it's you" dialog for sensitive actions (a 403 { stepUp } reply, see api.ts onStepUp): confirms with
  * one of the user's passkeys, then the action is retried. Without a passkey it says to add one. Render once.
  *
@@ -113,6 +129,7 @@ export function StepUpDialog() {
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ severity: 'info' | 'error'; text: string } | null>(null);
   const pendingResolve = useRef<((ok: boolean) => void) | null>(null);
+
   useEffect(() => {
     onStepUp((reply) => new Promise<boolean>((resolve) => {
       pendingResolve.current?.(false);
@@ -121,12 +138,13 @@ export function StepUpDialog() {
       setAsk({ hasPasskey: reply.hasPasskey === true });
     }));
     return () => {
-      onStepUp(async () => false);
+      onStepUp(() => Promise.resolve(false));
       const resolve = pendingResolve.current;
       pendingResolve.current = null;
       resolve?.(false);
     };
   }, []);
+
   const close = (ok: boolean) => {
     const resolve = pendingResolve.current;
     pendingResolve.current = null;
@@ -134,7 +152,9 @@ export function StepUpDialog() {
     setAsk(null);
     setBusy(false);
   };
+
   useBackLayer(ask !== null, () => close(false));
+
   async function confirmIt() {
     setBusy(true);
     setFeedback({ severity: 'info', text: 'Follow your browser\'s prompt…' });
@@ -147,36 +167,51 @@ export function StepUpDialog() {
       setBusy(false);
     }
   }
+
   return (
-    <Dialog open={ask !== null} onClose={() => close(false)} maxWidth="sm" fullWidth slotProps={{ paper: { sx: { maxWidth: 480 } } }}>
-      <DialogTitle>{ask?.hasPasskey ? 'Confirm it\'s you' : 'A passkey is needed'}</DialogTitle>
-      <DialogContent>
-        <DialogContentText>
-          {ask?.hasPasskey
-            ? 'Changes like this one need a quick confirmation with your passkey (fingerprint, face or device PIN). It covers your next changes for a few hours. No passkey on this device? In the browser\'s prompt, choose a phone or tablet and scan its QR code with the phone that has your passkey.'
-            : 'Changes like this one need a passkey. Add one in User Settings, under Passkeys, then try again.'}
-        </DialogContentText>
-        {ask?.hasPasskey && !browserSupportsWebAuthn() && (
-          <Alert severity="info" sx={{ mt: 2 }}>
-            Passkeys aren&apos;t supported in this browser or context. Open this site over HTTPS in a supported browser to confirm with your passkey.
-          </Alert>
-        )}
-        {feedback && (
-          <Alert severity={feedback.severity} role={feedback.severity === 'error' ? 'alert' : undefined} sx={{ mt: 2 }}>
-            {feedback.text}
-          </Alert>
-        )}
-      </DialogContent>
-      <DialogActions sx={{ px: 3, pb: 2 }}>
-        <Button color="inherit" onClick={() => close(false)}>{ask?.hasPasskey ? 'Cancel' : 'Close'}</Button>
-        {ask?.hasPasskey && (
-          <Button variant="contained" onClick={confirmIt} disabled={busy || !browserSupportsWebAuthn()}
-            startIcon={busy ? <CircularProgress size={16} color="inherit" /> : undefined}>
-            Confirm with passkey
-          </Button>
-        )}
-      </DialogActions>
-    </Dialog>
+    <OverlayHost open={ask !== null}>
+      <Dialog
+        open
+        size="medium"
+        headline={ask?.hasPasskey ? 'Confirm it\'s you' : 'A passkey is needed'}
+        onClose={() => close(false)}
+        actions={
+          <>
+            <Button variant="text" onClick={() => close(false)}>
+              {ask?.hasPasskey ? 'Cancel' : 'Close'}
+            </Button>
+            {ask?.hasPasskey && (
+              <Button
+                variant="filled"
+                loading={busy}
+                disabled={busy || !browserSupportsWebAuthn()}
+                onClick={() => { void confirmIt(); }}
+              >
+                Confirm with passkey
+              </Button>
+            )}
+          </>
+        }
+      >
+        <Stack gap={16}>
+          <Typography variant="bodyMedium" tone="muted">
+            {ask?.hasPasskey
+              ? 'Changes like this one need a quick confirmation with your passkey (fingerprint, face or device PIN). It covers your next changes for a few hours. No passkey on this device? In the browser\'s prompt, choose a phone or tablet and scan its QR code with the phone that has your passkey.'
+              : 'Changes like this one need a passkey. Add one in User Settings, under Passkeys, then try again.'}
+          </Typography>
+          {ask?.hasPasskey && !browserSupportsWebAuthn() && (
+            <Alert severity="info">
+              Passkeys aren&apos;t supported in this browser or context. Open this site over HTTPS in a supported browser to confirm with your passkey.
+            </Alert>
+          )}
+          {feedback && (
+            <Alert severity={feedback.severity} role={feedback.severity === 'error' ? 'alert' : 'status'}>
+              {feedback.text}
+            </Alert>
+          )}
+        </Stack>
+      </Dialog>
+    </OverlayHost>
   );
 }
 
@@ -204,6 +239,7 @@ export function Passkeys({ askPassword, stepUpMinutes }: PasskeysProps) {
   }); // a code from another device
   const [feedback, setFeedback] = useState<{ severity: 'info' | 'success' | 'error'; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [removingId, setRemovingId] = useState('');
   const [renaming, setRenaming] = useState<PasskeyInfo | null>(null);
   const [renameValue, setRenameValue] = useState('');
   const [renamingBusy, setRenamingBusy] = useState(false);
@@ -223,7 +259,7 @@ export function Passkeys({ askPassword, stepUpMinutes }: PasskeysProps) {
   };
   const load = () => api<PasskeysReply>('GET', '/api/me/passkeys')
     .then(show, (err) => setFeedback({ severity: 'error', text: errorText(err) }));
-  useEffect(() => { load(); }, []);
+  useEffect(() => { void load(); }, []);
 
   const closeRename = () => {
     if (renamingBusy) return;
@@ -267,9 +303,9 @@ export function Passkeys({ askPassword, stepUpMinutes }: PasskeysProps) {
     onFeedback: setFeedback,
   });
 
-  async function add(event: FormEvent) {
+  function add(event: FormEvent) {
     event.preventDefault();
-    await registerPasskey();
+    void registerPasskey();
   }
 
   const openRename = (passkey: PasskeyInfo) => {
@@ -278,8 +314,7 @@ export function Passkeys({ askPassword, stepUpMinutes }: PasskeysProps) {
     setRenameError('');
   };
 
-  async function submitRename(event: FormEvent) {
-    event.preventDefault();
+  async function saveRename() {
     if (!renaming) return;
     const next = renameValue.trim();
     if (!next || next === renaming.name) { closeRename(); return; }
@@ -296,6 +331,11 @@ export function Passkeys({ askPassword, stepUpMinutes }: PasskeysProps) {
     }
   }
 
+  const submitRename = (event: FormEvent) => {
+    event.preventDefault();
+    void saveRename();
+  };
+
   const remove = async (passkey: PasskeyInfo) => {
     if (!await confirm({
       title: `Remove the passkey "${passkey.name}"?`,
@@ -303,188 +343,244 @@ export function Passkeys({ askPassword, stepUpMinutes }: PasskeysProps) {
       color: 'red',
       body: 'It will no longer sign you in. Also delete it from the device or password manager that holds it.',
     })) return;
+    setRemovingId(passkey.id);
     try {
       show(await api<PasskeysReply>('DELETE', `/api/me/passkeys/${encodeURIComponent(passkey.id)}`));
       setFeedback({ severity: 'success', text: `Removed "${passkey.name}".` });
     } catch (err) {
       setFeedback({ severity: 'error', text: errorText(err) });
+    } finally {
+      setRemovingId('');
     }
   };
 
+  const canSaveRename = !renamingBusy && Boolean(renameValue.trim()) && renameValue.trim() !== renaming?.name;
+
   return (
-    <Card>
+    <Surface level={1} pad={20}>
       {dialog}
-      <CardContent>
-        <Stack spacing={2}>
-          <Typography variant="h6" component="h2">Passkeys</Typography>
-          <Typography variant="body2" color="text.secondary">
-            Sign in with your fingerprint, face or device PIN instead of typing your password. Your other ways to sign in keep working too. A
-            passkey works on the address it was added on ({window.location.host}).
-          </Typography>
-          <Typography variant="body2" color="text.secondary">
-            Sending changes to a gate, scheduled transfers, gate users, API keys, the gate&apos;s DKS login and linking a sign-in need a passkey: you
-            confirm with it, and that covers your changes for {stepUpMinutes % 60 ? `${stepUpMinutes} minutes` : `${stepUpMinutes / 60} hours`}.
-          </Typography>
-          {list.length > 0 && (
-            <Stack spacing={1.25}>
-              {list.map((passkey) => (
-                <Paper key={passkey.id} elevation={0} sx={{ p: 1.5, borderRadius: 2, bgcolor: 'action.hover' }}>
-                  <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }} useFlexGap>
-                    <Box sx={{ minWidth: 0, flex: '1 1 12rem' }}>
-                      <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-                        <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>{passkey.name}</Typography>
-                        {passkey.synced && (
-                          <Tooltip title="Backed up by your passkey provider, so it is on your other devices too">
-                            <Chip size="small" label="synced" variant="outlined" />
-                          </Tooltip>
-                        )}
-                      </Stack>
-                      <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
-                        {passkey.site} · Added {fmtTime(passkey.createdAt)} · Last used {passkey.lastUsedAt ? fmtTime(passkey.lastUsedAt) : 'never'}
-                      </Typography>
-                    </Box>
-                    <Stack direction="row" spacing={1} sx={{ flexShrink: 0 }}>
-                      {!phone && <Button size="small" variant="outlined" onClick={() => openRename(passkey)}>Rename</Button>}
-                      <Button size="small" variant="text" color="error" onClick={() => remove(passkey)}>Remove</Button>
-                    </Stack>
-                  </Stack>
-                </Paper>
-              ))}
-            </Stack>
-          )}
-          {browserSupportsWebAuthn() ? (
-            <Stack spacing={2}>
-              <form onSubmit={add} autoComplete="off">
-                <Stack direction="row" spacing={2} useFlexGap sx={{ alignItems: 'flex-end', flexWrap: 'wrap' }}>
-                  <Field label="Name (e.g. iPhone, YubiKey)">
-                    <TextField size="small" value={name} slotProps={{ htmlInput: { maxLength: 40 } }} onChange={(event) => setName(event.target.value)} />
-                  </Field>
-                  {list.length > 0 && (
-                    <Field label="Approval code (from another device)" help="approvalCode">
-                      <TextField size="small" value={approval} placeholder="ABCD-EFGH" autoComplete="one-time-code"
-                        slotProps={{ htmlInput: { maxLength: 12 } }} onChange={(event) => setApproval(event.target.value)} />
-                    </Field>
-                  )}
-                  {askPassword && !approval.trim() && (
-                    <Field label="Your current password">
-                      <TextField type="password" size="small" value={password} required={!list.length}
-                        autoComplete="current-password" onChange={(event) => setPassword(event.target.value)} />
-                    </Field>
-                  )}
-                  <Button type="submit" variant="contained" disabled={busy || Boolean(pendingPush)}
-                    startIcon={busy ? <CircularProgress size={16} color="inherit" /> : undefined}>
-                    Add a passkey
-                  </Button>
-                </Stack>
-              </form>
-              {list.length > 0 && pushApprovalAvailable && !pendingPush && (
-                <Paper elevation={0} sx={{ p: 1.5, borderRadius: 2, bgcolor: 'action.hover' }}>
-                  <Stack direction="row" spacing={2} useFlexGap sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
-                    <Stack spacing={0.25} sx={{ flex: '1 1 14rem', minWidth: 0 }}>
-                      <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>Approve on your Android phone</Typography>
-                      <Typography variant="body2" color="text.secondary">
-                        Send a push notification to your Android app to approve this device without typing a code.
-                      </Typography>
-                    </Stack>
-                    <Button
-                      variant="contained"
-                      disabled={busy || pushStarting}
-                      onClick={requestPushApproval}
-                      startIcon={pushStarting ? <CircularProgress size={16} color="inherit" /> : <PhoneAndroidOutlinedIcon />}
-                      sx={{ flexShrink: 0 }}
-                    >
-                      Approve with Android app
-                    </Button>
-                  </Stack>
-                </Paper>
-              )}
-              {pendingPush && (() => {
-                const matchText = String(pendingPush.numberMatch).padStart(2, '0');
-                return (
-                  <Paper variant="outlined" sx={{ p: 2, borderRadius: 2, borderColor: 'primary.main' }}>
-                    <Stack direction="row" spacing={2.5} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-                      <Box
-                        aria-label={`Verification number ${matchText}`}
-                        sx={{
-                          minWidth: 76,
-                          px: 2,
-                          py: 1.25,
-                          borderRadius: 2,
-                          bgcolor: 'primary.main',
-                          color: 'primary.contrastText',
-                          textAlign: 'center',
-                          fontFamily: 'monospace',
-                          fontSize: '2.25rem',
-                          fontWeight: 700,
-                          lineHeight: 1,
-                          fontVariantNumeric: 'tabular-nums',
-                          letterSpacing: '0.06em',
-                          flexShrink: 0,
-                        }}
-                      >
-                        {matchText}
-                      </Box>
-                      <Stack spacing={0.75} sx={{ flex: '1 1 14rem', minWidth: 0 }}>
-                        <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
-                          Open the notification on your Android phone and tap {matchText}
-                        </Typography>
-                        <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-                          <CircularProgress size={14} />
-                          <Typography variant="body2" color="text.secondary" sx={{ fontVariantNumeric: 'tabular-nums' }}>
-                            Waiting for approval{pushSecondsLeft > 0 ? ` · Expires in ${formatCountdown(pushSecondsLeft)}` : '…'}
-                          </Typography>
-                        </Stack>
-                      </Stack>
-                      <Button variant="outlined" color="inherit" onClick={cancelPushApproval} sx={{ flexShrink: 0 }}>
-                        Cancel
+      <Stack gap={16}>
+        <Typography variant="titleLarge" as="h2">Passkeys</Typography>
+        <Typography variant="bodyMedium" tone="muted">
+          Sign in with your fingerprint, face or device PIN instead of typing your password. Your other ways to sign in keep working too. A
+          passkey works on the address it was added on ({window.location.host}).
+        </Typography>
+        <Typography variant="bodyMedium" tone="muted">
+          Sending changes to a gate, scheduled transfers, gate users, API keys, the gate&apos;s DKS login and linking a sign-in need a passkey: you
+          confirm with it, and that covers your changes for {stepUpMinutes % 60 ? `${stepUpMinutes} minutes` : `${stepUpMinutes / 60} hours`}.
+        </Typography>
+        {list.length > 0 && (
+          <Stack gap={10}>
+            {list.map((passkey) => (
+              <Surface key={passkey.id} level={2} pad={12} radius="md">
+                <Inline gap={12} align="center" justify="space-between" wrap>
+                  <div style={{ minWidth: 0, flex: '1 1 12rem' }}>
+                    <Inline gap={8} align="center" wrap>
+                      <Typography variant="titleSmall">{passkey.name}</Typography>
+                      {passkey.synced && <SyncedPasskeyBadge />}
+                    </Inline>
+                    <Typography variant="bodySmall" tone="muted">
+                      {passkey.site} · Added {fmtTime(passkey.createdAt)} · Last used {passkey.lastUsedAt ? fmtTime(passkey.lastUsedAt) : 'never'}
+                    </Typography>
+                  </div>
+                  <Inline gap={8} style={{ flexShrink: 0 }}>
+                    {!phone && (
+                      <Button size="xs" variant="outlined" onClick={() => openRename(passkey)}>
+                        Rename
                       </Button>
+                    )}
+                    <Button
+                      size="xs"
+                      variant="text"
+                      className="dk-tone-error"
+                      loading={removingId === passkey.id}
+                      disabled={removingId !== ''}
+                      onClick={() => { void remove(passkey); }}
+                    >
+                      Remove
+                    </Button>
+                  </Inline>
+                </Inline>
+              </Surface>
+            ))}
+          </Stack>
+        )}
+        {browserSupportsWebAuthn() && (
+          <Stack gap={16}>
+            <form onSubmit={add} autoComplete="off">
+              <HiddenFormSubmit disabled={busy || Boolean(pendingPush)} />
+              <Inline gap={12} align="flex-end" wrap>
+                <Field label="Name (e.g. iPhone, YubiKey)">
+                  <TextField
+                    variant="filled"
+                    density={phone ? 'default' : 'compact'}
+                    value={name}
+                    maxlength={40}
+                    aria-label="Passkey name"
+                    onInput={(event) => setName(event.detail.value)}
+                  />
+                </Field>
+                {list.length > 0 && (
+                  <Field label="Approval code (from another device)" help="approvalCode">
+                    <TextField
+                      variant="filled"
+                      density={phone ? 'default' : 'compact'}
+                      value={approval}
+                      placeholder="ABCD-EFGH"
+                      autocomplete="one-time-code"
+                      maxlength={12}
+                      aria-label="Approval code"
+                      onInput={(event) => setApproval(event.detail.value)}
+                    />
+                  </Field>
+                )}
+                {askPassword && !approval.trim() && (
+                  <div style={{ width: '15rem', maxWidth: '100%' }}>
+                    <PasswordField
+                      label="Your current password"
+                      value={password}
+                      required={!list.length}
+                      autoComplete="current-password"
+                      onChange={setPassword}
+                    />
+                  </div>
+                )}
+                <Button type="submit" variant="filled" loading={busy} disabled={busy || Boolean(pendingPush)}>
+                  Add a passkey
+                </Button>
+              </Inline>
+            </form>
+            {list.length > 0 && pushApprovalAvailable && !pendingPush && (
+              <Surface level={2} pad={12} radius="md">
+                <Inline gap={16} align="center" justify="space-between" wrap>
+                  <Stack gap={2} style={{ flex: '1 1 14rem', minWidth: 0 }}>
+                    <Typography variant="titleSmall">Approve on your Android phone</Typography>
+                    <Typography variant="bodyMedium" tone="muted">
+                      Send a push notification to your Android app to approve this device without typing a code.
+                    </Typography>
+                  </Stack>
+                  <Button
+                    variant="filled"
+                    loading={pushStarting}
+                    disabled={busy || pushStarting}
+                    icon={ICON_SVG.phoneAndroidOutlined}
+                    onClick={() => { void requestPushApproval(); }}
+                    style={{ flexShrink: 0 }}
+                  >
+                    Approve with Android app
+                  </Button>
+                </Inline>
+              </Surface>
+            )}
+            {pendingPush && (() => {
+              const matchText = String(pendingPush.numberMatch).padStart(2, '0');
+              return (
+                <Surface
+                  level={2}
+                  pad={16}
+                  radius="md"
+                  style={{ border: '1px solid var(--mtrl-sys-color-primary)' }}
+                >
+                  <Inline gap={20} align="center" wrap>
+                    <div
+                      aria-label={`Verification number ${matchText}`}
+                      style={{
+                        minWidth: 76,
+                        padding: '10px 16px',
+                        borderRadius: 'var(--mtrl-sys-shape-corner-small)',
+                        backgroundColor: 'var(--mtrl-sys-color-primary)',
+                        color: 'var(--mtrl-sys-color-on-primary)',
+                        textAlign: 'center',
+                        fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+                        fontSize: '2.25rem',
+                        fontWeight: 700,
+                        lineHeight: 1,
+                        fontVariantNumeric: 'tabular-nums',
+                        letterSpacing: '0.06em',
+                        flexShrink: 0,
+                      }}
+                    >
+                      {matchText}
+                    </div>
+                    <Stack gap={6} style={{ flex: '1 1 14rem', minWidth: 0 }}>
+                      <Typography variant="titleMedium">
+                        Open the notification on your Android phone and tap {matchText}
+                      </Typography>
+                      <Inline gap={8} align="center">
+                        <LoadingIndicator size={16} aria-label="Waiting for approval" />
+                        <Typography variant="bodyMedium" tone="muted" tabularNums>
+                          Waiting for approval{pushSecondsLeft > 0 ? ` · Expires in ${formatCountdown(pushSecondsLeft)}` : '…'}
+                        </Typography>
+                      </Inline>
                     </Stack>
-                  </Paper>
-                );
-              })()}
-            </Stack>
-          ) : (
-            <Typography variant="body2" color="text.secondary">This browser doesn&apos;t support passkeys.</Typography>
-          )}
-          {feedback && (
-            <Alert severity={feedback.severity} role={feedback.severity === 'error' ? 'alert' : undefined}>
-              {feedback.text}
-            </Alert>
-          )}
-          {list.length > 0 && <ApproveDevice />}
-        </Stack>
-      </CardContent>
+                    <Button variant="outlined" onClick={cancelPushApproval} style={{ flexShrink: 0 }}>
+                      Cancel
+                    </Button>
+                  </Inline>
+                </Surface>
+              );
+            })()}
+          </Stack>
+        )}
+        {!browserSupportsWebAuthn() && (
+          <Typography variant="bodyMedium" tone="muted">This browser doesn&apos;t support passkeys.</Typography>
+        )}
+        {feedback && (
+          <Alert severity={feedback.severity} role={feedback.severity === 'error' ? 'alert' : 'status'}>
+            {feedback.text}
+          </Alert>
+        )}
+        {list.length > 0 && (
+          <>
+            <Divider />
+            <ApproveDevice />
+          </>
+        )}
+      </Stack>
 
       {!phone && (
-        <Dialog open={renaming !== null} onClose={closeRename} maxWidth="xs" fullWidth>
-          <form onSubmit={submitRename} autoComplete="off">
-            <DialogTitle>Rename passkey</DialogTitle>
-            <DialogContent>
-              <DialogContentText sx={{ mb: 2 }}>
-                Choose a new name for <strong>{renaming?.name}</strong>.
-              </DialogContentText>
-              <TextField
-                autoFocus
-                fullWidth
-                size="small"
-                label="Passkey name"
-                value={renameValue}
-                slotProps={{ htmlInput: { maxLength: 40 } }}
-                onChange={(event) => setRenameValue(event.target.value)}
-              />
-              {renameError && <Alert severity="error" role="alert" sx={{ mt: 2 }}>{renameError}</Alert>}
-            </DialogContent>
-            <DialogActions sx={{ px: 3, pb: 2 }}>
-              <Button color="inherit" onClick={closeRename} disabled={renamingBusy}>Cancel</Button>
-              <Button type="submit" variant="contained"
-                disabled={renamingBusy || !renameValue.trim() || renameValue.trim() === renaming?.name}
-                startIcon={renamingBusy ? <CircularProgress size={16} color="inherit" /> : undefined}>
-                Save
-              </Button>
-            </DialogActions>
-          </form>
-        </Dialog>
+        <OverlayHost open={renaming !== null}>
+          <Dialog
+            open
+            size="medium"
+            headline="Rename passkey"
+            noCloseOnScrimClick
+            onCancel={(event) => { if (renamingBusy) event.preventDefault(); }}
+            onClose={closeRename}
+            actions={
+              <>
+                <Button variant="text" onClick={closeRename} disabled={renamingBusy}>Cancel</Button>
+                <Button
+                  variant="filled"
+                  loading={renamingBusy}
+                  disabled={!canSaveRename}
+                  onClick={() => { void saveRename(); }}
+                >
+                  Save
+                </Button>
+              </>
+            }
+          >
+            <form onSubmit={submitRename} autoComplete="off">
+              <HiddenFormSubmit disabled={!canSaveRename} />
+              <Stack gap={16}>
+                <Typography variant="bodyMedium" tone="muted">
+                  Choose a new name for <strong>{renaming?.name}</strong>.
+                </Typography>
+                <TextField
+                  variant="filled"
+                  label="Passkey name"
+                  value={renameValue}
+                  maxlength={40}
+                  onInput={(event) => setRenameValue(event.detail.value)}
+                  style={{ width: '100%' }}
+                />
+                {renameError && <Alert severity="error" role="alert">{renameError}</Alert>}
+              </Stack>
+            </form>
+          </Dialog>
+        </OverlayHost>
       )}
-    </Card>
+    </Surface>
   );
 }

@@ -3,7 +3,7 @@ import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 import { fileURLToPath } from 'node:url';
 
-// Standalone React + MUI PWA frontend.
+// Standalone React + Material 3 Expressive PWA frontend.
 // `npm run build` writes ./dist (served by Caddy/Nginx/Ingress under /* while /api/* routes to doorking-api).
 // `npm run dev` serves on port 5173 and proxies /api, /help, /download and /.well-known to API_ORIGIN.
 const API = process.env.API_ORIGIN || 'http://localhost:8080';
@@ -33,7 +33,21 @@ export default defineConfig({
       globPatterns: ['**/*.{js,css,html,svg,png,ico,woff2}'],
     },
   })],
-  build: { outDir: fileURLToPath(new URL('./dist', import.meta.url)), emptyOutDir: true },
+  build: {
+    outDir: fileURLToPath(new URL('./dist', import.meta.url)),
+    emptyOutDir: true,
+    rolldownOptions: {
+      output: {
+        // Keep vendor libraries in separate chunks so each precached file stays well under Workbox's 2 MiB limit.
+        codeSplitting: {
+          groups: [
+            { name: 'vendor-react', test: /[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/, priority: 30 },
+            { name: 'vendor-material', test: /[\\/]node_modules[\\/]material[\\/]/, priority: 20 },
+          ],
+        },
+      },
+    },
+  },
   server: {
     port: 5173,
     proxy: {

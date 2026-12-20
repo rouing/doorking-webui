@@ -1,9 +1,18 @@
-import { Alert, Button, Chip, Paper, Stack, TextField, Typography } from '@mui/material';
+import { Button, TextField } from 'material/react';
 import { MobileFilterChip, MobileSearchBar } from '../MobilePrimitives.tsx';
 import type { ResidentsReply } from '../../types.ts';
 import { fmtTime } from '../../format.ts';
 import { RESIDENT_SLOT_COUNT_1812 } from '../resident1812.ts';
 import { nextSort, type Sort } from '../../table.tsx';
+import {
+  Alert,
+  Inline,
+  NativeField,
+  Stack,
+  StatusChip,
+  Surface,
+  Typography,
+} from '../../ui/index.ts';
 
 interface DirectoryFilterBarProps {
   phone: boolean;
@@ -54,14 +63,14 @@ export function DirectoryFilterBar({
 }: DirectoryFilterBarProps) {
   if (phone) {
     return (
-      <Stack spacing={1}>
+      <Stack gap={8}>
         <MobileSearchBar
           value={filter}
           onChange={setFilter}
           placeholder={vendor ? 'Search vendors' : 'Search residents'}
         />
-        <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
-          <Stack direction="row" sx={{ gap: '6px', alignItems: 'center', flexWrap: 'wrap' }}>
+        <Inline align="center" justify="space-between" gap={8}>
+          <Inline gap={6} align="center" wrap>
             {is1812 ? (
               <>
                 <MobileFilterChip
@@ -105,73 +114,68 @@ export function DirectoryFilterBar({
                 onClick={onToggleSelectionMode}
               />
             )}
-          </Stack>
+          </Inline>
           {list && (
-            <Chip
-              size="small"
+            <StatusChip
+              size="sm"
               label={is1812 ? `${populated1812Count}/${RESIDENT_SLOT_COUNT_1812} slots` : `${rowsCount} shown`}
-              sx={{
-                height: 26,
-                fontSize: '0.75rem',
-                fontWeight: 500,
-                bgcolor: 'var(--md-surface-highest)',
-                color: 'text.secondary',
-              }}
             />
           )}
-        </Stack>
+        </Inline>
       </Stack>
     );
   }
 
   return (
-    <Stack direction="row" spacing={1.5} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+    <Inline gap={12} align="center" wrap>
       {!readOnly && (
-        <Button variant="contained" onClick={onToggleAdd} disabled={!list}>
+        <Button variant="filled" size="s" onClick={onToggleAdd} disabled={!list}>
           {vendor ? 'Add vendor' : 'Add resident'}
         </Button>
       )}
       {!readOnly && (
-        <Button variant="outlined" onClick={onOpenImport} disabled={!list}>Import CSV</Button>
+        <Button variant="outlined" size="s" onClick={onOpenImport} disabled={!list}>
+          Import CSV
+        </Button>
       )}
       <TextField
-        size="small"
+        density="compact"
         type="search"
         placeholder="Filter rows"
-        slotProps={{ htmlInput: { 'aria-label': 'Filter rows' } }}
+        ariaLabel="Filter rows"
         value={filter}
-        onChange={(event) => setFilter(event.target.value)}
+        onInput={(event) => setFilter(event.detail.value)}
+        style={{ width: 220 }}
       />
       {is1812 && (
-        <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center' }}>
+        <Inline gap={6} align="center">
           {([['all', 'All'], ['directory', 'Directory'], ['device', 'Device-Only']] as const).map(([value, label]) => (
-            <Chip
+            <MobileFilterChip
               key={value}
-              size="small"
               label={label}
-              color={deviceFilter === value ? 'primary' : 'default'}
-              variant={deviceFilter === value ? 'filled' : 'outlined'}
+              selected={deviceFilter === value}
               onClick={() => setDeviceFilter(value)}
             />
           ))}
-        </Stack>
+        </Inline>
       )}
       <Button
         variant="outlined"
+        size="s"
         onClick={onExportCsv}
         disabled={!list}
         title="Every directory code (residents, vendors and empty units), in the format DoorKing's cloud exports"
       >
         Export CSV
       </Button>
-      <Typography variant="body2" color="text.secondary">
+      <Typography variant="bodyMedium" tone="muted" as="span">
         {!list ? 'No data yet. Pull residents from the gate.'
           : is1812
             ? `${populated1812Count}/${RESIDENT_SLOT_COUNT_1812} slots used (${populated1812Count - deviceOnlyCount1812} directory, ${deviceOnlyCount1812} device-only) · downloaded ${fmtTime(list.updated)}`
             : `${rowsCount} ${kind}${rowsCount > limit ? ` (first ${limit} shown)` : ''} · downloaded ${fmtTime(list.updated)}`
               + (kind === 'residents' && list.unassignedCards.length ? ` · ${list.unassignedCards.length} cards without a directory code` : '')}
       </Typography>
-    </Stack>
+    </Inline>
   );
 }
 
@@ -198,84 +202,108 @@ export function DirectoryBulkToolbar({
 }: DirectoryBulkToolbarProps) {
   if (phone) {
     return (
-      <Paper
-        elevation={0}
-        sx={{
+      <Surface
+        level={1}
+        radius="lg"
+        pad={12}
+        style={{
           position: 'sticky',
           top: 8,
           zIndex: 10,
-          p: 1.5,
-          borderRadius: '16px',
-          bgcolor: 'var(--md-primary-container)',
-          color: 'var(--md-on-primary-container)',
+          backgroundColor: 'var(--mtrl-sys-color-primary-container)',
+          color: 'var(--mtrl-sys-color-on-primary-container)',
         }}
       >
-        <Stack spacing={1}>
-          <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
-            <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>
+        <Stack gap={8}>
+          <Inline align="center" justify="space-between" gap={8}>
+            <Typography variant="titleSmall" as="span" style={{ fontWeight: 600 }}>
               {selectedCount} selected
             </Typography>
             <Button
-              size="small"
               variant="text"
-              color="inherit"
+              size="xs"
               disabled={bulkBusy}
               onClick={onClear}
             >
               Cancel
             </Button>
-          </Stack>
-          <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+          </Inline>
+          <Inline gap={8} align="center" wrap>
             {!is1812 && (
               <>
-                <TextField
-                  size="small"
+                <NativeField
                   type="number"
-                  slotProps={{ htmlInput: { min: 0, max: 30, 'aria-label': 'Bulk security level' } }}
-                  sx={{
-                    width: '7ch',
-                    '& .MuiOutlinedInput-root': { bgcolor: 'var(--md-surface-lowest)', borderRadius: '10px' },
-                  }}
+                  min={0}
+                  max={30}
+                  aria-label="Bulk security level"
+                  disabled={bulkBusy}
                   value={bulkLevel}
                   onChange={(event) => setBulkLevel(event.target.value)}
+                  wrapperStyle={{ width: '7.5ch' }}
                 />
-                <Button size="small" variant="contained" disabled={bulkBusy || selectedCount === 0} onClick={() => onRunBulk('setSecurityLevel')}>
+                <Button
+                  variant="filled"
+                  size="xs"
+                  disabled={bulkBusy || selectedCount === 0}
+                  onClick={() => onRunBulk('setSecurityLevel')}
+                >
                   Set level
                 </Button>
               </>
             )}
-            <Button size="small" variant="contained" color="error" disabled={bulkBusy || selectedCount === 0} onClick={() => onRunBulk('delete')}>
+            <Button
+              variant="filled"
+              size="xs"
+              className="dk-tone-error"
+              disabled={bulkBusy || selectedCount === 0}
+              onClick={() => onRunBulk('delete')}
+            >
               Delete
             </Button>
-          </Stack>
+          </Inline>
         </Stack>
-      </Paper>
+      </Surface>
     );
   }
 
   return (
     <Alert severity="info">
-      <Stack spacing={1}>
-        <Stack direction="row" spacing={1.5} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-          <Typography variant="body2" sx={{ fontWeight: 500 }}>{selectedCount} selected</Typography>
-          {!is1812 && (
-            <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-              <Typography variant="caption" color="text.secondary">Security level:</Typography>
-              <TextField
-                size="small"
-                type="number"
-                slotProps={{ htmlInput: { min: 0, max: 30, 'aria-label': 'Bulk security level' } }}
-                sx={{ width: '8ch' }}
-                value={bulkLevel}
-                onChange={(event) => setBulkLevel(event.target.value)}
-              />
-              <Button size="small" variant="outlined" disabled={bulkBusy} onClick={() => onRunBulk('setSecurityLevel')}>Set level</Button>
-            </Stack>
-          )}
-          <Button size="small" variant="outlined" color="error" disabled={bulkBusy} onClick={() => onRunBulk('delete')}>Delete selected</Button>
-          <Button size="small" variant="text" color="inherit" onClick={onClear}>Clear</Button>
-        </Stack>
-      </Stack>
+      <Inline gap={12} align="center" wrap>
+        <Typography variant="bodyMedium" as="span" style={{ fontWeight: 500 }}>{selectedCount} selected</Typography>
+        {!is1812 && (
+          <Inline gap={8} align="center">
+            <Typography variant="bodySmall" tone="muted" as="span">Security level:</Typography>
+            <NativeField
+              type="number"
+              min={0}
+              max={30}
+              aria-label="Bulk security level"
+              disabled={bulkBusy}
+              value={bulkLevel}
+              onChange={(event) => setBulkLevel(event.target.value)}
+              wrapperStyle={{ width: '8ch' }}
+            />
+            <Button
+              variant="outlined"
+              size="xs"
+              disabled={bulkBusy}
+              onClick={() => onRunBulk('setSecurityLevel')}
+            >
+              Set level
+            </Button>
+          </Inline>
+        )}
+        <Button
+          variant="outlined"
+          size="xs"
+          className="dk-tone-error"
+          disabled={bulkBusy}
+          onClick={() => onRunBulk('delete')}
+        >
+          Delete selected
+        </Button>
+        <Button variant="text" size="xs" onClick={onClear}>Clear</Button>
+      </Inline>
     </Alert>
   );
 }

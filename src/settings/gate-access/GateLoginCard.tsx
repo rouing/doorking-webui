@@ -1,15 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  Alert,
-  Box,
-  Button,
-  Chip,
-  LinearProgress,
-  Paper,
-  Stack,
-  TextField,
-  Typography,
-} from '@mui/material';
+import { Button, Progress, TextField } from 'material/react';
 import type { BridgeDeviceInfo, ConnType, GateLogin, TransportsInfo } from '../../types.ts';
 import { errorText, type GateApi } from '../../api.ts';
 import {
@@ -20,6 +10,17 @@ import { loadWebSerialPrefs, runWebSerialLoginVerify, saveWebSerialPrefs } from 
 import { isWebSerialSupported, requestSerialPort, type SerialBaudRate, type SerialFlowControl } from '../../serial/web-serial-stream.ts';
 import { Choice, Field } from '../../panes/fields.tsx';
 import { useConfirm } from '../../Confirm.tsx';
+import { usePhone } from '../../phone.ts';
+import {
+  Alert,
+  Inline,
+  NativeField,
+  Stack,
+  StatusChip,
+  Surface,
+  Typography,
+  usePageDisabled,
+} from '../../ui/index.ts';
 
 interface GateLoginCardProps {
   gapi: GateApi;
@@ -30,12 +31,6 @@ interface GateLoginCardProps {
   onChange?: () => void; // reloads gate session metadata after synchronous connType/baud updates
 }
 
-/**
- * The editable fields of a saved gate connection (the password and master code start empty: blank keeps the saved ones).
- *
- * @param login - The saved connection.
- * @returns Computed result.
- */
 const loginForm = (login: GateLogin) => ({
   ...EMPTY_GATE_LINK_FORM,
   masterCode: '',
@@ -49,19 +44,11 @@ const loginForm = (login: GateLogin) => ({
 });
 
 /**
- * The gate's connection (admins): its connection type, the DKS login and System Phone (DKS Cloud) or the direct-link
- * target (network host and port, serial device and baud rate), and the master code. A new DKS login is checked with
- * DKS Cloud before it is saved; a new master code, connection type or target is checked by pulling residents with it
- * and saved only when that works. The password and master code are never shown.
- *
- * @param props - Component props.
- * @param props.gapi - Gate-scoped API fetch helper.
- * @param [props.transports] - The direct links the server allows (from the session).
- * @param props.onJobStarted - On job started.
- * @param [props.onConnTypeCheckStarted] - On a connection type check started.
- * @returns Rendered React element.
+ * The gate's connection (admins): connection type, DKS Cloud login or direct-link target, and master code.
  */
 export function GateLoginCard({ phone, gapi, transports, onJobStarted, onConnTypeCheckStarted, onChange }: GateLoginCardProps) {
+  const isPhone = usePhone();
+  const pageDisabled = usePageDisabled();
   const [login, setLogin] = useState<GateLogin | null>(null);
   const [form, setForm] = useState({ ...EMPTY_GATE_LINK_FORM, masterCode: '' });
   const [connType, setConnType] = useState<ConnType>(DEFAULT_CONN_TYPE);
@@ -240,7 +227,6 @@ export function GateLoginCard({ phone, gapi, transports, onJobStarted, onConnTyp
         return;
       }
 
-      // Switching TO local_serial with unchanged master code, or updating serialBaud only: synchronous PUT /login.
       setBusy(true);
       setInfo('Saving Local RS-232 settings…');
       try {
@@ -265,15 +251,18 @@ export function GateLoginCard({ phone, gapi, transports, onJobStarted, onConnTyp
     const checked = [form.masterCode && 'master code', changingConnType && 'connection type'].filter(Boolean).join(' and ');
     try {
       const reply = await gapi<{ changed?: boolean; checking?: boolean }>('PUT', '/login', gateLoginPayload(form, requested, savedConnType));
-      setInfo(reply.checking ? `Checking the new ${checked || 'settings'} with a residents pull. It is saved when the pull succeeds (see Gate connection).`
-        : reply.changed ? 'DKS login saved.' : 'Nothing changed.');
+      setInfo(
+        reply.checking
+          ? `Checking the new ${checked || 'settings'} with a residents pull. It is saved when the pull succeeds (see Gate connection).`
+          : reply.changed ? 'DKS login saved.' : 'Nothing changed.',
+      );
       if (reply.checking) {
         (changingConnType && onConnTypeCheckStarted ? onConnTypeCheckStarted : onJobStarted)();
         setForm((prev) => ({ ...prev, dksPassword: '', masterCode: '' }));
-      } else {
-        await load();
-        if (reply.changed) onChange?.();
+        return;
       }
+      await load();
+      if (reply.changed) onChange?.();
     } catch (err) {
       setInfo('');
       setError(`Not saved: ${errorText(err)}`);
@@ -281,9 +270,10 @@ export function GateLoginCard({ phone, gapi, transports, onJobStarted, onConnTyp
       setBusy(false);
     }
   };
+  const disabled = busy || pageDisabled;
   return (
-    <Stack spacing={2}>
-      <Typography variant="body2" color="text.secondary">
+    <Stack gap={16}>
+      <Typography variant="bodyMedium" tone="muted">
         {client
           ? 'Connects directly from a desktop Chromium browser via Web Serial (no DKS Cloud login). Leave the master code empty to keep the saved one.'
           : direct
@@ -293,13 +283,13 @@ export function GateLoginCard({ phone, gapi, transports, onJobStarted, onConnTyp
       {login && !login.dksPasswordSet && !direct && !client && (
         <Alert severity="warning">No DKS login saved yet: pulls and sends fail until you set one.</Alert>
       )}
-      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(3, 1fr)' }, gap: 2 }}>
-        <Box sx={{ gridColumn: '1 / -1' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(200px, 100%), 1fr))', gap: 16 }}>
+        <div style={{ gridColumn: '1 / -1' }}>
           <Field label="Connection type" help="connType">
             <Choice
               value={connType}
               ariaLabel="Connection type"
-              disabled={busy || !login}
+              disabled={disabled || !login}
               options={connTypeOptions(transports, savedConnType, true, login?.capabilities?.allowedConnTypes ?? login?.systemFamily).map((type) => [type, CONN_TYPE_LABELS[type]] as const)}
               onChange={(next) => {
                 setConnType(next as ConnType);
@@ -309,28 +299,33 @@ export function GateLoginCard({ phone, gapi, transports, onJobStarted, onConnTyp
                 setSerialProgress(null);
               }}
             />
-            <Typography variant="caption" color="text.secondary">{CONN_TYPE_HELP[connType]}</Typography>
+            <Typography variant="labelSmall" tone="muted">{CONN_TYPE_HELP[connType]}</Typography>
           </Field>
-        </Box>
+        </div>
         {connType === 'network_tcp' && (
           <>
             <Field label="Host / IP">
               <TextField
-                size="small"
+                variant="filled"
+                density={isPhone ? 'default' : 'compact'}
                 value={form.netHost}
-                autoComplete="off"
-                slotProps={{ htmlInput: { 'aria-label': 'Host / IP' } }}
-                onChange={(event) => set('netHost', event.target.value)}
+                disabled={disabled}
+                autocomplete="off"
+                aria-label="Host / IP"
+                onInput={(event) => set('netHost', event.detail.value)}
               />
             </Field>
             <Field label="Port">
               <TextField
-                size="small"
+                variant="filled"
+                density={isPhone ? 'default' : 'compact'}
                 value={form.netPort}
+                disabled={disabled}
                 placeholder={String(defaultNetPortFor(login?.systemFamily))}
-                helperText={allowedPorts.length > 0 ? `Allowed: ${allowedPorts.join(', ')}` : `Default: ${defaultNetPortFor(login?.systemFamily)}`}
-                slotProps={{ htmlInput: { inputMode: 'numeric', 'aria-label': 'Port' } }}
-                onChange={(event) => set('netPort', event.target.value)}
+                supportingText={allowedPorts.length > 0 ? `Allowed: ${allowedPorts.join(', ')}` : `Default: ${defaultNetPortFor(login?.systemFamily)}`}
+                inputmode="numeric"
+                aria-label="Port"
+                onInput={(event) => set('netPort', event.detail.value)}
               />
             </Field>
           </>
@@ -339,19 +334,21 @@ export function GateLoginCard({ phone, gapi, transports, onJobStarted, onConnTyp
           <>
             <Field label="Serial device">
               <TextField
-                size="small"
+                variant="filled"
+                density={isPhone ? 'default' : 'compact'}
                 value={form.serialDevice}
-                autoComplete="off"
+                disabled={disabled}
+                autocomplete="off"
                 placeholder="/dev/ttyUSB0 or COM3"
-                slotProps={{ htmlInput: { 'aria-label': 'Serial device' } }}
-                onChange={(event) => set('serialDevice', event.target.value)}
+                aria-label="Serial device"
+                onInput={(event) => set('serialDevice', event.detail.value)}
               />
             </Field>
             <Field label="Baud rate">
               <Choice
                 value={form.serialBaud}
                 ariaLabel="Baud rate"
-                disabled={busy}
+                disabled={disabled}
                 options={SERIAL_BAUDS.map((baud) => String(baud))}
                 onChange={(next) => set('serialBaud', next)}
               />
@@ -359,22 +356,22 @@ export function GateLoginCard({ phone, gapi, transports, onJobStarted, onConnTyp
           </>
         )}
         {connType === 'serial_bridge' && (
-          <Box sx={{ gridColumn: { xs: '1 / -1', sm: 'span 2' } }}>
+          <div style={{ gridColumn: isPhone ? '1 / -1' : 'span 2' }}>
             <Field label="Bridge device">
               <Choice
                 value={form.bridgeDevice ?? ''}
                 ariaLabel="Bridge device"
-                disabled={busy || bridgeChoices.length === 0}
+                disabled={disabled || bridgeChoices.length === 0}
                 options={bridgeSelectOptions}
                 onChange={(next) => set('bridgeDevice', next)}
               />
               {bridgeChoices.length === 0 && (
-                <Typography variant="caption" color="text.secondary">
+                <Typography variant="labelSmall" tone="muted">
                   Register a bridge in System Settings → Bridge devices below.
                 </Typography>
               )}
             </Field>
-          </Box>
+          </div>
         )}
         {client && (
           <>
@@ -382,7 +379,7 @@ export function GateLoginCard({ phone, gapi, transports, onJobStarted, onConnTyp
               <Choice
                 value={form.serialBaud}
                 ariaLabel="Baud rate"
-                disabled={busy}
+                disabled={disabled}
                 options={SERIAL_BAUDS.map((baud) => [String(baud), `${baud} baud`] as const)}
                 onChange={(next) => set('serialBaud', next)}
               />
@@ -391,7 +388,7 @@ export function GateLoginCard({ phone, gapi, transports, onJobStarted, onConnTyp
               <Choice
                 value={flowControl}
                 ariaLabel="Flow control"
-                disabled={busy}
+                disabled={disabled}
                 options={[['hardware', 'Hardware (RTS/CTS)'], ['none', 'None (3-wire cable)']] as const}
                 onChange={(next) => setFlowControl(next as SerialFlowControl)}
               />
@@ -402,55 +399,64 @@ export function GateLoginCard({ phone, gapi, transports, onJobStarted, onConnTyp
           <>
             <Field label="DKS user">
               <TextField
-                size="small"
+                variant="filled"
+                density={isPhone ? 'default' : 'compact'}
                 value={form.dksUser}
-                autoComplete="off"
-                slotProps={{ htmlInput: { 'aria-label': 'DKS user' } }}
-                onChange={(event) => set('dksUser', event.target.value)}
+                disabled={disabled}
+                autocomplete="off"
+                aria-label="DKS user"
+                onInput={(event) => set('dksUser', event.detail.value)}
               />
             </Field>
             <Field label="DKS password">
-              <TextField
-                size="small"
+              <NativeField
                 type="password"
+                fullWidth
                 value={form.dksPassword}
+                disabled={disabled}
                 autoComplete="new-password"
                 placeholder={login && login.dksPasswordSet ? 'saved (leave empty to keep)' : ''}
-                slotProps={{ htmlInput: { 'aria-label': 'DKS password' } }}
+                aria-label="DKS password"
                 onChange={(event) => set('dksPassword', event.target.value)}
               />
             </Field>
             <Field label="DKS System Phone" help="dksPhone">
               <TextField
-                size="small"
+                variant="filled"
+                density={isPhone ? 'default' : 'compact'}
                 value={form.dksPhone}
-                autoComplete="off"
-                helperText="Optional — only if this panel shares a DKS System ID with another gate"
-                slotProps={{ htmlInput: { inputMode: 'tel', 'aria-label': 'DKS System Phone' } }}
-                onChange={(event) => set('dksPhone', event.target.value)}
+                disabled={disabled}
+                autocomplete="off"
+                supportingText="Optional — only if this panel shares a DKS System ID with another gate"
+                inputmode="tel"
+                aria-label="DKS System Phone"
+                onInput={(event) => set('dksPhone', event.detail.value)}
               />
             </Field>
           </>
         )}
         <Field label="Master code" help="gateMasterCode">
-          <TextField
-            size="small"
+          <NativeField
             type="password"
+            fullWidth
             value={form.masterCode}
+            disabled={disabled}
             autoComplete="off"
             placeholder="saved (leave empty to keep)"
-            slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 4, 'aria-label': 'Master code' } }}
+            inputMode="numeric"
+            maxLength={4}
+            aria-label="Master code"
             onChange={(event) => set('masterCode', event.target.value)}
           />
         </Field>
-      </Box>
+      </div>
       {connType === 'serial_bridge' && liveRelays && (
         <Alert severity="info">
           Timed relay holds set while the bridge is online remain energized on the gate controller during a bridge outage until the bridge reconnects.
         </Alert>
       )}
       {connType === 'serial_bridge' && activeBridge && (
-        <Stack spacing={1.5}>
+        <Stack gap={12}>
           {(!activeBridge.online || !activeBridge.serialReady) && (
             <Alert severity="warning">
               {!activeBridge.online
@@ -460,69 +466,68 @@ export function GateLoginCard({ phone, gapi, transports, onJobStarted, onConnTyp
           )}
           {activeBridge.radio === 'unknown' && (
             <Alert severity="warning">
-              The bridge's LoRa radio stick may be in AT command mode (radio state unknown). Board communication will fail until the radio is recovered.
+              The bridge&apos;s LoRa radio stick may be in AT command mode (radio state unknown). Board communication will fail until the radio is recovered.
             </Alert>
           )}
           {serialBaudWarning && (
             <Alert severity="warning">{serialBaudWarning}</Alert>
           )}
-          <Paper elevation={0} sx={{ p: 2, borderRadius: 2, bgcolor: 'var(--md-stack-1)' }}>
-            <Stack spacing={1.5}>
-              <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-                <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>
+          <Surface level={2} radius="md" pad={16}>
+            <Stack gap={12}>
+              <Inline gap={8} align="center" wrap>
+                <Typography variant="titleSmall" style={{ fontWeight: 600 }}>
                   {activeBridge.name}
                 </Typography>
-                <Typography variant="caption" color="text.secondary">
+                <Typography as="span" variant="labelSmall" tone="muted">
                   {activeBridge.displayId}
                 </Typography>
-                <Chip
-                  size="small"
+                <StatusChip
+                  size="sm"
                   label={activeBridge.online ? 'Online' : 'Offline'}
-                  color={activeBridge.online ? 'success' : 'default'}
-                  variant={activeBridge.online ? 'filled' : 'outlined'}
+                  tone={activeBridge.online ? 'success' : 'neutral'}
                 />
                 {activeBridge.state === 'revoked' && (
-                  <Chip size="small" label="Revoked" color="error" />
+                  <StatusChip size="sm" label="Revoked" tone="error" />
                 )}
-                <Chip size="small" label={formatBoardVariant(activeBridge.boardVariant)} variant="outlined" />
-                <Chip size="small" label={formatKeySource(activeBridge.keySource)} variant="outlined" />
-              </Stack>
-              <Stack direction="row" spacing={2} useFlexGap sx={{ flexWrap: 'wrap' }}>
-                <Typography variant="body2" color="text.secondary">
+                <StatusChip size="sm" label={formatBoardVariant(activeBridge.boardVariant)} />
+                <StatusChip size="sm" label={formatKeySource(activeBridge.keySource)} />
+              </Inline>
+              <Inline gap={16} wrap>
+                <Typography as="span" variant="bodyMedium" tone="muted">
                   Firmware: <strong>{activeBridge.firmware ?? '—'}</strong>
                 </Typography>
-                <Typography variant="body2" color="text.secondary">
+                <Typography as="span" variant="bodyMedium" tone="muted">
                   Serial baud: <strong>{activeBridge.serialBaud != null ? `${activeBridge.serialBaud} baud` : '—'}</strong>
                 </Typography>
                 {showWifiRssi && (
-                  <Typography variant="body2" color="text.secondary">
+                  <Typography as="span" variant="bodyMedium" tone="muted">
                     Wi-Fi RSSI: <strong>{activeBridge.wifiRssi} dBm</strong>
                   </Typography>
                 )}
-              </Stack>
-              <Stack direction="row" spacing={1.5} useFlexGap sx={{ flexWrap: 'wrap' }}>
+              </Inline>
+              <Inline gap={12} wrap>
                 {canIdentifyLed && (
                   <Button
-                    size="small"
+                    size="s"
                     variant="outlined"
-                    disabled={!activeBridge.online || activeBridge.state === 'revoked' || bridgeBusy}
-                    onClick={identifyBridge}
+                    disabled={pageDisabled || !activeBridge.online || activeBridge.state === 'revoked' || bridgeBusy}
+                    onClick={() => { void identifyBridge(); }}
                   >
                     Identify
                   </Button>
                 )}
                 <Button
-                  size="small"
+                  size="s"
                   variant="outlined"
-                  color="error"
-                  disabled={activeBridge.state === 'revoked' || bridgeBusy}
-                  onClick={revokeBridge}
+                  className="dk-tone-error"
+                  disabled={pageDisabled || activeBridge.state === 'revoked' || bridgeBusy}
+                  onClick={() => { void revokeBridge(); }}
                 >
                   Revoke
                 </Button>
-              </Stack>
+              </Inline>
             </Stack>
-          </Paper>
+          </Surface>
         </Stack>
       )}
       {changingMasterOnLocalSerial && !webSerialSupported && (
@@ -530,28 +535,40 @@ export function GateLoginCard({ phone, gapi, transports, onJobStarted, onConnTyp
           Changing the master code on a Local RS-232 gate requires verifying over Web Serial. {LOCAL_SERIAL_UNSUPPORTED_NOTE}
         </Alert>
       )}
-      <Stack direction="row" spacing={2} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+      <Inline gap={16} align="center" wrap>
         <Button
-          variant="contained"
-          disabled={busy || (changingMasterOnLocalSerial && !webSerialSupported)}
-          onClick={save}
+          variant="filled"
+          disabled={disabled || (changingMasterOnLocalSerial && !webSerialSupported)}
+          onClick={() => { void save(); }}
         >
           {changingMasterOnLocalSerial ? 'Verify via Web Serial & Save' : direct || client ? 'Save gate connection' : 'Save gate login'}
         </Button>
         {client && busy && (
-          <Button variant="outlined" color="error" onClick={() => abortRef.current?.abort()}>
+          <Button variant="outlined" className="dk-tone-error" onClick={() => abortRef.current?.abort()}>
             Cancel
           </Button>
         )}
-        {info && <Typography variant="body2" color="text.secondary">{info}</Typography>}
-      </Stack>
+        {info && <Typography variant="bodyMedium" tone="muted">{info}</Typography>}
+      </Inline>
       {client && (busy || serialProgress !== null) && (
-        <LinearProgress
-          variant={serialProgress !== null ? 'determinate' : 'indeterminate'}
-          value={serialProgress ?? 0}
-          color={serialProgress === 100 ? 'success' : 'primary'}
-          sx={{ borderRadius: 1 }}
-        />
+        serialProgress !== null ? (
+          <Progress
+            key={serialProgress === 100 ? 'complete' : 'determinate'}
+            variant="linear"
+            value={serialProgress}
+            max={100}
+            indeterminate={false}
+            ariaLabel="Local RS-232 verification progress"
+            className={serialProgress === 100 ? 'dk-tone-success' : undefined}
+          />
+        ) : (
+          <Progress
+            key="indeterminate"
+            variant="linear"
+            indeterminate
+            ariaLabel="Local RS-232 verification progress"
+          />
+        )
       )}
       {client && serialLog.length > 0 && (
         <pre className="job-log">{serialLog.join('\n')}</pre>

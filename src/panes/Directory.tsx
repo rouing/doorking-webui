@@ -1,15 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
-import {
-  Alert,
-  Box,
-  Card,
-  CardContent,
-  Drawer,
-  Fab,
-  Stack,
-  Typography,
-} from '@mui/material';
-import AddIcon from '@mui/icons-material/Add';
+import { BottomSheet, ExtendedFab } from 'material/react';
 import type { DeviceRange, GateFeatures, ResidentRow, ResidentsReply, SystemFamily, TransactionRow } from '../types.ts';
 import { dirCell, doorKingCsv, downloadText, isEmptySlot } from '../format.ts';
 import {
@@ -35,6 +25,13 @@ import { COLUMNS, COLUMNS_1812, dirCell1812, residentSearchText } from './direct
 import { DirectoryBulkToolbar, DirectoryFilterBar } from './directory/DirectoryToolbar.tsx';
 import { DirectoryMobileCards } from './directory/DirectoryMobileCards.tsx';
 import { DirectoryDesktopTable } from './directory/DirectoryDesktopTable.tsx';
+import {
+  Alert,
+  ICON_SVG,
+  Stack,
+  Surface,
+  Typography,
+} from '../ui/index.ts';
 
 interface DirectoryProps {
   kind: 'residents' | 'vendors';
@@ -146,9 +143,11 @@ export function Directory({ kind, systemFamily, entryCodeDigits, gatePhone, admi
         setSelectionMode(true);
         setSelected((cur) => {
           const next = new Set(cur);
-          if (cur.size === 0) next.add(code);
-          else if (next.has(code)) next.delete(code);
-          else next.add(code);
+          if (cur.size === 0 || !next.has(code)) {
+            next.add(code);
+            return next;
+          }
+          next.delete(code);
           return next;
         });
         navigator.vibrate?.(15);
@@ -247,15 +246,26 @@ export function Directory({ kind, systemFamily, entryCodeDigits, gatePhone, admi
     }
   }, [exportSignal]);
   const toggleSelected = (code: string) => {
-    setSelected((cur) => { const next = new Set(cur); if (next.has(code)) next.delete(code); else next.add(code); return next; });
+    setSelected((cur) => {
+      const next = new Set(cur);
+      if (next.has(code)) {
+        next.delete(code);
+        return next;
+      }
+      next.add(code);
+      return next;
+    });
   };
   const visibleRows = rows.slice(0, end);
   const allVisibleSelected = visibleRows.length > 0 && visibleRows.every((row) => selected.has(row.directoryCode));
   const toggleAllVisible = () => {
     setSelected((cur) => {
       const next = new Set(cur);
-      if (allVisibleSelected) visibleRows.forEach((row) => next.delete(row.directoryCode));
-      else visibleRows.forEach((row) => next.add(row.directoryCode));
+      if (allVisibleSelected) {
+        visibleRows.forEach((row) => next.delete(row.directoryCode));
+        return next;
+      }
+      visibleRows.forEach((row) => next.add(row.directoryCode));
       return next;
     });
   };
@@ -278,8 +288,13 @@ export function Directory({ kind, systemFamily, entryCodeDigits, gatePhone, admi
     setBulkBusy(false);
   }
 
+  const sheetOpen = Boolean(list && (adding || editingTarget));
+  const sheetTitle = activeEditingTarget
+    ? `Edit ${vendor ? 'vendor' : 'resident'}`
+    : `Add ${vendor ? 'vendor' : 'resident'}`;
+
   return (
-    <Stack spacing={2}>
+    <Stack gap={16}>
       {dialog}
       <ImportCsvDialog open={importing} onOpenChange={setImporting} vendor={vendor} is1812={is1812} gapi={gapi} onImported={onReload} />
       {welcomeResident && (
@@ -300,59 +315,57 @@ export function Directory({ kind, systemFamily, entryCodeDigits, gatePhone, admi
           onAdminPhoneSaved={onReload}
         />
       )}
-      {!phone && <Typography variant="h5">{kind === 'vendors' ? 'Vendors' : 'Residents'}</Typography>}
+      {!phone && <Typography variant="headlineSmall">{kind === 'vendors' ? 'Vendors' : 'Residents'}</Typography>}
       <WorkingCopyBar cache={list ? list.cache : null} gapi={gapi} onReload={onReload} />
       {anomalies1812.length > 0 && (
         <Alert severity="warning" role="alert">
-          <Typography variant="body2">
+          <Typography variant="bodyMedium">
             <strong>Directory code anomaly detected:</strong>{' '}
             {anomalies1812.length} slot{anomalies1812.length === 1 ? '' : 's'} have a raw directory code byte that does not match the slot position.
             Review the flagged slot{anomalies1812.length === 1 ? '' : 's'} before sending changes to the gate.
           </Typography>
-          <Box component="ul" sx={{ m: 0, mt: 0.5, pl: 2.5 }}>
+          <ul style={{ margin: '4px 0 0', paddingLeft: 20 }}>
             {anomalies1812.slice(0, 10).map((row) => (
               <li key={row.directoryCode}>
                 Slot {row.directoryCode}: byte {row.dirCodeByte} (expected {(row.slotIndex ?? 0) + 1})
               </li>
             ))}
-          </Box>
+          </ul>
         </Alert>
       )}
       {list && list.duplicates.length > 0 && (
         <Alert severity="error" role="alert">
-          <Typography variant="body2">
+          <Typography variant="bodyMedium">
             <strong>Duplicate {list.duplicates.length === 1 ? 'number' : 'numbers'}: two or more entries share a directory code, entry code or card.</strong>{' '}
             The gate can&apos;t tell them apart, so <strong>Send to gate is refused</strong> until each is changed or removed (marked red below).
           </Typography>
-          <Box component="ul" sx={{ m: 0, mt: 0.5, pl: 2.5 }}>
+          <ul style={{ margin: '4px 0 0', paddingLeft: 20 }}>
             {list.duplicates.map((duplicate) => <li key={`${duplicate.kind}-${duplicate.value}`}>{duplicate.text}</li>)}
-          </Box>
+          </ul>
         </Alert>
       )}
       {!phone && adding && list && (
-        <Card>
-          <CardContent>
-            <ResidentForm
-              key="add"
-              resident={null}
-              vendor={vendor}
-              is1812={is1812}
-              entryCodeDigits={codeDigits}
-              gatePhone={gatePhone}
-              siteName={account}
-              dirDigits={list.dirDigits}
-              emptyCodes={list.emptyCodes}
-              adminPhone={adminPhone}
-              grantAccessDigit={grantAccessDigit}
-              devices={devices}
-              features={features}
-              gapi={gapi}
-              onDone={async (warning) => { await onReload(); setAdding(false); if (warning) setFormWarning(warning); }}
-              onAdminPhoneSaved={onReload}
-              onCancel={() => setAdding(false)}
-            />
-          </CardContent>
-        </Card>
+        <Surface level={1} radius="lg" pad={20}>
+          <ResidentForm
+            key="add"
+            resident={null}
+            vendor={vendor}
+            is1812={is1812}
+            entryCodeDigits={codeDigits}
+            gatePhone={gatePhone}
+            siteName={account}
+            dirDigits={list.dirDigits}
+            emptyCodes={list.emptyCodes}
+            adminPhone={adminPhone}
+            grantAccessDigit={grantAccessDigit}
+            devices={devices}
+            features={features}
+            gapi={gapi}
+            onDone={async (warning) => { await onReload(); setAdding(false); if (warning) setFormWarning(warning); }}
+            onAdminPhoneSaved={onReload}
+            onCancel={() => setAdding(false)}
+          />
+        </Surface>
       )}
       <DirectoryFilterBar
         phone={phone}
@@ -373,8 +386,12 @@ export function Directory({ kind, systemFamily, entryCodeDigits, gatePhone, admi
         limit={limit}
         selectionMode={phone && selectionMode}
         onToggleSelectionMode={() => {
-          if (selectionMode) exitSelectionMode();
-          else { setOpen(null); setSelectionMode(true); }
+          if (selectionMode) {
+            exitSelectionMode();
+            return;
+          }
+          setOpen(null);
+          setSelectionMode(true);
         }}
         onToggleAdd={() => { setFormWarning(''); setAdding(!adding); }}
         onOpenImport={() => setImporting(true)}
@@ -425,60 +442,35 @@ export function Directory({ kind, systemFamily, entryCodeDigits, gatePhone, admi
             onError={setBulkError}
           />
 
-          {/* Material 3 Extended FAB matching Android "+ Add resident" / "+ Add vendor" (primaryContainer) */}
           {!readOnly && list && selected.size === 0 && !selectionMode && (
-            <Fab
-              variant="extended"
+            <ExtendedFab
+              icon={ICON_SVG.add}
               onClick={() => { setFormWarning(''); setEditingTarget(null); setAdding(true); }}
-              sx={{
+              style={{
                 position: 'fixed',
                 right: 'calc(env(safe-area-inset-right) + 16px)',
                 bottom: 'calc(env(safe-area-inset-bottom) + 96px)',
                 zIndex: 1050,
-                height: 56,
-                borderRadius: '16px',
-                bgcolor: 'var(--md-primary-container)',
-                color: 'var(--md-on-primary-container)',
-                textTransform: 'none',
-                fontWeight: 600,
-                fontSize: '0.875rem',
-                px: 2.25,
-                boxShadow: 3,
-                '&:hover': {
-                  bgcolor: 'var(--md-primary-container)',
-                  filter: 'brightness(0.96)',
-                },
               }}
             >
-              <AddIcon sx={{ mr: 1 }} />
               {vendor ? 'Add vendor' : 'Add resident'}
-            </Fab>
+            </ExtendedFab>
           )}
 
-          {/* Slide-up bottom sheet for Add / Edit Resident & Vendor (matches Android ModalBottomSheet) */}
-          <Drawer
-            anchor="bottom"
-            open={Boolean(list && (adding || editingTarget))}
+          <BottomSheet
+            modal
+            expanded={sheetOpen}
+            open={sheetOpen}
+            headline={sheetTitle}
+            aria-label={sheetTitle}
             onClose={() => { setAdding(false); setEditingTarget(null); }}
-            slotProps={{
-              paper: {
-                sx: {
-                  maxHeight: '92dvh',
-                  overflowY: 'auto',
-                  borderTopLeftRadius: 28,
-                  borderTopRightRadius: 28,
-                  bgcolor: 'var(--md-surface-low)',
-                  pb: 'env(safe-area-inset-bottom)',
-                },
-              },
-            }}
           >
-            <Box sx={{ width: 32, height: 4, borderRadius: 2, bgcolor: 'text.disabled', mx: 'auto', mt: 1.5, mb: 0.5, opacity: 0.4 }} />
-            <Box sx={{ px: 2.5, py: 1.5 }}>
+            <div style={{ padding: '4px 0 env(safe-area-inset-bottom)' }}>
               {list && (adding || activeEditingTarget) && (
                 <ResidentForm
                   key={activeEditingTarget ? `edit-${activeEditingTarget.directoryCode}` : 'add'}
                   resident={activeEditingTarget}
+                  hideTitle
                   vendor={vendor}
                   is1812={is1812}
                   entryCodeDigits={codeDigits}
@@ -496,8 +488,8 @@ export function Directory({ kind, systemFamily, entryCodeDigits, gatePhone, admi
                   onCancel={() => { setAdding(false); setEditingTarget(null); }}
                 />
               )}
-            </Box>
-          </Drawer>
+            </div>
+          </BottomSheet>
         </>
       ) : (
         <DirectoryDesktopTable

@@ -1,33 +1,31 @@
 /**
  * @module web/ui/settings/Webhooks
  *
- * System Settings card for managing per-gate outbound webhooks, testing delivery, and viewing recent delivery results.
+ * System Settings section for managing per-gate outbound webhooks, testing delivery, and viewing recent delivery results.
  */
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { Button, Checkbox, TextField } from 'material/react';
+import type { WebhookDelivery, WebhookEvent, WebhookInfo } from '../types.ts';
+import { errorText, type GateApi } from '../api.ts';
+import { useConfirm } from '../Confirm.tsx';
+import { fmtTime } from '../format.ts';
+import { usePhone } from '../phone.ts';
 import {
   Alert,
-  Box,
-  Button,
-  Card,
-  CardContent,
-  Checkbox,
-  Chip,
-  FormControlLabel,
-  Paper,
+  DataTable,
+  FieldRow,
+  Inline,
   Stack,
-  Table,
+  StatusChip,
   TableBody,
   TableCell,
   TableContainer,
   TableHead,
   TableRow,
-  TextField,
   Typography,
-} from '@mui/material';
-import type { WebhookDelivery, WebhookEvent, WebhookInfo } from '../types.ts';
-import { errorText, type GateApi } from '../api.ts';
-import { useConfirm } from '../Confirm.tsx';
-import { fmtTime } from '../format.ts';
+  usePageDisabled,
+  type StatusChipTone,
+} from '../ui/index.ts';
 
 interface WebhooksCardProps {
   gapi: GateApi;
@@ -35,14 +33,22 @@ interface WebhooksCardProps {
 
 const DEFAULT_EVENTS: WebhookEvent[] = ['send.completed', 'send.failed', 'relay.changed', 'pull.completed'];
 
+function deliveryTone(status: WebhookDelivery['status']): StatusChipTone {
+  if (status === 'sent') return 'success';
+  if (status === 'failed') return 'error';
+  return 'warning';
+}
+
 /**
- * Outbound Webhooks management card (admin-only, under System Settings).
+ * Outbound Webhooks management section (admin-only, flat inside System Settings accordion).
  *
  * @param props - Component props.
  * @param props.gapi - Gate-scoped API fetch helper.
  * @returns Rendered React element.
  */
 export function WebhooksCard({ gapi }: WebhooksCardProps) {
+  const phone = usePhone();
+  const pageDisabled = usePageDisabled();
   const [webhooks, setWebhooks] = useState<WebhookInfo[]>([]);
   const [deliveries, setDeliveries] = useState<WebhookDelivery[]>([]);
   const [available, setAvailable] = useState<WebhookEvent[]>(DEFAULT_EVENTS);
@@ -65,7 +71,9 @@ export function WebhooksCard({ gapi }: WebhooksCardProps) {
       setDeliveries(reply.deliveries);
       setAvailable(reply.availableEvents);
       setError('');
-    } catch (err) { if (reqId.current === id) setError(errorText(err)); }
+    } catch (err) {
+      if (reqId.current === id) setError(errorText(err));
+    }
   }, [gapi]);
   useEffect(() => {
     void load();
@@ -88,7 +96,9 @@ export function WebhooksCard({ gapi }: WebhooksCardProps) {
       setName('');
       setUrl('');
       await load();
-    } catch (err) { setError(errorText(err)); }
+    } catch (err) {
+      setError(errorText(err));
+    }
     setBusy(false);
   }
 
@@ -98,7 +108,9 @@ export function WebhooksCard({ gapi }: WebhooksCardProps) {
     try {
       await gapi('PUT', `/webhooks/${encodeURIComponent(hook.id)}`, { enabled: !hook.enabled });
       await load();
-    } catch (err) { setError(errorText(err)); }
+    } catch (err) {
+      setError(errorText(err));
+    }
     setBusy(false);
   }
 
@@ -117,14 +129,20 @@ export function WebhooksCard({ gapi }: WebhooksCardProps) {
   }
 
   async function remove(hook: WebhookInfo) {
-    if (!await confirm({ title: `Delete webhook "${hook.name}"?`, action: 'Delete', color: 'red',
-      body: 'Stops sending events to this URL and deletes its delivery log.' })) return;
+    if (!await confirm({
+      title: `Delete webhook "${hook.name}"?`,
+      action: 'Delete',
+      color: 'red',
+      body: 'Stops sending events to this URL and deletes its delivery log.',
+    })) return;
     setBusy(true);
     setError('');
     try {
       await gapi('DELETE', `/webhooks/${encodeURIComponent(hook.id)}`);
       await load();
-    } catch (err) { setError(errorText(err)); }
+    } catch (err) {
+      setError(errorText(err));
+    }
     setBusy(false);
   }
 
@@ -138,140 +156,158 @@ export function WebhooksCard({ gapi }: WebhooksCardProps) {
     }
   }
 
+  const disabled = busy || pageDisabled;
+
   return (
-    <Card>
+    <Stack gap={16}>
       {dialog}
-      <CardContent>
-        <Stack spacing={2}>
-          <Typography variant="h6" component="h2">Outbound webhooks</Typography>
-          <Typography variant="body2" color="text.secondary">
-            Send HMAC-SHA256 signed JSON notifications (<code>X-DoorKing-Signature</code>) to Slack, Home Assistant, or
-            your own HTTPS endpoint when pulls, sends, or live relay changes happen.
-          </Typography>
-          {newSecret && (
-            <Alert severity="success">
-              <Stack spacing={1}>
-                <Typography variant="body2">
-                  Webhook signing secret (shown once — copy it now):
-                </Typography>
-                <Box component="code" sx={{ display: 'block', wordBreak: 'break-all', userSelect: 'all', fontFamily: 'monospace' }}>
-                  {newSecret}
-                </Box>
-                <Stack direction="row" spacing={1}>
-                  <Button size="small" variant="contained" onClick={copySecret}>Copy</Button>
-                  <Button size="small" variant="outlined" color="inherit" onClick={() => setNewSecret('')}>Dismiss</Button>
-                </Stack>
-              </Stack>
-            </Alert>
-          )}
-          {info && <Typography variant="body2" color="text.secondary">{info}</Typography>}
-          {error && <Alert severity="error">{error}</Alert>}
-          {webhooks.length > 0 && (
-            <TableContainer component={Paper} variant="outlined">
-              <Table size="small">
-                <TableHead>
-                  <TableRow>
-                    <TableCell>Name</TableCell>
-                    <TableCell>URL</TableCell>
-                    <TableCell>Events</TableCell>
-                    <TableCell>Status</TableCell>
-                    <TableCell />
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {webhooks.map((hook) => (
-                    <TableRow key={hook.id}>
-                      <TableCell>{hook.name}</TableCell>
-                      <TableCell><Typography variant="caption" sx={{ wordBreak: 'break-all' }}>{hook.url}</Typography></TableCell>
-                      <TableCell><Typography variant="caption">{hook.events.join(', ')}</Typography></TableCell>
-                      <TableCell>
-                        <Chip size="small" label={hook.enabled ? 'On' : 'Off'} color={hook.enabled ? 'success' : 'default'} variant={hook.enabled ? 'filled' : 'outlined'} />
-                      </TableCell>
-                      <TableCell>
-                        <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
-                          <Button size="small" variant="outlined" disabled={busy} onClick={() => testHook(hook)}>Test</Button>
-                          <Button size="small" variant="outlined" color="inherit" disabled={busy} onClick={() => toggleEnabled(hook)}>
-                            {hook.enabled ? 'Pause' : 'Enable'}
-                          </Button>
-                          <Button size="small" variant="outlined" color="error" disabled={busy} onClick={() => remove(hook)}>Delete</Button>
-                        </Stack>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </TableContainer>
-          )}
-          <Box component="form" onSubmit={add}>
-            <Stack spacing={1.5}>
-              <Stack direction="row" spacing={1.5} useFlexGap sx={{ flexWrap: 'wrap', alignItems: 'center' }}>
-                <TextField
-                  size="small"
-                  placeholder="Name (e.g. Home Assistant)"
-                  value={name}
-                  required
-                  slotProps={{ htmlInput: { 'aria-label': 'Webhook name' } }}
-                  onChange={(e) => setName(e.target.value)}
-                  sx={{ flex: '1 1 180px' }}
-                />
-                <TextField
-                  size="small"
-                  placeholder="https://example.com/webhook"
-                  value={url}
-                  required
-                  slotProps={{ htmlInput: { 'aria-label': 'Webhook URL' } }}
-                  onChange={(e) => setUrl(e.target.value)}
-                  sx={{ flex: '2 1 280px' }}
-                />
-                <Button type="submit" variant="contained" disabled={busy || !events.length}>Add webhook</Button>
-              </Stack>
-              <Stack direction="row" spacing={2} useFlexGap sx={{ flexWrap: 'wrap' }}>
-                {available.map((event) => (
-                  <FormControlLabel
-                    key={event}
-                    sx={{ mr: 0 }}
-                    control={<Checkbox size="small" checked={events.includes(event)} onChange={() => toggleEvent(event)} />}
-                    label={<Typography variant="caption">{event}</Typography>}
+      <Typography variant="titleSmall" as="h3" style={{ fontWeight: 600 }}>Outbound webhooks</Typography>
+      <Typography variant="bodyMedium" tone="muted">
+        Send HMAC-SHA256 signed JSON notifications (<code>X-DoorKing-Signature</code>) to Slack, Home Assistant, or
+        your own HTTPS endpoint when pulls, sends, or live relay changes happen.
+      </Typography>
+      {newSecret && (
+        <Alert severity="success">
+          <Stack gap={8}>
+            <Typography variant="bodyMedium">
+              Webhook signing secret (shown once — copy it now):
+            </Typography>
+            <code style={{ display: 'block', wordBreak: 'break-all', userSelect: 'all', fontFamily: 'monospace' }}>
+              {newSecret}
+            </code>
+            <Inline gap={8}>
+              <Button size="s" variant="filled" disabled={pageDisabled} onClick={() => { void copySecret(); }}>Copy</Button>
+              <Button size="s" variant="outlined" onClick={() => setNewSecret('')}>Dismiss</Button>
+            </Inline>
+          </Stack>
+        </Alert>
+      )}
+      {info && <Typography variant="bodyMedium" tone="muted">{info}</Typography>}
+      {error && <Alert severity="error">{error}</Alert>}
+      {webhooks.length > 0 && (
+        <TableContainer embedded>
+          <DataTable>
+            <TableHead>
+              <TableRow>
+                <TableCell header>Name</TableCell>
+                <TableCell header>URL</TableCell>
+                <TableCell header>Events</TableCell>
+                <TableCell header>Status</TableCell>
+                <TableCell header />
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {webhooks.map((hook) => (
+                <TableRow key={hook.id}>
+                  <TableCell>{hook.name}</TableCell>
+                  <TableCell>
+                    <Typography as="span" variant="labelSmall" style={{ wordBreak: 'break-all' }}>{hook.url}</Typography>
+                  </TableCell>
+                  <TableCell>
+                    <Typography as="span" variant="labelSmall">{hook.events.join(', ')}</Typography>
+                  </TableCell>
+                  <TableCell>
+                    <StatusChip size="sm" label={hook.enabled ? 'On' : 'Off'} tone={hook.enabled ? 'success' : 'neutral'} />
+                  </TableCell>
+                  <TableCell>
+                    <Inline gap={8} wrap>
+                      <Button size="s" variant="outlined" disabled={disabled} onClick={() => { void testHook(hook); }}>Test</Button>
+                      <Button size="s" variant="outlined" disabled={disabled} onClick={() => { void toggleEnabled(hook); }}>
+                        {hook.enabled ? 'Pause' : 'Enable'}
+                      </Button>
+                      <Button size="s" variant="outlined" className="dk-tone-error" disabled={disabled} onClick={() => { void remove(hook); }}>
+                        Delete
+                      </Button>
+                    </Inline>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </DataTable>
+        </TableContainer>
+      )}
+      <form onSubmit={(event) => { void add(event); }}>
+        <Stack gap={12}>
+          <Inline gap={12} wrap align="center">
+            <TextField
+              variant="filled"
+              density={phone ? 'default' : 'compact'}
+              placeholder="Name (e.g. Home Assistant)"
+              value={name}
+              required
+              disabled={disabled}
+              aria-label="Webhook name"
+              onInput={(e) => setName(e.detail.value)}
+              style={{ flex: '1 1 180px' }}
+            />
+            <TextField
+              variant="filled"
+              density={phone ? 'default' : 'compact'}
+              placeholder="https://example.com/webhook"
+              value={url}
+              required
+              disabled={disabled}
+              aria-label="Webhook URL"
+              onInput={(e) => setUrl(e.detail.value)}
+              style={{ flex: '2 1 280px' }}
+            />
+            <Button type="submit" variant="filled" disabled={disabled || !events.length}>Add webhook</Button>
+          </Inline>
+          <Inline gap={16} wrap>
+            {available.map((event) => (
+              <FieldRow
+                key={event}
+                disabled={disabled}
+                control={
+                  <Checkbox
+                    checked={events.includes(event)}
+                    disabled={disabled}
+                    onChange={() => toggleEvent(event)}
                   />
-                ))}
-              </Stack>
-            </Stack>
-          </Box>
-          {deliveries.length > 0 && (
-            <Stack spacing={1}>
-              <Typography variant="body2" sx={{ fontWeight: 500 }}>Recent deliveries</Typography>
-              <TableContainer component={Paper} variant="outlined">
-                <Table size="small">
-                  <TableHead>
-                    <TableRow>
-                      <TableCell>Time</TableCell>
-                      <TableCell>Event</TableCell>
-                      <TableCell>Status</TableCell>
-                      <TableCell>Details</TableCell>
-                    </TableRow>
-                  </TableHead>
-                  <TableBody>
-                    {deliveries.slice(0, 10).map((d) => (
-                      <TableRow key={d.id}>
-                        <TableCell>{fmtTime(d.createdAt)}</TableCell>
-                        <TableCell>{d.event}</TableCell>
-                        <TableCell>
-                          <Chip
-                            size="small"
-                            color={d.status === 'sent' ? 'success' : d.status === 'failed' ? 'error' : 'warning'}
-                            label={`${d.status}${d.lastStatus ? ` (${d.lastStatus})` : ''}`}
-                          />
-                        </TableCell>
-                        <TableCell><Typography variant="caption" color="text.secondary">{d.lastError || `${d.attempts} try`}</Typography></TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </TableContainer>
-            </Stack>
-          )}
+                }
+                label={event}
+              />
+            ))}
+          </Inline>
         </Stack>
-      </CardContent>
-    </Card>
+      </form>
+      {deliveries.length > 0 && (
+        <Stack gap={8}>
+          <Typography variant="bodyMedium" style={{ fontWeight: 500 }}>Recent deliveries</Typography>
+          <TableContainer embedded>
+            <DataTable>
+              <TableHead>
+                <TableRow>
+                  <TableCell header>Time</TableCell>
+                  <TableCell header>Event</TableCell>
+                  <TableCell header>Status</TableCell>
+                  <TableCell header>Details</TableCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {deliveries.slice(0, 10).map((d) => (
+                  <TableRow key={d.id}>
+                    <TableCell>{fmtTime(d.createdAt)}</TableCell>
+                    <TableCell>{d.event}</TableCell>
+                    <TableCell>
+                      <StatusChip
+                        size="sm"
+                        tone={deliveryTone(d.status)}
+                        label={`${d.status}${d.lastStatus ? ` (${d.lastStatus})` : ''}`}
+                      />
+                    </TableCell>
+                    <TableCell>
+                      <Typography as="span" variant="labelSmall" tone="muted">
+                        {d.lastError || `${d.attempts} try`}
+                      </Typography>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </DataTable>
+          </TableContainer>
+        </Stack>
+      )}
+    </Stack>
   );
 }

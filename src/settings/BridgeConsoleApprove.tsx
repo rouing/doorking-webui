@@ -4,21 +4,13 @@
  * Console sign-in device-code approval view (`/approve` / `/approve?code=XXXX-XXXX`, `AC-33`, `SB-30`, `SB-33`).
  */
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import {
-  Alert,
-  Box,
-  Button,
-  Chip,
-  CircularProgress,
-  Paper,
-  Stack,
-  TextField,
-  Typography,
-} from '@mui/material';
+import { Button, TextField } from 'material/react';
 import type { BridgeConsoleAuthApproveResult, BridgeConsoleAuthInfo } from '../types.ts';
 import { approveBridgeConsoleAuth, errorText, getBridgeConsoleAuth } from '../api.ts';
 import { formatBoardVariant, formatClaimCode } from '../lib/shared.ts';
 import { Field } from '../panes/fields.tsx';
+import { usePhone } from '../phone.ts';
+import { Alert, Inline, Stack, StatusChip, Surface, Typography } from '../ui/index.ts';
 
 interface BridgeConsoleApproveProps {
   onDone: () => void;
@@ -34,6 +26,8 @@ function readInitialCode(): string {
  * Staff approval page for `login` on a Serial Bridge's USB-C UART0 console (`AC-33`).
  */
 export function BridgeConsoleApprove({ onDone }: BridgeConsoleApproveProps) {
+  const phone = usePhone();
+  const fieldDensity = phone ? 'default' : 'compact';
   const [code, setCode] = useState<string>(readInitialCode);
   const [lookupCode, setLookupCode] = useState<string>(readInitialCode);
   const [info, setInfo] = useState<BridgeConsoleAuthInfo | null>(null);
@@ -94,40 +88,44 @@ export function BridgeConsoleApprove({ onDone }: BridgeConsoleApproveProps) {
   };
 
   const isPending = info?.status === 'pending' && !result;
+  const statusTone = info?.status === 'pending' ? 'primary' : info?.status === 'approved' ? 'success' : 'neutral';
 
   return (
-    <Box sx={{ maxWidth: 520, mx: 'auto', p: { xs: 2, sm: 4 } }}>
-      <Paper elevation={0} sx={{ p: { xs: 2, sm: 3 }, borderRadius: 2, bgcolor: 'var(--md-stack-1)' }}>
-        <Stack spacing={2.5}>
-          <Stack spacing={0.5}>
-            <Typography variant="h6" sx={{ fontWeight: 600 }}>
+    <div style={{ maxWidth: 520, marginInline: 'auto', padding: phone ? 16 : 32 }}>
+      <Surface level={1} radius="lg" pad={phone ? 16 : 24}>
+        <Stack gap={20}>
+          <Stack gap={4}>
+            <Typography as="h1" variant="titleLarge">
               Approve Bridge Console Sign-In
             </Typography>
-            <Typography variant="body2" color="text.secondary">
+            <Typography variant="bodyMedium" tone="muted">
               Enter the 8-character code shown on the bridge&apos;s USB-C console to approve gate selection.
             </Typography>
           </Stack>
 
           <form onSubmit={handleLookup} autoComplete="off">
-            <Stack direction="row" spacing={1.5} sx={{ alignItems: 'flex-end' }}>
+            <Inline gap={12} align="flex-end" wrap>
               <Field label="Console code">
                 <TextField
-                  size="small"
+                  variant="filled"
+                  density={fieldDensity}
                   value={code}
                   placeholder="XXXX-XXXX"
                   required
-                  slotProps={{ htmlInput: { maxLength: 9 } }}
-                  onChange={(e) => setCode(formatClaimCode(e.target.value))}
+                  maxlength={9}
+                  aria-label="Console code"
+                  onInput={(e) => setCode(formatClaimCode(e.detail.value))}
                 />
               </Field>
               <Button
                 type="submit"
                 variant="outlined"
+                loading={loading}
                 disabled={loading || code.replace(/-/g, '').length < 8}
               >
-                {loading ? <CircularProgress size={18} /> : 'Look up'}
+                Look up
               </Button>
-            </Stack>
+            </Inline>
           </form>
 
           {error && <Alert severity="error" role="alert">{error}</Alert>}
@@ -143,27 +141,22 @@ export function BridgeConsoleApprove({ onDone }: BridgeConsoleApproveProps) {
           )}
 
           {info && (
-            <Paper elevation={0} sx={{ p: 2, borderRadius: 2, bgcolor: 'var(--md-stack-2)' }}>
-              <Stack spacing={1.5}>
-                <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-                  <Typography variant="subtitle2" sx={{ fontFamily: 'monospace', fontWeight: 700 }}>
+            <Surface level={2} radius="lg" pad={16}>
+              <Stack gap={12}>
+                <Inline gap={8} align="center" wrap>
+                  <Typography as="span" variant="titleSmall" mono>
                     {info.deviceId}
                   </Typography>
-                  <Chip size="small" variant="outlined" label={formatBoardVariant(info.boardVariant)} />
-                  <Chip
-                    size="small"
-                    color={info.linked ? 'success' : 'warning'}
-                    variant="outlined"
+                  <StatusChip size="sm" tone="neutral" label={formatBoardVariant(info.boardVariant)} />
+                  <StatusChip
+                    size="sm"
+                    tone={info.linked ? 'success' : 'warning'}
                     label={info.linked ? 'Linked' : 'Unlinked'}
                   />
-                  <Chip
-                    size="small"
-                    color={info.status === 'pending' ? 'primary' : info.status === 'approved' ? 'success' : 'default'}
-                    label={info.status}
-                  />
-                </Stack>
+                  <StatusChip size="sm" tone={statusTone} label={info.status} />
+                </Inline>
 
-                <Typography variant="body2" color="text.secondary">
+                <Typography variant="bodyMedium" tone="muted">
                   {info.deviceName ? `Name: ${info.deviceName} · ` : ''}
                   {info.gatePhone ? `Current gate: ${info.gatePhone} · ` : ''}
                   Expires: {info.expiresAt}
@@ -177,21 +170,24 @@ export function BridgeConsoleApprove({ onDone }: BridgeConsoleApproveProps) {
                     </Alert>
                     <Field label="Bridge name (optional)">
                       <TextField
-                        size="small"
+                        variant="filled"
+                        density={fieldDensity}
                         value={bridgeName}
                         placeholder="Main Gate Bridge"
-                        slotProps={{ htmlInput: { maxLength: 64 } }}
+                        maxlength={64}
+                        aria-label="Bridge name"
                         disabled={submitting}
-                        onChange={(e) => setBridgeName(e.target.value)}
+                        onInput={(e) => setBridgeName(e.detail.value)}
                       />
                     </Field>
                   </>
                 )}
 
                 {isPending && (
-                  <Stack direction="row" spacing={1.5}>
+                  <Inline gap={12} wrap>
                     <Button
-                      variant="contained"
+                      variant="filled"
+                      loading={submitting}
                       disabled={submitting}
                       onClick={() => { void handleDecision(true); }}
                     >
@@ -199,25 +195,25 @@ export function BridgeConsoleApprove({ onDone }: BridgeConsoleApproveProps) {
                     </Button>
                     <Button
                       variant="outlined"
-                      color="error"
+                      className="dk-tone-error"
                       disabled={submitting}
                       onClick={() => { void handleDecision(false); }}
                     >
                       Deny
                     </Button>
-                  </Stack>
+                  </Inline>
                 )}
               </Stack>
-            </Paper>
+            </Surface>
           )}
 
-          <Box>
+          <div>
             <Button variant="text" onClick={onDone}>
               Back to Gate Manager
             </Button>
-          </Box>
+          </div>
         </Stack>
-      </Paper>
-    </Box>
+      </Surface>
+    </div>
   );
 }

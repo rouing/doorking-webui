@@ -5,21 +5,15 @@
  * Reads and immediately scrubs `#invite=` on mount, binds all deep links strictly to `window.location.origin`,
  * and triggers `intent://` or `doorking://` only on explicit user button clicks.
  */
-import { useEffect, useState, type ReactNode } from 'react';
-import { Box, Button, Chip, Container, Divider, Paper, Stack, Typography } from '@mui/material';
-import AddBoxOutlinedIcon from '@mui/icons-material/AddBoxOutlined';
-import DesktopWindowsOutlinedIcon from '@mui/icons-material/DesktopWindowsOutlined';
-import DownloadOutlinedIcon from '@mui/icons-material/DownloadOutlined';
-import FenceOutlinedIcon from '@mui/icons-material/FenceOutlined';
-import IosShareOutlinedIcon from '@mui/icons-material/IosShareOutlined';
-import LanguageOutlinedIcon from '@mui/icons-material/LanguageOutlined';
-import OpenInNewIcon from '@mui/icons-material/OpenInNew';
-import PhoneAndroidOutlinedIcon from '@mui/icons-material/PhoneAndroidOutlined';
-import ShopOutlinedIcon from '@mui/icons-material/ShopOutlined';
+import { useEffect, useState, type CSSProperties } from 'react';
+import { Button, Divider } from 'material/react';
 import type { AppDownloadLinks, GateBranding, SessionReply } from './types.ts';
 import { api, lsSet } from './api.ts';
 import { GateBrandHeader } from './components/GateBrandHeader.tsx';
 import { buildSessionUrl, hasAnyBrandAsset } from './lib/branding.ts';
+import {
+  Container, ICON_SVG, Icon, Inline, Stack, StatusChip, Surface, Typography, type IconName,
+} from './ui/index.ts';
 import {
   buildAndroidIntentUri,
   buildDoorkingDeepLink,
@@ -52,6 +46,25 @@ function isExternalUrl(url: string, origin: string): boolean {
   return Boolean(url) && !url.startsWith(`${base}/`) && url !== base;
 }
 
+const STEP_BADGE_STYLE: CSSProperties = {
+  width: 24,
+  height: 24,
+  borderRadius: '50%',
+  backgroundColor: 'var(--mtrl-sys-color-primary-container)',
+  color: 'var(--mtrl-sys-color-on-primary-container)',
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  fontSize: '0.75rem',
+  fontWeight: 700,
+  flexShrink: 0,
+};
+
+const SECTION_LABEL_STYLE: CSSProperties = {
+  letterSpacing: '0.04em',
+  textTransform: 'uppercase',
+};
+
 interface ResolvedDownloads {
   androidPlay: string;
   androidDownload: string;
@@ -63,94 +76,52 @@ interface DownloadLinkButtonProps {
   href: string;
   origin: string;
   label: string;
-  icon: ReactNode;
-  color?: 'primary' | 'inherit';
-  size?: 'small' | 'medium';
+  icon: IconName;
+  emphasis?: 'primary' | 'secondary';
 }
 
-function DownloadLinkButton({ href, origin, label, icon, color = 'primary', size = 'medium' }: DownloadLinkButtonProps) {
+function DownloadLinkButton({ href, origin, label, icon, emphasis = 'primary' }: DownloadLinkButtonProps) {
   const external = isExternalUrl(href, origin);
+  const variantClass = emphasis === 'primary' ? 'dk-link-btn-tonal' : 'dk-link-btn-outlined';
   return (
-    <Button
-      component="a"
+    <a
       href={href}
       target={external ? '_blank' : undefined}
-      rel={external ? 'noopener noreferrer' : 'noopener'}
-      variant="outlined"
-      color={color}
-      size={size}
-      fullWidth
-      startIcon={icon}
+      rel={external ? 'noopener noreferrer' : undefined}
+      className={`dk-link-btn ${variantClass} dk-link-btn-full`}
     >
-      {label}
-    </Button>
+      <Icon name={icon} size={18} />
+      <span>{label}</span>
+    </a>
   );
 }
 
 function IosInstallCard() {
   return (
-    <Box
-      sx={{
-        p: 2,
-        borderRadius: '14px',
-        bgcolor: 'var(--md-surface-container)',
-      }}
-    >
-      <Stack spacing={1.25}>
-        <Typography variant="subtitle2">Add DoorKing to your Home Screen</Typography>
-        <Typography variant="body2" color="text.secondary">
+    <Surface level={2} radius="md" pad={16}>
+      <Stack gap={10}>
+        <Typography variant="titleSmall" as="h2">Add DoorKing to your Home Screen</Typography>
+        <Typography variant="bodyMedium" tone="muted">
           Install the web app in Safari for quick one-tap access on iPhone or iPad:
         </Typography>
-        <Stack spacing={1}>
-          <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center' }}>
-            <Box
-              sx={{
-                width: 24,
-                height: 24,
-                borderRadius: '50%',
-                bgcolor: 'var(--md-primary-container)',
-                color: 'var(--md-on-primary-container)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                fontSize: '0.75rem',
-                fontWeight: 700,
-                flexShrink: 0,
-              }}
-            >
-              1
-            </Box>
-            <IosShareOutlinedIcon fontSize="small" color="primary" />
-            <Typography variant="body2">
+        <Stack gap={8}>
+          <Inline gap={10}>
+            <span style={STEP_BADGE_STYLE}>1</span>
+            <Icon name="iosShareOutlined" size={20} style={{ color: 'var(--mtrl-sys-color-primary)' }} />
+            <Typography variant="bodyMedium">
               Tap <strong>Share</strong> in Safari&apos;s toolbar.
             </Typography>
-          </Stack>
-          <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center' }}>
-            <Box
-              sx={{
-                width: 24,
-                height: 24,
-                borderRadius: '50%',
-                bgcolor: 'var(--md-primary-container)',
-                color: 'var(--md-on-primary-container)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                fontSize: '0.75rem',
-                fontWeight: 700,
-                flexShrink: 0,
-              }}
-            >
-              2
-            </Box>
-            <AddBoxOutlinedIcon fontSize="small" color="primary" />
-            <Typography variant="body2">
+          </Inline>
+          <Inline gap={10}>
+            <span style={STEP_BADGE_STYLE}>2</span>
+            <Icon name="addBoxOutlined" size={20} style={{ color: 'var(--mtrl-sys-color-primary)' }} />
+            <Typography variant="bodyMedium">
               Choose <strong>Add to Home Screen</strong>, then tap <strong>Add</strong>.
             </Typography>
-          </Stack>
+          </Inline>
         </Stack>
       </Stack>
-    </Box>
+    </Surface>
   );
 }
 
@@ -175,8 +146,8 @@ function InstallSection({ platform, origin, downloads }: InstallSectionProps) {
     return (
       <>
         <Divider />
-        <Stack spacing={1.25}>
-          <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600, letterSpacing: '0.04em', textTransform: 'uppercase' }}>
+        <Stack gap={10}>
+          <Typography variant="labelMedium" tone="muted" style={SECTION_LABEL_STYLE}>
             Get the Android app
           </Typography>
           {downloads.androidPlay && (
@@ -184,7 +155,7 @@ function InstallSection({ platform, origin, downloads }: InstallSectionProps) {
               href={downloads.androidPlay}
               origin={origin}
               label="Get on Google Play"
-              icon={<ShopOutlinedIcon />}
+              icon="shopOutlined"
             />
           )}
           {downloads.androidDownload && (
@@ -192,8 +163,8 @@ function InstallSection({ platform, origin, downloads }: InstallSectionProps) {
               href={downloads.androidDownload}
               origin={origin}
               label="Download Android APK"
-              icon={<DownloadOutlinedIcon />}
-              color={downloads.androidPlay ? 'inherit' : 'primary'}
+              icon="downloadOutlined"
+              emphasis={downloads.androidPlay ? 'secondary' : 'primary'}
             />
           )}
         </Stack>
@@ -206,8 +177,8 @@ function InstallSection({ platform, origin, downloads }: InstallSectionProps) {
     return (
       <>
         <Divider />
-        <Stack spacing={1.25}>
-          <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600, letterSpacing: '0.04em', textTransform: 'uppercase' }}>
+        <Stack gap={10}>
+          <Typography variant="labelMedium" tone="muted" style={SECTION_LABEL_STYLE}>
             Get the Windows app
           </Typography>
           {downloads.windowsStore && (
@@ -215,7 +186,7 @@ function InstallSection({ platform, origin, downloads }: InstallSectionProps) {
               href={downloads.windowsStore}
               origin={origin}
               label="Get on Microsoft Store"
-              icon={<DesktopWindowsOutlinedIcon />}
+              icon="desktopWindowsOutlined"
             />
           )}
           {downloads.windowsDownload && (
@@ -223,8 +194,8 @@ function InstallSection({ platform, origin, downloads }: InstallSectionProps) {
               href={downloads.windowsDownload}
               origin={origin}
               label="Download for Windows"
-              icon={<DownloadOutlinedIcon />}
-              color={downloads.windowsStore ? 'inherit' : 'primary'}
+              icon="downloadOutlined"
+              emphasis={downloads.windowsStore ? 'secondary' : 'primary'}
             />
           )}
         </Stack>
@@ -239,19 +210,18 @@ function InstallSection({ platform, origin, downloads }: InstallSectionProps) {
   return (
     <>
       <Divider />
-      <Stack spacing={1.25}>
-        <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600, letterSpacing: '0.04em', textTransform: 'uppercase' }}>
+      <Stack gap={10}>
+        <Typography variant="labelMedium" tone="muted" style={SECTION_LABEL_STYLE}>
           Download the app
         </Typography>
-        <Stack spacing={1}>
+        <Stack gap={8}>
           {downloads.androidPlay && (
             <DownloadLinkButton
               href={downloads.androidPlay}
               origin={origin}
               label="Get on Google Play"
-              icon={<PhoneAndroidOutlinedIcon />}
-              size="small"
-              color="inherit"
+              icon="phoneAndroidOutlined"
+              emphasis="secondary"
             />
           )}
           {downloads.androidDownload && (
@@ -259,9 +229,8 @@ function InstallSection({ platform, origin, downloads }: InstallSectionProps) {
               href={downloads.androidDownload}
               origin={origin}
               label="Download Android APK"
-              icon={<DownloadOutlinedIcon />}
-              size="small"
-              color="inherit"
+              icon="downloadOutlined"
+              emphasis="secondary"
             />
           )}
           {downloads.windowsStore && (
@@ -269,9 +238,8 @@ function InstallSection({ platform, origin, downloads }: InstallSectionProps) {
               href={downloads.windowsStore}
               origin={origin}
               label="Get on Microsoft Store"
-              icon={<DesktopWindowsOutlinedIcon />}
-              size="small"
-              color="inherit"
+              icon="desktopWindowsOutlined"
+              emphasis="secondary"
             />
           )}
           {downloads.windowsDownload && (
@@ -279,9 +247,8 @@ function InstallSection({ platform, origin, downloads }: InstallSectionProps) {
               href={downloads.windowsDownload}
               origin={origin}
               label="Download for Windows"
-              icon={<DownloadOutlinedIcon />}
-              size="small"
-              color="inherit"
+              icon="downloadOutlined"
+              emphasis="secondary"
             />
           )}
         </Stack>
@@ -349,43 +316,36 @@ export function OpenAppPage({ onDarkChange }: OpenAppPageProps) {
     : 'Connect your DoorKing app to this server';
 
   const defaultIconBadge = (
-    <Box
-      sx={{
+    <div
+      style={{
         width: 48,
         height: 48,
-        borderRadius: '14px',
-        bgcolor: 'var(--md-primary-container)',
-        color: 'var(--md-on-primary-container)',
+        borderRadius: 14,
+        backgroundColor: 'var(--mtrl-sys-color-primary-container)',
+        color: 'var(--mtrl-sys-color-on-primary-container)',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
         flexShrink: 0,
       }}
     >
-      <FenceOutlinedIcon fontSize="medium" />
-    </Box>
+      <Icon name="fenceOutlined" size={24} />
+    </div>
   );
 
   return (
     <Container
       maxWidth="xs"
-      sx={{
-        px: { xs: 2, sm: 3 },
-        pt: 'calc(env(safe-area-inset-top) + 32px)',
-        pb: 'calc(env(safe-area-inset-bottom) + 32px)',
+      style={{
+        paddingTop: 'calc(env(safe-area-inset-top) + 32px)',
+        paddingBottom: 'calc(env(safe-area-inset-bottom) + 32px)',
+        paddingLeft: 'calc(env(safe-area-inset-left) + 16px)',
+        paddingRight: 'calc(env(safe-area-inset-right) + 16px)',
       }}
     >
-      <Paper
-        elevation={0}
-        sx={{
-          p: { xs: 2.5, sm: 3.5 },
-          border: 'none',
-          borderRadius: '16px',
-          bgcolor: 'var(--md-surface-high)',
-        }}
-      >
-        <Stack spacing={2.5}>
-          <Stack spacing={1.25} sx={{ alignItems: 'flex-start' }}>
+      <Surface level={1} pad={24}>
+        <Stack gap={20}>
+          <Stack gap={10} align="flex-start">
             {branding && hasAnyBrandAsset(branding) ? (
               <>
                 <GateBrandHeader
@@ -398,57 +358,59 @@ export function OpenAppPage({ onDarkChange }: OpenAppPageProps) {
                   surface="hero"
                   maxHeight={48}
                   maxWidth={220}
-                  titleVariant="h5"
-                  titleComponent="h1"
+                  titleVariant="headlineSmall"
+                  titleAs="h1"
                   fallback={defaultIconBadge}
-                  sx={{ width: '100%' }}
+                  style={{ width: '100%' }}
                 />
-                <Typography variant="subtitle2" color="text.secondary">
+                <Typography variant="titleSmall" tone="muted">
                   Open DoorKing Gate Manager
                 </Typography>
               </>
             ) : (
               <>
                 {defaultIconBadge}
-                <Typography variant="h5" component="h1">
+                <Typography variant="headlineSmall" as="h1">
                   Open DoorKing Gate Manager
                 </Typography>
               </>
             )}
-            <Stack spacing={0.75} sx={{ alignItems: 'flex-start' }}>
-              <Chip label={host} size="small" color="primary" />
-              <Typography variant="body2" color="text.secondary">
+            <Stack gap={6} align="flex-start">
+              <StatusChip label={host} size="sm" tone="primary" />
+              <Typography variant="bodyMedium" tone="muted">
                 {contextSubtitle}
               </Typography>
             </Stack>
           </Stack>
 
-          <Stack spacing={1.25}>
+          <Stack gap={10}>
             {platform !== 'ios' && (
               <Button
-                component="a"
-                href={openAppHref}
-                variant="contained"
-                size="large"
-                fullWidth
-                startIcon={<OpenInNewIcon />}
-                onClick={() => setLaunchAttempted(true)}
+                type="button"
+                variant="filled"
+                size="m"
+                icon={ICON_SVG.openInNew}
+                className="dk-btn-full"
+                onClick={() => {
+                  setLaunchAttempted(true);
+                  window.location.assign(openAppHref);
+                }}
               >
                 Open in DoorKing App
               </Button>
             )}
             {launchAttempted && platform !== 'android' && (
-              <Typography variant="caption" color="text.secondary" sx={{ textAlign: 'center' }}>
+              <Typography variant="bodySmall" tone="muted" style={{ textAlign: 'center' }}>
                 If the app didn&apos;t open, install it below or continue in your browser.
               </Typography>
             )}
             <Button
-              component="a"
-              href={webContinuePath}
-              variant={platform === 'ios' ? 'contained' : 'outlined'}
-              size="large"
-              fullWidth
-              startIcon={<LanguageOutlinedIcon />}
+              type="button"
+              variant={platform === 'ios' ? 'filled' : 'outlined'}
+              size="m"
+              icon={ICON_SVG.languageOutlined}
+              className="dk-btn-full"
+              onClick={() => window.location.assign(webContinuePath)}
             >
               Continue in Web Browser
             </Button>
@@ -456,7 +418,7 @@ export function OpenAppPage({ onDarkChange }: OpenAppPageProps) {
 
           <InstallSection platform={platform} origin={origin} downloads={downloads} />
         </Stack>
-      </Paper>
+      </Surface>
     </Container>
   );
 }

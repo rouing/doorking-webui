@@ -3,11 +3,28 @@
  *
  * Password rules and the change-password form.
  */
-import { useState, type FormEvent } from 'react';
-import { Alert, Button, CircularProgress, Stack, TextField } from '@mui/material';
+import { useState, type CSSProperties, type FormEvent } from 'react';
+import { Button, IconButton } from 'material/react';
 import { api, errorText } from '../api.ts';
-import { Field } from '../panes/fields.tsx';
 import { PASSWORD_MIN } from '../lib/shared.ts';
+import { Alert, ICON_SVG, Inline, NativeField, Stack } from '../ui/index.ts';
+
+const HIDDEN_SUBMIT_STYLE: CSSProperties = {
+  position: 'absolute',
+  width: 0,
+  height: 0,
+  padding: 0,
+  border: 0,
+  overflow: 'hidden',
+};
+
+/**
+ * Visually hidden native submit control so pressing Enter inside multi-input light-DOM forms
+ * submits via native HTML implicit submission when the visible submit button is a custom element.
+ */
+export function HiddenFormSubmit({ disabled }: { disabled?: boolean }) {
+  return <button type="submit" disabled={disabled} tabIndex={-1} aria-hidden="true" style={HIDDEN_SUBMIT_STYLE} />;
+}
 
 /**
  * New password twice; returns an error message, or '' when they are fine.
@@ -18,6 +35,81 @@ import { PASSWORD_MIN } from '../lib/shared.ts';
  */
 export const passwordProblem = (password: string, again: string) => (password.length < PASSWORD_MIN ? `The password must be at least ${PASSWORD_MIN} characters.`
   : password !== again ? 'The two passwords differ.' : '');
+
+export interface PasswordFieldProps {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  id?: string;
+  name?: string;
+  required?: boolean;
+  disabled?: boolean;
+  autoFocus?: boolean;
+  autoComplete?: string;
+  autocomplete?: string;
+  supportingText?: string;
+  error?: boolean;
+  placeholder?: string;
+  style?: CSSProperties;
+  className?: string;
+}
+
+/**
+ * Controlled light-DOM M3 password input with an accessible show/hide visibility toggle.
+ *
+ * @param props - Component props.
+ * @returns Rendered React element.
+ */
+export function PasswordField({
+  label,
+  value,
+  onChange,
+  id,
+  name,
+  required,
+  disabled,
+  autoFocus,
+  autoComplete,
+  autocomplete,
+  supportingText,
+  error,
+  placeholder,
+  style,
+  className,
+}: PasswordFieldProps) {
+  const [visible, setVisible] = useState(false);
+  return (
+    <NativeField
+      type={visible ? 'text' : 'password'}
+      label={label}
+      id={id}
+      name={name}
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+      required={required}
+      disabled={disabled}
+      autoFocus={autoFocus}
+      autoComplete={autoComplete ?? autocomplete}
+      supportingText={supportingText}
+      error={error}
+      placeholder={placeholder}
+      fullWidth
+      wrapperClassName={className}
+      wrapperStyle={style}
+      trailingAction={
+        <IconButton
+          type="button"
+          variant="standard"
+          size="xs"
+          disabled={disabled}
+          icon={visible ? ICON_SVG.visibilityOff : ICON_SVG.visibility}
+          aria-label={visible ? 'Hide password' : 'Show password'}
+          onClick={() => setVisible((prev) => !prev)}
+        />
+      }
+    />
+  );
+}
 
 interface PasswordFormProps {
   onChanged: () => void;
@@ -54,24 +146,40 @@ export function PasswordForm({ onChanged, submitLabel }: PasswordFormProps) {
   }
   return (
     <form onSubmit={submit} autoComplete="off">
-      <Stack spacing={2} sx={{ maxWidth: 360 }}>
-        <Field label="Current password">
-          <TextField type="password" size="small" fullWidth value={current} onChange={(event) => setCurrent(event.target.value)} required autoComplete="current-password" />
-        </Field>
-        <Field label={`New password (at least ${PASSWORD_MIN} characters)`}>
-          <TextField type="password" size="small" fullWidth value={password} onChange={(event) => setPassword(event.target.value)} required autoComplete="new-password" />
-        </Field>
-        <Field label="New password again">
-          <TextField type="password" size="small" fullWidth value={again} onChange={(event) => setAgain(event.target.value)} required autoComplete="new-password" />
-        </Field>
-        <Stack direction="row" spacing={1.5} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-          <Button type="submit" variant="contained" disabled={busy}
-            startIcon={busy ? <CircularProgress size={16} color="inherit" /> : undefined}>
+      <HiddenFormSubmit disabled={busy} />
+      <Stack gap={16} style={{ maxWidth: 360 }}>
+        <PasswordField
+          label="Current password"
+          name="current-password"
+          value={current}
+          onChange={setCurrent}
+          required
+          autoComplete="current-password"
+        />
+        <PasswordField
+          label="New password"
+          name="new-password"
+          supportingText={`At least ${PASSWORD_MIN} characters`}
+          value={password}
+          onChange={setPassword}
+          required
+          autoComplete="new-password"
+        />
+        <PasswordField
+          label="New password again"
+          name="confirm-password"
+          value={again}
+          onChange={setAgain}
+          required
+          autoComplete="new-password"
+        />
+        <Inline gap={12} wrap>
+          <Button type="submit" variant="filled" loading={busy} disabled={busy}>
             {submitLabel}
           </Button>
-        </Stack>
+        </Inline>
         {feedback && (
-          <Alert severity={feedback.severity} role={feedback.severity === 'error' ? 'alert' : undefined}>
+          <Alert severity={feedback.severity} role={feedback.severity === 'error' ? 'alert' : 'status'}>
             {feedback.text}
           </Alert>
         )}

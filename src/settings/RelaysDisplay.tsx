@@ -1,31 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
-import {
-  Alert,
-  Box,
-  Button,
-  ButtonBase,
-  Card,
-  CardContent,
-  Chip,
-  Drawer,
-  FormControl,
-  FormControlLabel,
-  IconButton,
-  InputLabel,
-  MenuItem,
-  Paper,
-  Select,
-  Stack,
-  Switch,
-  TextField,
-  Typography,
-} from '@mui/material';
-import CloseIcon from '@mui/icons-material/Close';
-import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
-import LockOpenOutlinedIcon from '@mui/icons-material/LockOpenOutlined';
-import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
-import RefreshIcon from '@mui/icons-material/Refresh';
-import UsbIcon from '@mui/icons-material/Usb';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { BottomSheet, Button, IconButton, Select, SelectOption, Switch, TextField } from 'material/react';
 import type { ConnType, GateCapabilities, GatePrefs, Relay, RelayTimer, SystemFamily } from '../types.ts';
 import { errorText, useIsAdmin, useReadOnly, type GateApi } from '../api.ts';
 import { useBackLayer } from '../back.ts';
@@ -38,6 +12,20 @@ import { GateSettingsEditor } from './GateSettingsEditor.tsx';
 import { RelayNameBox } from './LocalPrefs.tsx';
 import { HelpTip } from '../HelpTip.tsx';
 import { usePhone } from '../phone.ts';
+import {
+  Alert,
+  DisabledFieldset,
+  FieldRow,
+  ICON_SVG,
+  Icon,
+  Inline,
+  InteractiveRow,
+  Stack,
+  StatusChip,
+  Surface,
+  Typography,
+  usePageDisabled,
+} from '../ui/index.ts';
 import { useGateSettings, type GateSettings } from './useGateSettings.ts';
 import {
   build1812RelayNamePatch,
@@ -234,6 +222,7 @@ function useLiveRelays(
  */
 function LiveRelays({ gapi, labels, relays, commandRelays, maxRelays, systemFamily, connType, onOpenWebSerialRelays }: LiveRelaysProps) {
   const isAdmin = useIsAdmin();
+  const phone = usePhone();
   const webSerial = isWebSerialSupported();
   const is1812 = isSeries1812(systemFamily);
   const manualOnly = is1812 && connType === 'network_tcp';
@@ -241,134 +230,151 @@ function LiveRelays({ gapi, labels, relays, commandRelays, maxRelays, systemFami
     useLiveRelays(gapi, labels, true, maxRelays, !manualOnly);
 
   return (
-    <Card>
+    <Surface level={1} pad={20} radius="card">
       {dialog}
-      <CardContent>
-        <Stack spacing={2}>
-          <Typography variant="h6" component="h2" sx={{ display: 'flex', alignItems: 'center' }}>
-            Live relay control<HelpTip of="liveRelays" />
-          </Typography>
-          <Typography variant="body2" color="text.secondary">
-            <strong>Changes the gate immediately.</strong> Tap a relay to hold it open (highlighted amber) or release it back to closed.
-            Choose a hold duration to auto-release the gate automatically so it is never left open by mistake.
-          </Typography>
-          {manualOnly && <Alert severity="info">{SERIES1812_TCP_EMAIL_PAUSE_NOTE}</Alert>}
-          <Stack direction="row" spacing={1.5} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-            <Button variant="outlined" color="inherit" onClick={refresh} disabled={busy}>Refresh state</Button>
-            <Select
-              size="small"
-              value={holdMinutes}
-              disabled={busy}
-              inputProps={{ 'aria-label': 'Hold open duration' }}
-              onChange={(event) => setHoldMinutes(String(event.target.value))}
+      <Stack gap={16}>
+        <Typography variant="titleLarge" as="h2" style={{ display: 'flex', alignItems: 'center', fontWeight: 600, margin: 0 }}>
+          <span>Live relay control</span>
+          <HelpTip of="liveRelays" />
+        </Typography>
+        <Typography variant="bodyMedium" tone="muted">
+          <strong>Changes the gate immediately.</strong> Tap a relay to hold it open (highlighted amber) or release it back to closed.
+          Choose a hold duration to auto-release the gate automatically so it is never left open by mistake.
+        </Typography>
+        {manualOnly && <Alert severity="info">{SERIES1812_TCP_EMAIL_PAUSE_NOTE}</Alert>}
+        <Inline gap={12} align="center" wrap>
+          <Button variant="outlined" onClick={() => { void refresh(); }} disabled={busy}>Refresh state</Button>
+          <Select
+            variant="filled"
+            density={phone ? 'default' : 'compact'}
+            value={holdMinutes}
+            disabled={busy}
+            ariaLabel="Hold open duration"
+            onChange={(event) => setHoldMinutes(event.detail.value ?? '30')}
+          >
+            {HOLD_OPTIONS.map(([val, label]) => <SelectOption key={val} value={val} label={label} />)}
+          </Select>
+          {!is1812 && isAdmin && webSerial && onOpenWebSerialRelays && (
+            <Button
+              variant="outlined"
+              size="s"
+              icon={ICON_SVG.usb}
+              onClick={onOpenWebSerialRelays}
+              title="Test relays on-site via USB-to-RS-232 (Web Serial)"
             >
-              {HOLD_OPTIONS.map(([val, label]) => <MenuItem key={val} value={val}>{label}</MenuItem>)}
-            </Select>
-            {!is1812 && isAdmin && webSerial && onOpenWebSerialRelays && (
-              <Button
-                variant="outlined"
-                color="inherit"
-                size="small"
-                startIcon={<UsbIcon fontSize="small" />}
-                onClick={onOpenWebSerialRelays}
-                title="Test relays on-site via USB-to-RS-232 (Web Serial)"
-              >
-                Local RS-232 (Web Serial)
-              </Button>
-            )}
-            {info && <Typography variant="body2" color="text.secondary">{info}</Typography>}
-          </Stack>
-          {error && <Alert severity="error">{error}</Alert>}
-          {timers.length > 0 && (
-            <Alert severity="warning">
-              <Stack spacing={1}>
-                {timers.map((timer) => (
-                  <Stack key={timer.relay} direction="row" spacing={1.5} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-                    <Typography variant="body2">
-                      <strong>{labels[timer.relay] || `Relay ${timer.relay}`}</strong> auto-releases at{' '}
-                      {new Date(timer.releaseAt).toLocaleTimeString()} ({countdownText(timer.releaseAt, nowMs)})
-                      {timer.lastError ? ` — retry failed: ${timer.lastError}` : ''}
-                    </Typography>
-                    <Button size="small" variant="outlined" color="inherit" disabled={busy || !isAdmin} onClick={() => cancelTimer(timer.relay)}>
-                      Cancel timer
-                    </Button>
-                  </Stack>
-                ))}
-              </Stack>
-            </Alert>
+              Local RS-232 (Web Serial)
+            </Button>
           )}
-          <Stack direction="row" spacing={1.5} useFlexGap sx={{ flexWrap: 'wrap' }}>
-            {relays.length === 0 && (
-              <Typography variant="body2" color="text.secondary">
-                No openable relays are configured for this gate.
-              </Typography>
-            )}
-            {relays.map((i) => {
-              const command = commandRelays.includes(i);
-              const code = state && !command ? state[i] : null;
-              const heldOpen = code === '1';
-              const closed = code === '0';
-              const timer = timers.find((entry) => entry.relay === i);
-              const statusText = command
-                ? `Tracker command relay (relays ${i === 1 ? '11-18' : '3-10'})`
-                : code === null
-                  ? 'Tap Refresh to check'
-                  : heldOpen
-                    ? 'Held Open — tap to release'
-                    : closed
-                      ? 'Closed — tap to hold open'
-                      : is1812 && code === '2'
-                        ? 'Unknown (comm error)'
-                        : 'Unknown — refresh';
-              return (
-                <Button
-                  key={i}
-                  variant={heldOpen ? 'contained' : 'outlined'}
-                  color={heldOpen ? 'warning' : 'inherit'}
-                  disabled={busy || !isAdmin || code === null || (is1812 && code === '2')}
-                  title={!isAdmin ? 'Only a gate admin can control live relays'
-                    : is1812 && code === '2' ? 'Relay status unavailable (comm error); refresh to retry'
-                    : !is1812 && command ? `Tracker command relay: it commands relays ${i === 1 ? '11-18' : '3-10'}, so it can't be held open here` : undefined}
-                  aria-pressed={code !== null ? heldOpen : undefined}
-                  onClick={() => toggle(i)}
-                  sx={{
-                    width: { xs: '100%', sm: 'auto' },
-                    minWidth: { sm: 200 },
-                    px: 2,
-                    py: 1.5,
-                    display: 'flex',
-                    flexDirection: 'column',
-                    alignItems: 'flex-start',
-                    textAlign: 'left',
-                  }}
-                >
-                  <Stack direction="row" spacing={1} sx={{ alignItems: 'center', width: '100%' }}>
-                    {heldOpen ? <LockOpenOutlinedIcon fontSize="small" /> : <LockOutlinedIcon fontSize="small" color="action" />}
-                    <Typography variant="subtitle2" component="span" sx={{ fontWeight: 700 }}>
-                      {labels[i] || `Relay ${i}`}
-                    </Typography>
-                    {timer && (
-                      <Chip
-                        size="small"
-                        label={countdownText(timer.releaseAt, nowMs)}
-                        color={heldOpen ? 'default' : 'warning'}
-                        sx={heldOpen ? { bgcolor: 'rgba(0,0,0,0.18)', color: 'inherit' } : undefined}
-                      />
-                    )}
-                  </Stack>
-                  <Typography variant="caption" sx={{ mt: 0.25, opacity: heldOpen ? 0.95 : 0.78 }}>
-                    {statusText}
+          {info && <Typography variant="bodyMedium" tone="muted">{info}</Typography>}
+        </Inline>
+        {error && <Alert severity="error">{error}</Alert>}
+        {timers.length > 0 && (
+          <Alert severity="warning">
+            <Stack gap={8}>
+              {timers.map((timer) => (
+                <Inline key={timer.relay} gap={12} align="center" wrap>
+                  <Typography variant="bodyMedium" as="span">
+                    <strong>{labels[timer.relay] || `Relay ${timer.relay}`}</strong> auto-releases at{' '}
+                    {new Date(timer.releaseAt).toLocaleTimeString()} ({countdownText(timer.releaseAt, nowMs)})
+                    {timer.lastError ? ` — retry failed: ${timer.lastError}` : ''}
                   </Typography>
-                </Button>
-              );
-            })}
-          </Stack>
-          <Typography variant="body2" color="text.secondary">
-            Relay names are set in the <strong>Relay settings</strong> table below.
-          </Typography>
-        </Stack>
-      </CardContent>
-    </Card>
+                  <Button
+                    size="s"
+                    variant="outlined"
+                    disabled={busy || !isAdmin}
+                    onClick={() => { void cancelTimer(timer.relay); }}
+                  >
+                    Cancel timer
+                  </Button>
+                </Inline>
+              ))}
+            </Stack>
+          </Alert>
+        )}
+        <Inline gap={12} wrap>
+          {relays.length === 0 && (
+            <Typography variant="bodyMedium" tone="muted">
+              No openable relays are configured for this gate.
+            </Typography>
+          )}
+          {relays.map((i) => {
+            const command = commandRelays.includes(i);
+            const code = state && !command ? state[i] : null;
+            const heldOpen = code === '1';
+            const closed = code === '0';
+            const timer = timers.find((entry) => entry.relay === i);
+            const isDisabled = busy || !isAdmin || code === null || (is1812 && code === '2');
+            const statusText = command
+              ? `Tracker command relay (relays ${i === 1 ? '11-18' : '3-10'})`
+              : code === null
+                ? 'Tap Refresh to check'
+                : heldOpen
+                  ? 'Held Open — tap to release'
+                  : closed
+                    ? 'Closed — tap to hold open'
+                    : is1812 && code === '2'
+                      ? 'Unknown (comm error)'
+                      : 'Unknown — refresh';
+            return (
+              <InteractiveRow
+                key={i}
+                disabled={isDisabled}
+                title={!isAdmin ? 'Only a gate admin can control live relays'
+                  : is1812 && code === '2' ? 'Relay status unavailable (comm error); refresh to retry'
+                  : !is1812 && command ? `Tracker command relay: it commands relays ${i === 1 ? '11-18' : '3-10'}, so it can't be held open here` : undefined}
+                aria-pressed={code !== null ? heldOpen : undefined}
+                onClick={() => { void toggle(i); }}
+                style={{
+                  width: phone ? '100%' : 'auto',
+                  minWidth: phone ? undefined : 210,
+                  padding: '12px 16px',
+                  borderRadius: 12,
+                  display: 'inline-flex',
+                  flexDirection: 'column',
+                  alignItems: 'flex-start',
+                  textAlign: 'left',
+                  gap: 4,
+                  backgroundColor: heldOpen ? 'var(--mtrl-sys-color-warning)' : 'transparent',
+                  color: heldOpen ? 'var(--mtrl-sys-color-on-warning)' : 'var(--mtrl-sys-color-on-surface)',
+                  border: heldOpen ? '1px solid transparent' : '1px solid var(--mtrl-sys-color-outline-variant)',
+                  opacity: isDisabled ? 0.55 : 1,
+                  cursor: isDisabled ? 'default' : 'pointer',
+                }}
+              >
+                <Inline as="span" gap={8} align="center" style={{ width: '100%' }}>
+                  <Icon
+                    name={heldOpen ? 'lockOpenOutlined' : 'lockOutlined'}
+                    size={18}
+                    style={heldOpen ? undefined : { color: 'var(--mtrl-sys-color-on-surface-variant)' }}
+                  />
+                  <Typography variant="titleSmall" as="span" style={{ fontWeight: 700, color: 'inherit' }}>
+                    {labels[i] || `Relay ${i}`}
+                  </Typography>
+                  {timer && (
+                    <StatusChip
+                      size="sm"
+                      tone={heldOpen ? 'neutral' : 'warning'}
+                      label={countdownText(timer.releaseAt, nowMs)}
+                      style={heldOpen ? { backgroundColor: 'rgba(0,0,0,0.18)', color: 'inherit' } : undefined}
+                    />
+                  )}
+                </Inline>
+                <Typography
+                  variant="labelMedium"
+                  as="span"
+                  style={{ color: 'inherit', opacity: heldOpen ? 0.95 : 0.78 }}
+                >
+                  {statusText}
+                </Typography>
+              </InteractiveRow>
+            );
+          })}
+        </Inline>
+        <Typography variant="bodyMedium" tone="muted">
+          Relay names are set in the <strong>Relay settings</strong> table below.
+        </Typography>
+      </Stack>
+    </Surface>
   );
 }
 
@@ -405,6 +411,7 @@ interface TrackerRelaysProps {
  * @returns Rendered React element.
  */
 function TrackerRelays({ prefs, settings, gapi, onReload }: TrackerRelaysProps) {
+  const pageDisabled = usePageDisabled();
   const tracker = trackerOf(prefs);
   const [info, setInfo] = useState('');
   const [error, setError] = useState('');
@@ -440,30 +447,35 @@ function TrackerRelays({ prefs, settings, gapi, onReload }: TrackerRelaysProps) 
     }
   }
   return (
-    <Card>
-      <CardContent>
-        <Stack spacing={1.5}>
-          <Typography variant="h6" component="h2" sx={{ display: 'flex', alignItems: 'center' }}>
-            Tracker expansion<HelpTip of="trackerExpansion" />
-          </Typography>
-          <Stack spacing={0.5}>
-            {TRACKERS.map((option) => (
-              <FormControlLabel
-                key={option.key}
-                sx={{ mr: 0 }}
-                control={<Switch checked={tracker[option.key]} onChange={(_, checked) => toggle(option.key, option.relay, checked)} />}
-                label={`${option.label}, commanded by relay ${option.relay}`}
-              />
-            ))}
-          </Stack>
-          <Typography variant="caption" color="text.secondary">
-            Name the extra relays in the Relay settings table below. The switches are saved for this page only.
-          </Typography>
-          {info && <Typography variant="body2" color="text.secondary">{info}</Typography>}
-          {error && <Alert severity="error">{error}</Alert>}
+    <Surface level={1} pad={20} radius="card">
+      <Stack gap={12}>
+        <Typography variant="titleLarge" as="h2" style={{ display: 'flex', alignItems: 'center', fontWeight: 600, margin: 0 }}>
+          <span>Tracker expansion</span>
+          <HelpTip of="trackerExpansion" />
+        </Typography>
+        <Stack gap={4}>
+          {TRACKERS.map((option) => (
+            <FieldRow
+              key={option.key}
+              disabled={pageDisabled}
+              control={
+                <Switch
+                  checked={tracker[option.key]}
+                  disabled={pageDisabled}
+                  onChange={(event) => { void toggle(option.key, option.relay, event.detail.checked); }}
+                />
+              }
+              label={`${option.label}, commanded by relay ${option.relay}`}
+            />
+          ))}
         </Stack>
-      </CardContent>
-    </Card>
+        <Typography variant="labelMedium" tone="muted">
+          Name the extra relays in the Relay settings table below. The switches are saved for this page only.
+        </Typography>
+        {info && <Typography variant="bodyMedium" tone="muted">{info}</Typography>}
+        {error && <Alert severity="error">{error}</Alert>}
+      </Stack>
+    </Surface>
   );
 }
 
@@ -502,8 +514,8 @@ export function RelaysPage({ prefs, liveRelays = true, connType, systemFamily, c
     ? {}
     : Object.fromEntries(TRACKERS.filter((option) => tracker[option.key]).map((option) => [option.relay, TRACKER_NOTE(option.range)]));
   return (
-    <Stack spacing={3}>
-      <Typography variant="h5" component="h1">Relays</Typography>
+    <Stack gap={24}>
+      <Typography variant="headlineSmall" as="h1" style={{ fontWeight: 700, margin: 0 }}>Relays</Typography>
       {liveRelays ? (
         <LiveRelays
           gapi={common.gapi}
@@ -517,45 +529,38 @@ export function RelaysPage({ prefs, liveRelays = true, connType, systemFamily, c
         />
       ) : (
         <Alert severity="info">
-          <Stack spacing={1.25}>
-            <Typography variant="body2">{liveRelaysUnavailableNote(connType, caps.systemFamily)}</Typography>
+          <Stack gap={10}>
+            <Typography variant="bodyMedium">{liveRelaysUnavailableNote(connType, caps.systemFamily)}</Typography>
             {!is1812 && isClientConnType(connType) && (
               isAdmin && webSerial && onOpenWebSerialRelays ? (
-                <Box>
+                <div>
                   <Button
-                    size="small"
-                    variant="contained"
-                    startIcon={<UsbIcon fontSize="small" />}
+                    size="s"
+                    variant="filled"
+                    icon={ICON_SVG.usb}
                     onClick={onOpenWebSerialRelays}
                   >
                     Connect via Local RS-232 (Web Serial)
                   </Button>
-                </Box>
+                </div>
               ) : !webSerial ? (
-                <Typography variant="caption" color="text.secondary">{LOCAL_SERIAL_UNSUPPORTED_NOTE}</Typography>
+                <Typography variant="labelMedium" tone="muted">{LOCAL_SERIAL_UNSUPPORTED_NOTE}</Typography>
               ) : null
             )}
           </Stack>
         </Alert>
       )}
-      {(() => {
-        const editable = (
-          <Stack spacing={3}>
-            {!is1812 && tracker.enabled && <TrackerRelays prefs={prefs} settings={settings} gapi={common.gapi} onReload={common.onReload} />}
-            <Card>
-              <CardContent>
-                <Stack spacing={2}>
-                  <Typography variant="h6" component="h2">Relay settings</Typography>
-                  <GateSettingsEditor settings={settings} view="relays" relayLabels={labels} lockedRelays={lockedRelays} relays={relays}
-                    systemFamily={caps.systemFamily} capabilities={caps}
-                    nameCell={is1812 ? undefined : (relay) => <RelayNameBox relay={relay} prefs={prefs} gapi={common.gapi} onSaved={common.onReload} />} {...common} />
-                </Stack>
-              </CardContent>
-            </Card>
+      <DisabledFieldset disabled={readOnly}>
+        <Stack gap={24}>
+          {!is1812 && tracker.enabled && <TrackerRelays prefs={prefs} settings={settings} gapi={common.gapi} onReload={common.onReload} />}
+          <Stack gap={16}>
+            <Typography variant="titleLarge" as="h2" style={{ fontWeight: 600, margin: 0 }}>Relay settings</Typography>
+            <GateSettingsEditor settings={settings} view="relays" relayLabels={labels} lockedRelays={lockedRelays} relays={relays}
+              systemFamily={caps.systemFamily} capabilities={caps}
+              nameCell={is1812 ? undefined : (relay) => <RelayNameBox relay={relay} prefs={prefs} gapi={common.gapi} onSaved={common.onReload} />} {...common} />
           </Stack>
-        );
-        return readOnly ? <fieldset disabled className="readonly-page">{editable}</fieldset> : editable;
-      })()}
+        </Stack>
+      </DisabledFieldset>
     </Stack>
   );
 }
@@ -576,14 +581,15 @@ export function RelaySettingsPage({ prefs, systemFamily, capabilities, openableR
     ? {}
     : Object.fromEntries(TRACKERS.filter((option) => tracker[option.key]).map((option) => [option.relay, TRACKER_NOTE(option.range)]));
   return (
-    <Stack spacing={phone ? 1.25 : 3}>
+    <Stack gap={phone ? 10 : 24}>
       <Typography
-        component="h1"
-        sx={{
+        as="h1"
+        variant={phone ? 'titleLarge' : 'headlineSmall'}
+        style={{
           display: 'flex',
           alignItems: 'center',
-          fontSize: phone ? '1.375rem' : '1.5rem',
           fontWeight: phone ? 500 : 700,
+          margin: 0,
         }}
       >
         Relays
@@ -627,8 +633,8 @@ interface LiveRelaysSheetProps {
 }
 
 /**
- * Mobile/PWA slide-up bottom Drawer for Live Relays, mirroring Android's `LiveRelaysSheetContent`:
- * drag handle pill, Live Relays header with Refresh and Close buttons, admin hold duration dropdown,
+ * Mobile/PWA modal BottomSheet for Live Relays, mirroring Android's `LiveRelaysSheetContent`:
+ * Live Relays header with Refresh and Close buttons, admin hold duration dropdown,
  * and borderless tonal cards per openable relay with inline renaming, status pills, Hold Open / Release,
  * and Cancel timer controls.
  */
@@ -658,6 +664,9 @@ export function LiveRelaysSheet({
   const [editingRelay, setEditingRelay] = useState<number | null>(null);
   const [editingName, setEditingName] = useState('');
   const [savingName, setSavingName] = useState(false);
+  const renameInputRef = useRef<HTMLElement | null>(null);
+  const renameButtonRefs = useRef<Map<number, HTMLElement>>(new Map());
+  const prevEditingRelayRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (!open) {
@@ -665,6 +674,20 @@ export function LiveRelaysSheet({
       setEditingName('');
     }
   }, [open]);
+
+  useEffect(() => {
+    const prev = prevEditingRelayRef.current;
+    prevEditingRelayRef.current = editingRelay;
+    if (editingRelay !== null) {
+      const frame = requestAnimationFrame(() => renameInputRef.current?.focus());
+      return () => cancelAnimationFrame(frame);
+    }
+    if (prev !== null && open) {
+      const frame = requestAnimationFrame(() => renameButtonRefs.current.get(prev)?.focus());
+      return () => cancelAnimationFrame(frame);
+    }
+    return undefined;
+  }, [editingRelay, open]);
 
   const saveRelayName = async (relayNum: number) => {
     if (is1812) {
@@ -703,77 +726,64 @@ export function LiveRelaysSheet({
   return (
     <>
       {dialog}
-      <Drawer
-        anchor="bottom"
+      <BottomSheet
+        modal
+        expanded={open}
         open={open}
+        headline="Live Relays"
+        aria-label="Live Relays"
         onClose={() => onOpenChange(false)}
-        slotProps={{
-          paper: {
-            sx: {
-              maxHeight: '88dvh',
-              overflowY: 'auto',
-              borderTopLeftRadius: 28,
-              borderTopRightRadius: 28,
-              bgcolor: 'var(--md-surface-low)',
-              pb: 'env(safe-area-inset-bottom)',
-            },
-          },
-        }}
       >
-        <Box sx={{ width: 32, height: 4, borderRadius: 2, bgcolor: 'text.disabled', mx: 'auto', mt: 1.5, mb: 0.5, opacity: 0.4 }} />
-        <Stack sx={{ px: 2.5, py: 1.5, gap: 1.5 }}>
-          <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
-            <Box sx={{ minWidth: 0 }}>
-              <Typography sx={{ fontSize: '1.15rem', lineHeight: 1.25, fontWeight: 600 }}>
-                Live Relays
-              </Typography>
+        <Stack gap={12} style={{ padding: '4px 0 env(safe-area-inset-bottom)' }}>
+          <Inline align="center" justify="space-between" gap={8}>
+            <div style={{ minWidth: 0 }}>
               {info && (
-                <Typography variant="caption" color="text.secondary" noWrap sx={{ display: 'block' }}>
+                <Typography variant="labelMedium" tone="muted" noWrap style={{ display: 'block' }}>
                   {info}
                 </Typography>
               )}
-            </Box>
-            <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center', flexShrink: 0 }}>
+            </div>
+            <Inline gap={4} align="center" style={{ flexShrink: 0 }}>
               <IconButton
-                size="small"
+                variant="standard"
+                size="s"
+                icon={ICON_SVG.refresh}
                 aria-label="Refresh live relays"
                 disabled={busy}
                 onClick={() => { void refresh(); }}
-              >
-                <RefreshIcon fontSize="small" />
-              </IconButton>
+              />
               <IconButton
-                size="small"
+                variant="standard"
+                size="s"
+                icon={ICON_SVG.close}
                 aria-label="Close live relays"
                 onClick={() => onOpenChange(false)}
-              >
-                <CloseIcon fontSize="small" />
-              </IconButton>
-            </Stack>
-          </Stack>
+              />
+            </Inline>
+          </Inline>
 
           {manualOnly && <Alert severity="info">{SERIES1812_TCP_EMAIL_PAUSE_NOTE}</Alert>}
           {error && <Alert severity="error">{error}</Alert>}
 
           {isAdmin && (
-            <FormControl size="small" fullWidth disabled={busy}>
-              <InputLabel id="live-relays-sheet-hold-label">Hold duration</InputLabel>
-              <Select
-                labelId="live-relays-sheet-hold-label"
-                label="Hold duration"
-                value={holdMinutes}
-                onChange={(event) => setHoldMinutes(String(event.target.value))}
-              >
-                {SHEET_HOLD_OPTIONS.map(([val, label]) => (
-                  <MenuItem key={val} value={val}>{label}</MenuItem>
-                ))}
-              </Select>
-            </FormControl>
+            <Select
+              variant="filled"
+              label="Hold duration"
+              value={holdMinutes}
+              disabled={busy}
+              ariaLabel="Hold duration"
+              style={{ width: '100%' }}
+              onChange={(event) => setHoldMinutes(event.detail.value ?? '30')}
+            >
+              {SHEET_HOLD_OPTIONS.map(([val, label]) => (
+                <SelectOption key={val} value={val} label={label} />
+              ))}
+            </Select>
           )}
 
-          <Stack spacing={1.25}>
+          <Stack gap={10}>
             {openableRelays.length === 0 && (
-              <Typography variant="body2" color="text.secondary">
+              <Typography variant="bodyMedium" tone="muted">
                 No openable relays are configured for this gate.
               </Typography>
             )}
@@ -786,90 +796,80 @@ export function LiveRelaysSheet({
               const isEditingThis = editingRelay === i;
 
               return (
-                <Paper
-                  key={i}
-                  elevation={0}
-                  sx={{
-                    p: 2,
-                    borderRadius: '16px',
-                    bgcolor: 'var(--md-surface-high)',
-                  }}
-                >
-                  <Stack spacing={1.25}>
-                    <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
-                      <Stack spacing={0.75} sx={{ minWidth: 0, flex: 1 }}>
-                        <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center', minWidth: 0 }}>
-                          <Typography variant="subtitle1" sx={{ fontWeight: 600 }} noWrap>
+                <Surface key={i} level={1} pad={16} radius="lg">
+                  <Stack gap={10}>
+                    <Inline gap={12} align="center" justify="space-between">
+                      <Stack gap={6} style={{ minWidth: 0, flex: 1 }}>
+                        <Inline gap={4} align="center" style={{ minWidth: 0 }}>
+                          <Typography variant="titleMedium" noWrap style={{ fontWeight: 600 }}>
                             {label}
                           </Typography>
                           {isAdmin && !isEditingThis && (
                             <IconButton
-                              size="small"
+                              ref={(el) => {
+                                if (el) {
+                                  renameButtonRefs.current.set(i, el);
+                                  return;
+                                }
+                                renameButtonRefs.current.delete(i);
+                              }}
+                              variant="standard"
+                              size="xs"
+                              icon={ICON_SVG.editOutlined}
                               aria-label={`Rename ${label}`}
                               disabled={savingName}
                               onClick={() => {
                                 setEditingRelay(i);
                                 setEditingName(prefs.relayLabels?.[String(i)] || '');
                               }}
-                              sx={{ p: 0.5, color: 'text.secondary' }}
-                            >
-                              <EditOutlinedIcon sx={{ fontSize: 16 }} />
-                            </IconButton>
-                          )}
-                        </Stack>
-                        <Stack direction="row" spacing={0.75} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-                          <Chip
-                            size="small"
-                            label={heldOpen ? 'Held open' : normal ? 'Normal' : busy ? 'Checking…' : (is1812 && code === '2' ? 'Unknown (comm error)' : 'Unknown')}
-                            color={heldOpen ? 'warning' : normal ? 'success' : 'default'}
-                            sx={{ height: 24, fontSize: '0.72rem', fontWeight: 500 }}
-                          />
-                          {timer && (
-                            <Chip
-                              size="small"
-                              color="primary"
-                              label={autoReleasePillText(timer.releaseAt, nowMs)}
-                              sx={{ height: 24, fontSize: '0.72rem', fontWeight: 500 }}
                             />
                           )}
-                        </Stack>
+                        </Inline>
+                        <Inline gap={6} align="center" wrap>
+                          <StatusChip
+                            size="sm"
+                            label={heldOpen ? 'Held open' : normal ? 'Normal' : busy ? 'Checking…' : (is1812 && code === '2' ? 'Unknown (comm error)' : 'Unknown')}
+                            tone={heldOpen ? 'warning' : normal ? 'success' : 'neutral'}
+                          />
+                          {timer && (
+                            <StatusChip
+                              size="sm"
+                              tone="primary"
+                              label={autoReleasePillText(timer.releaseAt, nowMs)}
+                            />
+                          )}
+                        </Inline>
                       </Stack>
 
                       {isAdmin && (
                         <Button
-                          variant="contained"
-                          color={heldOpen ? 'primary' : 'warning'}
+                          variant="filled"
+                          className={heldOpen ? undefined : 'dk-tone-warning'}
                           disabled={busy || code === null || (is1812 && code === '2')}
-                          startIcon={heldOpen ? <LockOutlinedIcon sx={{ fontSize: 16 }} /> : <LockOpenOutlinedIcon sx={{ fontSize: 16 }} />}
                           onClick={() => { void toggle(i); }}
-                          sx={{
-                            borderRadius: '999px',
-                            px: 2,
-                            minHeight: 44,
-                            flexShrink: 0,
-                            boxShadow: 'none',
-                            textTransform: 'none',
-                            fontWeight: 600,
-                            '&:hover': { boxShadow: 'none' },
-                          }}
+                          style={{ flexShrink: 0 }}
                         >
-                          {heldOpen ? 'Release' : 'Hold Open'}
+                          <Inline gap={6} align="center" as="span">
+                            <Icon name={heldOpen ? 'lockOutlined' : 'lockOpenOutlined'} size={16} />
+                            <span>{heldOpen ? 'Release' : 'Hold Open'}</span>
+                          </Inline>
                         </Button>
                       )}
-                    </Stack>
+                    </Inline>
 
                     {isEditingThis && (
-                      <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+                      <Inline gap={8} align="center">
                         <TextField
-                          size="small"
-                          fullWidth
-                          autoFocus
+                          ref={(el) => { renameInputRef.current = el; }}
+                          variant="filled"
                           label="Relay name"
                           placeholder={`Relay ${i}`}
                           value={editingName}
-                          disabled={savingName}
-                          slotProps={{ htmlInput: { maxLength: relayNameMaxLength(caps.systemFamily), 'aria-label': `Relay ${i} name` } }}
-                          onChange={(event) => setEditingName(event.target.value)}
+                          disabled={savingName || undefined}
+                          maxlength={relayNameMaxLength(caps.systemFamily)}
+                          ariaLabel={`Relay ${i} name`}
+                          style={{ flex: 1, minWidth: 0 }}
+                          onInput={(event) => setEditingName(event.detail.value)}
                           onKeyDown={(event) => {
                             if (event.key === 'Enter') {
                               event.preventDefault();
@@ -878,60 +878,58 @@ export function LiveRelaysSheet({
                           }}
                         />
                         <Button
-                          size="small"
-                          color="inherit"
+                          size="s"
+                          variant="text"
                           disabled={savingName}
                           onClick={() => setEditingRelay(null)}
                         >
                           Cancel
                         </Button>
                         <Button
-                          size="small"
-                          variant="contained"
+                          size="s"
+                          variant="filled"
+                          loading={savingName}
                           disabled={savingName}
                           onClick={() => { void saveRelayName(i); }}
-                          sx={{ borderRadius: '999px', boxShadow: 'none', '&:hover': { boxShadow: 'none' } }}
                         >
                           {savingName ? 'Saving…' : 'Save'}
                         </Button>
-                      </Stack>
+                      </Inline>
                     )}
 
                     {timer?.lastError && (
-                      <Typography variant="caption" color="error">
+                      <Typography variant="labelMedium" tone="error">
                         Auto-release retry failed: {timer.lastError}
                       </Typography>
                     )}
 
                     {isAdmin && timer && (
-                      <Box>
+                      <div>
                         <Button
-                          size="small"
+                          size="s"
                           variant="text"
                           disabled={busy}
                           onClick={() => { void cancelTimer(i); }}
-                          sx={{ px: 0.5, textTransform: 'none' }}
                         >
                           Cancel timer
                         </Button>
-                      </Box>
+                      </div>
                     )}
                   </Stack>
-                </Paper>
+                </Surface>
               );
             })}
           </Stack>
 
           <Button
             variant="text"
-            fullWidth
+            className="dk-btn-full"
             onClick={() => onOpenChange(false)}
-            sx={{ minHeight: 40, borderRadius: '999px', color: 'primary.main', fontWeight: 500 }}
           >
             Close
           </Button>
         </Stack>
-      </Drawer>
+      </BottomSheet>
     </>
   );
 }
@@ -976,15 +974,20 @@ export function DisplayPage(common: Common) {
     const eightLineFields = settings.fields.filter((f) => f.group === 'Display (8 line)');
     const twoCustom = twoLineFields.filter(isCustomizedDisplayField).length;
     const eightCustom = eightLineFields.filter(isCustomizedDisplayField).length;
-    if (twoCustom > 0 && eightCustom === 0) setMode('single');
-    else if (eightCustom > 0 && twoCustom === 0) setMode('8line');
-    else if (eightCustom > twoCustom) setMode('8line');
-    else if (twoCustom > 0) setMode('single');
-    else {
-      const twoNonBlank = twoLineFields.filter((f) => f.value.trim()).length;
-      const eightNonBlank = eightLineFields.filter((f) => f.value.trim()).length;
-      setMode(twoNonBlank === 0 && eightNonBlank > 0 ? '8line' : 'single');
-    }
+    const twoNonBlank = twoLineFields.filter((f) => f.value.trim()).length;
+    const eightNonBlank = eightLineFields.filter((f) => f.value.trim()).length;
+    const detected: 'single' | '8line' = twoCustom > 0 && eightCustom === 0
+      ? 'single'
+      : eightCustom > 0 && twoCustom === 0
+        ? '8line'
+        : eightCustom > twoCustom
+          ? '8line'
+          : twoCustom > 0
+            ? 'single'
+            : twoNonBlank === 0 && eightNonBlank > 0
+              ? '8line'
+              : 'single';
+    setMode(detected);
     setInitialized(true);
   }, [initialized, settings.fields]);
 
@@ -994,70 +997,66 @@ export function DisplayPage(common: Common) {
   };
 
   return (
-    <Stack spacing={phone ? 1.25 : 3}>
+    <Stack gap={phone ? 10 : 24}>
       <Typography
-        component="h1"
-        sx={{
+        as="h1"
+        variant={phone ? 'titleLarge' : 'headlineSmall'}
+        style={{
           display: 'flex',
           alignItems: 'center',
-          fontSize: phone ? '1.375rem' : '1.5rem',
           fontWeight: phone ? 500 : 700,
+          margin: 0,
         }}
       >
         Display
       </Typography>
-      <Card elevation={0} sx={{ border: 'none', borderRadius: '12px', bgcolor: 'var(--md-surface-low)' }}>
-        <CardContent sx={{ p: 2, '&:last-child': { pb: 2 } }}>
-          <Stack spacing={1.25}>
-            <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>LCD Message Layout</Typography>
-            <Box
-              sx={{
-                display: 'flex',
-                gap: '4px',
-                p: '4px',
-                borderRadius: '999px',
-                bgcolor: 'var(--md-surface-highest)',
-              }}
-            >
-              {([['single', '2-Line'], ['8line', '8-Line']] as const).map(([val, label]) => {
-                const selected = mode === val;
-                return (
-                  <ButtonBase
-                    key={val}
-                    type="button"
-                    onClick={() => choose(val)}
-                    aria-pressed={selected}
-                    sx={{
-                      flex: 1,
-                      py: 1,
-                      borderRadius: '999px',
-                      fontSize: '0.875rem',
-                      fontWeight: selected ? 600 : 500,
-                      bgcolor: selected ? 'var(--md-primary-container)' : 'transparent',
-                      color: selected ? 'var(--md-on-primary-container)' : 'text.secondary',
-                      transition: 'background-color 140ms ease, color 140ms ease',
-                    }}
-                  >
-                    {label}
-                  </ButtonBase>
-                );
-              })}
-            </Box>
-            {!phone && (
-              <Typography variant="body2" color="text.secondary">
-                Switch between 2-Line (Single Line) and 8-Line display messages. Defaults to the layout currently populated on the gate.
-              </Typography>
-            )}
-          </Stack>
-        </CardContent>
-      </Card>
-      {readOnly
-        ? (
-          <fieldset disabled className="readonly-page">
-            <GateSettingsEditor settings={settings} view="display" displayMode={mode} {...common} />
-          </fieldset>
-        )
-        : <GateSettingsEditor settings={settings} view="display" displayMode={mode} {...common} />}
+      <Surface level={1} pad={16} radius="card">
+        <Stack gap={10}>
+          <Typography variant="titleSmall" style={{ fontWeight: 600 }}>LCD Message Layout</Typography>
+          <div
+            style={{
+              display: 'flex',
+              gap: 4,
+              padding: 4,
+              borderRadius: 9999,
+              backgroundColor: 'var(--mtrl-sys-color-surface-container-highest)',
+            }}
+          >
+            {([['single', '2-Line'], ['8line', '8-Line']] as const).map(([val, label]) => {
+              const selected = mode === val;
+              return (
+                <InteractiveRow
+                  key={val}
+                  onClick={() => choose(val)}
+                  aria-pressed={selected}
+                  style={{
+                    flex: 1,
+                    width: 'auto',
+                    justifyContent: 'center',
+                    padding: '8px 12px',
+                    borderRadius: 9999,
+                    fontSize: '0.875rem',
+                    fontWeight: selected ? 600 : 500,
+                    backgroundColor: selected ? 'var(--mtrl-sys-color-primary-container)' : 'transparent',
+                    color: selected ? 'var(--mtrl-sys-color-on-primary-container)' : 'var(--mtrl-sys-color-on-surface-variant)',
+                    transition: 'background-color 140ms ease, color 140ms ease',
+                  }}
+                >
+                  <span>{label}</span>
+                </InteractiveRow>
+              );
+            })}
+          </div>
+          {!phone && (
+            <Typography variant="bodyMedium" tone="muted">
+              Switch between 2-Line (Single Line) and 8-Line display messages. Defaults to the layout currently populated on the gate.
+            </Typography>
+          )}
+        </Stack>
+      </Surface>
+      <DisabledFieldset disabled={readOnly}>
+        <GateSettingsEditor settings={settings} view="display" displayMode={mode} {...common} />
+      </DisabledFieldset>
     </Stack>
   );
 }

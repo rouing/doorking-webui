@@ -3,23 +3,21 @@
  *
  * Pages shown before a normal sign-in: email links, forgotten password, first setup, forced password change.
  */
-import { useEffect, useState, type FormEvent } from 'react';
-import {
-  Alert, Button, Card, CardContent, CircularProgress, Container, Divider, Stack, TextField, Typography,
-} from '@mui/material';
+import { useEffect, useState, type CSSProperties, type FormEvent } from 'react';
+import { Button, Divider, LoadingIndicator } from 'material/react';
 import type { PublicSocialProviderInfo, SsoProviderInfo } from '../types.ts';
 import { api, errorText } from '../api.ts';
-import { Field } from '../panes/fields.tsx';
+import { Alert, Container, Inline, NativeField, Stack, Surface, Typography } from '../ui/index.ts';
 import { startSso } from './SingleSignOn.tsx';
 import { SocialProviderButtons, startSocialAuth } from './SocialSignIn.tsx';
-import { PasswordForm, passwordProblem } from './passwords.tsx';
+import { HiddenFormSubmit, PasswordField, PasswordForm, passwordProblem } from './passwords.tsx';
 import { PASSWORD_MIN } from '../lib/shared.ts';
 
-const authContainerSx = {
-  pt: 'calc(env(safe-area-inset-top) + 32px)',
-  pb: 'calc(env(safe-area-inset-bottom) + 32px)',
-  pl: 'calc(env(safe-area-inset-left) + 16px)',
-  pr: 'calc(env(safe-area-inset-right) + 16px)',
+export const AUTH_CONTAINER_STYLE: CSSProperties = {
+  paddingTop: 'calc(env(safe-area-inset-top) + 32px)',
+  paddingBottom: 'calc(env(safe-area-inset-bottom) + 32px)',
+  paddingLeft: 'calc(env(safe-area-inset-left) + 16px)',
+  paddingRight: 'calc(env(safe-area-inset-right) + 16px)',
 };
 
 interface EmailLinkProps {
@@ -108,89 +106,109 @@ export function EmailLink({
     ? `doorking://invite?server=${encodeURIComponent(window.location.origin)}&token=${encodeURIComponent(token)}`
     : '';
   return (
-    <Container maxWidth="xs" sx={authContainerSx}>
-      <Card elevation={0} sx={{ border: 'none', borderRadius: '16px', bgcolor: 'var(--md-surface-high)' }}>
-        <CardContent sx={{ p: { xs: 2.5, sm: 3.5 } }}>
-          <form onSubmit={submit} autoComplete="off">
-            <Stack spacing={2}>
-              <Typography variant="h5" component="h1">{title}</Typography>
-              {kind === 'invite' && isAndroidBrowser && !state.ok && androidAppHref && (
-                <Button component="a" href={androidAppHref} variant="outlined" fullWidth>
-                  Open in Android app
+    <Container maxWidth="xs" style={AUTH_CONTAINER_STYLE}>
+      <Surface level={1} pad={24}>
+        <form onSubmit={submit} autoComplete="off">
+          <Stack gap={16}>
+            <Typography variant="headlineSmall" as="h1">{title}</Typography>
+            {kind === 'invite' && isAndroidBrowser && !state.ok && androidAppHref && (
+              <Button
+                type="button"
+                variant="outlined"
+                className="dk-btn-full"
+                onClick={() => window.location.assign(androidAppHref)}
+              >
+                Open in Android app
+              </Button>
+            )}
+            {kind === 'invite' && username && !state.ok && (
+              isResident
+                ? <Typography variant="bodyMedium" tone="muted">Welcome! You will sign in with <strong>{email || username}</strong>. Choose a password to activate your Resident Portal.</Typography>
+                : <Typography variant="bodyMedium" tone="muted">Your username is <strong>{username}</strong>. Choose a password to finish setting up your account.</Typography>
+            )}
+            {asksPassword && (
+              <>
+                <HiddenFormSubmit disabled={busy} />
+                <PasswordField
+                  label="New password"
+                  name="new-password"
+                  supportingText={`At least ${PASSWORD_MIN} characters`}
+                  value={password}
+                  onChange={setPassword}
+                  required
+                  autoComplete="new-password"
+                />
+                <PasswordField
+                  label="New password again"
+                  name="confirm-password"
+                  value={again}
+                  onChange={setAgain}
+                  required
+                  autoComplete="new-password"
+                />
+                <Button type="submit" variant="filled" loading={busy} disabled={busy} className="dk-btn-full">
+                  {kind === 'invite' ? 'Save and sign in' : 'Save new password'}
                 </Button>
-              )}
-              {kind === 'invite' && username && !state.ok && (
-                isResident
-                  ? <Typography variant="body2" color="text.secondary">Welcome! You will sign in with <strong>{email || username}</strong>. Choose a password to activate your Resident Portal.</Typography>
-                  : <Typography variant="body2" color="text.secondary">Your username is <strong>{username}</strong>. Choose a password to finish setting up your account.</Typography>
-              )}
-              {asksPassword && (
-                <>
-                  <Field label={`New password (at least ${PASSWORD_MIN} characters)`}>
-                    <TextField type="password" size="small" fullWidth value={password} onChange={(event) => setPassword(event.target.value)} required autoComplete="new-password" />
-                  </Field>
-                  <Field label="New password again">
-                    <TextField type="password" size="small" fullWidth value={again} onChange={(event) => setAgain(event.target.value)} required autoComplete="new-password" />
-                  </Field>
-                  <Button type="submit" variant="contained" fullWidth disabled={busy}
-                    startIcon={busy ? <CircularProgress size={16} color="inherit" /> : undefined}>
-                    {kind === 'invite' ? 'Save and sign in' : 'Save new password'}
-                  </Button>
-                  {kind === 'invite' && isResident && allowSocialLogin && social.length > 0 && (
-                    <Stack spacing={1.25}>
-                      <Divider sx={{ my: 0.5 }} />
-                      <Stack spacing={0.25}>
-                        <Typography variant="subtitle2" component="h2">Quick setup with social login</Typography>
-                        <Typography variant="caption" color="text.secondary">
-                          Skip setting a password and activate your Resident Portal in one tap:
-                        </Typography>
-                      </Stack>
-                      <SocialProviderButtons
-                        providers={social}
-                        disabled={busy}
-                        busyProviderId={busySocialId}
-                        onSelect={acceptWithSocial}
-                      />
+                {kind === 'invite' && isResident && allowSocialLogin && social.length > 0 && (
+                  <Stack gap={10}>
+                    <Divider style={{ marginBlock: 4 }} />
+                    <Stack gap={2}>
+                      <Typography variant="titleSmall" as="h2">Quick setup with social login</Typography>
+                      <Typography variant="bodySmall" tone="muted">
+                        Skip setting a password and activate your Resident Portal in one tap:
+                      </Typography>
                     </Stack>
-                  )}
-                  {kind === 'invite' && !isResident && sso.length > 0 && (
-                    <>
-                      <Typography variant="body2" color="text.secondary">Or skip the password and sign in with your work account:</Typography>
-                      {sso.map((provider) => (
-                        <Button key={provider.id} type="button" variant="outlined" fullWidth disabled={busy}
-                          onClick={() => startSso('/api/sso/start', { provider: provider.id, invite: token }).catch((err) => setState({ error: errorText(err) }))}>
-                          Accept with {provider.name}
-                        </Button>
-                      ))}
-                    </>
-                  )}
-                </>
-              )}
-              {busy && kind !== 'reset' && !username && (
-                <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center' }}>
-                  <CircularProgress size={18} />
-                  <Typography variant="body2" color="text.secondary">Checking the link…</Typography>
-                </Stack>
-              )}
-              {state.ok && <Alert severity="success">{state.ok}</Alert>}
-              {(state.error || socialError) && (
-                <Alert
-                  severity="error"
-                  role="alert"
-                  onClose={!state.error && socialError && onClearSocialError ? onClearSocialError : undefined}
-                >
-                  {state.error || socialError}
-                </Alert>
-              )}
-              {(state.ok || state.error) && (
-                <Stack direction="row">
-                  <Button type="button" variant="outlined" onClick={onDone}>Continue</Button>
-                </Stack>
-              )}
-            </Stack>
-          </form>
-        </CardContent>
-      </Card>
+                    <SocialProviderButtons
+                      providers={social}
+                      disabled={busy}
+                      busyProviderId={busySocialId}
+                      onSelect={acceptWithSocial}
+                    />
+                  </Stack>
+                )}
+                {kind === 'invite' && !isResident && sso.length > 0 && (
+                  <>
+                    <Typography variant="bodyMedium" tone="muted">Or skip the password and sign in with your work account:</Typography>
+                    {sso.map((provider) => (
+                      <Button
+                        key={provider.id}
+                        type="button"
+                        variant="outlined"
+                        disabled={busy}
+                        className="dk-btn-full"
+                        onClick={() => startSso('/api/sso/start', { provider: provider.id, invite: token }).catch((err) => setState({ error: errorText(err) }))}
+                      >
+                        Accept with {provider.name}
+                      </Button>
+                    ))}
+                  </>
+                )}
+              </>
+            )}
+            {busy && kind !== 'reset' && !username && (
+              <Inline gap={12}>
+                <LoadingIndicator size={24} aria-label="Checking the link" />
+                <Typography variant="bodyMedium" tone="muted">Checking the link…</Typography>
+              </Inline>
+            )}
+            {state.ok && <Alert severity="success">{state.ok}</Alert>}
+            {(state.error || socialError) && (
+              <Alert
+                severity="error"
+                role="alert"
+                onClose={!state.error && socialError && onClearSocialError ? onClearSocialError : undefined}
+              >
+                {state.error || socialError}
+              </Alert>
+            )}
+            {(state.ok || state.error) && (
+              <Inline>
+                <Button type="button" variant="outlined" onClick={onDone}>Continue</Button>
+              </Inline>
+            )}
+          </Stack>
+        </form>
+      </Surface>
     </Container>
   );
 }
@@ -225,20 +243,27 @@ export function ForgotPassword({ onBack }: ForgotPasswordProps) {
   }
   return (
     <form onSubmit={submit} autoComplete="off">
-      <Stack spacing={2}>
-        <Typography variant="body2" color="text.secondary">
+      <Stack gap={16}>
+        <Typography variant="bodyMedium" tone="muted">
           Enter your username or confirmed email. We&apos;ll email you a link to choose a new password.
         </Typography>
-        <TextField size="small" fullWidth value={id} onChange={(event) => setId(event.target.value)} required placeholder="Username or email" />
-        <Stack direction="row" spacing={1.5} useFlexGap sx={{ flexWrap: 'wrap' }}>
-          <Button type="submit" variant="contained" disabled={busy}
-            startIcon={busy ? <CircularProgress size={16} color="inherit" /> : undefined}>
+        <NativeField
+          label="Username or email"
+          name="username"
+          autoComplete="username"
+          value={id}
+          onChange={(event) => setId(event.target.value)}
+          required
+          fullWidth
+        />
+        <Inline gap={12} wrap>
+          <Button type="submit" variant="filled" loading={busy} disabled={busy}>
             Send reset link
           </Button>
-          <Button type="button" variant="outlined" color="inherit" onClick={onBack}>Back to sign in</Button>
-        </Stack>
+          <Button type="button" variant="outlined" onClick={onBack}>Back to sign in</Button>
+        </Inline>
         {feedback && (
-          <Alert severity={feedback.severity} role={feedback.severity === 'error' ? 'alert' : undefined}>
+          <Alert severity={feedback.severity} role={feedback.severity === 'error' ? 'alert' : 'status'}>
             {feedback.text}
           </Alert>
         )}
@@ -276,40 +301,68 @@ export function FirstSetup({ onDone }: FirstSetupProps) {
     setBusy(false);
   }
   return (
-    <Container maxWidth="xs" sx={authContainerSx}>
-      <Card>
-        <CardContent sx={{ p: { xs: 2.5, sm: 3.5 } }}>
-          <form onSubmit={submit} autoComplete="off">
-            <Stack spacing={2}>
-              <Typography variant="h5" component="h1">Create the first account</Typography>
-              <Typography variant="body2" color="text.secondary">
-                No account exists on this server yet. This first account becomes the admin of every gate already here. After that,
-                gate admins create accounts for the people who use their gates.
-              </Typography>
-              <Field label="Setup code (printed in the server's log when it starts)">
-                <TextField size="small" fullWidth value={setupCode} onChange={(event) => setSetupCode(event.target.value)} required autoComplete="off" />
-              </Field>
-              <Field label="Username">
-                <TextField size="small" fullWidth value={username} onChange={(event) => setUsername(event.target.value)} required autoComplete="username" />
-              </Field>
-              <Field label="Email (optional)">
-                <TextField type="email" size="small" fullWidth value={email} onChange={(event) => setEmail(event.target.value)} />
-              </Field>
-              <Field label={`Password (at least ${PASSWORD_MIN} characters)`}>
-                <TextField type="password" size="small" fullWidth value={password} onChange={(event) => setPassword(event.target.value)} required autoComplete="new-password" />
-              </Field>
-              <Field label="Password again">
-                <TextField type="password" size="small" fullWidth value={again} onChange={(event) => setAgain(event.target.value)} required autoComplete="new-password" />
-              </Field>
-              <Button type="submit" variant="contained" fullWidth disabled={busy}
-                startIcon={busy ? <CircularProgress size={16} color="inherit" /> : undefined}>
-                Create account
-              </Button>
-              {error && <Alert severity="error" role="alert">{error}</Alert>}
-            </Stack>
-          </form>
-        </CardContent>
-      </Card>
+    <Container maxWidth="xs" style={AUTH_CONTAINER_STYLE}>
+      <Surface level={1} pad={24}>
+        <form onSubmit={submit} autoComplete="off">
+          <HiddenFormSubmit disabled={busy} />
+          <Stack gap={16}>
+            <Typography variant="headlineSmall" as="h1">Create the first account</Typography>
+            <Typography variant="bodyMedium" tone="muted">
+              No account exists on this server yet. This first account becomes the admin of every gate already here. After that,
+              gate admins create accounts for the people who use their gates.
+            </Typography>
+            <NativeField
+              label="Setup code"
+              name="setupCode"
+              supportingText="Printed in the server's log when it starts"
+              value={setupCode}
+              onChange={(event) => setSetupCode(event.target.value)}
+              required
+              autoComplete="off"
+              fullWidth
+            />
+            <NativeField
+              label="Username"
+              name="username"
+              value={username}
+              onChange={(event) => setUsername(event.target.value)}
+              required
+              autoComplete="username"
+              fullWidth
+            />
+            <NativeField
+              type="email"
+              label="Email (optional)"
+              name="email"
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+              autoComplete="email"
+              fullWidth
+            />
+            <PasswordField
+              label="Password"
+              name="new-password"
+              supportingText={`At least ${PASSWORD_MIN} characters`}
+              value={password}
+              onChange={setPassword}
+              required
+              autoComplete="new-password"
+            />
+            <PasswordField
+              label="Password again"
+              name="confirm-password"
+              value={again}
+              onChange={setAgain}
+              required
+              autoComplete="new-password"
+            />
+            <Button type="submit" variant="filled" loading={busy} disabled={busy} className="dk-btn-full">
+              Create account
+            </Button>
+            {error && <Alert severity="error" role="alert">{error}</Alert>}
+          </Stack>
+        </form>
+      </Surface>
     </Container>
   );
 }
@@ -330,21 +383,19 @@ interface ForcedPasswordChangeProps {
 export function ForcedPasswordChange({ user, onDone }: ForcedPasswordChangeProps) {
   const signOut = async () => { await api('DELETE', '/api/session').catch(() => {}); onDone(); };
   return (
-    <Container maxWidth="xs" sx={authContainerSx}>
-      <Card>
-        <CardContent sx={{ p: { xs: 2.5, sm: 3.5 } }}>
-          <Stack spacing={2}>
-            <Typography variant="h5" component="h1">Choose your password</Typography>
-            <Typography variant="body2" color="text.secondary">
-              Signed in as <strong>{user}</strong> with a password someone else set. Choose your own to continue. Nobody else can see or change it.
-            </Typography>
-            <PasswordForm submitLabel="Save my password" onChanged={onDone} />
-            <Stack direction="row">
-              <Button variant="text" color="inherit" onClick={signOut}>Sign out</Button>
-            </Stack>
-          </Stack>
-        </CardContent>
-      </Card>
+    <Container maxWidth="xs" style={AUTH_CONTAINER_STYLE}>
+      <Surface level={1} pad={24}>
+        <Stack gap={16}>
+          <Typography variant="headlineSmall" as="h1">Choose your password</Typography>
+          <Typography variant="bodyMedium" tone="muted">
+            Signed in as <strong>{user}</strong> with a password someone else set. Choose your own to continue. Nobody else can see or change it.
+          </Typography>
+          <PasswordForm submitLabel="Save my password" onChanged={onDone} />
+          <Inline>
+            <Button type="button" variant="text" onClick={signOut}>Sign out</Button>
+          </Inline>
+        </Stack>
+      </Surface>
     </Container>
   );
 }

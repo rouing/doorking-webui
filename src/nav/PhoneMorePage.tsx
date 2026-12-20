@@ -5,33 +5,20 @@
  * Management & Monitoring (Insights, History, Schedules, Board Settings, System Settings) and
  * Gate & Account (Live Relays, Switch Gate, Resident Portal, User Settings, Sign out).
  */
-import type { ReactNode } from 'react';
-import {
-  Box,
-  Card,
-  CardContent,
-  Chip,
-  Divider,
-  List,
-  ListItemButton,
-  ListItemIcon,
-  ListItemText,
-  Stack,
-  Typography,
-} from '@mui/material';
-import AnalyticsOutlinedIcon from '@mui/icons-material/AnalyticsOutlined';
-import ChevronRightIcon from '@mui/icons-material/ChevronRight';
-import FenceOutlinedIcon from '@mui/icons-material/FenceOutlined';
-import HistoryOutlinedIcon from '@mui/icons-material/HistoryOutlined';
-import LockOpenOutlinedIcon from '@mui/icons-material/LockOpenOutlined';
-import PersonOutlinedIcon from '@mui/icons-material/PersonOutlined';
-import ScheduleOutlinedIcon from '@mui/icons-material/ScheduleOutlined';
-import SettingsOutlinedIcon from '@mui/icons-material/SettingsOutlined';
-import SwapHorizOutlinedIcon from '@mui/icons-material/SwapHorizOutlined';
-import TuneOutlinedIcon from '@mui/icons-material/TuneOutlined';
+import { Divider } from 'material/react';
 import type { GateInfo } from '../types.ts';
 import { roleLabel as formatRoleLabel } from '../format.ts';
 import { isSeries1812 } from '../lib/shared.ts';
+import {
+  Icon,
+  Inline,
+  InteractiveRow,
+  Stack,
+  StatusChip,
+  Surface,
+  Typography,
+  type IconName,
+} from '../ui/index.ts';
 import type { NavKey } from './pages.ts';
 
 interface PhoneMorePageProps {
@@ -46,29 +33,26 @@ interface PhoneMorePageProps {
 interface MoreItemProps {
   title: string;
   subtitle: string;
-  icon: ReactNode;
+  icon: IconName;
   onClick: () => void;
 }
 
 function MoreRow({ title, subtitle, icon, onClick }: MoreItemProps) {
   return (
-    <ListItemButton onClick={onClick} sx={{ py: 1.25, px: 2 }}>
-      <ListItemIcon sx={{ minWidth: 40, color: 'primary.main' }}>{icon}</ListItemIcon>
-      <ListItemText
-        primary={title}
-        secondary={subtitle}
-        slotProps={{
-          primary: { variant: 'subtitle2', sx: { fontWeight: 600 } },
-          secondary: { variant: 'caption', color: 'text.secondary' },
-        }}
-      />
-      <ChevronRightIcon fontSize="small" sx={{ color: 'text.secondary', ml: 1 }} />
-    </ListItemButton>
+    <InteractiveRow onClick={onClick} style={{ padding: '12px 16px', gap: 14, borderRadius: 0 }}>
+      <Icon name={icon} size={22} style={{ color: 'var(--mtrl-sys-color-primary)' }} />
+      <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
+        <Typography variant="titleSmall" as="span">{title}</Typography>
+        <Typography variant="bodySmall" as="span" tone="muted">{subtitle}</Typography>
+      </span>
+      <Icon name="chevronRight" size={20} style={{ color: 'var(--mtrl-sys-color-on-surface-variant)' }} />
+    </InteractiveRow>
   );
 }
 
 /**
- * Full-page mobile/PWA "More" hub matching the Android app's borderless tonal navigation cards.
+ * Full-page mobile/PWA "More" hub matching Android `StaffGateShell`:
+ * section headings directly on `surface`, each followed by a single L1 grouped card.
  */
 export function PhoneMorePage({
   gate,
@@ -82,102 +66,94 @@ export function PhoneMorePage({
   const is1812 = isSeries1812(gate);
 
   return (
-    <Stack spacing={2} sx={{ pb: 2 }}>
-      <Card elevation={0} sx={{ border: 'none', borderRadius: '16px', bgcolor: 'var(--md-surface-high)' }}>
-        <CardContent sx={{ p: 2, '&:last-child': { pb: 2 } }}>
-          <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', mb: 1.5 }}>
-            <Typography variant="subtitle1" component="h2" sx={{ fontWeight: 600 }}>
-              Management &amp; Monitoring
-            </Typography>
-            {roleLabel && <Chip size="small" color="primary" label={roleLabel} />}
-          </Stack>
-          <Box sx={{ bgcolor: 'var(--md-surface-lowest)', borderRadius: '12px', overflow: 'hidden' }}>
-            <List disablePadding>
-              <MoreRow
-                title="Insights"
-                subtitle="Dormant credentials, unknown cards & traffic"
-                icon={<AnalyticsOutlinedIcon />}
-                onClick={() => onGo('audit')}
-              />
-              <Divider component="li" />
-              <MoreRow
-                title="History"
-                subtitle="Events, Revert, point-in-time restore"
-                icon={<HistoryOutlinedIcon />}
-                onClick={() => onGo('history')}
-              />
-              <Divider component="li" />
-              <MoreRow
-                title="Schedules"
-                subtitle="Automatic pulls, clips & sends"
-                icon={<ScheduleOutlinedIcon />}
-                onClick={() => onGo('schedules')}
-              />
-              <Divider component="li" />
-              <MoreRow
-                title="Board Settings"
-                subtitle={is1812 ? 'Relays, Time Zones, Call Forward & Gate Settings' : 'Relays, Facility codes, Holidays, Security, Hold open, Display, APB, Device Assoc.'}
-                icon={<TuneOutlinedIcon />}
-                onClick={() => onGo('relaySettings')}
-              />
-              <Divider component="li" />
-              <MoreRow
-                title="System Settings"
-                subtitle="Gate connection, Users, Branding, Portal, Cameras, API keys, Webhooks"
-                icon={<SettingsOutlinedIcon />}
-                onClick={() => onGo('prefs')}
-              />
-            </List>
-          </Box>
-        </CardContent>
-      </Card>
-
-      <Card elevation={0} sx={{ border: 'none', borderRadius: '16px', bgcolor: 'var(--md-surface-high)' }}>
-        <CardContent sx={{ p: 2, '&:last-child': { pb: 2 } }}>
-          <Typography variant="subtitle1" component="h2" sx={{ fontWeight: 600, mb: 1.5 }}>
-            Gate &amp; Account
+    <Stack gap={20} style={{ paddingBottom: 16 }}>
+      <Stack gap={8}>
+        <Inline justify="space-between" align="center" gap={8} style={{ paddingInline: 4 }}>
+          <Typography variant="titleSmall" as="h2" tone="muted">
+            Management &amp; Monitoring
           </Typography>
-          <Box sx={{ bgcolor: 'var(--md-surface-lowest)', borderRadius: '12px', overflow: 'hidden' }}>
-            <List disablePadding>
-              {onLiveRelays && (
-                <>
-                  <MoreRow
-                    title="Live Relays"
-                    subtitle="Hold open, timed release & rename relays"
-                    icon={<LockOpenOutlinedIcon />}
-                    onClick={onLiveRelays}
-                  />
-                  <Divider component="li" />
-                </>
-              )}
+          {roleLabel && <StatusChip size="sm" tone="primary" label={roleLabel} />}
+        </Inline>
+        <Surface level={1} radius="lg" style={{ overflow: 'hidden' }}>
+          <MoreRow
+            title="Insights"
+            subtitle="Dormant credentials, unknown cards & traffic"
+            icon="analyticsOutlined"
+            onClick={() => onGo('audit')}
+          />
+          <Divider />
+          <MoreRow
+            title="History"
+            subtitle="Events, Revert, point-in-time restore"
+            icon="historyOutlined"
+            onClick={() => onGo('history')}
+          />
+          <Divider />
+          <MoreRow
+            title="Schedules"
+            subtitle="Automatic pulls, clips & sends"
+            icon="scheduleOutlined"
+            onClick={() => onGo('schedules')}
+          />
+          <Divider />
+          <MoreRow
+            title="Board Settings"
+            subtitle={is1812 ? 'Relays, Time Zones, Call Forward & Gate Settings' : 'Relays, Facility codes, Holidays, Security, Hold open, Display, APB, Device Assoc.'}
+            icon="tuneOutlined"
+            onClick={() => onGo('relaySettings')}
+          />
+          <Divider />
+          <MoreRow
+            title="System Settings"
+            subtitle="Gate connection, Users, Branding, Portal, Cameras, API keys, Webhooks"
+            icon="settingsOutlined"
+            onClick={() => onGo('prefs')}
+          />
+        </Surface>
+      </Stack>
+
+      <Stack gap={8}>
+        <Typography variant="titleSmall" as="h2" tone="muted" style={{ paddingInline: 4 }}>
+          Gate &amp; Account
+        </Typography>
+        <Surface level={1} radius="lg" style={{ overflow: 'hidden' }}>
+          {onLiveRelays && (
+            <>
               <MoreRow
-                title="Switch Gate"
-                subtitle="Return to all gates"
-                icon={<SwapHorizOutlinedIcon />}
-                onClick={onAllGates}
+                title="Live Relays"
+                subtitle="Hold open, timed release & rename relays"
+                icon="lockOpenOutlined"
+                onClick={onLiveRelays}
               />
-              {onOpenPortal && (
-                <>
-                  <Divider component="li" />
-                  <MoreRow
-                    title="Resident Portal"
-                    subtitle="Switch to your unit's resident view"
-                    icon={<FenceOutlinedIcon />}
-                    onClick={onOpenPortal}
-                  />
-                </>
-              )}
-              <Divider component="li" />
+              <Divider />
+            </>
+          )}
+          <MoreRow
+            title="Switch Gate"
+            subtitle="Return to all gates"
+            icon="swapHorizOutlined"
+            onClick={onAllGates}
+          />
+          {onOpenPortal && (
+            <>
+              <Divider />
               <MoreRow
-                title="User Settings"
-                subtitle={user}
-                icon={<PersonOutlinedIcon />}
-                onClick={() => onGo('user')}
+                title="Resident Portal"
+                subtitle="Switch to your unit's resident view"
+                icon="fenceOutlined"
+                onClick={onOpenPortal}
               />
-            </List>
-          </Box>
-        </CardContent>
-      </Card>
+            </>
+          )}
+          <Divider />
+          <MoreRow
+            title="User Settings"
+            subtitle={user}
+            icon="personOutlined"
+            onClick={() => onGo('user')}
+          />
+        </Surface>
+      </Stack>
     </Stack>
   );
 }

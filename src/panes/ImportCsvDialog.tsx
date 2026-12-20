@@ -3,28 +3,22 @@
  *
  * CSV import dialog for Residents/Vendors with server-side dry-run preview (`POST /residents/import`).
  */
-import { useState, type ChangeEvent } from 'react';
-import {
-  Alert,
-  Button,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
-  IconButton,
-  Stack,
-  TextField,
-  Typography,
-} from '@mui/material';
-import CloseIcon from '@mui/icons-material/Close';
+import { useState, type ChangeEvent, type CSSProperties } from 'react';
+import { Button, Dialog } from 'material/react';
 import type { SendChange } from '../types.ts';
-import { parseImportCsv, type ImportRow } from '../csv.ts';
+import { parseImportCsv } from '../csv.ts';
 import { errorText, type GateApi } from '../api.ts';
 import { useBackLayer } from '../back.ts';
 import { ChangesDiffTable } from './ChangesDiffTable.tsx';
 import { parseImportCsv1812, toApiImportRow1812, validateImportRow1812 } from './resident1812.ts';
-
-export { parseImportCsv, type ImportRow };
+import {
+  Alert,
+  Inline,
+  OverlayHost,
+  Stack,
+  TextArea,
+  Typography,
+} from '../ui/index.ts';
 
 interface PreviewReply {
   added: number;
@@ -41,6 +35,8 @@ interface ImportCsvDialogProps {
   gapi: GateApi;
   onImported: () => Promise<void>;
 }
+
+const DIALOG_WIDE_STYLE = { '--dk-dialog-max-width': '760px' } as CSSProperties;
 
 /**
  * Dialog for uploading or pasting CSV resident/vendor rows, previewing the exact working-copy diff, and applying.
@@ -59,7 +55,7 @@ export function ImportCsvDialog({ open, onOpenChange, vendor, is1812 = false, ga
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
-  useBackLayer(open, () => onOpenChange(false));
+  useBackLayer(open, () => { if (!busy) onOpenChange(false); });
 
   const onFile = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -94,12 +90,13 @@ export function ImportCsvDialog({ open, onOpenChange, vendor, is1812 = false, ga
         const reply = await gapi<PreviewReply>('POST', '/residents/import', { rows: payload, dryRun });
         if (dryRun) {
           setPreview(reply);
-        } else {
-          setPreview(null);
-          setCsvText('');
-          onOpenChange(false);
-          await onImported();
+          setBusy(false);
+          return;
         }
+        setPreview(null);
+        setCsvText('');
+        onOpenChange(false);
+        await onImported();
       } catch (err) { setError(errorText(err)); }
       setBusy(false);
       return;
@@ -112,72 +109,90 @@ export function ImportCsvDialog({ open, onOpenChange, vendor, is1812 = false, ga
       const reply = await gapi<PreviewReply>('POST', '/residents/import', { rows, dryRun });
       if (dryRun) {
         setPreview(reply);
-      } else {
-        setPreview(null);
-        setCsvText('');
-        onOpenChange(false);
-        await onImported();
+        setBusy(false);
+        return;
       }
+      setPreview(null);
+      setCsvText('');
+      onOpenChange(false);
+      await onImported();
     } catch (err) { setError(errorText(err)); }
     setBusy(false);
   }
 
   return (
-    <Dialog open={open} onClose={() => onOpenChange(false)} maxWidth="md" fullWidth>
-      <DialogTitle sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
-        <span>Import CSV to working copy</span>
-        <IconButton size="small" aria-label="Close" onClick={() => onOpenChange(false)}>
-          <CloseIcon fontSize="small" />
-        </IconButton>
-      </DialogTitle>
-      <DialogContent dividers>
-        <Stack spacing={2}>
+    <OverlayHost open={open}>
+      <Dialog
+        open
+        size="medium"
+        className="dk-dialog-wide"
+        style={DIALOG_WIDE_STYLE}
+        noCloseOnScrimClick
+        headline="Import CSV to working copy"
+        onCancel={(event) => { if (busy) event.preventDefault(); }}
+        onClose={() => { if (!busy) onOpenChange(false); }}
+        actions={
+          <Button variant="text" disabled={busy} onClick={() => onOpenChange(false)}>
+            Close
+          </Button>
+        }
+      >
+        <Stack gap={16}>
           {is1812 ? (
-            <Typography variant="body2" color="text.secondary">
+            <Typography variant="bodyMedium" tone="muted">
               100-slot capacity: <code>01..50</code> (directory; phone only on <code>24..50</code>, max 20 chars) and{' '}
               <code>dev-51..dev-100</code> (device-only). Headers:{' '}
               <code>directoryCode,name,phone,devType,deviceNumber,timeZones,relayMode,note</code>.
             </Typography>
           ) : (
-            <Typography variant="body2" color="text.secondary">
+            <Typography variant="bodyMedium" tone="muted">
               Accepts simple headers (<code>directoryCode,name,phone,entryCode,securityLevel,cards,note</code>) or
               DoorKing&apos;s <code>ResidentsExport.csv</code>. Preview shows the exact working-copy diff before saving.
             </Typography>
           )}
-          <input type="file" accept=".csv,text/csv" aria-label="Upload CSV file" onChange={onFile} />
-          <TextField
-            multiline
-            minRows={6}
+          <input
+            type="file"
+            accept=".csv,text/csv"
+            aria-label="Upload CSV file"
+            disabled={busy}
+            onChange={onFile}
+          />
+          <TextArea
+            rows={6}
             fullWidth
+            monospace
+            disabled={busy}
             placeholder={
               is1812
                 ? 'directoryCode,name,phone,devType,deviceNumber,timeZones,relayMode,note\n24,Smith J,555-0101,access_code,48291,T0,momentary,\ndev-51,,,transmitter,10234,T1 T2,hold,Remote'
                 : 'directoryCode,name,phone,entryCode,cards\n101,Smith J,2145550101,4821,10234'
             }
-            slotProps={{ htmlInput: { 'aria-label': 'CSV rows' } }}
+            aria-label="CSV rows"
             value={csvText}
             onChange={(event) => { setCsvText(event.target.value); setPreview(null); }}
           />
           {error && <Alert severity="error">{error}</Alert>}
-          <Stack direction="row" spacing={1.5} useFlexGap sx={{ flexWrap: 'wrap' }}>
-            <Button variant="outlined" disabled={busy || !csvText.trim()} onClick={() => runImport(true)}>Preview diff</Button>
+          <Inline gap={12} wrap>
+            <Button variant="outlined" disabled={busy || !csvText.trim()} onClick={() => runImport(true)}>
+              Preview diff
+            </Button>
             {preview && preview.errors.length === 0 && (
-              <Button variant="contained" disabled={busy} onClick={() => runImport(false)}>
+              <Button variant="filled" disabled={busy} onClick={() => runImport(false)}>
                 Apply import ({preview.added} added, {preview.updated} updated)
               </Button>
             )}
-          </Stack>
+          </Inline>
           {preview && (
-            <Stack spacing={1.5}>
-              <Typography variant="body2">
+            <Stack gap={12}>
+              <Typography variant="bodyMedium">
                 Preview: <strong>{preview.added}</strong> added, <strong>{preview.updated}</strong> updated
                 {preview.errors.length > 0 ? `, ${preview.errors.length} error(s)` : ''}.
               </Typography>
               {preview.errors.length > 0 && (
                 <Alert severity="error">
-                  <Stack spacing={0.5}>
+                  <Stack gap={4}>
                     {preview.errors.slice(0, 10).map((item) => (
-                      <Typography key={`${item.row}-${item.directoryCode}`} variant="caption">
+                      <Typography key={`${item.row}-${item.directoryCode}`} variant="bodySmall" as="span">
                         Row {item.row} ({item.directoryCode || 'no code'}): {item.error}
                       </Typography>
                     ))}
@@ -190,10 +205,7 @@ export function ImportCsvDialog({ open, onOpenChange, vendor, is1812 = false, ga
             </Stack>
           )}
         </Stack>
-      </DialogContent>
-      <DialogActions sx={{ px: 3, py: 1.5 }}>
-        <Button color="inherit" onClick={() => onOpenChange(false)}>Close</Button>
-      </DialogActions>
-    </Dialog>
+      </Dialog>
+    </OverlayHost>
   );
 }

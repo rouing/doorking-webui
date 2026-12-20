@@ -1,20 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react';
-import {
-  Alert,
-  Box,
-  Button,
-  Checkbox,
-  CircularProgress,
-  Divider,
-  FormControlLabel,
-  Stack,
-  TextField,
-  Typography,
-} from '@mui/material';
+import { Button, Checkbox, Divider, TextField } from 'material/react';
 import type { BridgeDeviceInfo } from '../../types.ts';
 import { errorText, fetchGithubBridgeAppBinary, getPendingBridgeStatus } from '../../api.ts';
 import { formatClaimCode } from '../../lib/shared.ts';
 import { Field } from '../../panes/fields.tsx';
+import { usePhone } from '../../phone.ts';
+import { Alert, FieldRow, Inline, NativeField, Stack, Typography } from '../../ui/index.ts';
 import type { BridgeProvisionInfo } from '../../bridge/provisioning.ts';
 import type { BleOtaProgress } from '../../bridge/web-bluetooth.ts';
 import { CarrierBleOtaPanel } from './CarrierBleOtaPanel.tsx';
@@ -34,7 +25,6 @@ import {
 
 interface CarrierProvisionSectionProps {
   visible: boolean;
-  open: boolean;
   openRef: RefObject<boolean>;
   supported: boolean;
   unsupportedMessage: ReactNode;
@@ -47,12 +37,12 @@ interface CarrierProvisionSectionProps {
   onFeedback: (feedback: Feedback | null) => void;
   submitClaim: (deviceId: string, name: string, claimCode: string, assign: boolean) => Promise<BridgeDeviceInfo>;
   onClaimed?: (bridge: BridgeDeviceInfo, assigned: boolean) => void;
+  onBusyChange?: (busy: boolean) => void;
   startConnect: () => (isStale: () => boolean) => Promise<CarrierConnection | null>;
 }
 
 export function CarrierProvisionSection({
   visible,
-  open,
   openRef,
   supported,
   unsupportedMessage,
@@ -65,8 +55,11 @@ export function CarrierProvisionSection({
   onFeedback,
   submitClaim,
   onClaimed,
+  onBusyChange,
   startConnect,
 }: CarrierProvisionSectionProps) {
+  const phone = usePhone();
+  const fieldDensity = phone ? 'default' : 'compact';
   const connRef = useRef<CarrierConnection | null>(null);
   const genRef = useRef(0);
   const pollAbortRef = useRef<AbortController | null>(null);
@@ -115,16 +108,19 @@ export function CarrierProvisionSection({
   }, []);
 
   useEffect(() => {
-    if (!open) {
-      genRef.current += 1;
-      setBusy(false);
-      void closeConnection();
-    }
     return () => {
       genRef.current += 1;
       void closeConnection();
     };
-  }, [open, closeConnection]);
+  }, [closeConnection]);
+
+  useEffect(() => {
+    onBusyChange?.(busy || otaBusy);
+  }, [busy, otaBusy, onBusyChange]);
+
+  useEffect(() => () => {
+    onBusyChange?.(false);
+  }, [onBusyChange]);
 
   // CRITICAL: startConnect() MUST be called synchronously inside the click handler (zero await before it).
   const handleConnect = () => {
@@ -281,7 +277,7 @@ export function CarrierProvisionSection({
   }, [info, draft, lastSavedPayloadJson]);
 
   const pollUntilReady = async (
-    phone: string,
+    phoneNum: string,
     deviceId: string,
     maxWaitMs: number,
     checkImmediately: boolean,
@@ -291,7 +287,7 @@ export function CarrierProvisionSection({
     const startedAt = Date.now();
     if (checkImmediately) {
       try {
-        const status = await getPendingBridgeStatus(phone, deviceId);
+        const status = await getPendingBridgeStatus(phoneNum, deviceId);
         if (isStale() || signal.aborted) return 'aborted';
         if (status.ready) return 'ready';
         if (status.alreadyRegistered) return 'already_registered';
@@ -311,7 +307,7 @@ export function CarrierProvisionSection({
       const elapsedSec = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
       onFeedback({ severity: 'info', text: `Waiting for bridge to connect to server… (${elapsedSec}s)` });
       try {
-        const status = await getPendingBridgeStatus(phone, deviceId);
+        const status = await getPendingBridgeStatus(phoneNum, deviceId);
         if (isStale() || signal.aborted) return 'aborted';
         if (status.ready) return 'ready';
         if (status.alreadyRegistered) return 'already_registered';
@@ -451,7 +447,7 @@ export function CarrierProvisionSection({
         });
       } catch (err) {
         if (isStale()) return;
-        if (controller.signal.aborted || (err as { name?: string } | null)?.name === 'AbortError') {
+        if (controller.signal.aborted || (err instanceof Error && err.name === 'AbortError')) {
           setOtaStage('Aborted.');
           onFeedback({ severity: 'info', text: 'Bluetooth firmware update aborted.' });
         } else {
@@ -472,17 +468,17 @@ export function CarrierProvisionSection({
   };
 
   return (
-    <Stack spacing={2} sx={{ display: visible ? 'flex' : 'none' }}>
+    <Stack gap={16} style={{ display: visible ? 'flex' : 'none' }}>
       {intro}
 
       {!supported ? (
         <Alert severity="info">{unsupportedMessage}</Alert>
       ) : (
-        <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+        <Inline gap={8} align="center" wrap>
           <Button
-            variant="contained"
+            variant="filled"
+            loading={busy}
             disabled={busy || otaBusy}
-            startIcon={busy ? <CircularProgress size={16} color="inherit" /> : undefined}
             onClick={handleConnect}
           >
             {connected ? reconnectLabel : connectLabel}
@@ -504,74 +500,131 @@ export function CarrierProvisionSection({
               </Button>
             </>
           )}
-        </Stack>
+        </Inline>
       )}
 
       {restartMsg && <Alert severity="info">{restartMsg}</Alert>}
 
       {info && (
-        <Stack spacing={2}>
+        <Stack gap={16}>
           <BridgeInfoSummary info={info} />
           {info.sec2Required && !sec2Unlocked ? (
             connRef.current?.authenticateSec2 ? (
               <form onSubmit={handleSec2Unlock} autoComplete="off">
-                <Stack spacing={1.5}>
+                <Stack gap={12}>
                   <Alert severity="info">
                     This bridge is already linked. Enter a one-time local sign-in grant or offline break-glass
                     credential to unlock Security 2 over {carrierLabel}.
                   </Alert>
-                  <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} useFlexGap sx={{ alignItems: { sm: 'flex-end' }, flexWrap: 'wrap' }}>
-                    <Field label="Local username">
-                      <TextField size="small" value={sec2User} required disabled={busy} sx={{ width: { xs: '100%', sm: 'auto' } }} onChange={(e) => setSec2User(e.target.value)} />
-                    </Field>
-                    <Field label="Password / secret">
-                      <TextField size="small" type="password" value={sec2Pass} required disabled={busy} sx={{ width: { xs: '100%', sm: 'auto' } }} onChange={(e) => setSec2Pass(e.target.value)} />
-                    </Field>
-                    <Button type="submit" variant="contained" disabled={busy || !sec2User.trim() || !sec2Pass}>
+                  <Inline gap={12} align="flex-end" wrap>
+                    <div style={{ flex: phone ? '1 1 100%' : '0 1 200px', minWidth: 0 }}>
+                      <Field label="Local username">
+                        <TextField
+                          variant="filled"
+                          density={fieldDensity}
+                          value={sec2User}
+                          required
+                          disabled={busy}
+                          aria-label="Local username"
+                          onInput={(e) => setSec2User(e.detail.value)}
+                        />
+                      </Field>
+                    </div>
+                    <div style={{ flex: phone ? '1 1 100%' : '0 1 200px', minWidth: 0 }}>
+                      <Field label="Password / secret">
+                        <NativeField
+                          type="password"
+                          value={sec2Pass}
+                          required
+                          disabled={busy}
+                          aria-label="Password or secret"
+                          autoComplete="off"
+                          fullWidth
+                          onChange={(e) => setSec2Pass(e.target.value)}
+                        />
+                      </Field>
+                    </div>
+                    <Button type="submit" variant="filled" disabled={busy || !sec2User.trim() || !sec2Pass}>
                       Unlock with Security 2
                     </Button>
-                  </Stack>
+                  </Inline>
                 </Stack>
               </form>
             ) : (
               <Alert severity="warning">
                 This bridge is already linked and requires a Security 2 local credential or one-time grant to
-                change settings over {carrierLabel}. Use <strong>Provision over LAN</strong> (`http://&lt;host&gt;/`
-                with Security 2) or USB-C console/Web Serial.
+                change settings over {carrierLabel}. Use <strong>Provision over LAN</strong> (<code>http://&lt;host&gt;/</code>
+                {' '}with Security 2) or USB-C console/Web Serial.
               </Alert>
             )
           ) : (
             draft && (
               <>
                 <form onSubmit={handleConfigure} autoComplete="off">
-                  <Stack spacing={1.5}>
+                  <Stack gap={12}>
                     <ConfigFields draft={draft} setDraft={setDraft} hasWifi={info.features.includes('wifi')} busy={busy} />
-                    <Box>
-                      <Button type="submit" variant="contained" disabled={busy}>
+                    <div>
+                      <Button type="submit" variant="filled" disabled={busy}>
                         Save bridge settings
                       </Button>
-                    </Box>
+                    </div>
                   </Stack>
                 </form>
 
                 {!info.linked && (
                   <>
                     <Divider />
-                    <Stack spacing={1.5}>
-                      <Typography variant="subtitle2">One-click claim to this gate</Typography>
-                      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} useFlexGap sx={{ alignItems: { sm: 'flex-end' }, flexWrap: 'wrap' }}>
-                        <Field label="Name">
-                          <TextField size="small" value={claimName} required disabled={busy} placeholder="Main Gate Bridge" sx={{ width: { xs: '100%', sm: 'auto' } }} slotProps={{ htmlInput: { maxLength: 64 } }} onChange={(e) => setClaimName(e.target.value)} />
-                        </Field>
-                        <Field label="Claim code">
-                          <TextField size="small" value={claimCode} required disabled={busy} placeholder="XXXX-XXXX" sx={{ width: { xs: '100%', sm: 'auto' } }} slotProps={{ htmlInput: { maxLength: 9 } }} onChange={(e) => setClaimCode(formatClaimCode(e.target.value))} />
-                        </Field>
-                        <Button variant="contained" disabled={busy || !claimName.trim() || !claimCode.trim()} startIcon={busy ? <CircularProgress size={16} color="inherit" /> : undefined} onClick={() => { void handleSaveAndClaim(); }}>
+                    <Stack gap={12}>
+                      <Typography as="span" variant="titleSmall">One-click claim to this gate</Typography>
+                      <Inline gap={12} align="flex-end" wrap>
+                        <div style={{ flex: phone ? '1 1 100%' : '0 1 200px', minWidth: 0 }}>
+                          <Field label="Name">
+                            <TextField
+                              variant="filled"
+                              density={fieldDensity}
+                              value={claimName}
+                              required
+                              disabled={busy}
+                              placeholder="Main Gate Bridge"
+                              maxlength={64}
+                              aria-label="Name"
+                              onInput={(e) => setClaimName(e.detail.value)}
+                            />
+                          </Field>
+                        </div>
+                        <div style={{ flex: phone ? '1 1 100%' : '0 1 160px', minWidth: 0 }}>
+                          <Field label="Claim code">
+                            <TextField
+                              variant="filled"
+                              density={fieldDensity}
+                              value={claimCode}
+                              required
+                              disabled={busy}
+                              placeholder="XXXX-XXXX"
+                              maxlength={9}
+                              aria-label="Claim code"
+                              onInput={(e) => setClaimCode(formatClaimCode(e.detail.value))}
+                            />
+                          </Field>
+                        </div>
+                        <Button
+                          variant="filled"
+                          loading={busy}
+                          disabled={busy || !claimName.trim() || !claimCode.trim()}
+                          onClick={() => { void handleSaveAndClaim(); }}
+                        >
                           {needsConfigure ? 'Save & Claim' : 'Claim bridge'}
                         </Button>
-                      </Stack>
-                      <FormControlLabel
-                        control={<Checkbox size="small" checked={assign} disabled={busy} onChange={(e) => setAssign(e.target.checked)} />}
+                      </Inline>
+                      <FieldRow
+                        disabled={busy}
+                        control={
+                          <Checkbox
+                            checked={assign}
+                            disabled={busy}
+                            onChange={(e) => setAssign(e.detail.checked)}
+                          />
+                        }
                         label="Switch gate to Serial Bridge after claiming"
                       />
                     </Stack>

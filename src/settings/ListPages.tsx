@@ -1,21 +1,21 @@
 import { useMemo, useState } from 'react';
-import {
-  Button,
-  Chip,
-  MenuItem,
-  Paper,
-  Select,
-  Stack,
-  Switch,
-  TextField,
-  Typography,
-} from '@mui/material';
+import { Button, Select, SelectOption, Switch, TextField } from 'material/react';
 import { usHolidaysForYear } from '../lib/shared.ts';
 import type { GateSettingRow } from '../types.ts';
 import type { GateApi } from '../api.ts';
 import { useConfirm } from '../Confirm.tsx';
 import { HelpTip } from '../HelpTip.tsx';
-import { CLEAR_NOTE, GroupPage, rowState, settingStatusPill } from './GroupPage.tsx';
+import { usePhone } from '../phone.ts';
+import {
+  Inline,
+  NativeField,
+  Stack,
+  StatusChip,
+  Surface,
+  Typography,
+  usePageDisabled,
+} from '../ui/index.ts';
+import { cardTintStyle, CLEAR_NOTE, GroupPage, rowState, settingStatusPill } from './GroupPage.tsx';
 import { useGateSettings, type GateSettings } from './useGateSettings.ts';
 
 type Holiday = { name: string; month: number; day: number };
@@ -30,64 +30,75 @@ interface HolidayRowProps {
 }
 
 function HolidayRow({ settings, setting, index, holidays }: HolidayRowProps) {
+  const phone = usePhone();
+  const pageDisabled = usePageDisabled();
   const [custom, setCustom] = useState(false);
   const v = settings.current(setting).trim();
-  const name = (monthDay: string) => {
-    const [month, day] = monthDay.split('/').map(Number);
-    return holidays.find((holiday) => holiday.month === month && holiday.day === day)?.name || '';
-  };
-  const known = v !== '' && Boolean(name(v));
+  const [month, day] = v.split('/').map(Number);
+  const known = v !== '' && holidays.some((holiday) => holiday.month === month && holiday.day === day);
   const row = rowState(settings, [setting], { pendingText: 'Not sent' });
   const dirty = setting.key in settings.edits;
   const pending = setting.value !== setting.gate;
   const pill = settingStatusPill({ edited: dirty, pending, active: v !== '', custom: v !== '' && !known });
 
   return (
-    <Paper
-      elevation={0}
+    <Surface
+      level={1}
+      pad={16}
+      radius="card"
       title={`Gate (pulled): ${setting.gate || '(none)'}${setting.value !== setting.gate ? `\nWorking copy: ${setting.value || '(none)'}` : ''}`
         + `${dirty ? `\nYour change: ${v || '(none)'}` : ''}`}
-      sx={{
-        p: 2,
-        borderRadius: '12px',
+      style={{
         width: '100%',
         boxSizing: 'border-box',
-        bgcolor: row.style.background || 'var(--md-surface-low)',
+        ...cardTintStyle(row.style.background),
       }}
     >
-      <Stack direction="row" spacing={1} sx={{ alignItems: 'center', width: '100%' }}>
-        <Chip size="small" label={`#${index + 1}`} sx={{ flexShrink: 0, height: 26, minWidth: 36, fontVariantNumeric: 'tabular-nums' }} />
+      <Inline gap={8} align="center" style={{ width: '100%' }}>
+        <StatusChip
+          size="sm"
+          tone="neutral"
+          label={`#${index + 1}`}
+          style={{ flexShrink: 0, minWidth: 36, justifyContent: 'center', fontVariantNumeric: 'tabular-nums' }}
+        />
         <Select
-          size="small"
+          variant="filled"
+          density={phone ? 'default' : 'compact'}
           value={custom || (v !== '' && !known) ? CUSTOM : v === '' ? NONE : v}
-          inputProps={{ 'aria-label': `Holiday ${index + 1}` }}
-          sx={{ flex: '1 1 auto', minWidth: 0, '& .MuiSelect-select': { py: 0.75, fontSize: '0.85rem' } }}
+          disabled={pageDisabled}
+          ariaLabel={`Holiday ${index + 1}`}
+          style={{ flex: '1 1 auto', minWidth: 0 }}
           onChange={(event) => {
-            const sel = String(event.target.value);
+            const sel = event.detail.value ?? '';
             if (sel === CUSTOM) { setCustom(true); return; }
             setCustom(false);
             settings.edit(setting, sel === NONE ? '' : sel);
           }}
         >
-          <MenuItem value={NONE}>— none —</MenuItem>
-          {holidays.map((holiday) => <MenuItem key={holiday.name} value={`${holiday.month}/${holiday.day}`}>{holiday.name}</MenuItem>)}
-          <MenuItem value={CUSTOM}>Custom date…</MenuItem>
+          <SelectOption value={NONE} label="— none —" />
+          {holidays.map((holiday) => (
+            <SelectOption key={holiday.name} value={`${holiday.month}/${holiday.day}`} label={holiday.name} />
+          ))}
+          <SelectOption value={CUSTOM} label="Custom date…" />
         </Select>
         <TextField
-          size="small"
+          variant="filled"
+          density={phone ? 'default' : 'compact'}
           placeholder="M/D"
           value={settings.current(setting)}
-          slotProps={{ htmlInput: { 'aria-label': `Holiday ${index + 1} date` } }}
-          sx={{
-            width: '7.5ch',
-            flexShrink: 0,
-            '& .MuiInputBase-input': { py: 0.75, px: 0.75, fontSize: '0.85rem', textAlign: 'center', fontVariantNumeric: 'tabular-nums' },
-          }}
-          onChange={(event) => { setCustom(false); settings.edit(setting, event.target.value.trim()); }}
+          disabled={pageDisabled || undefined}
+          ariaLabel={`Holiday ${index + 1} date`}
+          style={{ width: '8.5ch', flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}
+          onInput={(event) => { setCustom(false); settings.edit(setting, event.detail.value.trim()); }}
         />
-        <Chip size="small" color={pill.color} label={pill.label} sx={{ height: 26, minWidth: 64, flexShrink: 0 }} />
-      </Stack>
-    </Paper>
+        <StatusChip
+          size="sm"
+          tone={pill.tone}
+          label={pill.label}
+          style={{ minWidth: 64, justifyContent: 'center', flexShrink: 0 }}
+        />
+      </Inline>
+    </Surface>
   );
 }
 
@@ -105,6 +116,7 @@ interface HolidaysForSecurityProps {
  * @returns Rendered React element.
  */
 function HolidaysForSecurity({ settings }: HolidaysForSecurityProps) {
+  const pageDisabled = usePageDisabled();
   const [dialog, confirm] = useConfirm();
   const field = settings.field(HOL_FOR_SL);
   if (!field) return null;
@@ -116,24 +128,30 @@ function HolidaysForSecurity({ settings }: HolidaysForSecurityProps) {
     settings.edit(field, on ? 'Yes' : 'No');
   };
   return (
-    <Paper
-      elevation={0}
-      sx={{
-        p: 2,
-        borderRadius: '12px',
+    <Surface
+      level={1}
+      pad={16}
+      radius="card"
+      style={{
         width: '100%',
         boxSizing: 'border-box',
-        bgcolor: row.style.background || 'var(--md-surface-low)',
+        ...cardTintStyle(row.style.background),
       }}
     >
       {dialog}
-      <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
-        <Typography variant="body2" component="div" sx={{ fontWeight: 600, flex: '1 1 auto', minWidth: 0, display: 'flex', alignItems: 'center' }}>
-          Holidays for Security Levels (TZ4 → HOL)<HelpTip of="holidaysForSecurity" />
+      <Inline gap={12} align="center" justify="space-between" style={{ width: '100%' }}>
+        <Typography variant="bodyMedium" as="div" style={{ fontWeight: 600, flex: '1 1 auto', minWidth: 0, display: 'flex', alignItems: 'center' }}>
+          <span>Holidays for Security Levels (TZ4 → HOL)</span>
+          <HelpTip of="holidaysForSecurity" />
         </Typography>
-        <Switch checked={cur} onChange={(_, checked) => toggle(checked)} slotProps={{ input: { 'aria-label': 'Holidays for Security Levels' } }} />
-      </Stack>
-    </Paper>
+        <Switch
+          checked={cur}
+          disabled={pageDisabled}
+          aria-label="Holidays for Security Levels"
+          onChange={(event) => { void toggle(event.detail.checked); }}
+        />
+      </Inline>
+    </Surface>
   );
 }
 
@@ -149,6 +167,8 @@ interface HolidaysPageProps {
  * @returns Rendered React element.
  */
 export function HolidaysPage({ gapi }: HolidaysPageProps) {
+  const phone = usePhone();
+  const pageDisabled = usePageDisabled();
   const settings = useGateSettings(gapi);
   const thisYear = new Date().getFullYear();
   const [year, setYear] = useState(thisYear);
@@ -164,22 +184,26 @@ export function HolidaysPage({ gapi }: HolidaysPageProps) {
     <GroupPage settings={settings} group="Holidays" title="Holidays" help="holidays" bare
       clearValue={(setting) => (setting.key === HOL_FOR_SL ? undefined : '')}
       buttons={(
-        <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+        <Inline gap={8} align="center" wrap>
           <Select
-            size="small"
+            variant="filled"
+            density={phone ? 'default' : 'compact'}
             value={String(year)}
-            inputProps={{ 'aria-label': 'Holiday year' }}
-            onChange={(event) => setYear(Number(event.target.value))}
+            disabled={pageDisabled}
+            ariaLabel="Holiday year"
+            onChange={(event) => setYear(Number(event.detail.value))}
           >
             {[thisYear, thisYear + 1, thisYear + 2].map((optionYear) => (
-              <MenuItem key={optionYear} value={String(optionYear)}>{optionYear}</MenuItem>
+              <SelectOption key={optionYear} value={String(optionYear)} label={String(optionYear)} />
             ))}
           </Select>
-          <Button variant="outlined" onClick={fillYear} disabled={!holidayFields.length}>Fill {year} US holidays</Button>
-        </Stack>
+          <Button variant="outlined" onClick={fillYear} disabled={!holidayFields.length || pageDisabled}>
+            Fill {year} US holidays
+          </Button>
+        </Inline>
       )}
       intro={`Pick a holiday from the ${year} list (fixed and floating US holidays) or enter a date. ${CLEAR_NOTE} Clear leaves Holidays for Security Levels as it is. Edits go to the working copy.`}>
-      <Stack spacing={1} sx={{ width: '100%', maxWidth: 680 }}>
+      <Stack gap={8} style={{ width: '100%', maxWidth: 680 }}>
         <HolidaysForSecurity settings={settings} />
         {holidayFields.map((setting, index) => (
           <HolidayRow key={setting.key} settings={settings} setting={setting} index={index} holidays={yearHolidays} />
@@ -201,6 +225,7 @@ interface FacilityPageProps {
  * @returns Rendered React element.
  */
 export function FacilityPage({ gapi }: FacilityPageProps) {
+  const pageDisabled = usePageDisabled();
   const settings = useGateSettings(gapi);
   const fields = settings.fields.filter((setting) => setting.group === 'Facility Codes');
   const toggleField = fields.find((f) => f.key === 'facilityEnabled');
@@ -217,15 +242,16 @@ export function FacilityPage({ gapi }: FacilityPageProps) {
       headerRight={toggleField && (
         <Switch
           checked={enabled}
-          onChange={(_, checked) => settings.edit(toggleField, checked ? 'Yes' : 'No')}
-          slotProps={{ input: { 'aria-label': 'Enable Facility Codes' } }}
+          disabled={pageDisabled}
+          aria-label="Enable Facility Codes"
+          onChange={(event) => settings.edit(toggleField, event.detail.checked ? 'Yes' : 'No')}
         />
       )}
       clearValue={(setting) => (setting.key === 'facilityEnabled' ? 'No' : '')}
       intro={`Enable facility codes and set up to 10 values (000–255; blank = unused). For MicroPLUS transmitters, leave off the leading 0 of the 4-digit facility code (0124 → 124). ${CLEAR_NOTE} Edits go to the working copy.`}
     >
       {enabled && (
-        <Stack spacing={1.25} sx={{ width: '100%', maxWidth: 640 }}>
+        <Stack gap={10} style={{ width: '100%', maxWidth: 640 }}>
           {codeFields.map((setting) => {
             const row = rowState(settings, [setting], { pendingText: 'Not sent' });
             const cur = settings.current(setting);
@@ -233,42 +259,42 @@ export function FacilityPage({ gapi }: FacilityPageProps) {
             const pending = setting.value !== setting.gate;
             const pill = settingStatusPill({ edited: dirty, pending, active: Boolean(cur) });
             return (
-              <Paper
+              <Surface
                 key={setting.key}
-                elevation={0}
-                sx={{
-                  p: 2,
-                  borderRadius: '12px',
+                level={1}
+                pad={16}
+                radius="card"
+                style={{
                   width: '100%',
                   boxSizing: 'border-box',
-                  bgcolor: row.style.background || 'var(--md-surface-low)',
+                  ...cardTintStyle(row.style.background),
                 }}
               >
-                <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
-                  <Typography variant="subtitle2" sx={{ fontWeight: 600, flex: '1 1 auto', minWidth: 0 }}>
+                <Inline gap={10} align="center" justify="space-between" style={{ width: '100%' }}>
+                  <Typography variant="titleSmall" style={{ fontWeight: 600, flex: '1 1 auto', minWidth: 0 }}>
                     {setting.name}
                   </Typography>
-                  <TextField
-                    size="small"
+                  <NativeField
                     type="number"
+                    min={0}
+                    max={255}
+                    inputMode="numeric"
                     placeholder="—"
                     value={cur}
-                    slotProps={{ htmlInput: { min: 0, max: 255, inputMode: 'numeric', 'aria-label': setting.name } }}
-                    sx={{
-                      width: '8.5ch',
-                      flexShrink: 0,
-                      '& .MuiInputBase-input': { py: 0.75, px: 1, fontSize: '0.875rem', textAlign: 'center', fontVariantNumeric: 'tabular-nums' },
-                    }}
+                    disabled={pageDisabled || undefined}
+                    aria-label={setting.name}
+                    wrapperStyle={{ width: '8.5ch', flexShrink: 0 }}
+                    style={{ textAlign: 'center', fontVariantNumeric: 'tabular-nums' }}
                     onChange={(event) => settings.edit(setting, event.target.value.trim())}
                   />
-                  <Chip
-                    size="small"
-                    color={pill.color}
+                  <StatusChip
+                    size="sm"
+                    tone={pill.tone}
                     label={pill.label}
-                    sx={{ height: 26, minWidth: 68, flexShrink: 0 }}
+                    style={{ minWidth: 68, justifyContent: 'center', flexShrink: 0 }}
                   />
-                </Stack>
-              </Paper>
+                </Inline>
+              </Surface>
             );
           })}
         </Stack>

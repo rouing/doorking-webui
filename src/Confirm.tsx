@@ -1,19 +1,37 @@
-import { useCallback, useRef, useState, type ReactNode } from 'react';
-import { Button, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle } from '@mui/material';
+import { useCallback, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { Button, Dialog } from 'material/react';
 import { useBackLayer } from './back.ts';
+import { OverlayHost } from './ui/index.ts';
 
-interface Ask { title: string; body?: ReactNode; action: string; color?: 'red' | 'blue'; maxWidth?: string; actionDisabled?: boolean }
+const DIALOG_STANDARD_MAX_PX = 560;
+
+export interface ConfirmAsk {
+  title: string;
+  body?: ReactNode;
+  action: string;
+  color?: 'red' | 'blue';
+  maxWidth?: string;
+  actionDisabled?: boolean;
+}
+
+function isWideDialog(maxWidth: string | undefined): boolean {
+  if (!maxWidth) return false;
+  const trimmed = maxWidth.trim().toLowerCase();
+  if (!trimmed.endsWith('px')) return true;
+  const value = Number(trimmed.slice(0, -2));
+  return Number.isNaN(value) || value > DIALOG_STANDARD_MAX_PX;
+}
 
 /**
  * A confirmation dialog: `confirm({ title, body, action })` resolves true when the action button is clicked.
  * Render `dialog` once in the component.
  *
- * @returns `[ReactNode, (ask: Ask) => Promise<boolean>]` result.
+ * @returns `[ReactNode, (ask: ConfirmAsk) => Promise<boolean>]` result.
  */
-export function useConfirm(): [ReactNode, (ask: Ask) => Promise<boolean>] {
-  const [ask, setAsk] = useState<Ask | null>(null);
+export function useConfirm(): [ReactNode, (ask: ConfirmAsk) => Promise<boolean>] {
+  const [ask, setAsk] = useState<ConfirmAsk | null>(null);
   const resolve = useRef<((ok: boolean) => void) | null>(null);
-  const confirm = useCallback((next: Ask) => new Promise<boolean>((res) => {
+  const confirm = useCallback((next: ConfirmAsk) => new Promise<boolean>((res) => {
     if (resolve.current) resolve.current(false);
     resolve.current = res;
     setAsk(next);
@@ -25,22 +43,38 @@ export function useConfirm(): [ReactNode, (ask: Ask) => Promise<boolean>] {
     fn?.(ok);
   };
   useBackLayer(ask !== null, () => close(false));
+
+  const wide = isWideDialog(ask?.maxWidth);
+  const dialogStyle = wide && ask?.maxWidth
+    ? ({ '--dk-dialog-max-width': ask.maxWidth } as CSSProperties)
+    : undefined;
+
   const dialog = (
-    <Dialog open={ask !== null} onClose={() => close(false)} maxWidth="sm" fullWidth
-      slotProps={ask?.maxWidth ? { paper: { sx: { maxWidth: ask.maxWidth } } } : undefined}>
-      <DialogTitle>{ask?.title}</DialogTitle>
-      {ask?.body && (
-        <DialogContent>
-          <DialogContentText component="div" sx={{ color: 'text.primary' }}>{ask.body}</DialogContentText>
-        </DialogContent>
-      )}
-      <DialogActions sx={{ px: 3, pb: 2 }}>
-        <Button color="inherit" onClick={() => close(false)}>Cancel</Button>
-        <Button variant="contained" color={ask?.color === 'red' ? 'error' : 'primary'} disabled={ask?.actionDisabled} onClick={() => close(true)}>
-          {ask?.action}
-        </Button>
-      </DialogActions>
-    </Dialog>
+    <OverlayHost open={ask !== null}>
+      <Dialog
+        open
+        headline={ask?.title}
+        size="medium"
+        className={wide ? 'dk-dialog-wide' : undefined}
+        style={dialogStyle}
+        onClose={() => close(false)}
+        actions={
+          <>
+            <Button variant="text" onClick={() => close(false)}>Cancel</Button>
+            <Button
+              variant="filled"
+              className={ask?.color === 'red' ? 'dk-tone-error' : undefined}
+              disabled={ask?.actionDisabled}
+              onClick={() => close(true)}
+            >
+              {ask?.action}
+            </Button>
+          </>
+        }
+      >
+        {ask?.body}
+      </Dialog>
+    </OverlayHost>
   );
   return [dialog, confirm];
 }

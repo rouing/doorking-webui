@@ -5,34 +5,29 @@
  * shortcuts), high-frequency / possibly leaked entry codes, and gate traffic & cycle volume from `tx_history`.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Button, Select, SelectOption, Tab, Tabs } from 'material/react';
+import type { AccessAuditReply, ResidentRow, TransactionRow, UnknownCardActivity } from '../types.ts';
+import { errorText, type GateApi } from '../api.ts';
+import { fmtDate, fmtTime } from '../format.ts';
+import { usePhone } from '../phone.ts';
 import {
   Alert,
-  Box,
-  Button,
-  ButtonBase,
-  Card,
-  CardContent,
-  Chip,
+  DataTable,
+  Inline,
+  InteractiveRow,
   Link,
-  MenuItem,
-  Paper,
-  Select,
   Stack,
-  Tab,
-  Table,
+  StatusChip,
+  Surface,
   TableBody,
   TableCell,
   TableContainer,
   TableHead,
   TableRow,
-  Tabs,
   Typography,
-} from '@mui/material';
-import type { AccessAuditReply, ResidentRow, TransactionRow, UnknownCardActivity } from '../types.ts';
-import { errorText, type GateApi } from '../api.ts';
-import { fmtDate, fmtTime } from '../format.ts';
-import { usePhone } from '../phone.ts';
+} from '../ui/index.ts';
 import { HourlyActivityChart } from './AuditSections.tsx';
+import { MobileFilterChip } from './MobilePrimitives.tsx';
 
 interface AuditProps {
   gapi: GateApi;
@@ -43,6 +38,52 @@ interface AuditProps {
 }
 
 type AuditTab = 'dormant' | 'dormantCards' | 'dormantCodes' | 'unknown' | 'codes' | 'traffic';
+
+const AUDIT_TAB_KEYS: readonly AuditTab[] = [
+  'dormant', 'dormantCards', 'dormantCodes', 'unknown', 'codes', 'traffic',
+];
+
+function isAuditTab(value: string | null | undefined): value is AuditTab {
+  return typeof value === 'string' && (AUDIT_TAB_KEYS as readonly string[]).includes(value);
+}
+
+const PERIOD_OPTIONS: readonly (readonly [string, string])[] = [
+  ['30', 'Last 30 days'],
+  ['90', 'Last 90 days'],
+  ['180', 'Last 180 days'],
+  ['365', 'Last 365 days'],
+];
+
+const MOBILE_PERIODS: readonly string[] = ['30', '90', '180', '365'];
+
+function buildFallbackSnapshotTx(card: UnknownCardActivity): TransactionRow {
+  const parsedTs = Date.parse(card.lastSeen);
+  const ts = Number.isFinite(parsedTs) ? parsedTs : 0;
+  const d = ts ? new Date(ts) : null;
+  const minuteMatch = /^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})$/.exec(card.lastMinute);
+  const date = d
+    ? `${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}/${String(d.getFullYear()).slice(-2)}`
+    : minuteMatch ? `${minuteMatch[2]}/${minuteMatch[3]}/${minuteMatch[1].slice(-2)}` : '';
+  const time = d
+    ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    : minuteMatch ? `${minuteMatch[4]}:${minuteMatch[5]}` : '';
+  return {
+    ts,
+    minute: card.lastMinute,
+    date,
+    time,
+    eventType: `Card #${card.cardNumber}`,
+    number: card.cardNumber,
+    lookup: 'card',
+    name: '',
+    access: '',
+    relay: '',
+    apb: '',
+    directoryCode: '',
+    camera: true,
+    raw: '',
+  };
+}
 
 /**
  * Access Hygiene & Insights page (`GET /api/gates/:phone/audit`).
@@ -79,7 +120,7 @@ export function Audit({ gapi, residents, transactions, onOpenResident, onOpenSna
       if (reqId.current === id) setLoading(false);
     }
   }, [gapi, days]);
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { void load(); }, [load]);
 
   const byCode = useMemo(() => new Map(residents.map((res) => [res.directoryCode, res])), [residents]);
   const openByCode = (code: string) => { const found = byCode.get(code); if (found) onOpenResident(found); };
@@ -90,32 +131,7 @@ export function Audit({ gapi, residents, transactions, onOpenResident, onOpenSna
       onOpenSnap(match);
       return;
     }
-    const parsedTs = Date.parse(card.lastSeen);
-    const ts = Number.isFinite(parsedTs) ? parsedTs : 0;
-    const d = ts ? new Date(ts) : null;
-    const minuteMatch = /^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})$/.exec(card.lastMinute);
-    const date = d
-      ? `${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}/${String(d.getFullYear()).slice(-2)}`
-      : minuteMatch ? `${minuteMatch[2]}/${minuteMatch[3]}/${minuteMatch[1].slice(-2)}` : '';
-    const time = d
-      ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-      : minuteMatch ? `${minuteMatch[4]}:${minuteMatch[5]}` : '';
-    onOpenSnap({
-      ts,
-      minute: card.lastMinute,
-      date,
-      time,
-      eventType: `Card #${card.cardNumber}`,
-      number: card.cardNumber,
-      lookup: 'card',
-      name: '',
-      access: '',
-      relay: '',
-      apb: '',
-      directoryCode: '',
-      camera: true,
-      raw: '',
-    });
+    onOpenSnap(buildFallbackSnapshotTx(card));
   };
 
   const dormantCards = audit?.dormantCards ?? [];
@@ -132,260 +148,258 @@ export function Audit({ gapi, residents, transactions, onOpenResident, onOpenSna
     ];
 
     return (
-      <Stack spacing={1.5}>
-        {/* Borderless 4-pill period selector matching Android InsightsScreen */}
-        <Stack direction="row" spacing={1}>
-          {['30', '90', '180', '365'].map((opt) => {
-            const selected = days === opt;
-            return (
-              <ButtonBase
-                key={opt}
-                type="button"
-                onClick={() => setDays(opt)}
-                aria-pressed={selected}
-                sx={{
-                  flex: 1,
-                  py: 1,
-                  borderRadius: '999px',
-                  fontSize: '0.875rem',
-                  fontWeight: 500,
-                  bgcolor: selected ? 'var(--md-primary-container)' : 'var(--md-surface-high)',
-                  color: selected ? 'var(--md-on-primary-container)' : 'text.secondary',
-                }}
-              >
-                {opt}d
-              </ButtonBase>
-            );
-          })}
-        </Stack>
+      <Stack gap={12}>
+        <Inline gap={6} wrap>
+          {MOBILE_PERIODS.map((opt) => (
+            <MobileFilterChip
+              key={opt}
+              label={`${opt}d`}
+              selected={days === opt}
+              onClick={() => setDays(opt)}
+            />
+          ))}
+        </Inline>
 
         {error && <Alert severity="error">{error}</Alert>}
 
         {audit && (
           <>
-            {/* 2x2 borderless tonal KPI tiles matching Android InsightsScreen */}
-            <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 1 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
               {[
                 ['Total Events', audit.traffic.totalEvents.toLocaleString()],
                 ['Admits', audit.traffic.admits.toLocaleString()],
                 ['Denies', audit.traffic.denies.toLocaleString()],
                 ['Open Cycles', audit.traffic.openCycles.toLocaleString()],
               ].map(([label, val]) => (
-                <Paper key={label} elevation={0} sx={{ p: 2, borderRadius: '12px', bgcolor: 'var(--md-surface-low)' }}>
-                  <Typography variant="caption" color="text.secondary">{label}</Typography>
-                  <Typography variant="h5" sx={{ fontWeight: 500, mt: 0.5 }}>{val}</Typography>
-                </Paper>
+                <Surface key={label} level={1} radius="md" pad={16}>
+                  <Typography as="span" variant="bodySmall" tone="muted">{label}</Typography>
+                  <Typography variant="headlineSmall" tabularNums style={{ fontWeight: 500, marginTop: 4 }}>
+                    {val}
+                  </Typography>
+                </Surface>
               ))}
-            </Box>
+            </div>
 
             <HourlyActivityChart byHour={audit.traffic.byHour} days={audit.days} phone />
 
-            {/* Borderless tonal scrollable pill switcher */}
-            <Box
-              sx={{
+            <div
+              style={{
                 display: 'flex',
-                gap: '4px',
-                p: '4px',
-                borderRadius: '999px',
-                bgcolor: 'var(--md-surface-high)',
+                gap: 6,
                 overflowX: 'auto',
                 scrollbarWidth: 'none',
-                '&::-webkit-scrollbar': { display: 'none' },
               }}
             >
-              {mobileTabs.map((t) => {
-                const selected = tab === t.key;
-                return (
-                  <ButtonBase
-                    key={t.key}
-                    type="button"
-                    onClick={() => setTab(t.key)}
-                    aria-pressed={selected}
-                    sx={{
-                      flexShrink: 0,
-                      py: 1.1,
-                      px: 1.75,
-                      borderRadius: '999px',
-                      fontSize: '0.75rem',
-                      fontWeight: 500,
-                      bgcolor: selected ? 'var(--md-primary-container)' : 'transparent',
-                      color: selected ? 'var(--md-on-primary-container)' : 'text.secondary',
-                      whiteSpace: 'nowrap',
-                    }}
-                  >
-                    {t.label}
-                  </ButtonBase>
-                );
-              })}
-            </Box>
+              {mobileTabs.map((t) => (
+                <MobileFilterChip
+                  key={t.key}
+                  label={t.label}
+                  selected={tab === t.key}
+                  onClick={() => setTab(t.key)}
+                />
+              ))}
+            </div>
 
             {tab === 'dormant' && (
-              <Stack spacing={1.25}>
+              <Stack gap={10}>
                 {audit.dormant.length === 0 ? (
-                  <Paper elevation={0} sx={{ p: 2, borderRadius: '12px', bgcolor: 'var(--md-surface-low)' }}>
-                    <Typography variant="body2">No dormant residents in the last {days} days.</Typography>
-                  </Paper>
+                  <Surface level={1} radius="md" pad={16}>
+                    <Typography variant="bodyMedium">No dormant residents in the last {days} days.</Typography>
+                  </Surface>
                 ) : audit.dormant.map((entry) => (
-                  <Paper
-                    key={entry.directoryCode}
-                    elevation={0}
-                    onClick={() => openByCode(entry.directoryCode)}
-                    sx={{ p: 2, borderRadius: '12px', bgcolor: 'var(--md-surface-low)', cursor: 'pointer' }}
-                  >
-                    <Stack spacing={1}>
-                      <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
-                        <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>{entry.name || `Unit ${entry.directoryCode}`}</Typography>
-                        <Chip size="small" color="primary" label={`Unit ${entry.directoryCode}`} sx={{ height: 26 }} />
-                      </Stack>
-                      <Stack direction="row" sx={{ gap: '6px', flexWrap: 'wrap' }}>
-                        <Chip size="small" label={entry.type} sx={{ height: 26 }} />
-                        {entry.entryCode && <Chip size="small" color="success" label={`#${entry.entryCode}`} sx={{ height: 26 }} />}
-                        <Chip size="small" color="warning" label={entry.lastSeen ? `Last seen ${fmtDate(entry.lastSeen)}` : 'Never seen'} sx={{ height: 26 }} />
-                      </Stack>
-                    </Stack>
-                  </Paper>
+                  <Surface key={entry.directoryCode} level={1} radius="md" pad={0} style={{ overflow: 'hidden' }}>
+                    <InteractiveRow
+                      onClick={() => openByCode(entry.directoryCode)}
+                      style={{ flexDirection: 'column', alignItems: 'stretch', gap: 8, padding: 16 }}
+                    >
+                      <Inline as="span" justify="space-between" align="center" gap={8}>
+                        <Typography as="span" variant="titleSmall" style={{ fontWeight: 600 }}>
+                          {entry.name || `Unit ${entry.directoryCode}`}
+                        </Typography>
+                        <StatusChip size="sm" tone="primary" label={`Unit ${entry.directoryCode}`} />
+                      </Inline>
+                      <Inline as="span" gap={6} wrap>
+                        <StatusChip size="sm" label={entry.type} />
+                        {entry.entryCode && <StatusChip size="sm" tone="success" label={`#${entry.entryCode}`} />}
+                        <StatusChip
+                          size="sm"
+                          tone="warning"
+                          label={entry.lastSeen ? `Last seen ${fmtDate(entry.lastSeen)}` : 'Never seen'}
+                        />
+                      </Inline>
+                    </InteractiveRow>
+                  </Surface>
                 ))}
               </Stack>
             )}
 
             {tab === 'dormantCards' && (
-              <Stack spacing={1.25}>
+              <Stack gap={10}>
                 {dormantCards.length === 0 ? (
-                  <Paper elevation={0} sx={{ p: 2, borderRadius: '12px', bgcolor: 'var(--md-surface-low)' }}>
-                    <Typography variant="body2">No dormant cards in the last {days} days.</Typography>
-                  </Paper>
-                ) : dormantCards.map((entry) => (
-                  <Paper
-                    key={`${entry.directoryCode}-${entry.cardNumber}`}
-                    elevation={0}
-                    onClick={entry.directoryCode ? () => openByCode(entry.directoryCode) : undefined}
-                    sx={{ p: 2, borderRadius: '12px', bgcolor: 'var(--md-surface-low)', cursor: entry.directoryCode ? 'pointer' : 'default' }}
-                  >
-                    <Stack spacing={1}>
-                      <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
-                        <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>Card #{entry.cardNumber}</Typography>
-                        <Chip
-                          size="small"
-                          color={entry.directoryCode ? 'primary' : 'default'}
+                  <Surface level={1} radius="md" pad={16}>
+                    <Typography variant="bodyMedium">No dormant cards in the last {days} days.</Typography>
+                  </Surface>
+                ) : dormantCards.map((entry) => {
+                  const body = (
+                    <Stack as="span" gap={8} style={{ width: '100%' }}>
+                      <Inline as="span" justify="space-between" align="center" gap={8}>
+                        <Typography as="span" variant="titleSmall" style={{ fontWeight: 600 }}>Card #{entry.cardNumber}</Typography>
+                        <StatusChip
+                          size="sm"
+                          tone={entry.directoryCode ? 'primary' : 'neutral'}
                           label={entry.directoryCode ? `Unit ${entry.directoryCode}` : 'Unassigned'}
-                          sx={{ height: 26 }}
                         />
-                      </Stack>
-                      <Stack direction="row" sx={{ gap: '6px', flexWrap: 'wrap' }}>
-                        {entry.name && <Chip size="small" label={entry.name} sx={{ height: 26 }} />}
-                        {entry.type && <Chip size="small" label={entry.type} sx={{ height: 26 }} />}
-                        <Chip size="small" color="warning" label={entry.lastSeen ? `Last seen ${fmtDate(entry.lastSeen)}` : 'Never seen'} sx={{ height: 26 }} />
-                      </Stack>
+                      </Inline>
+                      <Inline as="span" gap={6} wrap>
+                        {entry.name && <StatusChip size="sm" label={entry.name} />}
+                        {entry.type && <StatusChip size="sm" label={entry.type} />}
+                        <StatusChip
+                          size="sm"
+                          tone="warning"
+                          label={entry.lastSeen ? `Last seen ${fmtDate(entry.lastSeen)}` : 'Never seen'}
+                        />
+                      </Inline>
                     </Stack>
-                  </Paper>
-                ))}
+                  );
+                  return (
+                    <Surface key={`${entry.directoryCode}-${entry.cardNumber}`} level={1} radius="md" pad={0} style={{ overflow: 'hidden' }}>
+                      {entry.directoryCode ? (
+                        <InteractiveRow
+                          onClick={() => openByCode(entry.directoryCode)}
+                          style={{ flexDirection: 'column', alignItems: 'stretch', padding: 16 }}
+                        >
+                          {body}
+                        </InteractiveRow>
+                      ) : (
+                        <div style={{ padding: 16 }}>{body}</div>
+                      )}
+                    </Surface>
+                  );
+                })}
               </Stack>
             )}
 
             {tab === 'dormantCodes' && (
-              <Stack spacing={1.25}>
+              <Stack gap={10}>
                 {dormantCodes.length === 0 ? (
-                  <Paper elevation={0} sx={{ p: 2, borderRadius: '12px', bgcolor: 'var(--md-surface-low)' }}>
-                    <Typography variant="body2">No dormant entry codes in the last {days} days.</Typography>
-                  </Paper>
-                ) : dormantCodes.map((entry) => (
-                  <Paper
-                    key={`${entry.directoryCode}-${entry.entryCode}`}
-                    elevation={0}
-                    onClick={entry.directoryCode ? () => openByCode(entry.directoryCode) : undefined}
-                    sx={{ p: 2, borderRadius: '12px', bgcolor: 'var(--md-surface-low)', cursor: entry.directoryCode ? 'pointer' : 'default' }}
-                  >
-                    <Stack spacing={1}>
-                      <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
-                        <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>
+                  <Surface level={1} radius="md" pad={16}>
+                    <Typography variant="bodyMedium">No dormant entry codes in the last {days} days.</Typography>
+                  </Surface>
+                ) : dormantCodes.map((entry) => {
+                  const body = (
+                    <Stack as="span" gap={8} style={{ width: '100%' }}>
+                      <Inline as="span" justify="space-between" align="center" gap={8}>
+                        <Typography as="span" variant="titleSmall" style={{ fontWeight: 600 }}>
                           {entry.name || (entry.directoryCode ? `Unit ${entry.directoryCode}` : 'Unassigned')}
                         </Typography>
-                        <Chip size="small" color="primary" label={`#${entry.entryCode}`} sx={{ height: 26 }} />
-                      </Stack>
-                      <Stack direction="row" sx={{ gap: '6px', flexWrap: 'wrap' }}>
-                        {entry.directoryCode && <Chip size="small" label={`Unit ${entry.directoryCode}`} sx={{ height: 26 }} />}
-                        {entry.type && <Chip size="small" label={entry.type} sx={{ height: 26 }} />}
-                        <Chip size="small" color="warning" label={entry.lastSeen ? `Last seen ${fmtDate(entry.lastSeen)}` : 'Never seen'} sx={{ height: 26 }} />
-                      </Stack>
+                        <StatusChip size="sm" tone="primary" label={`#${entry.entryCode}`} />
+                      </Inline>
+                      <Inline as="span" gap={6} wrap>
+                        {entry.directoryCode && <StatusChip size="sm" label={`Unit ${entry.directoryCode}`} />}
+                        {entry.type && <StatusChip size="sm" label={entry.type} />}
+                        <StatusChip
+                          size="sm"
+                          tone="warning"
+                          label={entry.lastSeen ? `Last seen ${fmtDate(entry.lastSeen)}` : 'Never seen'}
+                        />
+                      </Inline>
                     </Stack>
-                  </Paper>
-                ))}
+                  );
+                  return (
+                    <Surface key={`${entry.directoryCode}-${entry.entryCode}`} level={1} radius="md" pad={0} style={{ overflow: 'hidden' }}>
+                      {entry.directoryCode ? (
+                        <InteractiveRow
+                          onClick={() => openByCode(entry.directoryCode)}
+                          style={{ flexDirection: 'column', alignItems: 'stretch', padding: 16 }}
+                        >
+                          {body}
+                        </InteractiveRow>
+                      ) : (
+                        <div style={{ padding: 16 }}>{body}</div>
+                      )}
+                    </Surface>
+                  );
+                })}
               </Stack>
             )}
 
             {tab === 'unknown' && (
-              <Stack spacing={1.25}>
+              <Stack gap={10}>
                 {audit.unknownCards.length === 0 ? (
-                  <Paper elevation={0} sx={{ p: 2, borderRadius: '12px', bgcolor: 'var(--md-surface-low)' }}>
-                    <Typography variant="body2">No unknown card activity in the last {days} days.</Typography>
-                  </Paper>
+                  <Surface level={1} radius="md" pad={16}>
+                    <Typography variant="bodyMedium">No unknown card activity in the last {days} days.</Typography>
+                  </Surface>
                 ) : audit.unknownCards.map((card) => (
-                  <Paper key={card.cardNumber} elevation={0} sx={{ p: 2, borderRadius: '12px', bgcolor: 'var(--md-surface-low)' }}>
-                    <Stack spacing={1}>
-                      <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
-                        <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>Card #{card.cardNumber}</Typography>
-                        <Chip size="small" color="warning" label={`${card.uses} uses`} sx={{ height: 26 }} />
-                      </Stack>
-                      <Stack direction="row" sx={{ gap: '6px', flexWrap: 'wrap', alignItems: 'center' }}>
-                        {card.admits > 0 && <Chip size="small" color="success" label={`${card.admits} admit`} sx={{ height: 26 }} />}
-                        {card.denies > 0 && <Chip size="small" color="error" label={`${card.denies} deny`} sx={{ height: 26 }} />}
-                        {card.lastSeen && <Chip size="small" label={`Last ${fmtDate(card.lastSeen)}`} sx={{ height: 26 }} />}
+                  <Surface key={card.cardNumber} level={1} radius="md" pad={16}>
+                    <Stack gap={8}>
+                      <Inline justify="space-between" align="center" gap={8}>
+                        <Typography variant="titleSmall" style={{ fontWeight: 600 }}>Card #{card.cardNumber}</Typography>
+                        <StatusChip size="sm" tone="warning" label={`${card.uses} uses`} />
+                      </Inline>
+                      <Inline gap={6} wrap align="center">
+                        {card.admits > 0 && <StatusChip size="sm" tone="success" label={`${card.admits} admit`} />}
+                        {card.denies > 0 && <StatusChip size="sm" tone="error" label={`${card.denies} deny`} />}
+                        {card.lastSeen && <StatusChip size="sm" label={`Last ${fmtDate(card.lastSeen)}`} />}
                         {card.hasSnapshot && (
-                          <Button size="small" variant="outlined" onClick={() => openMinuteSnap(card)}>Snapshot</Button>
+                          <Button size="s" variant="outlined" onClick={() => openMinuteSnap(card)}>Snapshot</Button>
                         )}
-                      </Stack>
+                      </Inline>
                     </Stack>
-                  </Paper>
+                  </Surface>
                 ))}
               </Stack>
             )}
 
             {tab === 'codes' && (
-              <Stack spacing={1.25}>
+              <Stack gap={10}>
                 {audit.entryCodes.length === 0 ? (
-                  <Paper elevation={0} sx={{ p: 2, borderRadius: '12px', bgcolor: 'var(--md-surface-low)' }}>
-                    <Typography variant="body2">No entry code usage recorded in the last {days} days.</Typography>
-                  </Paper>
+                  <Surface level={1} radius="md" pad={16}>
+                    <Typography variant="bodyMedium">No entry code usage recorded in the last {days} days.</Typography>
+                  </Surface>
                 ) : audit.entryCodes.map((entry) => (
-                  <Paper
-                    key={`${entry.directoryCode}-${entry.entryCode}`}
-                    elevation={0}
-                    onClick={() => openByCode(entry.directoryCode)}
-                    sx={{ p: 2, borderRadius: '12px', bgcolor: 'var(--md-surface-low)', cursor: 'pointer' }}
-                  >
-                    <Stack spacing={1}>
-                      <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
-                        <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>{entry.name || `Unit ${entry.directoryCode}`}</Typography>
-                        <Chip size="small" color={entry.flagged ? 'error' : 'primary'} label={`#${entry.entryCode}`} sx={{ height: 26 }} />
-                      </Stack>
-                      <Stack direction="row" sx={{ gap: '6px', flexWrap: 'wrap' }}>
-                        <Chip size="small" label={`${entry.uses} uses`} sx={{ height: 26 }} />
-                        <Chip size="small" label={`${entry.distinctDays} days`} sx={{ height: 26 }} />
-                        {entry.offHoursUses > 0 && <Chip size="small" color="warning" label={`${entry.offHoursUses} off-hours`} sx={{ height: 26 }} />}
-                        {entry.flagged && <Chip size="small" color="error" label="Flagged" sx={{ height: 26 }} />}
-                      </Stack>
-                    </Stack>
-                  </Paper>
+                  <Surface key={`${entry.directoryCode}-${entry.entryCode}`} level={1} radius="md" pad={0} style={{ overflow: 'hidden' }}>
+                    <InteractiveRow
+                      onClick={() => openByCode(entry.directoryCode)}
+                      style={{ flexDirection: 'column', alignItems: 'stretch', gap: 8, padding: 16 }}
+                    >
+                      <Inline as="span" justify="space-between" align="center" gap={8}>
+                        <Typography as="span" variant="titleSmall" style={{ fontWeight: 600 }}>
+                          {entry.name || `Unit ${entry.directoryCode}`}
+                        </Typography>
+                        <StatusChip size="sm" tone={entry.flagged ? 'error' : 'primary'} label={`#${entry.entryCode}`} />
+                      </Inline>
+                      <Inline as="span" gap={6} wrap>
+                        <StatusChip size="sm" label={`${entry.uses} uses`} />
+                        <StatusChip size="sm" label={`${entry.distinctDays} days`} />
+                        {entry.offHoursUses > 0 && <StatusChip size="sm" tone="warning" label={`${entry.offHoursUses} off-hours`} />}
+                        {entry.flagged && <StatusChip size="sm" tone="error" label="Flagged" />}
+                      </Inline>
+                    </InteractiveRow>
+                  </Surface>
                 ))}
               </Stack>
             )}
 
             {tab === 'traffic' && (
-              <Stack spacing={1.25}>
+              <Stack gap={10}>
                 {audit.traffic.byDay.length === 0 ? (
-                  <Paper elevation={0} sx={{ p: 2, borderRadius: '12px', bgcolor: 'var(--md-surface-low)' }}>
-                    <Typography variant="body2">No daily volume recorded in the last 30 days.</Typography>
-                  </Paper>
+                  <Surface level={1} radius="md" pad={16}>
+                    <Typography variant="bodyMedium">No daily volume recorded in the last 30 days.</Typography>
+                  </Surface>
                 ) : [...audit.traffic.byDay].reverse().map((day) => (
-                  <Paper key={day.date} elevation={0} sx={{ p: 1.75, borderRadius: '12px', bgcolor: 'var(--md-surface-low)' }}>
-                    <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
-                      <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>{day.date}</Typography>
-                      <Stack direction="row" sx={{ gap: '6px', flexWrap: 'wrap' }}>
-                        <Chip size="small" color="success" label={`${day.admits} admit${day.admits === 1 ? '' : 's'}`} sx={{ height: 26 }} />
-                        <Chip size="small" color={day.denies > 0 ? 'error' : 'default'} label={`${day.denies} ${day.denies === 1 ? 'deny' : 'denies'}`} sx={{ height: 26 }} />
-                      </Stack>
-                    </Stack>
-                  </Paper>
+                  <Surface key={day.date} level={1} radius="md" pad={14}>
+                    <Inline justify="space-between" align="center" gap={8}>
+                      <Typography variant="titleSmall" style={{ fontWeight: 600 }}>{day.date}</Typography>
+                      <Inline gap={6} wrap>
+                        <StatusChip size="sm" tone="success" label={`${day.admits} admit${day.admits === 1 ? '' : 's'}`} />
+                        <StatusChip
+                          size="sm"
+                          tone={day.denies > 0 ? 'error' : 'neutral'}
+                          label={`${day.denies} ${day.denies === 1 ? 'deny' : 'denies'}`}
+                        />
+                      </Inline>
+                    </Inline>
+                  </Surface>
                 ))}
               </Stack>
             )}
@@ -396,65 +410,68 @@ export function Audit({ gapi, residents, transactions, onOpenResident, onOpenSna
   }
 
   return (
-    <Stack spacing={2}>
-      <Typography variant="h5">Insights</Typography>
-      <Stack direction="row" spacing={1.5} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+    <Stack gap={16}>
+      <Typography as="h1" variant="headlineSmall">Insights</Typography>
+      <Inline gap={12} wrap align="center">
         <Select
-          size="small"
+          variant="filled"
+          label="Audit period"
           value={days}
-          onChange={(event) => setDays(String(event.target.value))}
-          inputProps={{ 'aria-label': 'Audit period' }}
+          onChange={(event) => {
+            const next = event.detail.value;
+            if (next) setDays(next);
+          }}
         >
-          {[['30', 'Last 30 days'], ['90', 'Last 90 days'], ['180', 'Last 180 days'], ['365', 'Last 365 days']].map(([val, label]) => (
-            <MenuItem key={val} value={val}>{label}</MenuItem>
+          {PERIOD_OPTIONS.map(([val, label]) => (
+            <SelectOption key={val} value={val} label={label} />
           ))}
         </Select>
-        <Button variant="outlined" color="inherit" disabled={loading} onClick={load}>Refresh</Button>
-        {loading && <Typography variant="body2" color="text.secondary">Loading…</Typography>}
-      </Stack>
+        <Button variant="outlined" disabled={loading} onClick={load}>Refresh</Button>
+        {loading && <Typography as="span" variant="bodyMedium" tone="muted">Loading…</Typography>}
+      </Inline>
       {error && <Alert severity="error">{error}</Alert>}
 
       {audit && (
         <>
-          <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', sm: 'repeat(4, minmax(0, 1fr))' }, gap: 2 }}>
-            <Card>
-              <CardContent>
-                <Typography variant="caption" color="text.secondary">Total Events</Typography>
-                <Typography variant="h4">{audit.traffic.totalEvents.toLocaleString()}</Typography>
-                <Typography variant="caption" color="text.secondary">Last {audit.days} days</Typography>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardContent>
-                <Typography variant="caption" color="text.secondary">Admits</Typography>
-                <Typography variant="h4" color={audit.traffic.admits ? 'success.main' : undefined}>
-                  {audit.traffic.admits.toLocaleString()}
-                </Typography>
-                <Typography variant="caption" color="text.secondary">Last {audit.days} days</Typography>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardContent>
-                <Typography variant="caption" color="text.secondary">Denies</Typography>
-                <Typography variant="h4" color={audit.traffic.denies ? 'error.main' : undefined}>
-                  {audit.traffic.denies.toLocaleString()}
-                </Typography>
-                <Typography variant="caption" color="text.secondary">Last {audit.days} days</Typography>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardContent>
-                <Typography variant="caption" color="text.secondary">Open Cycles</Typography>
-                <Typography variant="h4">{audit.traffic.openCycles.toLocaleString()}</Typography>
-                <Typography variant="caption" color="text.secondary">Last {audit.days} days</Typography>
-              </CardContent>
-            </Card>
-          </Box>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 16 }}>
+            <Surface level={1} radius="lg" pad={16}>
+              <Typography as="span" variant="bodySmall" tone="muted">Total Events</Typography>
+              <Typography variant="headlineMedium" tabularNums>{audit.traffic.totalEvents.toLocaleString()}</Typography>
+              <Typography as="span" variant="bodySmall" tone="muted">Last {audit.days} days</Typography>
+            </Surface>
+            <Surface level={1} radius="lg" pad={16}>
+              <Typography as="span" variant="bodySmall" tone="muted">Admits</Typography>
+              <Typography variant="headlineMedium" tabularNums tone={audit.traffic.admits ? 'success' : undefined}>
+                {audit.traffic.admits.toLocaleString()}
+              </Typography>
+              <Typography as="span" variant="bodySmall" tone="muted">Last {audit.days} days</Typography>
+            </Surface>
+            <Surface level={1} radius="lg" pad={16}>
+              <Typography as="span" variant="bodySmall" tone="muted">Denies</Typography>
+              <Typography variant="headlineMedium" tabularNums tone={audit.traffic.denies ? 'error' : undefined}>
+                {audit.traffic.denies.toLocaleString()}
+              </Typography>
+              <Typography as="span" variant="bodySmall" tone="muted">Last {audit.days} days</Typography>
+            </Surface>
+            <Surface level={1} radius="lg" pad={16}>
+              <Typography as="span" variant="bodySmall" tone="muted">Open Cycles</Typography>
+              <Typography variant="headlineMedium" tabularNums>{audit.traffic.openCycles.toLocaleString()}</Typography>
+              <Typography as="span" variant="bodySmall" tone="muted">Last {audit.days} days</Typography>
+            </Surface>
+          </div>
 
           <HourlyActivityChart byHour={audit.traffic.byHour} days={audit.days} phone={false} />
 
-          <Box sx={{ borderBottom: 1, borderColor: 'divider' }}>
-            <Tabs value={tab} onChange={(_, next: AuditTab) => setTab(next)} variant="scrollable" scrollButtons="auto">
+          <div style={{ borderBottom: '1px solid var(--mtrl-sys-color-outline-variant)' }}>
+            <Tabs
+              value={tab}
+              scrollable
+              aria-label="Insights sections"
+              onChange={(event) => {
+                const next = event.detail.value;
+                if (isAuditTab(next)) setTab(next);
+              }}
+            >
               <Tab value="dormant" label={`Dormant Residents (${audit.dormant.length})`} />
               <Tab value="dormantCards" label={`Dormant Cards (${dormantCards.length})`} />
               <Tab value="dormantCodes" label={`Dormant Codes (${dormantCodes.length})`} />
@@ -462,288 +479,274 @@ export function Audit({ gapi, residents, transactions, onOpenResident, onOpenSna
               <Tab value="codes" label={`Entry codes (${audit.entryCodes.length})`} />
               <Tab value="traffic" label="Daily Volume" />
             </Tabs>
-          </Box>
+          </div>
 
           {tab === 'dormant' && (
-            <Card>
-              <CardContent>
-                <Stack spacing={1.5}>
-                  <Typography variant="body2" color="text.secondary">
-                    Active residents and vendors with cards or an entry code who have had zero recorded events in the last {audit.days} days.
-                  </Typography>
-                  {audit.dormant.length === 0 ? (
-                    <Typography variant="body2" color="text.secondary">No dormant residents found.</Typography>
-                  ) : (
-                    <TableContainer component={Paper} variant="outlined">
-                      <Table size="small">
-                        <TableHead>
-                          <TableRow>
-                            <TableCell>Code</TableCell>
-                            <TableCell>Name</TableCell>
-                            <TableCell>Type</TableCell>
-                            <TableCell>Entry code</TableCell>
-                            <TableCell>Cards</TableCell>
-                            <TableCell>Last seen</TableCell>
-                          </TableRow>
-                        </TableHead>
-                        <TableBody>
-                          {audit.dormant.map((entry) => (
-                            <TableRow key={entry.directoryCode}>
-                              <TableCell>{entry.directoryCode}</TableCell>
-                              <TableCell>
-                                <Link
-                                  component="button"
-                                  type="button"
-                                  onClick={() => openByCode(entry.directoryCode)}
-                                  sx={{ verticalAlign: 'baseline', textAlign: 'left' }}
-                                >
-                                  {entry.name}
-                                </Link>
-                              </TableCell>
-                              <TableCell>{entry.type}</TableCell>
-                              <TableCell>{entry.entryCode || '—'}</TableCell>
-                              <TableCell>{entry.cards.join(', ') || '—'}</TableCell>
-                              <TableCell>{entry.lastSeen ? fmtTime(entry.lastSeen) : 'Never'}</TableCell>
-                            </TableRow>
-                          ))}
-                        </TableBody>
-                      </Table>
-                    </TableContainer>
-                  )}
-                </Stack>
-              </CardContent>
-            </Card>
+            <Stack gap={12}>
+              <Typography variant="bodyMedium" tone="muted">
+                Active residents and vendors with cards or an entry code who have had zero recorded events in the last {audit.days} days.
+              </Typography>
+              {audit.dormant.length === 0 ? (
+                <Surface level={1} radius="md" pad={16}>
+                  <Typography variant="bodyMedium" tone="muted">No dormant residents found.</Typography>
+                </Surface>
+              ) : (
+                <TableContainer>
+                  <DataTable>
+                    <TableHead>
+                      <TableRow>
+                        <TableCell header>Code</TableCell>
+                        <TableCell header>Name</TableCell>
+                        <TableCell header>Type</TableCell>
+                        <TableCell header>Entry code</TableCell>
+                        <TableCell header>Cards</TableCell>
+                        <TableCell header>Last seen</TableCell>
+                      </TableRow>
+                    </TableHead>
+                    <TableBody>
+                      {audit.dormant.map((entry) => (
+                        <TableRow key={entry.directoryCode}>
+                          <TableCell>{entry.directoryCode}</TableCell>
+                          <TableCell>
+                            <Link onClick={() => openByCode(entry.directoryCode)}>
+                              {entry.name}
+                            </Link>
+                          </TableCell>
+                          <TableCell>{entry.type}</TableCell>
+                          <TableCell>{entry.entryCode || '—'}</TableCell>
+                          <TableCell>{entry.cards.join(', ') || '—'}</TableCell>
+                          <TableCell>{entry.lastSeen ? fmtTime(entry.lastSeen) : 'Never'}</TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </DataTable>
+                </TableContainer>
+              )}
+            </Stack>
           )}
 
           {tab === 'dormantCards' && (
-            <Card>
-              <CardContent>
-                <Stack spacing={1.5}>
-                  <Typography variant="body2" color="text.secondary">
-                    Assigned cards and remotes with zero recorded events in the last {audit.days} days.
-                  </Typography>
-                  {dormantCards.length === 0 ? (
-                    <Typography variant="body2" color="text.secondary">No dormant cards found.</Typography>
-                  ) : (
-                    <TableContainer component={Paper} variant="outlined">
-                      <Table size="small">
-                        <TableHead>
-                          <TableRow>
-                            <TableCell>Card</TableCell>
-                            <TableCell>Owner</TableCell>
-                            <TableCell>Type</TableCell>
-                            <TableCell>Last seen</TableCell>
-                          </TableRow>
-                        </TableHead>
-                        <TableBody>
-                          {dormantCards.map((entry) => (
-                            <TableRow key={`${entry.directoryCode}-${entry.cardNumber}`}>
-                              <TableCell><Typography variant="body2" sx={{ fontWeight: 500 }}>{entry.cardNumber}</Typography></TableCell>
-                              <TableCell>
-                                {entry.directoryCode ? (
-                                  <Link
-                                    component="button"
-                                    type="button"
-                                    onClick={() => openByCode(entry.directoryCode)}
-                                    sx={{ verticalAlign: 'baseline', textAlign: 'left' }}
-                                  >
-                                    {entry.name || entry.directoryCode} ({entry.directoryCode})
-                                  </Link>
-                                ) : <Typography variant="body2" color="text.secondary">Unassigned</Typography>}
-                              </TableCell>
-                              <TableCell>{entry.type || '—'}</TableCell>
-                              <TableCell>{entry.lastSeen ? fmtTime(entry.lastSeen) : 'Never'}</TableCell>
-                            </TableRow>
-                          ))}
-                        </TableBody>
-                      </Table>
-                    </TableContainer>
-                  )}
-                </Stack>
-              </CardContent>
-            </Card>
+            <Stack gap={12}>
+              <Typography variant="bodyMedium" tone="muted">
+                Assigned cards and remotes with zero recorded events in the last {audit.days} days.
+              </Typography>
+              {dormantCards.length === 0 ? (
+                <Surface level={1} radius="md" pad={16}>
+                  <Typography variant="bodyMedium" tone="muted">No dormant cards found.</Typography>
+                </Surface>
+              ) : (
+                <TableContainer>
+                  <DataTable>
+                    <TableHead>
+                      <TableRow>
+                        <TableCell header>Card</TableCell>
+                        <TableCell header>Owner</TableCell>
+                        <TableCell header>Type</TableCell>
+                        <TableCell header>Last seen</TableCell>
+                      </TableRow>
+                    </TableHead>
+                    <TableBody>
+                      {dormantCards.map((entry) => (
+                        <TableRow key={`${entry.directoryCode}-${entry.cardNumber}`}>
+                          <TableCell>
+                            <Typography as="span" variant="bodyMedium" style={{ fontWeight: 500 }}>
+                              {entry.cardNumber}
+                            </Typography>
+                          </TableCell>
+                          <TableCell>
+                            {entry.directoryCode ? (
+                              <Link onClick={() => openByCode(entry.directoryCode)}>
+                                {entry.name || entry.directoryCode} ({entry.directoryCode})
+                              </Link>
+                            ) : <Typography as="span" variant="bodyMedium" tone="muted">Unassigned</Typography>}
+                          </TableCell>
+                          <TableCell>{entry.type || '—'}</TableCell>
+                          <TableCell>{entry.lastSeen ? fmtTime(entry.lastSeen) : 'Never'}</TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </DataTable>
+                </TableContainer>
+              )}
+            </Stack>
           )}
 
           {tab === 'dormantCodes' && (
-            <Card>
-              <CardContent>
-                <Stack spacing={1.5}>
-                  <Typography variant="body2" color="text.secondary">
-                    Assigned entry codes with zero recorded events in the last {audit.days} days.
-                  </Typography>
-                  {dormantCodes.length === 0 ? (
-                    <Typography variant="body2" color="text.secondary">No dormant entry codes found.</Typography>
-                  ) : (
-                    <TableContainer component={Paper} variant="outlined">
-                      <Table size="small">
-                        <TableHead>
-                          <TableRow>
-                            <TableCell>Entry code</TableCell>
-                            <TableCell>Owner</TableCell>
-                            <TableCell>Type</TableCell>
-                            <TableCell>Last seen</TableCell>
-                          </TableRow>
-                        </TableHead>
-                        <TableBody>
-                          {dormantCodes.map((entry) => (
-                            <TableRow key={`${entry.directoryCode}-${entry.entryCode}`}>
-                              <TableCell><Typography variant="body2" sx={{ fontWeight: 500 }}>{entry.entryCode}</Typography></TableCell>
-                              <TableCell>
-                                {entry.directoryCode ? (
-                                  <Link
-                                    component="button"
-                                    type="button"
-                                    onClick={() => openByCode(entry.directoryCode)}
-                                    sx={{ verticalAlign: 'baseline', textAlign: 'left' }}
-                                  >
-                                    {entry.name || entry.directoryCode} ({entry.directoryCode})
-                                  </Link>
-                                ) : <Typography variant="body2" color="text.secondary">Unassigned</Typography>}
-                              </TableCell>
-                              <TableCell>{entry.type || '—'}</TableCell>
-                              <TableCell>{entry.lastSeen ? fmtTime(entry.lastSeen) : 'Never'}</TableCell>
-                            </TableRow>
-                          ))}
-                        </TableBody>
-                      </Table>
-                    </TableContainer>
-                  )}
-                </Stack>
-              </CardContent>
-            </Card>
+            <Stack gap={12}>
+              <Typography variant="bodyMedium" tone="muted">
+                Assigned entry codes with zero recorded events in the last {audit.days} days.
+              </Typography>
+              {dormantCodes.length === 0 ? (
+                <Surface level={1} radius="md" pad={16}>
+                  <Typography variant="bodyMedium" tone="muted">No dormant entry codes found.</Typography>
+                </Surface>
+              ) : (
+                <TableContainer>
+                  <DataTable>
+                    <TableHead>
+                      <TableRow>
+                        <TableCell header>Entry code</TableCell>
+                        <TableCell header>Owner</TableCell>
+                        <TableCell header>Type</TableCell>
+                        <TableCell header>Last seen</TableCell>
+                      </TableRow>
+                    </TableHead>
+                    <TableBody>
+                      {dormantCodes.map((entry) => (
+                        <TableRow key={`${entry.directoryCode}-${entry.entryCode}`}>
+                          <TableCell>
+                            <Typography as="span" variant="bodyMedium" style={{ fontWeight: 500 }}>
+                              {entry.entryCode}
+                            </Typography>
+                          </TableCell>
+                          <TableCell>
+                            {entry.directoryCode ? (
+                              <Link onClick={() => openByCode(entry.directoryCode)}>
+                                {entry.name || entry.directoryCode} ({entry.directoryCode})
+                              </Link>
+                            ) : <Typography as="span" variant="bodyMedium" tone="muted">Unassigned</Typography>}
+                          </TableCell>
+                          <TableCell>{entry.type || '—'}</TableCell>
+                          <TableCell>{entry.lastSeen ? fmtTime(entry.lastSeen) : 'Never'}</TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </DataTable>
+                </TableContainer>
+              )}
+            </Stack>
           )}
 
           {tab === 'unknown' && (
-            <Card>
-              <CardContent>
-                <Stack spacing={1.5}>
-                  <Typography variant="body2" color="text.secondary">
-                    Card numbers seen in transaction history during the last {audit.days} days that are not assigned to any resident in the working copy.
-                  </Typography>
-                  {audit.unknownCards.length === 0 ? (
-                    <Typography variant="body2" color="text.secondary">No unknown cards seen.</Typography>
-                  ) : (
-                    <TableContainer component={Paper} variant="outlined">
-                      <Table size="small">
-                        <TableHead>
-                          <TableRow>
-                            <TableCell>Card</TableCell>
-                            <TableCell>Uses</TableCell>
-                            <TableCell>Admits / Denies</TableCell>
-                            <TableCell>Last seen</TableCell>
-                            <TableCell>Camera</TableCell>
-                          </TableRow>
-                        </TableHead>
-                        <TableBody>
-                          {audit.unknownCards.map((card) => (
-                            <TableRow key={card.cardNumber}>
-                              <TableCell><Typography variant="body2" sx={{ fontWeight: 500 }}>{card.cardNumber}</Typography></TableCell>
-                              <TableCell>{card.uses}</TableCell>
-                              <TableCell>{card.admits} / {card.denies}</TableCell>
-                              <TableCell>{fmtTime(card.lastSeen)}</TableCell>
-                              <TableCell>
-                                {card.hasSnapshot
-                                  ? <Button size="small" variant="outlined" onClick={() => openMinuteSnap(card)}>View snapshot</Button>
-                                  : <Typography variant="caption" color="text.secondary">—</Typography>}
-                              </TableCell>
-                            </TableRow>
-                          ))}
-                        </TableBody>
-                      </Table>
-                    </TableContainer>
-                  )}
-                </Stack>
-              </CardContent>
-            </Card>
+            <Stack gap={12}>
+              <Typography variant="bodyMedium" tone="muted">
+                Card numbers seen in transaction history during the last {audit.days} days that are not assigned to any resident in the working copy.
+              </Typography>
+              {audit.unknownCards.length === 0 ? (
+                <Surface level={1} radius="md" pad={16}>
+                  <Typography variant="bodyMedium" tone="muted">No unknown cards seen.</Typography>
+                </Surface>
+              ) : (
+                <TableContainer>
+                  <DataTable>
+                    <TableHead>
+                      <TableRow>
+                        <TableCell header>Card</TableCell>
+                        <TableCell header>Uses</TableCell>
+                        <TableCell header>Admits / Denies</TableCell>
+                        <TableCell header>Last seen</TableCell>
+                        <TableCell header>Camera</TableCell>
+                      </TableRow>
+                    </TableHead>
+                    <TableBody>
+                      {audit.unknownCards.map((card) => (
+                        <TableRow key={card.cardNumber}>
+                          <TableCell>
+                            <Typography as="span" variant="bodyMedium" style={{ fontWeight: 500 }}>
+                              {card.cardNumber}
+                            </Typography>
+                          </TableCell>
+                          <TableCell>{card.uses}</TableCell>
+                          <TableCell>{card.admits} / {card.denies}</TableCell>
+                          <TableCell>{fmtTime(card.lastSeen)}</TableCell>
+                          <TableCell>
+                            {card.hasSnapshot
+                              ? <Button size="s" variant="outlined" onClick={() => openMinuteSnap(card)}>View snapshot</Button>
+                              : <Typography as="span" variant="bodySmall" tone="muted">—</Typography>}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </DataTable>
+                </TableContainer>
+              )}
+            </Stack>
           )}
 
           {tab === 'codes' && (
-            <Card>
-              <CardContent>
-                <Stack spacing={1.5}>
-                  <Typography variant="body2" color="text.secondary">
-                    Admitted entry codes ranked by usage in the last {audit.days} days. High-frequency or heavy off-hours codes are flagged as potential leaks.
-                  </Typography>
-                  {audit.entryCodes.length === 0 ? (
-                    <Typography variant="body2" color="text.secondary">No admitted entry-code uses in this period.</Typography>
-                  ) : (
-                    <TableContainer component={Paper} variant="outlined">
-                      <Table size="small">
-                        <TableHead>
-                          <TableRow>
-                            <TableCell>Entry code</TableCell>
-                            <TableCell>Owner</TableCell>
-                            <TableCell>Uses</TableCell>
-                            <TableCell>Active days</TableCell>
-                            <TableCell>Off-hours (11p–5a)</TableCell>
-                            <TableCell>Status</TableCell>
-                          </TableRow>
-                        </TableHead>
-                        <TableBody>
-                          {audit.entryCodes.map((entry) => (
-                            <TableRow key={entry.entryCode}>
-                              <TableCell><Typography variant="body2" sx={{ fontWeight: 500 }}>{entry.entryCode}</Typography></TableCell>
-                              <TableCell>
-                                {entry.directoryCode
-                                  ? (
-                                    <Link
-                                      component="button"
-                                      type="button"
-                                      onClick={() => openByCode(entry.directoryCode)}
-                                      sx={{ verticalAlign: 'baseline', textAlign: 'left' }}
-                                    >
-                                      {entry.name || entry.directoryCode} ({entry.directoryCode})
-                                    </Link>
-                                  )
-                                  : <Typography variant="body2" color="text.secondary">Unassigned</Typography>}
-                              </TableCell>
-                              <TableCell>{entry.uses}</TableCell>
-                              <TableCell>{entry.distinctDays}</TableCell>
-                              <TableCell>{entry.offHoursUses}</TableCell>
-                              <TableCell>
-                                {entry.flagged ? <Chip size="small" color="error" label="High usage" /> : <Chip size="small" label="Normal" />}
-                              </TableCell>
-                            </TableRow>
-                          ))}
-                        </TableBody>
-                      </Table>
-                    </TableContainer>
-                  )}
-                </Stack>
-              </CardContent>
-            </Card>
+            <Stack gap={12}>
+              <Typography variant="bodyMedium" tone="muted">
+                Admitted entry codes ranked by usage in the last {audit.days} days. High-frequency or heavy off-hours codes are flagged as potential leaks.
+              </Typography>
+              {audit.entryCodes.length === 0 ? (
+                <Surface level={1} radius="md" pad={16}>
+                  <Typography variant="bodyMedium" tone="muted">No admitted entry-code uses in this period.</Typography>
+                </Surface>
+              ) : (
+                <TableContainer>
+                  <DataTable>
+                    <TableHead>
+                      <TableRow>
+                        <TableCell header>Entry code</TableCell>
+                        <TableCell header>Owner</TableCell>
+                        <TableCell header>Uses</TableCell>
+                        <TableCell header>Active days</TableCell>
+                        <TableCell header>Off-hours (11p–5a)</TableCell>
+                        <TableCell header>Status</TableCell>
+                      </TableRow>
+                    </TableHead>
+                    <TableBody>
+                      {audit.entryCodes.map((entry) => (
+                        <TableRow key={entry.entryCode}>
+                          <TableCell>
+                            <Typography as="span" variant="bodyMedium" style={{ fontWeight: 500 }}>
+                              {entry.entryCode}
+                            </Typography>
+                          </TableCell>
+                          <TableCell>
+                            {entry.directoryCode ? (
+                              <Link onClick={() => openByCode(entry.directoryCode)}>
+                                {entry.name || entry.directoryCode} ({entry.directoryCode})
+                              </Link>
+                            ) : <Typography as="span" variant="bodyMedium" tone="muted">Unassigned</Typography>}
+                          </TableCell>
+                          <TableCell>{entry.uses}</TableCell>
+                          <TableCell>{entry.distinctDays}</TableCell>
+                          <TableCell>{entry.offHoursUses}</TableCell>
+                          <TableCell>
+                            {entry.flagged
+                              ? <StatusChip size="sm" tone="error" label="High usage" />
+                              : <StatusChip size="sm" label="Normal" />}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </DataTable>
+                </TableContainer>
+              )}
+            </Stack>
           )}
 
           {tab === 'traffic' && (
-            <Card>
-              <CardContent>
-                <Typography variant="h6" gutterBottom>Daily Volume (last 30 days)</Typography>
-                {audit.traffic.byDay.length === 0 ? (
-                  <Typography variant="body2" color="text.secondary">No daily volume recorded in this period.</Typography>
-                ) : (
-                  <TableContainer component={Paper} variant="outlined">
-                    <Table size="small">
-                      <TableHead>
-                        <TableRow>
-                          <TableCell>Date</TableCell>
-                          <TableCell>Admits</TableCell>
-                          <TableCell>Denies</TableCell>
+            <Stack gap={12}>
+              <Typography as="h2" variant="titleLarge">Daily Volume (last 30 days)</Typography>
+              {audit.traffic.byDay.length === 0 ? (
+                <Surface level={1} radius="md" pad={16}>
+                  <Typography variant="bodyMedium" tone="muted">No daily volume recorded in this period.</Typography>
+                </Surface>
+              ) : (
+                <TableContainer>
+                  <DataTable>
+                    <TableHead>
+                      <TableRow>
+                        <TableCell header>Date</TableCell>
+                        <TableCell header>Admits</TableCell>
+                        <TableCell header>Denies</TableCell>
+                      </TableRow>
+                    </TableHead>
+                    <TableBody>
+                      {[...audit.traffic.byDay].reverse().map((day) => (
+                        <TableRow key={day.date}>
+                          <TableCell>{day.date}</TableCell>
+                          <TableCell>{day.admits}</TableCell>
+                          <TableCell>{day.denies}</TableCell>
                         </TableRow>
-                      </TableHead>
-                      <TableBody>
-                        {[...audit.traffic.byDay].reverse().map((day) => (
-                          <TableRow key={day.date}>
-                            <TableCell>{day.date}</TableCell>
-                            <TableCell>{day.admits}</TableCell>
-                            <TableCell>{day.denies}</TableCell>
-                          </TableRow>
-                        ))}
-                      </TableBody>
-                    </Table>
-                  </TableContainer>
-                )}
-              </CardContent>
-            </Card>
+                      ))}
+                    </TableBody>
+                  </DataTable>
+                </TableContainer>
+              )}
+            </Stack>
           )}
         </>
       )}

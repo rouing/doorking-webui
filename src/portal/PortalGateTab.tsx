@@ -6,27 +6,66 @@
  * and M3 Expressive segmented Assigned remotes & cards list.
  */
 import { useEffect, useState } from 'react';
-import {
-  Alert, Box, Button, Card, CardContent, Chip, CircularProgress, Divider, IconButton,
-  Paper, Skeleton, Stack, Switch, Typography,
-} from '@mui/material';
-import CheckIcon from '@mui/icons-material/Check';
-import CloudOffIcon from '@mui/icons-material/CloudOff';
-import ContentCopyIcon from '@mui/icons-material/ContentCopy';
-import CreditCardIcon from '@mui/icons-material/CreditCard';
-import DownloadOutlinedIcon from '@mui/icons-material/DownloadOutlined';
-import HourglassTopIcon from '@mui/icons-material/HourglassTop';
-import KeyIcon from '@mui/icons-material/Key';
-import LockOpenIcon from '@mui/icons-material/LockOpen';
-import ScheduleIcon from '@mui/icons-material/Schedule';
-import SensorsIcon from '@mui/icons-material/Sensors';
-import VisibilityIcon from '@mui/icons-material/Visibility';
-import VisibilityOffIcon from '@mui/icons-material/VisibilityOff';
+import { Button, Chip, Chips, Divider, IconButton, LoadingIndicator, Switch } from 'material/react';
 import type { PortalMeReply, PortalStatusReply } from '../types.ts';
 import { cardKind } from '../format.ts';
 import { buildWelcomeMessage, fmtPhone, isSeries1812, liveRelaysSupported, normalizeCapabilities } from '../lib/shared.ts';
+import {
+  Alert, FieldRow, ICON_SVG, Icon, Inline, InteractiveRow, Skeleton, Stack, StatusChip, Surface, Typography,
+  type IconName,
+} from '../ui/index.ts';
 
 const CODE_AUTO_HIDE_MS = 30_000;
+
+interface BuzzButtonState {
+  label: string;
+  icon: IconName;
+  variant: 'filled' | 'tonal';
+  toneClass: string | undefined;
+}
+
+interface BuzzButtonParams {
+  name: string;
+  isBuzzing: boolean;
+  is1812: boolean;
+  pulseSeconds: number;
+  offline: boolean;
+  isGateOffline: boolean;
+  isBusy: boolean;
+  percent: number | null | undefined;
+  isCooldown: boolean;
+  cooldownSeconds: number;
+}
+
+function resolveBuzzButtonState({
+  name, isBuzzing, is1812, pulseSeconds, offline, isGateOffline, isBusy, percent, isCooldown, cooldownSeconds,
+}: BuzzButtonParams): BuzzButtonState {
+  if (isBuzzing) {
+    const label = is1812 ? `Opening ${name} (auto-release in ${pulseSeconds}s)…` : `Opening ${name}…`;
+    return { label, icon: 'lockOpen', variant: 'filled', toneClass: 'dk-tone-success' };
+  }
+  if (offline) {
+    return { label: `${name} · Offline`, icon: 'cloudOff', variant: 'tonal', toneClass: undefined };
+  }
+  if (isGateOffline) {
+    return { label: `${name} · Gate offline`, icon: 'cloudOff', variant: 'tonal', toneClass: undefined };
+  }
+  if (isBusy) {
+    const label = percent != null ? `${name} · Busy ${percent}%` : `${name} · Busy`;
+    return { label, icon: 'hourglassTop', variant: 'filled', toneClass: 'dk-tone-warning' };
+  }
+  if (isCooldown) {
+    return { label: `${name} · Wait ${cooldownSeconds}s`, icon: 'schedule', variant: 'tonal', toneClass: undefined };
+  }
+  return { label: `Open ${name}`, icon: 'lockOpen', variant: 'filled', toneClass: 'dk-tone-success' };
+}
+
+function cardIconName(device: string): IconName {
+  const kind = cardKind(device);
+  if (kind === 'remote') return 'sensors';
+  if (kind === 'fob') return 'key';
+  return 'creditCard';
+}
 
 interface PortalGateTabProps {
   me: PortalMeReply | null;
@@ -60,9 +99,14 @@ export function PortalGateTab({
 
   if (loading && !me) {
     return (
-      <Stack spacing={2}>
-        <Skeleton variant="rounded" height={56} sx={{ borderRadius: 2 }} />
-        <Card><CardContent><Stack spacing={1.5}><Skeleton variant="text" width="45%" height={30} /><Skeleton variant="rounded" height={80} /></Stack></CardContent></Card>
+      <Stack gap={16}>
+        <Skeleton variant="rounded" height={56} style={{ borderRadius: 16 }} />
+        <Surface level={1} pad={16}>
+          <Stack gap={12}>
+            <Skeleton variant="text" width="45%" height={30} />
+            <Skeleton variant="rounded" height={80} />
+          </Stack>
+        </Surface>
       </Stack>
     );
   }
@@ -75,6 +119,9 @@ export function PortalGateTab({
   const isBusy = Boolean(status && !status.available && !isGateOffline);
   const cooldownSeconds = status?.cooldownSeconds ?? 0;
   const isCooldown = !isGateOffline && !isBusy && cooldownSeconds > 0;
+  const entryCodeDisplay = me.unit.entryCode
+    ? (showCode ? `#${me.unit.entryCode}` : '#••••')
+    : (offline ? 'Hidden offline' : 'None assigned');
   const welcomeText = buildWelcomeMessage({
     siteName: me.gate.siteName,
     residentName: me.unit.name,
@@ -87,270 +134,263 @@ export function PortalGateTab({
   });
 
   return (
-    <Stack spacing={2}>
+    <Stack gap={16}>
       {me.units.length > 1 && (
-        <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
+        <Chips
+          selection="single"
+          selectionRequired
+          aria-label="Select unit"
+          value={me.unit.directoryCode}
+          onChange={(event) => {
+            const next = event.detail.value;
+            if (typeof next === 'string' && next) onSelectUnit(next);
+          }}
+        >
           {me.units.map((u) => (
             <Chip
               key={u.directoryCode}
-              clickable
-              color={u.directoryCode === me.unit.directoryCode ? 'primary' : 'default'}
+              variant="filter"
+              value={u.directoryCode}
               label={`Unit ${u.directoryCode}${u.name ? ` · ${u.name}` : ''}`}
-              onClick={() => onSelectUnit(u.directoryCode)}
             />
           ))}
-        </Stack>
+        </Chips>
       )}
 
       {!buzzSupported && (
-        <Typography variant="body2" color="text.secondary">
+        <Typography variant="bodyMedium" tone="muted">
           Remote Buzz Me In is not available for this gate&apos;s connection type. Use your entry code or card at the gate.
         </Typography>
       )}
       {buzzSupported && me.portal.buzzEnabled && (me.portal.buzzRelayLabels || []).map(({ relay, name }) => {
         const isBuzzing = buzzingRelay === relay;
         const disabled = offline || isGateOffline || isBusy || isCooldown || buzzingRelay !== null;
-        const label = isBuzzing
-          ? (is1812 ? `Opening ${name} (auto-release in ${me.portal.pulseSeconds}s)…` : `Opening ${name}…`)
-          : offline
-            ? `${name} · Offline`
-            : isGateOffline
-              ? `${name} · Gate offline`
-              : isBusy
-                ? (status?.percent != null ? `${name} · Busy ${status.percent}%` : `${name} · Busy`)
-                : isCooldown
-                  ? `${name} · Wait ${cooldownSeconds}s`
-                  : `Open ${name}`;
-        const icon = isBuzzing
-          ? <CircularProgress size={18} color="inherit" />
-          : (offline || isGateOffline)
-            ? <CloudOffIcon />
-            : isBusy
-              ? <HourglassTopIcon />
-              : isCooldown
-                ? <ScheduleIcon />
-                : <LockOpenIcon />;
+        const buzz = resolveBuzzButtonState({
+          name,
+          isBuzzing,
+          is1812,
+          pulseSeconds: me.portal.pulseSeconds,
+          offline,
+          isGateOffline,
+          isBusy,
+          percent: status?.percent,
+          isCooldown,
+          cooldownSeconds,
+        });
         return (
           <Button
             key={relay}
-            variant="contained"
-            size="large"
-            fullWidth
+            variant={buzz.variant}
+            size="m"
+            shape="square"
+            className={['dk-btn-full', buzz.toneClass].filter(Boolean).join(' ')}
+            loading={isBuzzing}
             disabled={disabled}
-            startIcon={icon}
             onClick={() => onBuzz(relay, name)}
-            sx={(theme) => {
-              const neutralDisabled = offline || isGateOffline || isCooldown;
-              const bg = isBusy && !offline && !isGateOffline
-                ? theme.palette.warning.main
-                : neutralDisabled
-                  ? 'var(--md-surface-highest)'
-                  : theme.palette.success.main;
-              const fg = isBusy && !offline && !isGateOffline
-                ? theme.palette.warning.contrastText
-                : neutralDisabled
-                  ? theme.palette.text.secondary
-                  : theme.palette.success.contrastText;
-              return {
-                minHeight: 56,
-                borderRadius: 2,
-                fontWeight: 700,
-                fontSize: '1rem',
-                backgroundColor: bg,
-                color: fg,
-                '&:hover': { backgroundColor: bg, filter: 'brightness(1.06)' },
-                '&.Mui-disabled': { backgroundColor: bg, color: fg, opacity: 1 },
-              };
-            }}
           >
-            {label}
+            <Inline gap={8} align="center" as="span">
+              <Icon name={buzz.icon} size={18} />
+              <span>{buzz.label}</span>
+            </Inline>
           </Button>
         );
       })}
 
       {is1812 && buzzSupported && me.portal.buzzEnabled && (me.portal.buzzRelayLabels || []).length > 0 && (
-        <Typography variant="caption" color="text.secondary">
+        <Typography variant="bodySmall" tone="muted">
           Timed hold/release: opens for {me.portal.pulseSeconds}s, then automatically releases.
         </Typography>
       )}
 
-      <Card sx={{ bgcolor: 'var(--md-surface-high)' }}>
-        <CardContent>
-          <Stack spacing={2}>
-            <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
-              <Typography variant="h6" component="h2">My Gate Access</Typography>
-              <Chip size="small" color="primary" label={`Unit #${me.unit.directoryCode}`} />
-            </Stack>
+      <Surface level={1} pad={16}>
+        <Stack gap={16}>
+          <Inline gap={8} align="center" justify="space-between" wrap>
+            <Typography variant="titleLarge" as="h2">My Gate Access</Typography>
+            <StatusChip size="sm" tone="primary" label={`Unit #${me.unit.directoryCode}`} />
+          </Inline>
 
-            <Paper elevation={0} sx={{ p: 1.75, borderRadius: 2, bgcolor: 'var(--md-surface-lowest)' }}>
-              <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
-                <Box>
-                  <Typography variant="caption" color="text.secondary">Entry code</Typography>
-                  <Typography variant="h5" sx={{ fontFamily: 'monospace', fontWeight: 700, letterSpacing: 2, fontVariantNumeric: 'tabular-nums' }}>
-                    {me.unit.entryCode ? (showCode ? `#${me.unit.entryCode}` : '#••••') : (offline ? 'Hidden offline' : 'None assigned')}
-                  </Typography>
-                </Box>
-                {me.unit.entryCode && (
-                  <Stack direction="row" spacing={0.5}>
-                    <IconButton
-                      aria-label={showCode ? 'Hide entry code' : 'Show entry code'}
-                      onClick={() => setShowCode((v) => !v)}
-                    >
-                      {showCode ? <VisibilityOffIcon /> : <VisibilityIcon />}
-                    </IconButton>
-                    <IconButton
-                      aria-label="Copy entry code"
-                      onClick={() => onCopy('code', me.unit.entryCode)}
-                    >
-                      {copied === 'code' ? <CheckIcon color="success" /> : <ContentCopyIcon />}
-                    </IconButton>
-                  </Stack>
-                )}
-              </Stack>
-            </Paper>
-
-            {me.reroll.pendingSend && (
-              <Alert severity="info">
-                Your new gate code is saved and waiting to sync to the gate
-                {me.reroll.nextScheduledSend ? ` (scheduled around ${new Date(me.reroll.nextScheduledSend).toLocaleString()})` : ''}.
-              </Alert>
-            )}
-
-            <Stack spacing={1}>
-              {me.portal.maxRerollsPerDay > 0 && (
-                <Button
-                  variant="outlined"
-                  fullWidth
-                  startIcon={rerolling ? <CircularProgress size={16} color="inherit" /> : <KeyIcon />}
-                  disabled={offline || rerolling || me.reroll.remainingToday <= 0}
-                  onClick={async () => {
-                    if (await onReroll()) setShowCode(true);
-                  }}
-                >
-                  Get a new gate code ({me.reroll.remainingToday}/{me.reroll.maxPerDay} left today)
-                </Button>
+          <Surface level={2} radius="md" pad={14}>
+            <Inline gap={8} align="center" justify="space-between">
+              <div style={{ minWidth: 0 }}>
+                <Typography variant="labelSmall" tone="muted" style={{ display: 'block' }}>
+                  Entry code
+                </Typography>
+                <Typography variant="headlineSmall" mono tabularNums style={{ letterSpacing: 2 }}>
+                  {entryCodeDisplay}
+                </Typography>
+              </div>
+              {me.unit.entryCode && (
+                <Inline gap={4} style={{ flexShrink: 0 }}>
+                  <IconButton
+                    aria-label={showCode ? 'Hide entry code' : 'Show entry code'}
+                    icon={showCode ? ICON_SVG.visibilityOff : ICON_SVG.visibility}
+                    onClick={() => setShowCode((v) => !v)}
+                  />
+                  <IconButton
+                    aria-label="Copy entry code"
+                    className={copied === 'code' ? 'dk-tone-success' : undefined}
+                    icon={copied === 'code' ? ICON_SVG.check : ICON_SVG.contentCopy}
+                    onClick={() => onCopy('code', me.unit.entryCode)}
+                  />
+                </Inline>
               )}
-              <Stack direction="row" spacing={1}>
-                <Button
-                  variant="outlined"
-                  startIcon={downloadingPdf ? <CircularProgress size={16} color="inherit" /> : <DownloadOutlinedIcon />}
-                  disabled={offline || downloadingPdf}
-                  onClick={onDownloadPdf}
-                  sx={{ flex: 1 }}
-                >
-                  Instructions PDF
-                </Button>
-                <Button
-                  variant="outlined"
-                  color="inherit"
-                  startIcon={copied === 'welcome' ? <CheckIcon color="success" /> : <ContentCopyIcon />}
-                  onClick={() => onCopy('welcome', welcomeText)}
-                  sx={{ flex: 1 }}
-                >
-                  {copied === 'welcome' ? 'Copied' : 'Copy text'}
-                </Button>
-              </Stack>
-            </Stack>
+            </Inline>
+          </Surface>
 
-            <Divider />
+          {me.reroll.pendingSend && (
+            <Alert severity="info">
+              Your new gate code is saved and waiting to sync to the gate
+              {me.reroll.nextScheduledSend ? ` (scheduled around ${new Date(me.reroll.nextScheduledSend).toLocaleString()})` : ''}.
+            </Alert>
+          )}
 
-            <Stack spacing={1}>
-              <Typography variant="body2">
-                <strong>Call-box phone:</strong> {me.unit.phone ? fmtPhone(me.unit.phone) : 'Not set'}
-              </Typography>
-              {caps.supportsHiddenDirectory && (
-                <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
-                  <Box sx={{ minWidth: 0 }}>
-                    <Typography variant="body2" sx={{ fontWeight: 500 }}>Hide from directory</Typography>
-                    <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+          <Stack gap={8}>
+            {me.portal.maxRerollsPerDay > 0 && (
+              <Button
+                variant="outlined"
+                className="dk-btn-full"
+                loading={rerolling}
+                icon={ICON_SVG.key}
+                disabled={offline || rerolling || me.reroll.remainingToday <= 0}
+                onClick={async () => {
+                  if (await onReroll()) setShowCode(true);
+                }}
+              >
+                Get a new gate code ({me.reroll.remainingToday}/{me.reroll.maxPerDay} left today)
+              </Button>
+            )}
+            <Inline gap={8}>
+              <Button
+                variant="outlined"
+                className="dk-btn-full"
+                loading={downloadingPdf}
+                icon={ICON_SVG.downloadOutlined}
+                disabled={offline || downloadingPdf}
+                style={{ flex: 1 }}
+                onClick={onDownloadPdf}
+              >
+                Instructions PDF
+              </Button>
+              <Button
+                variant="outlined"
+                className={copied === 'welcome' ? 'dk-btn-full dk-tone-success' : 'dk-btn-full'}
+                style={{ flex: 1 }}
+                onClick={() => onCopy('welcome', welcomeText)}
+              >
+                <Inline gap={6} align="center" as="span">
+                  <Icon name={copied === 'welcome' ? 'check' : 'contentCopy'} size={18} />
+                  <span>{copied === 'welcome' ? 'Copied' : 'Copy text'}</span>
+                </Inline>
+              </Button>
+            </Inline>
+          </Stack>
+
+          <Divider />
+
+          <Stack gap={10}>
+            <Typography variant="bodyMedium">
+              <strong>Call-box phone:</strong> {me.unit.phone ? fmtPhone(me.unit.phone) : 'Not set'}
+            </Typography>
+            {caps.supportsHiddenDirectory && (
+              <FieldRow
+                disabled={offline || togglingVisibility}
+                style={{ width: '100%', alignItems: 'center' }}
+                control={
+                  <Switch
+                    checked={me.unit.hidden}
+                    disabled={offline || togglingVisibility}
+                    aria-label="Hide from directory"
+                    onChange={(event) => onToggleVisibility(event.detail.checked)}
+                  />
+                }
+                label={
+                  <span style={{ display: 'block', minWidth: 0 }}>
+                    <Typography as="span" variant="bodyMedium" style={{ fontWeight: 500, display: 'block' }}>
+                      Hide from directory
+                    </Typography>
+                    <Typography as="span" variant="bodySmall" tone="muted" style={{ display: 'block' }}>
                       {me.unit.hidden
                         ? 'Unlisted — visitors must dial your directory code directly'
                         : 'Listed — visitors can look up your name at the call box'}
                     </Typography>
-                  </Box>
-                  <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center', flexShrink: 0 }}>
-                    {togglingVisibility && <CircularProgress size={16} />}
-                    <Switch
-                      checked={me.unit.hidden}
-                      disabled={offline || togglingVisibility}
-                      onChange={(_, checked) => onToggleVisibility(checked)}
-                      slotProps={{ input: { 'aria-label': 'Hide from directory' } }}
-                    />
-                  </Stack>
-                </Stack>
-              )}
-              {me.gate.adminPhone && (
-                <Typography variant="body2">
-                  <strong>Management phone:</strong> {fmtPhone(me.gate.adminPhone)}
-                </Typography>
-              )}
-            </Stack>
+                  </span>
+                }
+                help={togglingVisibility ? <LoadingIndicator size={16} aria-label="Updating directory visibility" /> : undefined}
+              />
+            )}
+            {me.gate.adminPhone && (
+              <Typography variant="bodyMedium">
+                <strong>Management phone:</strong> {fmtPhone(me.gate.adminPhone)}
+              </Typography>
+            )}
           </Stack>
-        </CardContent>
-      </Card>
+        </Stack>
+      </Surface>
 
       {me.unit.cards.length > 0 && (
-        <Card sx={{ bgcolor: 'var(--md-surface-high)' }}>
-          <CardContent>
-            <Stack spacing={1.5}>
-              <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
-                <Typography variant="h6" component="h2">Assigned remotes &amp; cards</Typography>
-                <Chip size="small" color="primary" label={me.unit.cards.length} />
-              </Stack>
-              <Stack spacing={0.5}>
-                {me.unit.cards.map((card, index) => {
-                  const topRadius = index === 0 ? 12 : 4;
-                  const bottomRadius = index === me.unit.cards.length - 1 ? 12 : 4;
-                  const kind = cardKind(card.device);
-                  return (
-                    <Paper
-                      key={card.number}
-                      elevation={0}
+        <Surface level={1} pad={16}>
+          <Stack gap={12}>
+            <Inline gap={8} align="center" justify="space-between">
+              <Typography variant="titleLarge" as="h2">Assigned remotes &amp; cards</Typography>
+              <StatusChip size="sm" tone="primary" label={me.unit.cards.length} />
+            </Inline>
+            <Stack gap={4}>
+              {me.unit.cards.map((card, index) => {
+                const topRadius = index === 0 ? 12 : 4;
+                const bottomRadius = index === me.unit.cards.length - 1 ? 12 : 4;
+                const isCopied = copied === `card-${card.number}`;
+                return (
+                  <Surface
+                    key={card.number}
+                    level={2}
+                    style={{
+                      borderRadius: `${topRadius}px ${topRadius}px ${bottomRadius}px ${bottomRadius}px`,
+                      overflow: 'hidden',
+                    }}
+                  >
+                    <InteractiveRow
+                      aria-label={`Copy ${card.device || 'Access Card'} number ${card.number}`}
                       onClick={() => onCopy(`card-${card.number}`, card.number)}
-                      sx={{
-                        px: 1.5,
-                        py: 1.25,
-                        bgcolor: 'var(--md-surface-lowest)',
-                        borderRadius: `${topRadius}px ${topRadius}px ${bottomRadius}px ${bottomRadius}px`,
-                        cursor: 'pointer',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 1.5,
-                      }}
+                      style={{ gap: 12, padding: '10px 12px' }}
                     >
-                      <Box
-                        sx={{
+                      <span
+                        aria-hidden="true"
+                        style={{
                           width: 34,
                           height: 34,
                           borderRadius: '50%',
-                          bgcolor: 'var(--md-secondary-container)',
-                          color: 'var(--md-on-secondary-container)',
-                          display: 'flex',
+                          backgroundColor: 'var(--mtrl-sys-color-secondary-container)',
+                          color: 'var(--mtrl-sys-color-on-secondary-container)',
+                          display: 'inline-flex',
                           alignItems: 'center',
                           justifyContent: 'center',
                           flexShrink: 0,
                         }}
                       >
-                        {kind === 'remote' ? <SensorsIcon fontSize="small" /> : kind === 'fob' ? <KeyIcon fontSize="small" /> : <CreditCardIcon fontSize="small" />}
-                      </Box>
-                      <Box sx={{ flex: 1, minWidth: 0 }}>
-                        <Typography variant="subtitle2" sx={{ fontFamily: 'monospace', fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
+                        <Icon name={cardIconName(card.device)} size={18} />
+                      </span>
+                      <span style={{ display: 'block', flex: 1, minWidth: 0 }}>
+                        <Typography as="span" variant="titleSmall" mono tabularNums style={{ display: 'block' }}>
                           #{card.number}
                         </Typography>
-                        <Typography variant="caption" color="text.secondary">
+                        <Typography as="span" variant="bodySmall" tone="muted" style={{ display: 'block' }}>
                           {card.device || 'Access Card'}
                         </Typography>
-                      </Box>
-                      {copied === `card-${card.number}`
-                        ? <CheckIcon fontSize="small" color="success" />
-                        : <ContentCopyIcon fontSize="small" sx={{ color: 'text.secondary' }} />}
-                    </Paper>
-                  );
-                })}
-              </Stack>
+                      </span>
+                      <Icon
+                        name={isCopied ? 'check' : 'contentCopy'}
+                        size={18}
+                        style={{
+                          color: isCopied ? 'var(--mtrl-sys-color-success)' : 'var(--mtrl-sys-color-on-surface-variant)',
+                        }}
+                      />
+                    </InteractiveRow>
+                  </Surface>
+                );
+              })}
             </Stack>
-          </CardContent>
-        </Card>
+          </Stack>
+        </Surface>
       )}
     </Stack>
   );

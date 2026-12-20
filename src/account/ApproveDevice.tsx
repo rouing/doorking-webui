@@ -7,9 +7,10 @@
  * there with the code filled in (App keeps it as APPROVAL_KEY).
  */
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Box, Button, CircularProgress, Stack, Typography } from '@mui/material';
+import { Button } from 'material/react';
 import QRCode from 'qrcode';
 import { api, errorText } from '../api.ts';
+import { Alert, Inline, Stack, Typography } from '../ui/index.ts';
 
 export const APPROVAL_KEY = 'dk-approve'; // sessionStorage: a code from a scanned QR code
 
@@ -52,34 +53,33 @@ export function ApproveDevice() {
     setBusy(false);
   };
   return (
-    <Stack spacing={1.5}>
-      <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>Add a passkey on another device</Typography>
-      <Typography variant="body2" color="text.secondary">
+    <Stack gap={12}>
+      <Typography variant="titleSmall">Add a passkey on another device</Typography>
+      <Typography variant="bodyMedium" tone="muted">
         If your new phone or computer has no passkey for this site yet, approve it from here: you get a code for it, valid for 10 minutes.
         (If your passkey is on a phone, you can also confirm on the new device by choosing a phone or tablet in its browser&apos;s prompt.)
       </Typography>
-      <Stack direction="row" spacing={1.5} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-        <Button variant="outlined" disabled={busy} onClick={create}
-          startIcon={busy ? <CircularProgress size={16} color="inherit" /> : undefined}>
+      <Inline gap={12} wrap>
+        <Button type="button" variant="outlined" loading={busy} disabled={busy} onClick={create}>
           {approval ? 'New code' : 'Approve another device'}
         </Button>
-      </Stack>
+      </Inline>
       {error && <Alert severity="error" role="alert">{error}</Alert>}
       {approval && (
-        <Stack direction="row" spacing={3} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+        <Inline gap={24} wrap>
           <ApprovalQr code={approval.code} />
-          <Stack spacing={0.5}>
-            <Box component="code" sx={{ fontFamily: 'monospace', fontSize: '1.75rem', fontWeight: 700, letterSpacing: '0.1em' }}>
+          <Stack gap={4}>
+            <code style={{ fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace', fontSize: '1.75rem', fontWeight: 700, letterSpacing: '0.1em' }}>
               {shown(approval.code)}
-            </Box>
-            <Typography variant="body2" color="text.secondary">
+            </code>
+            <Typography variant="bodyMedium" tone="muted">
               Valid until {new Date(approval.expiresAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}.
             </Typography>
-            <Typography variant="body2" color="text.secondary">
+            <Typography variant="bodyMedium" tone="muted">
               On the new device, scan the QR code with its camera, or sign in there and enter the code under User Settings → Passkeys.
             </Typography>
           </Stack>
-        </Stack>
+        </Inline>
       )}
     </Stack>
   );

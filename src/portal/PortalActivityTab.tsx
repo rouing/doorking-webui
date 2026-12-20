@@ -4,23 +4,26 @@
  * Resident Portal "Activity" tab: own-unit gate events, suspicious-activity reporting dialog,
  * and multi-file camera snapshot/video viewer backed by actual saved `row.snapshotFiles`.
  */
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import {
-  Alert, Box, Button, Card, CardContent, Chip, CircularProgress, Dialog, DialogActions, DialogContent,
-  DialogContentText, DialogTitle, Divider, IconButton, Skeleton, Stack, TextField, Typography,
-} from '@mui/material';
-import CloseIcon from '@mui/icons-material/Close';
-import FlagIcon from '@mui/icons-material/Flag';
-import PhotoCameraIcon from '@mui/icons-material/PhotoCamera';
-import RefreshIcon from '@mui/icons-material/Refresh';
-import VideocamIcon from '@mui/icons-material/Videocam';
+import { Fragment, useCallback, useEffect, useRef, useState, type CSSProperties, type SyntheticEvent } from 'react';
+import { Button, Dialog, Divider, IconButton, TextField } from 'material/react';
 import type { PortalActivityReply, TransactionRow } from '../types.ts';
 import { isVideo } from '../camera/snapshots.ts';
 import { startWebTrace, type WebTraceHandle } from '../firebase.ts';
 import { txTone } from '../format.ts';
 import { posterFile } from '../lib/shared.ts';
 import { useBackLayer } from '../back.ts';
+import {
+  Alert, ICON_SVG, Icon, Inline, Skeleton, Stack, StatusChip, Surface, Typography, type StatusChipTone,
+} from '../ui/index.ts';
 import { portalUrl } from './usePortalData.ts';
+
+function accessChipTone(row: TransactionRow): StatusChipTone {
+  const tone = txTone(row);
+  if (tone === 'green') return 'success';
+  if (tone === 'red') return 'error';
+  if (tone === 'amber') return 'warning';
+  return 'neutral';
+}
 
 interface PortalActivityTabProps {
   gatePhone: string;
@@ -73,13 +76,17 @@ export function PortalActivityTab({
     return () => finishMediaTrace('closed');
   }, [snapRow, activeFile, finishMediaTrace]);
 
-  const handleReportSubmit = async (event: FormEvent) => {
-    event.preventDefault();
+  const submitReport = async () => {
     if (!reportRow) return;
     if (await onSubmitReport(reportRow, reportNote)) {
       setReportRow(null);
       setReportNote('');
     }
+  };
+
+  const handleReportSubmit = (event: SyntheticEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    void submitReport();
   };
 
   const snapFiles = snapRow?.snapshotFiles || [];
@@ -88,165 +95,186 @@ export function PortalActivityTab({
 
   return (
     <>
-      <Card>
-        <CardContent>
-          <Stack spacing={1.5}>
-            <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
-              <Typography variant="h6" component="h2">Recent Activity</Typography>
-              <Button
-                size="small"
-                variant="outlined"
-                color="inherit"
-                disabled={offline || loading}
-                startIcon={loading ? <CircularProgress size={16} color="inherit" /> : <RefreshIcon />}
-                onClick={onRefresh}
-              >
-                Refresh
-              </Button>
+      <Surface level={1} pad={16}>
+        <Stack gap={12}>
+          <Inline gap={8} align="center" justify="space-between">
+            <Typography variant="titleLarge" as="h2">Recent Activity</Typography>
+            <Button
+              size="xs"
+              variant="outlined"
+              loading={loading}
+              disabled={offline || loading}
+              icon={ICON_SVG.refresh}
+              onClick={onRefresh}
+            >
+              Refresh
+            </Button>
+          </Inline>
+          {loading && !activity ? (
+            <Stack gap={8}>
+              <Skeleton variant="rounded" height={56} />
+              <Skeleton variant="rounded" height={56} />
             </Stack>
-            {loading && !activity ? (
-              <Stack spacing={1}>
-                <Skeleton variant="rounded" height={56} />
-                <Skeleton variant="rounded" height={56} />
-              </Stack>
-            ) : !activity || !activity.rows.length ? (
-              <Typography variant="body2" color="text.secondary">
-                No recent gate activity recorded for your unit yet.
-              </Typography>
-            ) : (
-              <Stack spacing={1.25} divider={<Divider flexItem />}>
-                {activity.rows.map((row) => {
-                  const files = row.snapshotFiles || [];
-                  const hasVideo = files.some(isVideo);
-                  const tone = txTone(row);
-                  const accessColor = tone === 'green' ? 'success' : tone === 'red' ? 'error' : tone === 'amber' ? 'warning' : 'default';
-                  return (
-                    <Box key={`${row.source || 'gate'}-${row.txKey || row.ts}`} sx={{ pt: 0.5 }}>
-                      <Stack spacing={0.75}>
-                        <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
-                          <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+          ) : !activity || !activity.rows.length ? (
+            <Typography variant="bodyMedium" tone="muted">
+              No recent gate activity recorded for your unit yet.
+            </Typography>
+          ) : (
+            <Stack gap={10}>
+              {activity.rows.map((row, index) => {
+                const files = row.snapshotFiles || [];
+                const hasVideo = files.some(isVideo);
+                const chipTone = accessChipTone(row);
+                return (
+                  <Fragment key={`${row.source || 'gate'}-${row.txKey || row.ts}`}>
+                    {index > 0 && <Divider />}
+                    <div style={{ paddingTop: 4 }}>
+                      <Stack gap={6}>
+                        <Inline gap={8} align="center" justify="space-between" wrap>
+                          <Inline gap={8} align="center" wrap>
                             {row.source === 'portal' ? (
-                              <Chip size="small" color="primary" label="Portal Open" />
+                              <StatusChip size="sm" tone="primary" label="Portal Open" />
                             ) : (
-                              <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                              <Typography variant="bodyMedium" style={{ fontWeight: 600 }}>
                                 {row.eventType}{row.number ? ` #${row.number}` : ''}
                               </Typography>
                             )}
-                            {row.access && <Chip size="small" color={accessColor} label={row.access} />}
-                          </Stack>
-                          <Typography variant="caption" color="text.secondary">
+                            {row.access && <StatusChip size="sm" tone={chipTone} label={row.access} />}
+                          </Inline>
+                          <Typography variant="bodySmall" tone="muted">
                             {row.date} · {row.time}
                           </Typography>
-                        </Stack>
-                        <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
-                          <Typography variant="caption" color="text.secondary">{row.relay || ''}</Typography>
-                          <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+                        </Inline>
+                        <Inline gap={8} align="center" justify="space-between" wrap>
+                          <Typography variant="bodySmall" tone="muted">{row.relay || ''}</Typography>
+                          <Inline gap={8} align="center">
                             {activity.showSnapshots && files.length > 0 && (
                               <Button
-                                size="small"
+                                size="xs"
                                 variant="text"
-                                startIcon={hasVideo ? <VideocamIcon fontSize="small" /> : <PhotoCameraIcon fontSize="small" />}
                                 onClick={() => openSnapshots(row)}
                               >
-                                {hasVideo ? 'Video' : 'Photo'}
+                                <Inline gap={6} align="center" as="span">
+                                  <Icon name={hasVideo ? 'videocam' : 'photoCamera'} size={18} />
+                                  <span>{hasVideo ? 'Video' : 'Photo'}</span>
+                                </Inline>
                               </Button>
                             )}
                             {row.reported ? (
-                              <Chip size="small" color="error" variant="outlined" label="Reported" />
+                              <StatusChip size="sm" tone="error" label="Reported" />
                             ) : (
                               <Button
-                                size="small"
+                                size="xs"
                                 variant="text"
-                                color="error"
+                                className="dk-tone-error"
                                 disabled={offline}
-                                startIcon={<FlagIcon fontSize="small" />}
+                                icon={ICON_SVG.flag}
                                 onClick={() => { setReportRow(row); setReportNote(''); }}
                               >
                                 Report suspicious
                               </Button>
                             )}
-                          </Stack>
-                        </Stack>
+                          </Inline>
+                        </Inline>
                       </Stack>
-                    </Box>
-                  );
-                })}
-              </Stack>
-            )}
-          </Stack>
-        </CardContent>
-      </Card>
+                    </div>
+                  </Fragment>
+                );
+              })}
+            </Stack>
+          )}
+        </Stack>
+      </Surface>
 
-      <Dialog open={reportRow !== null} onClose={() => { if (!reporting) setReportRow(null); }} maxWidth="xs" fullWidth>
-        <form onSubmit={handleReportSubmit} autoComplete="off">
-          <DialogTitle>Report suspicious activity</DialogTitle>
-          <DialogContent>
-            {reportRow && (
-              <DialogContentText sx={{ mb: 2 }}>
-                Flagging <strong>{reportRow.eventType} ({reportRow.access})</strong> on {reportRow.date} at {reportRow.time}.
-                Community administrators will be alerted immediately.
-              </DialogContentText>
-            )}
-            <TextField
-              autoFocus
-              fullWidth
-              multiline
-              minRows={3}
-              size="small"
-              label="Optional note"
-              placeholder="e.g., I was out of town, lost remote, unknown visitor"
-              value={reportNote}
-              onChange={(event) => setReportNote(event.target.value)}
-            />
-          </DialogContent>
-          <DialogActions sx={{ px: 3, pb: 2 }}>
-            <Button color="inherit" disabled={reporting} onClick={() => setReportRow(null)}>Cancel</Button>
+      <Dialog
+        open={reportRow !== null}
+        size="medium"
+        headline="Report suspicious activity"
+        noCloseOnScrimClick
+        onCancel={(event) => { if (reporting) event.preventDefault(); }}
+        onClose={() => { if (!reporting) setReportRow(null); }}
+        actions={
+          <>
+            <Button variant="text" disabled={reporting} onClick={() => setReportRow(null)}>
+              Cancel
+            </Button>
             <Button
-              type="submit"
-              variant="contained"
-              color="error"
+              variant="filled"
+              className="dk-tone-error"
+              loading={reporting}
               disabled={reporting || offline}
-              startIcon={reporting ? <CircularProgress size={16} color="inherit" /> : undefined}
+              onClick={() => { void submitReport(); }}
             >
               Alert administrators
             </Button>
-          </DialogActions>
+          </>
+        }
+      >
+        <form onSubmit={handleReportSubmit} autoComplete="off">
+          <Stack gap={16}>
+            {reportRow && (
+              <Typography variant="bodyMedium" tone="muted">
+                Flagging <strong>{reportRow.eventType} ({reportRow.access})</strong> on {reportRow.date} at {reportRow.time}.
+                Community administrators will be alerted immediately.
+              </Typography>
+            )}
+            <TextField
+              type="multiline"
+              label="Optional note"
+              placeholder="e.g., I was out of town, lost remote, unknown visitor"
+              value={reportNote}
+              onInput={(event) => setReportNote(event.detail.value)}
+              style={{ width: '100%' }}
+            />
+          </Stack>
         </form>
       </Dialog>
 
-      <Dialog open={snapRow !== null} onClose={() => setSnapRow(null)} maxWidth="md" fullWidth>
-        <DialogTitle sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, pr: 1.5 }}>
-          <span>Gate camera footage ({snapRow?.minute})</span>
-          <IconButton aria-label="Close snapshot viewer" onClick={() => setSnapRow(null)} size="small">
-            <CloseIcon />
-          </IconButton>
-        </DialogTitle>
-        <DialogContent>
-          <DialogContentText sx={{ mb: 1.5 }}>
+      <Dialog
+        open={snapRow !== null}
+        size="medium"
+        className="dk-dialog-wide"
+        style={{ '--dk-dialog-max-width': '820px' } as CSSProperties}
+        onClose={() => setSnapRow(null)}
+        headline={
+          <Inline gap={8} align="center" justify="space-between" style={{ width: '100%' }}>
+            <span>Gate camera footage ({snapRow?.minute})</span>
+            <IconButton
+              size="xs"
+              aria-label="Close snapshot viewer"
+              icon={ICON_SVG.close}
+              onClick={() => setSnapRow(null)}
+            />
+          </Inline>
+        }
+      >
+        <Stack gap={12}>
+          <Typography variant="bodyMedium" tone="muted">
             Camera footage captured near this gate event.
-          </DialogContentText>
+          </Typography>
           {snapRow && snapFiles.length === 0 ? (
             <Alert severity="info">No camera snapshot or video clip is available for this event.</Alert>
           ) : snapRow && activeFile ? (
-            <Stack spacing={1.5}>
+            <Stack gap={12}>
               {snapFiles.length > 1 && (
-                <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
+                <Inline gap={8} wrap>
                   {snapFiles.map((file) => (
                     <Button
                       key={file}
-                      size="small"
-                      variant={activeFile === file ? 'contained' : 'outlined'}
-                      startIcon={isVideo(file) ? <VideocamIcon fontSize="small" /> : <PhotoCameraIcon fontSize="small" />}
+                      size="xs"
+                      variant={activeFile === file ? 'filled' : 'outlined'}
                       onClick={() => setActiveFile(file)}
                     >
-                      {file.replace(/\.(jpg|mp4)$/i, '').toUpperCase()}
+                      <Inline gap={6} align="center" as="span">
+                        <Icon name={isVideo(file) ? 'videocam' : 'photoCamera'} size={18} />
+                        <span>{file.replace(/\.(jpg|mp4)$/i, '').toUpperCase()}</span>
+                      </Inline>
                     </Button>
                   ))}
-                </Stack>
+                </Inline>
               )}
               {isVideo(activeFile) ? (
-                <Box
-                  component="video"
+                <video
                   key={activeFile}
                   src={fileUrl(snapRow.minute, activeFile)}
                   poster={fileUrl(snapRow.minute, posterFile(activeFile))}
@@ -254,23 +282,22 @@ export function PortalActivityTab({
                   playsInline
                   onLoadedData={() => finishMediaTrace('success')}
                   onError={() => finishMediaTrace('error')}
-                  sx={{ width: '100%', borderRadius: 1.5, display: 'block', bgcolor: '#000' }}
+                  style={{ width: '100%', borderRadius: 12, display: 'block', backgroundColor: '#000', color: '#d1d5db' }}
                 />
               ) : (
-                <Box
+                <img
                   ref={snapImgRef}
-                  component="img"
                   key={activeFile}
                   src={fileUrl(snapRow.minute, activeFile)}
                   alt={`Gate snapshot ${snapRow.minute} (${activeFile})`}
                   onLoad={() => finishMediaTrace('success')}
                   onError={() => finishMediaTrace('error')}
-                  sx={{ width: '100%', borderRadius: 1.5, display: 'block', bgcolor: '#000' }}
+                  style={{ width: '100%', borderRadius: 12, display: 'block', backgroundColor: '#000', color: '#d1d5db' }}
                 />
               )}
             </Stack>
           ) : null}
-        </DialogContent>
+        </Stack>
       </Dialog>
     </>
   );

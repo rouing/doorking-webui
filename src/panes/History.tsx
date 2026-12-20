@@ -1,34 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  Accordion,
-  AccordionDetails,
-  AccordionSummary,
-  Alert,
-  Box,
-  Button,
-  Card,
-  CardContent,
-  Chip,
-  CircularProgress,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
-  Divider,
-  IconButton,
-  Paper,
-  Stack,
-  Table,
-  TableBody,
-  TableCell,
-  TableContainer,
-  TableHead,
-  TableRow,
-  Typography,
-} from '@mui/material';
-import { alpha } from '@mui/material/styles';
-import CloseIcon from '@mui/icons-material/Close';
-import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { Button, Dialog, Divider, LoadingIndicator } from 'material/react';
 import type { AlertCategory, HistoryEvent, HistoryReply, OutboxEmailInfo, PullArchiveEntry, SendChange } from '../types.ts';
 import { ALERT_CATEGORIES } from '../lib/shared.ts';
 import { errorText, useIsAdmin, useReadOnly, type GateApi } from '../api.ts';
@@ -37,6 +8,23 @@ import { useConfirm } from '../Confirm.tsx';
 import { fmtTime } from '../format.ts';
 import { usePhone } from '../phone.ts';
 import { LoginAuditCard } from '../settings/PortalAdminCards.tsx';
+import {
+  Accordion,
+  Alert,
+  DataTable,
+  Inline,
+  InteractiveRow,
+  OverlayHost,
+  Stack,
+  StatusChip,
+  Surface,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableRow,
+  Typography,
+  type StatusChipTone,
+} from '../ui/index.ts';
 import { ChangesDiffTable } from './ChangesDiffTable.tsx';
 
 export const ACTIONS: Record<string, string> = {
@@ -48,13 +36,24 @@ const EMAIL_CATEGORY_LABELS = Object.fromEntries(
   ALERT_CATEGORIES.map((c) => [c.key, c.label]),
 ) as Partial<Record<AlertCategory, string>>;
 
-function emailStatusMeta(status: string): { label: string; color: 'success' | 'warning' | 'error' | 'default' } {
+const EMAIL_STATUS_MAP: Record<string, { label: string; tone: StatusChipTone }> = {
+  sent: { label: 'Sent', tone: 'success' },
+  queued: { label: 'Queued', tone: 'warning' },
+  retrying: { label: 'Retrying', tone: 'warning' },
+  pending: { label: 'Retrying', tone: 'warning' },
+  failed: { label: 'Failed', tone: 'error' },
+};
+
+const DETAIL_CHANGE_TONE: Record<string, StatusChipTone> = {
+  added: 'success',
+  removed: 'error',
+};
+
+const FAILED_ROW_BG = 'color-mix(in srgb, var(--mtrl-sys-color-error) 14%, var(--mtrl-sys-color-surface-container-low))';
+
+function emailStatusMeta(status: string): { label: string; tone: StatusChipTone } {
   const norm = status.trim().toLowerCase();
-  if (norm === 'sent') return { label: 'Sent', color: 'success' };
-  if (norm === 'queued') return { label: 'Queued', color: 'warning' };
-  if (norm === 'retrying' || norm === 'pending') return { label: 'Retrying', color: 'warning' };
-  if (norm === 'failed') return { label: 'Failed', color: 'error' };
-  return { label: status || 'Unknown', color: 'default' };
+  return EMAIL_STATUS_MAP[norm] ?? { label: status || 'Unknown', tone: 'neutral' };
 }
 
 function emailCategoryLabel(email: OutboxEmailInfo): string {
@@ -64,6 +63,117 @@ function emailCategoryLabel(email: OutboxEmailInfo): string {
     return email.category;
   }
   return email.kind || 'Email';
+}
+
+interface EmailLogBodyProps {
+  loading: boolean;
+  emailEnabled: boolean | null;
+  emails: OutboxEmailInfo[];
+  phone: boolean;
+}
+
+function EmailLogBody({ loading, emailEnabled, emails, phone }: EmailLogBodyProps): ReactNode {
+  if (loading && emailEnabled === null && emails.length === 0) {
+    return (
+      <Inline gap={12} align="center">
+        <LoadingIndicator size={18} aria-label="Loading email delivery log" />
+        <Typography variant="bodyMedium" tone="muted">Loading email log…</Typography>
+      </Inline>
+    );
+  }
+  if (emailEnabled === false && emails.length === 0) {
+    return (
+      <Typography variant="bodyMedium" tone="muted">
+        SMTP email delivery is not configured on this server.
+      </Typography>
+    );
+  }
+  if (emails.length === 0) {
+    return (
+      <Typography variant="bodyMedium" tone="muted">
+        No gate emails recorded yet.
+      </Typography>
+    );
+  }
+  if (phone) {
+    return (
+      <Stack gap={8}>
+        {emails.map((entry) => {
+          const status = emailStatusMeta(entry.status);
+          const timestamp = fmtTime(entry.sentAt || entry.createdAt);
+          return (
+            <Surface key={entry.id} level={2} radius="md" pad={12}>
+              <Stack gap={4}>
+                <Inline gap={8} wrap align="center" justify="space-between">
+                  <Typography variant="titleSmall" style={{ fontWeight: 600, wordBreak: 'break-all' }}>
+                    {entry.to}
+                  </Typography>
+                  <StatusChip size="sm" tone={status.tone} label={status.label} />
+                </Inline>
+                <Typography variant="bodyMedium">{entry.subject}</Typography>
+                <Inline gap={6} wrap align="center">
+                  <StatusChip size="sm" label={emailCategoryLabel(entry)} />
+                  <Typography as="span" variant="bodySmall" tone="muted">{timestamp}</Typography>
+                </Inline>
+                {entry.error && (
+                  <Typography variant="bodySmall" tone="error" style={{ wordBreak: 'break-word' }}>
+                    {entry.error}
+                  </Typography>
+                )}
+              </Stack>
+            </Surface>
+          );
+        })}
+      </Stack>
+    );
+  }
+  return (
+    <Surface level={2} radius="md" style={{ overflowX: 'auto' }}>
+      <DataTable>
+        <TableHead style={{ backgroundColor: 'transparent' }}>
+          <TableRow>
+            <TableCell header>Time</TableCell>
+            <TableCell header>Recipient</TableCell>
+            <TableCell header>Category</TableCell>
+            <TableCell header>Subject</TableCell>
+            <TableCell header>Status</TableCell>
+          </TableRow>
+        </TableHead>
+        <TableBody>
+          {emails.map((entry) => {
+            const status = emailStatusMeta(entry.status);
+            const timestamp = fmtTime(entry.sentAt || entry.createdAt);
+            return (
+              <TableRow key={entry.id}>
+                <TableCell style={{ whiteSpace: 'nowrap' }}>
+                  <Typography as="span" variant="bodySmall" tone="muted">{timestamp}</Typography>
+                </TableCell>
+                <TableCell style={{ wordBreak: 'break-all' }}>
+                  <Typography as="span" variant="bodyMedium">{entry.to}</Typography>
+                </TableCell>
+                <TableCell>
+                  <StatusChip size="sm" label={emailCategoryLabel(entry)} />
+                </TableCell>
+                <TableCell>
+                  <Typography as="span" variant="bodyMedium">{entry.subject}</Typography>
+                </TableCell>
+                <TableCell>
+                  <Stack gap={4} align="flex-start">
+                    <StatusChip size="sm" tone={status.tone} label={status.label} />
+                    {entry.error && (
+                      <Typography as="span" variant="bodySmall" tone="error" style={{ wordBreak: 'break-word', maxWidth: 260 }}>
+                        {entry.error}
+                      </Typography>
+                    )}
+                  </Stack>
+                </TableCell>
+              </TableRow>
+            );
+          })}
+        </TableBody>
+      </DataTable>
+    </Surface>
+  );
 }
 
 function EmailDeliveryLogCard({ gapi }: { gapi: GateApi }) {
@@ -104,124 +214,154 @@ function EmailDeliveryLogCard({ gapi }: { gapi: GateApi }) {
 
   return (
     <Accordion
-      disableGutters
-      elevation={0}
       expanded={expanded}
-      onChange={(_, open) => setExpanded(open)}
-      sx={{ border: 'none', borderRadius: '16px !important', bgcolor: 'var(--md-surface-high)' }}
+      onChange={setExpanded}
+      summary={(
+        <Typography as="h2" variant="titleMedium" style={{ fontWeight: 500 }}>
+          Email delivery log{emails.length > 0 ? ` (${emails.length})` : ''}
+        </Typography>
+      )}
     >
-      <AccordionSummary expandIcon={<ExpandMoreIcon />}>
-        <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap', pr: 1 }}>
-          <Typography variant="subtitle1" component="h2" sx={{ fontWeight: 500 }}>
-            Email delivery log{emails.length > 0 ? ` (${emails.length})` : ''}
+      <Stack gap={12}>
+        <Inline gap={12} wrap align="center" justify="space-between">
+          <Typography variant="bodyMedium" tone="muted">
+            Recent gate alert and notification emails sent from this server (up to 50 most recent).
           </Typography>
-        </Stack>
-      </AccordionSummary>
-      <AccordionDetails sx={{ pt: 0 }}>
-        <Stack spacing={1.5}>
-          <Stack direction="row" spacing={1.5} useFlexGap sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
-            <Typography variant="body2" color="text.secondary">
-              Recent gate alert and notification emails sent from this server (up to 50 most recent).
-            </Typography>
-            <Button size="small" variant="outlined" color="inherit" disabled={loading} onClick={() => { void load(); }}>
-              Refresh
-            </Button>
-          </Stack>
-          {error && <Alert severity="error">{error}</Alert>}
-          {loading && emailEnabled === null && emails.length === 0 ? (
-            <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center' }}>
-              <CircularProgress size={18} />
-              <Typography variant="body2" color="text.secondary">Loading email log…</Typography>
-            </Stack>
-          ) : emailEnabled === false && emails.length === 0 ? (
-            <Typography variant="body2" color="text.secondary">
-              SMTP email delivery is not configured on this server.
-            </Typography>
-          ) : emails.length === 0 ? (
-            <Typography variant="body2" color="text.secondary">
-              No gate emails recorded yet.
-            </Typography>
-          ) : phone ? (
-            <Stack spacing={1}>
-              {emails.map((entry) => {
-                const status = emailStatusMeta(entry.status);
-                const timestamp = fmtTime(entry.sentAt || entry.createdAt);
-                return (
-                  <Paper key={entry.id} elevation={0} sx={{ p: 1.5, borderRadius: '12px', bgcolor: 'var(--md-surface-lowest)' }}>
-                    <Stack spacing={0.5}>
-                      <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
-                        <Typography variant="subtitle2" sx={{ fontWeight: 600, wordBreak: 'break-all' }}>{entry.to}</Typography>
-                        <Chip size="small" color={status.color} label={status.label} />
-                      </Stack>
-                      <Typography variant="body2">{entry.subject}</Typography>
-                      <Stack direction="row" spacing={0.75} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-                        <Chip size="small" label={emailCategoryLabel(entry)} />
-                        <Typography variant="caption" color="text.secondary">{timestamp}</Typography>
-                      </Stack>
-                      {entry.error && (
-                        <Typography variant="caption" color="error.main" sx={{ wordBreak: 'break-word' }}>
-                          {entry.error}
-                        </Typography>
-                      )}
-                    </Stack>
-                  </Paper>
-                );
-              })}
-            </Stack>
-          ) : (
-            <TableContainer component={Paper} elevation={0} sx={{ borderRadius: '12px', bgcolor: 'var(--md-surface-lowest)' }}>
-              <Table size="small">
-                <TableHead>
-                  <TableRow>
-                    <TableCell>Time</TableCell>
-                    <TableCell>Recipient</TableCell>
-                    <TableCell>Category</TableCell>
-                    <TableCell>Subject</TableCell>
-                    <TableCell>Status</TableCell>
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {emails.map((entry) => {
-                    const status = emailStatusMeta(entry.status);
-                    const timestamp = fmtTime(entry.sentAt || entry.createdAt);
-                    return (
-                      <TableRow key={entry.id}>
-                        <TableCell sx={{ whiteSpace: 'nowrap' }}>
-                          <Typography variant="caption" color="text.secondary">{timestamp}</Typography>
-                        </TableCell>
-                        <TableCell sx={{ wordBreak: 'break-all' }}>
-                          <Typography variant="body2">{entry.to}</Typography>
-                        </TableCell>
-                        <TableCell>
-                          <Chip size="small" label={emailCategoryLabel(entry)} />
-                        </TableCell>
-                        <TableCell>
-                          <Typography variant="body2">{entry.subject}</Typography>
-                        </TableCell>
-                        <TableCell>
-                          <Stack spacing={0.5} sx={{ alignItems: 'flex-start' }}>
-                            <Chip size="small" color={status.color} label={status.label} />
-                            {entry.error && (
-                              <Typography variant="caption" color="error.main" sx={{ wordBreak: 'break-word', maxWidth: 260 }}>
-                                {entry.error}
-                              </Typography>
-                            )}
-                          </Stack>
-                        </TableCell>
-                      </TableRow>
-                    );
-                  })}
-                </TableBody>
-              </Table>
-            </TableContainer>
-          )}
-        </Stack>
-      </AccordionDetails>
+          <Button size="s" variant="outlined" disabled={loading} onClick={() => { void load(); }}>
+            Refresh
+          </Button>
+        </Inline>
+        {error && <Alert severity="error">{error}</Alert>}
+        <EmailLogBody loading={loading} emailEnabled={emailEnabled} emails={emails} phone={phone} />
+      </Stack>
     </Accordion>
   );
 }
 
 const EVENTS_PAGE = 20;
+
+interface HistoryEventCardProps {
+  entry: HistoryEvent;
+  expanded: boolean;
+  readOnly: boolean;
+  onToggle: () => void;
+  onRevert: () => void;
+}
+
+function HistoryEventCard({
+  entry,
+  expanded,
+  readOnly,
+  onToggle,
+  onRevert,
+}: HistoryEventCardProps) {
+  const details = entry.details || [];
+  const failed = entry.result === 'failed';
+  const showRevert = !entry.revertedBy && entry.revertible && !readOnly;
+  const rowStyle: CSSProperties = {
+    backgroundColor: failed ? FAILED_ROW_BG : undefined,
+    opacity: entry.revertedBy ? 0.72 : 1,
+    overflow: 'hidden',
+  };
+
+  const summaryContent = (
+    <Stack as="span" gap={6} style={{ width: '100%' }}>
+      <Typography as="span" variant="titleSmall" style={{ fontWeight: 600 }}>
+        {entry.summary || ACTIONS[entry.action] || entry.action}
+      </Typography>
+      <Inline as="span" gap={6} wrap align="center">
+        <StatusChip size="sm" tone="primary" label={ACTIONS[entry.action] || entry.action} />
+        {entry.user && <StatusChip size="sm" label={entry.user} />}
+        <StatusChip size="sm" label={fmtTime(entry.time)} />
+        {entry.result === 'done' && <StatusChip size="sm" tone="success" label="OK" />}
+        {failed && <StatusChip size="sm" tone="error" label="Failed" />}
+        {entry.revertedBy && (
+          <StatusChip
+            size="sm"
+            tone="warning"
+            label={`Reverted by ${entry.revertedBy.user}`}
+            title={`${entry.revertedBy.user} · ${fmtTime(entry.revertedBy.time)}`}
+          />
+        )}
+        {details.length > 0 && (
+          <StatusChip
+            size="sm"
+            label={expanded ? 'Hide changes' : `${details.length} detail${details.length === 1 ? '' : 's'}`}
+          />
+        )}
+      </Inline>
+      {failed && entry.error && (
+        <Typography as="span" variant="bodySmall" tone="error">{entry.error}</Typography>
+      )}
+    </Stack>
+  );
+
+  return (
+    <Surface level={1} radius="md" pad={0} style={rowStyle}>
+      <Inline gap={8} align="center" justify="space-between" style={{ paddingRight: showRevert ? 16 : 0 }}>
+        {details.length > 0 ? (
+          <InteractiveRow
+            aria-expanded={expanded}
+            onClick={onToggle}
+            style={{
+              flex: 1,
+              minWidth: 0,
+              flexDirection: 'column',
+              alignItems: 'stretch',
+              padding: 16,
+              borderRadius: expanded ? 0 : undefined,
+            }}
+          >
+            {summaryContent}
+          </InteractiveRow>
+        ) : (
+          <div style={{ flex: 1, minWidth: 0, padding: 16 }}>
+            {summaryContent}
+          </div>
+        )}
+        {showRevert && (
+          <div style={{ flexShrink: 0 }}>
+            <Button size="s" variant="outlined" onClick={onRevert}>
+              Revert
+            </Button>
+          </div>
+        )}
+      </Inline>
+      {expanded && (
+        <>
+          <Divider />
+          <Stack gap={8} style={{ padding: 16 }}>
+            {details.map((detail) => (
+              <Surface key={detail.key + detail.label} level={2} radius="md" pad={10}>
+                <Stack gap={6}>
+                  <Inline gap={6} wrap align="center">
+                    <Typography variant="bodyMedium" style={{ fontWeight: 600 }}>{detail.label}</Typography>
+                    {detail.change && detail.change !== 'changed' && (
+                      <StatusChip
+                        size="sm"
+                        tone={DETAIL_CHANGE_TONE[detail.change] ?? 'neutral'}
+                        label={detail.change}
+                      />
+                    )}
+                  </Inline>
+                  {detail.fields.length > 0 && (
+                    <Stack gap={4}>
+                      {detail.fields.map((field, i) => (
+                        <Typography key={i} variant="bodySmall" tone="muted">
+                          <strong>{field.field}:</strong> {field.from || '—'} → <strong>{field.to || '—'}</strong>
+                        </Typography>
+                      ))}
+                    </Stack>
+                  )}
+                </Stack>
+              </Surface>
+            ))}
+          </Stack>
+        </>
+      )}
+    </Surface>
+  );
+}
 
 interface HistoryProps {
   gapi: GateApi;
@@ -268,7 +408,8 @@ export function History({ gapi, onReverted }: HistoryProps) {
       setHistory(reply);
       if (archiveRes.status === 'fulfilled') {
         setPulls(archiveRes.value.pulls);
-      } else {
+      }
+      if (archiveRes.status === 'rejected') {
         setPulls([]);
         setArchiveWarning(`Past pulls unavailable: ${errorText(archiveRes.reason)}`);
       }
@@ -280,7 +421,7 @@ export function History({ gapi, onReverted }: HistoryProps) {
       setError(errorText(err));
     }
   }, [gapi]);
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { void load(); }, [load]);
 
   async function previewPull(pull: PullArchiveEntry) {
     setError('');
@@ -323,11 +464,11 @@ export function History({ gapi, onReverted }: HistoryProps) {
   const visibleEvents = events.slice(0, shown);
 
   return (
-    <Stack spacing={phone ? 1.5 : 2}>
+    <Stack gap={phone ? 12 : 16}>
       {dialog}
-      {!phone && <Typography variant="h5" component="h1">History</Typography>}
+      {!phone && <Typography as="h1" variant="headlineSmall">History</Typography>}
       {!phone && (
-        <Typography variant="body2" color="text.secondary">
+        <Typography variant="bodyMedium" tone="muted">
           Pulls, sends, live relay changes and working-copy changes for this gate. Tap an event with changes to inspect
           details. <strong>Revert</strong> undoes a change in the working copy only; review it, then use Send to gate.
         </Typography>
@@ -336,192 +477,123 @@ export function History({ gapi, onReverted }: HistoryProps) {
       {archiveWarning && <Alert severity="warning">{archiveWarning}</Alert>}
 
       {pulls.length > 0 && (
-        <Accordion disableGutters elevation={0} sx={{ border: 'none', borderRadius: '16px !important', bgcolor: 'var(--md-surface-high)' }}>
-          <AccordionSummary expandIcon={<ExpandMoreIcon />}>
-            <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap', pr: 1 }}>
-              <Typography variant="subtitle1" component="h2" sx={{ fontWeight: 500 }}>Past pulls ({pulls.length})</Typography>
+        <Accordion
+          summary={(
+            <Typography as="h2" variant="titleMedium" style={{ fontWeight: 500 }}>
+              Past pulls ({pulls.length})
+            </Typography>
+          )}
+        >
+          <Stack gap={10}>
+            {!phone && (
+              <Typography variant="bodyMedium" tone="muted">
+                Up to 50 distinct residents pulls are archived per gate. Compare any past pull against your current working
+                copy, or restore it to the working copy (nothing touches the gate until Send to gate).
+              </Typography>
+            )}
+            <Stack gap={8}>
+              {pulls.map((pull) => (
+                <Surface key={pull.id} level={2} radius="md" pad={12}>
+                  <Inline gap={12} wrap align="center" justify="space-between">
+                    <Inline gap={6} wrap align="center">
+                      <StatusChip size="sm" label={fmtTime(pull.pulledAt)} />
+                      <StatusChip size="sm" label={pull.actor} />
+                      <StatusChip size="sm" label={`${pull.residentsCount} entries`} />
+                      <StatusChip size="sm" label={`${pull.cardsCount} cards`} />
+                    </Inline>
+                    <Inline gap={8} style={{ flexShrink: 0, marginLeft: 'auto' }}>
+                      <Button size="s" variant="outlined" onClick={() => previewPull(pull)}>Compare</Button>
+                      {!readOnly && (
+                        <Button size="s" variant="outlined" onClick={() => restorePull(pull)}>
+                          Restore
+                        </Button>
+                      )}
+                    </Inline>
+                  </Inline>
+                </Surface>
+              ))}
             </Stack>
-          </AccordionSummary>
-          <AccordionDetails sx={{ pt: 0 }}>
-            <Stack spacing={1.25}>
-              {!phone && (
-                <Typography variant="body2" color="text.secondary">
-                  Up to 50 distinct residents pulls are archived per gate. Compare any past pull against your current working
-                  copy, or restore it to the working copy (nothing touches the gate until Send to gate).
-                </Typography>
-              )}
-              <Stack spacing={1}>
-                {pulls.map((pull) => (
-                  <Paper key={pull.id} elevation={0} sx={{ p: 1.5, borderRadius: '12px', bgcolor: 'var(--md-surface-lowest)' }}>
-                    <Stack direction="row" spacing={1.5} useFlexGap sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
-                      <Stack direction="row" spacing={0.75} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-                        <Chip size="small" label={fmtTime(pull.pulledAt)} />
-                        <Chip size="small" label={pull.actor} />
-                        <Chip size="small" label={`${pull.residentsCount} entries`} />
-                        <Chip size="small" label={`${pull.cardsCount} cards`} />
-                      </Stack>
-                      <Stack direction="row" spacing={1} sx={{ flexShrink: 0, ml: 'auto' }}>
-                        <Button size="small" variant="outlined" color="inherit" onClick={() => previewPull(pull)}>Compare</Button>
-                        {!readOnly && <Button size="small" variant="outlined" onClick={() => restorePull(pull)}>Restore</Button>}
-                      </Stack>
-                    </Stack>
-                  </Paper>
-                ))}
-              </Stack>
-            </Stack>
-          </AccordionDetails>
+          </Stack>
         </Accordion>
       )}
 
       {isAdmin && <LoginAuditCard gapi={gapi} />}
       {isAdmin && <EmailDeliveryLogCard gapi={gapi} />}
 
-      <Card elevation={0} sx={phone ? { border: 'none', bgcolor: 'transparent', boxShadow: 'none' } : undefined}>
-        <CardContent sx={phone ? { p: 0, '&:last-child': { pb: 0 } } : undefined}>
-          <Stack spacing={phone ? 1.25 : 1.5}>
-            {!phone && (
-              <Stack direction="row" spacing={1.5} useFlexGap sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
-                <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-                  <Typography variant="h6" component="h2">Events</Typography>
-                  {info && <Chip size="small" label={info} />}
-                </Stack>
-                <Button size="small" variant="outlined" color="inherit" onClick={load}>Refresh</Button>
-              </Stack>
-            )}
-            {!events.length ? (
-              <Paper elevation={0} sx={{ p: 2, borderRadius: '12px', bgcolor: 'var(--md-surface-low)' }}>
-                <Typography variant="body2" color="text.secondary">No history events yet.</Typography>
-              </Paper>
-            ) : (
-              <Stack spacing={1.25}>
-                {visibleEvents.map((entry) => {
-                  const details = entry.details || [];
-                  const expanded = open === entry.id && details.length > 0;
-                  const failed = entry.result === 'failed';
-                  return (
-                    <Paper
-                      key={entry.id}
-                      elevation={0}
-                      onClick={details.length ? () => setOpen(expanded ? null : entry.id) : undefined}
-                      sx={(theme) => ({
-                        p: 2,
-                        borderRadius: '12px',
-                        cursor: details.length ? 'pointer' : 'default',
-                        bgcolor: failed ? alpha(theme.palette.error.main, 0.14) : 'var(--md-surface-low)',
-                        opacity: entry.revertedBy ? 0.72 : 1,
-                      })}
-                    >
-                      <Stack spacing={1}>
-                        <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
-                          <Stack spacing={0.75} sx={{ flex: 1, minWidth: 0 }}>
-                            <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>
-                              {entry.summary || ACTIONS[entry.action] || entry.action}
-                            </Typography>
-                            <Stack direction="row" spacing={0.75} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-                              <Chip size="small" color="primary" label={ACTIONS[entry.action] || entry.action} />
-                              {entry.user && <Chip size="small" label={entry.user} />}
-                              <Chip size="small" label={fmtTime(entry.time)} />
-                              {entry.result === 'done' && <Chip size="small" color="success" label="OK" />}
-                              {failed && <Chip size="small" color="error" label="Failed" />}
-                              {entry.revertedBy && (
-                                <Chip
-                                  size="small"
-                                  color="warning"
-                                  label={`Reverted by ${entry.revertedBy.user}`}
-                                  title={`${entry.revertedBy.user} · ${fmtTime(entry.revertedBy.time)}`}
-                                />
-                              )}
-                              {details.length > 0 && (
-                                <Chip size="small" label={expanded ? 'Hide changes' : `${details.length} detail${details.length === 1 ? '' : 's'}`} />
-                              )}
-                            </Stack>
-                            {failed && entry.error && (
-                              <Typography variant="caption" color="error.main">{entry.error}</Typography>
-                            )}
-                          </Stack>
-                          {!entry.revertedBy && entry.revertible && !readOnly && (
-                            <Box sx={{ flexShrink: 0, ml: 'auto' }}>
-                              <Button
-                                size="small"
-                                variant="outlined"
-                                onClick={(event) => { event.stopPropagation(); revert(entry); }}
-                              >
-                                Revert
-                              </Button>
-                            </Box>
-                          )}
-                        </Stack>
-                        {expanded && (
-                          <>
-                            <Divider />
-                            <Stack spacing={1}>
-                              {details.map((detail) => (
-                                <Paper key={detail.key + detail.label} elevation={0} sx={{ p: 1.25, borderRadius: 'var(--md-card-radius, 10px)', bgcolor: 'background.paper' }}>
-                                  <Stack spacing={0.75}>
-                                    <Stack direction="row" spacing={0.75} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-                                      <Typography variant="body2" sx={{ fontWeight: 600 }}>{detail.label}</Typography>
-                                      {detail.change && detail.change !== 'changed' && (
-                                        <Chip size="small" color={detail.change === 'added' ? 'success' : 'error'} label={detail.change} />
-                                      )}
-                                    </Stack>
-                                    {detail.fields.length > 0 && (
-                                      <Stack spacing={0.5}>
-                                        {detail.fields.map((field, i) => (
-                                          <Typography key={i} variant="caption" color="text.secondary">
-                                            <strong>{field.field}:</strong> {field.from || '—'} → <strong>{field.to || '—'}</strong>
-                                          </Typography>
-                                        ))}
-                                      </Stack>
-                                    )}
-                                  </Stack>
-                                </Paper>
-                              ))}
-                            </Stack>
-                          </>
-                        )}
-                      </Stack>
-                    </Paper>
-                  );
-                })}
-                {events.length > shown && (
-                  <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', pt: 0.5 }}>
-                    <Button size="small" variant="outlined" onClick={() => setShown((n) => n + EVENTS_PAGE)}>
-                      Show {Math.min(EVENTS_PAGE, events.length - shown)} more
-                    </Button>
-                    <Typography variant="caption" color="text.secondary">
-                      Showing {shown} of {events.length}
-                    </Typography>
-                  </Stack>
-                )}
-              </Stack>
+      <Stack gap={phone ? 10 : 12}>
+        {!phone && (
+          <Inline gap={12} wrap align="center" justify="space-between">
+            <Inline gap={8} align="center">
+              <Typography as="h2" variant="titleLarge">Events</Typography>
+              {info && <StatusChip size="sm" label={info} />}
+            </Inline>
+            <Button size="s" variant="outlined" onClick={load}>Refresh</Button>
+          </Inline>
+        )}
+        {!events.length ? (
+          <Surface level={1} radius="md" pad={16}>
+            <Typography variant="bodyMedium" tone="muted">No history events yet.</Typography>
+          </Surface>
+        ) : (
+          <Stack gap={10}>
+            {visibleEvents.map((entry) => {
+              const details = entry.details || [];
+              const expanded = open === entry.id && details.length > 0;
+              return (
+                <HistoryEventCard
+                  key={entry.id}
+                  entry={entry}
+                  expanded={expanded}
+                  readOnly={readOnly}
+                  onToggle={() => setOpen(expanded ? null : entry.id)}
+                  onRevert={() => revert(entry)}
+                />
+              );
+            })}
+            {events.length > shown && (
+              <Inline gap={12} align="center" style={{ paddingTop: 4 }}>
+                <Button size="s" variant="outlined" onClick={() => setShown((n) => n + EVENTS_PAGE)}>
+                  Show {Math.min(EVENTS_PAGE, events.length - shown)} more
+                </Button>
+                <Typography as="span" variant="bodySmall" tone="muted">
+                  Showing {shown} of {events.length}
+                </Typography>
+              </Inline>
             )}
           </Stack>
-        </CardContent>
-      </Card>
+        )}
+      </Stack>
 
-      <Dialog open={diffView !== null} onClose={() => setDiffView(null)} maxWidth="md" fullWidth>
-        <DialogTitle sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
-          <span>{diffView ? `Changes to restore pull from ${fmtTime(diffView.pull.pulledAt)}` : ''}</span>
-          <IconButton size="small" aria-label="Close" onClick={() => setDiffView(null)}>
-            <CloseIcon fontSize="small" />
-          </IconButton>
-        </DialogTitle>
-        <DialogContent dividers>
+      <OverlayHost open={diffView !== null}>
+        <Dialog
+          open
+          size="medium"
+          className="dk-dialog-wide"
+          style={{ '--dk-dialog-max-width': '900px' } as CSSProperties}
+          headline={diffView ? `Changes to restore pull from ${fmtTime(diffView.pull.pulledAt)}` : ''}
+          onClose={() => setDiffView(null)}
+          actions={(
+            <>
+              <Button variant="text" onClick={() => setDiffView(null)}>Close</Button>
+              {diffView && !readOnly && diffView.changes.length > 0 && (
+                <Button
+                  variant="filled"
+                  className="dk-tone-error"
+                  onClick={() => restorePull(diffView.pull)}
+                >
+                  Restore to working copy
+                </Button>
+              )}
+            </>
+          )}
+        >
           {diffView && (diffView.changes.length === 0 ? (
-            <Typography variant="body2" color="text.secondary">The working copy already matches this pull.</Typography>
+            <Typography variant="bodyMedium" tone="muted">The working copy already matches this pull.</Typography>
           ) : (
             <ChangesDiffTable changes={diffView.changes} fromLabel="Current" toLabel="Archived" maxHeight={380} />
           ))}
-        </DialogContent>
-        <DialogActions sx={{ px: 3, py: 1.5 }}>
-          <Button color="inherit" onClick={() => setDiffView(null)}>Close</Button>
-          {diffView && !readOnly && diffView.changes.length > 0 && (
-            <Button variant="contained" color="error" onClick={() => restorePull(diffView.pull)}>
-              Restore to working copy
-            </Button>
-          )}
-        </DialogActions>
-      </Dialog>
+        </Dialog>
+      </OverlayHost>
     </Stack>
   );
 }

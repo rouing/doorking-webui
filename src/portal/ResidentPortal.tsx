@@ -5,14 +5,9 @@
  * with `role === 'resident'`. Delegates state/polling to `usePortalData` and renders focused tab components.
  */
 import { useEffect, useRef, useState } from 'react';
-import {
-  Alert, AppBar, BottomNavigation, BottomNavigationAction, Box, Button, Container, Paper, Stack, Toolbar, Typography,
-} from '@mui/material';
-import DoorFrontIcon from '@mui/icons-material/DoorFront';
-import EditNoteIcon from '@mui/icons-material/EditNote';
-import HistoryIcon from '@mui/icons-material/History';
-import PersonIcon from '@mui/icons-material/Person';
+import { AppBar, Button, NavigationBar, NavigationBarItem } from 'material/react';
 import type { GateInfo, ResidentRequest, TransactionRow } from '../types.ts';
+import { Alert, Container, ICON_SVG, Inline, Stack } from '../ui/index.ts';
 import { api, apiBlob, errorText, lsGet, lsSet, type SocialHashNotice } from '../api.ts';
 import { detectWebSurface, logWebEvent, startWebTrace } from '../firebase.ts';
 import { downloadBlob } from '../csv.ts';
@@ -41,6 +36,37 @@ interface ResidentPortalProps {
 
 type PortalTab = 'gate' | 'activity' | 'requests' | 'account';
 const MAX_TAB_HISTORY = 15;
+
+function isPortalTab(value: string): value is PortalTab {
+  return value === 'gate' || value === 'activity' || value === 'requests' || value === 'account';
+}
+
+function formatRerollNotice(reply: { syncedToGate: boolean | 'sending'; nextScheduledSend: string | null }): string {
+  if (reply.syncedToGate === 'sending') {
+    return 'New gate code generated and sending to the gate now…';
+  }
+  if (reply.nextScheduledSend) {
+    return `New gate code saved. It will update on the gate automatically around ${new Date(reply.nextScheduledSend).toLocaleString()} (or sooner if management sends it).`;
+  }
+  return 'New gate code saved. Management has been notified to send it to the gate.';
+}
+
+function formatVisibilityNotice(
+  nextHidden: boolean,
+  reply: { syncedToGate?: boolean | 'sending'; nextScheduledSend?: string | null },
+): string {
+  const statusLabel = nextHidden ? 'Hidden from directory' : 'Listed in directory';
+  if (reply.syncedToGate === 'sending') {
+    return `${statusLabel} — syncing to the gate now…`;
+  }
+  if (reply.syncedToGate === true) {
+    return `${statusLabel} and synced to the gate.`;
+  }
+  if (reply.nextScheduledSend) {
+    return `${statusLabel} — saved and scheduled to sync to the gate around ${new Date(reply.nextScheduledSend).toLocaleString()} (or sooner if management sends it).`;
+  }
+  return `${statusLabel} — saved and waiting for the next send to gate.`;
+}
 
 function installTipForBrowser(): string {
   if (typeof window === 'undefined' || typeof navigator === 'undefined') return '';
@@ -184,13 +210,7 @@ export function ResidentPortal({
       );
       trace?.putAttribute('result', 'success');
       trace?.stop();
-      if (reply.syncedToGate === 'sending') {
-        setNotice('New gate code generated and sending to the gate now…');
-      } else if (reply.nextScheduledSend) {
-        setNotice(`New gate code saved. It will update on the gate automatically around ${new Date(reply.nextScheduledSend).toLocaleString()} (or sooner if management sends it).`);
-      } else {
-        setNotice('New gate code saved. Management has been notified to send it to the gate.');
-      }
+      setNotice(formatRerollNotice(reply));
       await Promise.all([data.loadMe(), data.loadStatus()]);
       return true;
     } catch (err) {
@@ -213,16 +233,7 @@ export function ResidentPortal({
       const reply = await api<{ hidden: boolean; syncedToGate?: boolean | 'sending'; nextScheduledSend?: string | null }>(
         'POST', portalUrl(gate.phoneNumber, '/visibility'), { hidden: nextHidden, code: data.me.unit.directoryCode },
       );
-      const statusLabel = nextHidden ? 'Hidden from directory' : 'Listed in directory';
-      if (reply.syncedToGate === 'sending') {
-        setNotice(`${statusLabel} — syncing to the gate now…`);
-      } else if (reply.syncedToGate === true) {
-        setNotice(`${statusLabel} and synced to the gate.`);
-      } else if (reply.nextScheduledSend) {
-        setNotice(`${statusLabel} — saved and scheduled to sync to the gate around ${new Date(reply.nextScheduledSend).toLocaleString()} (or sooner if management sends it).`);
-      } else {
-        setNotice(`${statusLabel} — saved and waiting for the next send to gate.`);
-      }
+      setNotice(formatVisibilityNotice(nextHidden, reply));
       await Promise.all([data.loadMe(), data.loadStatus()]);
     } catch (err) {
       setError(errorText(err));
@@ -313,13 +324,56 @@ export function ResidentPortal({
   };
 
   const brand = resolvePortalBranding(data.me, gate);
+  const unitSubtitle = data.me
+    ? `Unit #${data.me.unit.directoryCode}${data.me.unit.name ? ` · ${data.me.unit.name}` : ''}`
+    : undefined;
 
   return (
-    <Box sx={{ minHeight: '100dvh', pb: 'calc(76px + env(safe-area-inset-bottom))', bgcolor: 'background.default' }}>
+    <div
+      style={{
+        minHeight: '100dvh',
+        paddingBottom: 'calc(80px + env(safe-area-inset-bottom))',
+        backgroundColor: 'var(--mtrl-sys-color-surface)',
+      }}
+    >
       {dialog}
-      <AppBar position="sticky" color="default" elevation={0} sx={{ borderBottom: 1, borderColor: 'divider', pt: 'env(safe-area-inset-top)' }}>
-        <Toolbar sx={{ gap: 1, justifyContent: 'space-between', pl: 'calc(env(safe-area-inset-left) + 16px)', pr: 'calc(env(safe-area-inset-right) + 16px)' }}>
-          <Box sx={{ minWidth: 0, flex: 1 }}>
+      <div
+        style={{
+          position: 'sticky',
+          top: 0,
+          zIndex: 50,
+          paddingTop: 'env(safe-area-inset-top)',
+          backgroundColor: 'var(--mtrl-sys-color-surface)',
+          borderBottom: '1px solid var(--mtrl-sys-color-outline-variant)',
+        }}
+      >
+        <div
+          style={{
+            position: 'relative',
+            height: 64,
+            marginLeft: 'env(safe-area-inset-left)',
+            marginRight: 'env(safe-area-inset-right)',
+          }}
+        >
+          <AppBar
+            type="small"
+            insetLayout="wide"
+            noScroll
+            aria-label="Resident portal header"
+            subtitle={unitSubtitle}
+            trailing={
+              <Inline gap={8} style={{ flexShrink: 0 }}>
+                {onBackToStaff && (
+                  <Button size="xs" variant="outlined" onClick={onBackToStaff}>
+                    Staff Console
+                  </Button>
+                )}
+                <Button size="xs" variant="outlined" onClick={switchGate}>
+                  Switch Gate
+                </Button>
+              </Inline>
+            }
+          >
             <GateBrandHeader
               siteName={brand.siteName}
               logoUrl={brand.logoUrl}
@@ -330,27 +384,25 @@ export function ResidentPortal({
               surface="compact"
               maxHeight={brand.logoMode === 'replace_name' ? 32 : 28}
               maxWidth={brand.logoMode === 'replace_name' ? 180 : 80}
-              titleVariant="subtitle1"
+              titleVariant="titleMedium"
+              titleAs="span"
+              titleStyle={{ fontWeight: 700 }}
               noWrap
-              titleSx={{ fontWeight: 700 }}
             />
-            {data.me && (
-              <Typography variant="caption" color="text.secondary" noWrap sx={{ display: 'block' }}>
-                Unit #{data.me.unit.directoryCode}{data.me.unit.name ? ` · ${data.me.unit.name}` : ''}
-              </Typography>
-            )}
-          </Box>
-          <Stack direction="row" spacing={1} sx={{ flexShrink: 0 }}>
-            {onBackToStaff && (
-              <Button size="small" variant="outlined" onClick={onBackToStaff}>Staff Console</Button>
-            )}
-            <Button size="small" variant="outlined" color="inherit" onClick={switchGate}>Switch Gate</Button>
-          </Stack>
-        </Toolbar>
-      </AppBar>
+          </AppBar>
+        </div>
+      </div>
 
-      <Container maxWidth="sm" sx={{ py: 2, pl: 'max(16px, env(safe-area-inset-left))', pr: 'max(16px, env(safe-area-inset-right))' }}>
-        <Stack spacing={2}>
+      <Container
+        maxWidth="sm"
+        style={{
+          paddingTop: 16,
+          paddingBottom: 16,
+          paddingLeft: 'max(16px, env(safe-area-inset-left))',
+          paddingRight: 'max(16px, env(safe-area-inset-right))',
+        }}
+      >
+        <Stack gap={16}>
           {session.hasHiddenStaffGates && tab !== 'account' && (
             <HiddenStaffGatesBanner onSignOut={signOut} />
           )}
@@ -427,28 +479,33 @@ export function ResidentPortal({
         </Stack>
       </Container>
 
-      <Paper
-        elevation={4}
-        sx={{
+      <div
+        style={{
           position: 'fixed',
           bottom: 0,
           left: 0,
           right: 0,
           zIndex: 1100,
-          pb: 'env(safe-area-inset-bottom)',
-          pl: 'env(safe-area-inset-left)',
-          pr: 'env(safe-area-inset-right)',
-          borderTop: 1,
-          borderColor: 'divider',
+          paddingLeft: 'env(safe-area-inset-left)',
+          paddingRight: 'env(safe-area-inset-right)',
+          backgroundColor: 'var(--mtrl-sys-color-surface-container)',
+          borderTop: '1px solid var(--mtrl-sys-color-outline-variant)',
         }}
       >
-        <BottomNavigation showLabels value={tab} onChange={(_, value: PortalTab) => goTab(value)}>
-          <BottomNavigationAction label="Gate" value="gate" icon={<DoorFrontIcon />} />
-          <BottomNavigationAction label="Activity" value="activity" icon={<HistoryIcon />} />
-          <BottomNavigationAction label="Requests" value="requests" icon={<EditNoteIcon />} />
-          <BottomNavigationAction label="Account" value="account" icon={<PersonIcon />} />
-        </BottomNavigation>
-      </Paper>
-    </Box>
+        <NavigationBar
+          aria-label="Resident portal navigation"
+          value={tab}
+          onChange={(event) => {
+            const next = event.detail.value;
+            if (isPortalTab(next)) goTab(next);
+          }}
+        >
+          <NavigationBarItem value="gate" label="Gate" icon={ICON_SVG.doorFront} selectedIcon={ICON_SVG.doorFront} />
+          <NavigationBarItem value="activity" label="Activity" icon={ICON_SVG.historyOutlined} selectedIcon={ICON_SVG.history} />
+          <NavigationBarItem value="requests" label="Requests" icon={ICON_SVG.editNote} selectedIcon={ICON_SVG.editNote} />
+          <NavigationBarItem value="account" label="Account" icon={ICON_SVG.personOutlined} selectedIcon={ICON_SVG.person} />
+        </NavigationBar>
+      </div>
+    </div>
   );
 }

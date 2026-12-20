@@ -1,5 +1,8 @@
+import { useId } from 'react';
+import { Tooltip } from 'material/react';
 import type { GateRole, GateUser, SsoMode } from '../../types.ts';
 import { Choice } from '../../panes/fields.tsx';
+import { StatusChip, type StatusChipTone } from '../../ui/index.ts';
 
 export const SIMPLE_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -52,5 +55,15 @@ export function RoleSelect({ value, onChange, ariaLabel, disabled }: RoleSelectP
       onChange={(next) => onChange(next as GateRole)}
       options={[['readonly', 'Read only'], ['editor', 'Editor'], ['admin', 'Admin']]}
     />
+  );
+}
+
+export function TooltipChip({ label, tip, tone = 'neutral' }: { label: string; tip: string; tone?: StatusChipTone }) {
+  const id = useId();
+  return (
+    <>
+      <StatusChip id={id} size="sm" tone={tone} label={label} />
+      <Tooltip for={id} text={tip} position="top" />
+    </>
   );
 }

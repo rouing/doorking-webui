@@ -1,38 +1,22 @@
 /**
  * @module web/ui/settings/GateEmailCard
  *
- * Admin-only System Settings card for configuring per-gate outbound email delivery
+ * Admin-only System Settings section for configuring per-gate outbound email delivery
  * (platform default sender or custom BYO SMTP), testing delivery, and resetting to default.
  */
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import {
-  Alert,
-  Box,
   Button,
-  Card,
-  CardContent,
-  Chip,
-  CircularProgress,
+  ButtonGroup,
+  ButtonGroupItem,
   Divider,
   IconButton,
-  InputAdornment,
-  MenuItem,
-  Paper,
+  LoadingIndicator,
   Select,
-  Stack,
+  SelectOption,
   TextField,
-  ToggleButton,
-  ToggleButtonGroup,
   Tooltip,
-  Typography,
-} from '@mui/material';
-import CheckIcon from '@mui/icons-material/Check';
-import EmailOutlinedIcon from '@mui/icons-material/EmailOutlined';
-import RestartAltIcon from '@mui/icons-material/RestartAlt';
-import SendOutlinedIcon from '@mui/icons-material/SendOutlined';
-import VisibilityIcon from '@mui/icons-material/Visibility';
-import VisibilityOffIcon from '@mui/icons-material/VisibilityOff';
-import WarningAmberOutlinedIcon from '@mui/icons-material/WarningAmberOutlined';
+} from 'material/react';
 import type {
   GateEmailMode,
   GateEmailSettingsInfo,
@@ -40,10 +24,24 @@ import type {
   GateInfo,
   GateSmtpSecurity,
 } from '../types.ts';
+import { HiddenFormSubmit } from '../account/passwords.tsx';
 import { ApiError, errorText, type GateApi } from '../api.ts';
 import { useConfirm } from '../Confirm.tsx';
 import { fmtTime } from '../format.ts';
 import { Field } from '../panes/fields.tsx';
+import { usePhone } from '../phone.ts';
+import {
+  Alert,
+  ICON_SVG,
+  Icon,
+  Inline,
+  NativeField,
+  Stack,
+  StatusChip,
+  Surface,
+  Typography,
+  usePageDisabled,
+} from '../ui/index.ts';
 
 const STANDARD_SMTP_PORTS = [587, 465, 2525, 25] as const;
 const DEFAULT_SMTP_PORT = 587;
@@ -156,18 +154,15 @@ function isValidIpv6Literal(value: string): boolean {
       if (allowIpv4Tail && i === groups.length - 1 && group.includes('.')) {
         if (!isValidIpv4Literal(group)) return null;
         count += 2;
-      } else if (IPV6_GROUP_RE.test(group)) {
-        count += 1;
-      } else {
-        return null;
+        continue;
       }
+      if (!IPV6_GROUP_RE.test(group)) return null;
+      count += 1;
     }
     return count;
   };
 
-  if (!hasCompression) {
-    return countGroups(leftGroups, true) === 8;
-  }
+  if (!hasCompression) return countGroups(leftGroups, true) === 8;
 
   const leftCount = countGroups(leftGroups, false);
   const rightCount = countGroups(rightGroups, true);
@@ -208,12 +203,13 @@ function validateSmtpHost(raw: string): string {
 }
 
 /**
- * Per-gate Outbound Email configuration card (admin-only, under System Settings > Email & Gate Alerts).
- *
- * @param props - Component props.
- * @returns Rendered React element.
+ * Per-gate Outbound Email configuration section (admin-only, flat inside System Settings > Email & Gate Alerts).
  */
 export function GateEmailCard({ gapi, gate, siteName, onChanged }: GateEmailCardProps) {
+  const isPhone = usePhone();
+  const pageDisabled = usePageDisabled();
+  const testedTipId = useId();
+  const testBtnTipId = useId();
   const [saved, setSaved] = useState<GateEmailSettingsInfo | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
@@ -283,7 +279,7 @@ export function GateEmailCard({ gapi, gate, siteName, onChanged }: GateEmailCard
   }, [gapi, gate.phoneNumber, load]);
 
   const displayNamePlaceholder = siteName.trim() || gate.siteName.trim() || 'DoorKing Gate Manager';
-  const busy = saving || testing || resetting;
+  const busy = saving || testing || resetting || pageDisabled;
 
   const isDirty = (() => {
     if (!saved) return false;
@@ -362,7 +358,7 @@ export function GateEmailCard({ gapi, gate, siteName, onChanged }: GateEmailCard
   const handlePortChange = (nextPort: number) => {
     setPort(nextPort);
     if (nextPort === 465) setSecurity('smtps');
-    else if (nextPort === 587 || nextPort === 2525) setSecurity('starttls');
+    if (nextPort === 587 || nextPort === 2525) setSecurity('starttls');
   };
 
   const handleSave = async (event: FormEvent) => {
@@ -427,12 +423,12 @@ export function GateEmailCard({ gapi, gate, siteName, onChanged }: GateEmailCard
           severity: 'success',
           text: result.sentTo ? `Test email sent to ${result.sentTo}` : 'Test email sent.',
         });
-      } else {
-        setTestFeedback({
-          severity: 'error',
-          text: sanitizeMessage(result.error, 'Test email failed.'),
-        });
+        return;
       }
+      setTestFeedback({
+        severity: 'error',
+        text: sanitizeMessage(result.error, 'Test email failed.'),
+      });
     } catch (err) {
       setTestFeedback({
         severity: 'error',
@@ -469,427 +465,373 @@ export function GateEmailCard({ gapi, gate, siteName, onChanged }: GateEmailCard
   };
 
   return (
-    <Card>
+    <Stack gap={20}>
       {dialog}
-      <CardContent>
-        <Stack spacing={2.5}>
-          <Stack
-            direction="row"
-            spacing={1.5}
-            useFlexGap
-            sx={{ alignItems: 'flex-start', justifyContent: 'space-between', flexWrap: 'wrap' }}
-          >
-            <Box sx={{ flex: '1 1 18rem', minWidth: 0 }}>
-              <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-                <EmailOutlinedIcon fontSize="small" color="primary" />
-                <Typography variant="h6" component="h2">Outbound Email</Typography>
-              </Stack>
-              <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-                Account-level security emails (password resets, email verification) always use the platform sender.
-                Gate invites, alerts, welcome messages, and resident updates use this gate&apos;s sender.
-              </Typography>
-            </Box>
+      <Inline gap={12} align="flex-start" justify="space-between" wrap>
+        <div style={{ flex: '1 1 18rem', minWidth: 0 }}>
+          <Inline gap={8} align="center">
+            <Icon name="emailOutlined" size={20} style={{ color: 'var(--mtrl-sys-color-primary)' }} />
+            <Typography variant="titleSmall" as="h3" style={{ fontWeight: 600 }}>Outbound Email</Typography>
+          </Inline>
+          <Typography variant="bodyMedium" tone="muted" style={{ marginTop: 4 }}>
+            Account-level security emails (password resets, email verification) always use the platform sender.
+            Gate invites, alerts, welcome messages, and resident updates use this gate&apos;s sender.
+          </Typography>
+        </div>
 
-            {saved && (
-              <Stack direction="row" spacing={0.75} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-                <Chip
-                  size="small"
-                  color={saved.mode === 'smtp' ? 'primary' : 'default'}
-                  variant={saved.mode === 'smtp' ? 'filled' : 'outlined'}
-                  label={saved.mode === 'smtp' ? 'Custom SMTP' : 'Platform default'}
+        {saved && (
+          <Inline gap={6} align="center" wrap>
+            <StatusChip
+              size="sm"
+              tone={saved.mode === 'smtp' ? 'primary' : 'neutral'}
+              label={saved.mode === 'smtp' ? 'Custom SMTP' : 'Platform default'}
+            />
+            {saved.testedAt ? (
+              <>
+                <StatusChip
+                  id={testedTipId}
+                  size="sm"
+                  tone="success"
+                  icon="check"
+                  label={`Tested ${formatTestedDate(saved.testedAt)}`}
                 />
-                {saved.testedAt ? (
-                  <Tooltip title={fmtTime(saved.testedAt)}>
-                    <Chip
-                      size="small"
-                      color="success"
-                      icon={<CheckIcon fontSize="small" />}
-                      label={`Tested ${formatTestedDate(saved.testedAt)}`}
-                    />
-                  </Tooltip>
-                ) : (
-                  <Chip
-                    size="small"
-                    color={saved.mode === 'smtp' ? 'warning' : 'default'}
-                    variant={saved.mode === 'smtp' ? 'filled' : 'outlined'}
-                    icon={saved.mode === 'smtp' ? <WarningAmberOutlinedIcon fontSize="small" /> : undefined}
-                    label="Not tested"
-                  />
-                )}
-              </Stack>
+                <Tooltip for={testedTipId} text={fmtTime(saved.testedAt)} position="top" />
+              </>
+            ) : (
+              <StatusChip
+                size="sm"
+                tone={saved.mode === 'smtp' ? 'warning' : 'neutral'}
+                icon={saved.mode === 'smtp' ? 'warningAmberOutlined' : undefined}
+                label="Not tested"
+              />
             )}
-          </Stack>
+          </Inline>
+        )}
+      </Inline>
 
-          {loading && !saved && (
-            <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center' }}>
-              <CircularProgress size={18} />
-              <Typography variant="body2" color="text.secondary">
-                Loading outbound email settings…
-              </Typography>
-            </Stack>
-          )}
+      {loading && !saved && (
+        <Inline gap={12} align="center">
+          <LoadingIndicator size={24} aria-label="Loading outbound email settings" />
+          <Typography variant="bodyMedium" tone="muted">
+            Loading outbound email settings…
+          </Typography>
+        </Inline>
+      )}
 
-          {loadError && !saved && (
-            <Alert
-              severity="error"
-              role="alert"
-              action={
-                <Button color="inherit" size="small" onClick={() => { void load(); }}>
-                  Retry
-                </Button>
-              }
-            >
-              {loadError}
-            </Alert>
-          )}
+      {loadError && !saved && (
+        <Alert
+          severity="error"
+          role="alert"
+          action={
+            <Button size="s" variant="text" onClick={() => { void load(); }}>
+              Retry
+            </Button>
+          }
+        >
+          {loadError}
+        </Alert>
+      )}
 
-          {saved && (
-            <Box component="form" onSubmit={handleSave} noValidate>
-              <Stack spacing={2.5}>
-                {loadError && <Alert severity="error" role="alert">{loadError}</Alert>}
+      {saved && (
+        <form onSubmit={(event) => { void handleSave(event); }} noValidate>
+          <HiddenFormSubmit disabled={!isDirty || busy} />
+          <Stack gap={20}>
+            {loadError && <Alert severity="error" role="alert">{loadError}</Alert>}
 
-                {/* Mode selector */}
-                <Stack spacing={1.25}>
-                  <ToggleButtonGroup
-                    size="small"
-                    exclusive
-                    value={mode}
-                    disabled={busy}
-                    aria-label="Outbound email sender mode"
-                    onChange={(_, next: GateEmailMode | null) => {
-                      if (next) {
-                        setMode(next);
-                        setFeedback(null);
-                      }
-                    }}
-                    sx={{ alignSelf: 'flex-start' }}
-                  >
-                    <ToggleButton value="default">Platform default</ToggleButton>
-                    <ToggleButton value="smtp">Custom SMTP (BYO)</ToggleButton>
-                  </ToggleButtonGroup>
-
-                  {mode === 'default' && (
-                    saved.platformEmailEnabled ? (
-                      <Paper
-                        elevation={0}
-                        sx={{ p: 1.5, borderRadius: '12px', bgcolor: 'var(--md-surface-lowest)' }}
-                      >
-                        <Typography variant="body2" color="text.secondary">
-                          Using the server&apos;s default email service
-                          {saved.platformFromAddress ? (
-                            <>
-                              {' '}as{' '}
-                              <Box
-                                component="span"
-                                sx={{
-                                  fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
-                                  color: 'text.primary',
-                                  wordBreak: 'break-all',
-                                }}
-                              >
-                                {saved.platformFromAddress}
-                              </Box>
-                            </>
-                          ) : null}
-                          .
-                        </Typography>
-                      </Paper>
-                    ) : (
-                      <Alert severity="warning">
-                        Platform email is not configured on this server. Gate emails will not be delivered in Platform
-                        default mode — switch to Custom SMTP (BYO) to send emails from your own mail server.
-                      </Alert>
-                    )
-                  )}
-                </Stack>
-
-                {/* Shared sender fields */}
-                <Box
-                  sx={{
-                    display: 'grid',
-                    gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, minmax(0, 1fr))' },
-                    gap: 2,
+            {/* Mode selector */}
+            <Stack gap={10}>
+              <div style={{ alignSelf: 'flex-start' }}>
+                <ButtonGroup
+                  kind="connected"
+                  selection="single"
+                  required
+                  size="s"
+                  disabled={busy}
+                  value={mode}
+                  ariaLabel="Outbound email sender mode"
+                  onChange={(event) => {
+                    const next = event.detail.value;
+                    if (next === 'default' || next === 'smtp') {
+                      setMode(next);
+                      setFeedback(null);
+                    }
                   }}
                 >
-                  <Field label="Display Name">
-                    <TextField
-                      size="small"
-                      fullWidth
-                      disabled={busy}
-                      placeholder={displayNamePlaceholder}
-                      value={fromName}
-                      onChange={(e) => setFromName(e.target.value)}
-                      slotProps={{
-                        htmlInput: {
-                          maxLength: MAX_DISPLAY_NAME,
-                          'aria-label': 'Display Name',
-                        },
-                      }}
-                    />
-                  </Field>
-                  <Field label="Reply-To Email">
-                    <TextField
-                      size="small"
-                      type="email"
-                      fullWidth
-                      disabled={busy}
-                      placeholder="office@yourcommunity.org"
-                      value={replyTo}
-                      error={showReplyToError}
-                      helperText={showReplyToError ? replyToError : 'Where replies from residents and staff go'}
-                      onChange={(e) => setReplyTo(e.target.value)}
-                      slotProps={{
-                        htmlInput: {
-                          maxLength: MAX_EMAIL_LEN,
-                          autoCapitalize: 'none',
-                          autoCorrect: 'off',
-                          spellCheck: false,
-                          'aria-label': 'Reply-To Email',
-                        },
-                      }}
-                    />
-                  </Field>
-                </Box>
+                  <ButtonGroupItem value="default" label="Platform default" />
+                  <ButtonGroupItem value="smtp" label="Custom SMTP (BYO)" />
+                </ButtonGroup>
+              </div>
 
-                {/* Custom SMTP fields */}
-                {mode === 'smtp' && (
-                  <>
-                    <Divider />
-                    <Stack spacing={2}>
-                      <Box
-                        sx={{
-                          display: 'grid',
-                          gridTemplateColumns: { xs: '1fr', sm: 'minmax(0, 1.5fr) minmax(0, 0.7fr) minmax(0, 1fr)' },
-                          gap: 2,
-                        }}
-                      >
-                        <Field label="SMTP Host">
-                          <TextField
-                            size="small"
-                            fullWidth
-                            required
-                            disabled={busy}
-                            placeholder="smtp.gmail.com"
-                            value={host}
-                            error={showHostError}
-                            helperText={showHostError ? hostError : 'e.g. smtp.gmail.com or mail.privateemail.com'}
-                            onChange={(e) => setHost(e.target.value)}
-                            slotProps={{
-                              htmlInput: {
-                                maxLength: MAX_HOST_LEN,
-                                autoCapitalize: 'none',
-                                autoCorrect: 'off',
-                                spellCheck: false,
-                                'aria-label': 'SMTP Host',
-                              },
+              {mode === 'default' && (
+                saved.platformEmailEnabled ? (
+                  <Surface level={2} radius="md" pad={14}>
+                    <Typography variant="bodyMedium" tone="muted">
+                      Using the server&apos;s default email service
+                      {saved.platformFromAddress ? (
+                        <>
+                          {' '}as{' '}
+                          <span
+                            style={{
+                              fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+                              color: 'var(--mtrl-sys-color-on-surface)',
+                              wordBreak: 'break-all',
                             }}
-                          />
-                        </Field>
-
-                        <Field label="Port">
-                          <Select
-                            size="small"
-                            fullWidth
-                            disabled={busy}
-                            value={port}
-                            inputProps={{ 'aria-label': 'SMTP Port' }}
-                            onChange={(e) => handlePortChange(Number(e.target.value))}
                           >
-                            {portOptions.map((p) => (
-                              <MenuItem key={p} value={p}>{p}</MenuItem>
-                            ))}
-                          </Select>
-                        </Field>
+                            {saved.platformFromAddress}
+                          </span>
+                        </>
+                      ) : null}
+                      .
+                    </Typography>
+                  </Surface>
+                ) : (
+                  <Alert severity="warning">
+                    Platform email is not configured on this server. Gate emails will not be delivered in Platform
+                    default mode — switch to Custom SMTP (BYO) to send emails from your own mail server.
+                  </Alert>
+                )
+              )}
+            </Stack>
 
-                        <Field label="Security">
-                          <Select
-                            size="small"
-                            fullWidth
-                            disabled={busy}
-                            value={security}
-                            inputProps={{ 'aria-label': 'SMTP Security' }}
-                            onChange={(e) => setSecurity(e.target.value as GateSmtpSecurity)}
-                          >
-                            {SECURITY_OPTIONS.map((opt) => (
-                              <MenuItem key={opt.value} value={opt.value}>{opt.label}</MenuItem>
-                            ))}
-                          </Select>
-                        </Field>
-                      </Box>
+            {/* Shared sender fields */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))', gap: 16 }}>
+              <Field label="Display Name">
+                <TextField
+                  variant="filled"
+                  density={isPhone ? 'default' : 'compact'}
+                  disabled={busy}
+                  placeholder={displayNamePlaceholder}
+                  value={fromName}
+                  maxlength={MAX_DISPLAY_NAME}
+                  aria-label="Display Name"
+                  style={{ width: '100%' }}
+                  onInput={(e) => setFromName(e.detail.value)}
+                />
+              </Field>
+              <Field label="Reply-To Email">
+                <TextField
+                  variant="filled"
+                  density={isPhone ? 'default' : 'compact'}
+                  type="email"
+                  disabled={busy}
+                  placeholder="office@yourcommunity.org"
+                  value={replyTo}
+                  error={showReplyToError}
+                  supportingText={showReplyToError ? replyToError : 'Where replies from residents and staff go'}
+                  maxlength={MAX_EMAIL_LEN}
+                  aria-label="Reply-To Email"
+                  style={{ width: '100%' }}
+                  onInput={(e) => setReplyTo(e.detail.value)}
+                />
+              </Field>
+            </div>
 
-                      <Field label="From Email Address">
-                        <TextField
-                          size="small"
-                          type="email"
-                          fullWidth
-                          required
-                          disabled={busy}
-                          placeholder="gate@yourcommunity.org"
-                          value={fromAddress}
-                          error={showFromAddressError}
-                          helperText={showFromAddressError ? fromAddressError : undefined}
-                          onChange={(e) => setFromAddress(e.target.value)}
-                          slotProps={{
-                            htmlInput: {
-                              maxLength: MAX_EMAIL_LEN,
-                              autoCapitalize: 'none',
-                              autoCorrect: 'off',
-                              spellCheck: false,
-                              'aria-label': 'From Email Address',
-                            },
-                          }}
-                        />
-                      </Field>
-
-                      <Box
-                        sx={{
-                          display: 'grid',
-                          gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, minmax(0, 1fr))' },
-                          gap: 2,
-                        }}
-                      >
-                        <Field label="SMTP Username (optional)">
-                          <TextField
-                            size="small"
-                            fullWidth
-                            disabled={busy}
-                            placeholder="gate@yourcommunity.org"
-                            value={username}
-                            onChange={(e) => setUsername(e.target.value)}
-                            slotProps={{
-                              htmlInput: {
-                                maxLength: MAX_EMAIL_LEN,
-                                autoComplete: 'off',
-                                autoCapitalize: 'none',
-                                autoCorrect: 'off',
-                                spellCheck: false,
-                                'aria-label': 'SMTP Username',
-                              },
-                            }}
-                          />
-                        </Field>
-
-                        <Field label="SMTP Password">
-                          <TextField
-                            size="small"
-                            fullWidth
-                            type={showPassword ? 'text' : 'password'}
-                            disabled={busy}
-                            placeholder={canKeepSavedPassword ? 'Saved — leave blank to keep existing' : 'Enter SMTP password'}
-                            value={password}
-                            error={showPasswordError}
-                            helperText={passwordHelperText}
-                            onChange={(e) => setPassword(e.target.value)}
-                            slotProps={{
-                              htmlInput: {
-                                autoComplete: 'new-password',
-                                'aria-label': 'SMTP Password',
-                              },
-                              input: {
-                                endAdornment: (
-                                  <InputAdornment position="end">
-                                    <IconButton
-                                      size="small"
-                                      edge="end"
-                                      disabled={busy}
-                                      aria-label={showPassword ? 'Hide SMTP password' : 'Show SMTP password'}
-                                      onClick={() => setShowPassword((v) => !v)}
-                                    >
-                                      {showPassword ? <VisibilityOffIcon fontSize="small" /> : <VisibilityIcon fontSize="small" />}
-                                    </IconButton>
-                                  </InputAdornment>
-                                ),
-                              },
-                            }}
-                          />
-                        </Field>
-                      </Box>
-                    </Stack>
-                  </>
-                )}
-
+            {/* Custom SMTP fields */}
+            {mode === 'smtp' && (
+              <>
                 <Divider />
+                <Stack gap={16}>
+                  <div
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: isPhone ? '1fr' : 'minmax(0, 1.5fr) minmax(0, 0.7fr) minmax(0, 1fr)',
+                      gap: 16,
+                    }}
+                  >
+                    <Field label="SMTP Host">
+                      <TextField
+                        variant="filled"
+                        density={isPhone ? 'default' : 'compact'}
+                        required
+                        disabled={busy}
+                        placeholder="smtp.gmail.com"
+                        value={host}
+                        error={showHostError}
+                        supportingText={showHostError ? hostError : 'e.g. smtp.gmail.com or mail.privateemail.com'}
+                        maxlength={MAX_HOST_LEN}
+                        aria-label="SMTP Host"
+                        style={{ width: '100%' }}
+                        onInput={(e) => setHost(e.detail.value)}
+                      />
+                    </Field>
 
-                {/* Action row */}
-                <Stack
-                  direction="row"
-                  spacing={1.5}
-                  useFlexGap
-                  sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}
-                >
-                  <Stack direction="row" spacing={1.25} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-                    <Button
-                      type="submit"
-                      variant="contained"
-                      disabled={!isDirty || busy}
-                      startIcon={saving ? <CircularProgress size={16} color="inherit" /> : undefined}
-                    >
-                      Save
-                    </Button>
+                    <Field label="Port">
+                      <Select
+                        variant="filled"
+                        density={isPhone ? 'default' : 'compact'}
+                        value={String(port)}
+                        disabled={busy}
+                        ariaLabel="SMTP Port"
+                        onChange={(e) => {
+                          const next = Number(e.detail.value);
+                          if (Number.isInteger(next) && next > 0) handlePortChange(next);
+                        }}
+                      >
+                        {portOptions.map((p) => (
+                          <SelectOption key={p} value={String(p)} label={String(p)} />
+                        ))}
+                      </Select>
+                    </Field>
 
-                    <Tooltip title={testDisabledReason}>
-                      <span>
-                        <Button
-                          variant="outlined"
-                          disabled={isDirty || busy || (mode === 'default' && !saved.platformEmailEnabled)}
-                          startIcon={testing ? <CircularProgress size={16} color="inherit" /> : <SendOutlinedIcon />}
-                          onClick={() => { void handleSendTest(); }}
-                        >
-                          Send Test Email
-                        </Button>
-                      </span>
-                    </Tooltip>
-                  </Stack>
+                    <Field label="Security">
+                      <Select
+                        variant="filled"
+                        density={isPhone ? 'default' : 'compact'}
+                        value={security}
+                        disabled={busy}
+                        ariaLabel="SMTP Security"
+                        onChange={(e) => {
+                          const next = e.detail.value;
+                          if (next === 'starttls' || next === 'smtps' || next === 'auto') setSecurity(next);
+                        }}
+                      >
+                        {SECURITY_OPTIONS.map((opt) => (
+                          <SelectOption key={opt.value} value={opt.value} label={opt.label} />
+                        ))}
+                      </Select>
+                    </Field>
+                  </div>
 
-                  {hasSavedCustomSettings && (
-                    <Button
-                      variant="text"
-                      color="error"
+                  <Field label="From Email Address">
+                    <TextField
+                      variant="filled"
+                      density={isPhone ? 'default' : 'compact'}
+                      type="email"
+                      required
                       disabled={busy}
-                      startIcon={resetting ? <CircularProgress size={16} color="inherit" /> : <RestartAltIcon />}
-                      onClick={() => { void handleReset(); }}
-                    >
-                      Reset to Default
-                    </Button>
-                  )}
+                      placeholder="gate@yourcommunity.org"
+                      value={fromAddress}
+                      error={showFromAddressError}
+                      supportingText={showFromAddressError ? fromAddressError : undefined}
+                      maxlength={MAX_EMAIL_LEN}
+                      aria-label="From Email Address"
+                      style={{ width: '100%' }}
+                      onInput={(e) => setFromAddress(e.detail.value)}
+                    />
+                  </Field>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))', gap: 16 }}>
+                    <Field label="SMTP Username (optional)">
+                      <TextField
+                        variant="filled"
+                        density={isPhone ? 'default' : 'compact'}
+                        disabled={busy}
+                        placeholder="gate@yourcommunity.org"
+                        value={username}
+                        maxlength={MAX_EMAIL_LEN}
+                        autocomplete="off"
+                        aria-label="SMTP Username"
+                        style={{ width: '100%' }}
+                        onInput={(e) => setUsername(e.detail.value)}
+                      />
+                    </Field>
+
+                    <Field label="SMTP Password">
+                      <NativeField
+                        type={showPassword ? 'text' : 'password'}
+                        fullWidth
+                        disabled={busy}
+                        placeholder={canKeepSavedPassword ? 'Saved — leave blank to keep existing' : 'Enter SMTP password'}
+                        value={password}
+                        error={showPasswordError}
+                        supportingText={passwordHelperText}
+                        autoComplete="new-password"
+                        aria-label="SMTP Password"
+                        onChange={(e) => setPassword(e.target.value)}
+                        trailingAction={
+                          <IconButton
+                            type="button"
+                            variant="standard"
+                            size="xs"
+                            disabled={busy}
+                            icon={showPassword ? ICON_SVG.visibilityOff : ICON_SVG.visibility}
+                            aria-label={showPassword ? 'Hide SMTP password' : 'Show SMTP password'}
+                            onClick={() => setShowPassword((v) => !v)}
+                          />
+                        }
+                      />
+                    </Field>
+                  </div>
                 </Stack>
+              </>
+            )}
 
-                {isDirty && (
-                  <Typography variant="caption" color="text.secondary">
-                    Save your changes before sending a test email.
-                  </Typography>
-                )}
+            <Divider />
 
-                {feedback && (
-                  <Alert
-                    severity={feedback.severity}
-                    role={feedback.severity === 'error' ? 'alert' : undefined}
-                    onClose={() => setFeedback(null)}
+            {/* Action row */}
+            <Inline gap={12} align="center" justify="space-between" wrap>
+              <Inline gap={10} align="center" wrap>
+                <Button
+                  type="submit"
+                  variant="filled"
+                  disabled={!isDirty || busy}
+                  loading={saving}
+                >
+                  Save
+                </Button>
+
+                <span id={testBtnTipId}>
+                  <Button
+                    variant="outlined"
+                    icon={ICON_SVG.sendOutlined}
+                    disabled={isDirty || busy || (mode === 'default' && !saved.platformEmailEnabled)}
+                    loading={testing}
+                    onClick={() => { void handleSendTest(); }}
                   >
-                    {feedback.text}
-                  </Alert>
-                )}
+                    Send Test Email
+                  </Button>
+                </span>
+                {testDisabledReason && <Tooltip for={testBtnTipId} text={testDisabledReason} position="top" />}
+              </Inline>
 
-                {testFeedback && (
-                  <Alert
-                    severity={testFeedback.severity}
-                    role={testFeedback.severity === 'error' ? 'alert' : undefined}
-                    onClose={() => setTestFeedback(null)}
-                  >
-                    {testFeedback.text}
-                  </Alert>
-                )}
+              {hasSavedCustomSettings && (
+                <Button
+                  variant="text"
+                  className="dk-tone-error"
+                  icon={ICON_SVG.restartAlt}
+                  disabled={busy}
+                  loading={resetting}
+                  onClick={() => { void handleReset(); }}
+                >
+                  Reset to Default
+                </Button>
+              )}
+            </Inline>
 
-                {saved.updatedAt && (
-                  <Typography variant="caption" color="text.secondary">
-                    Last updated {fmtTime(saved.updatedAt)}{saved.updatedBy ? ` by ${saved.updatedBy}` : ''}.
-                  </Typography>
-                )}
-              </Stack>
-            </Box>
-          )}
-        </Stack>
-      </CardContent>
-    </Card>
+            {isDirty && (
+              <Typography variant="labelSmall" tone="muted">
+                Save your changes before sending a test email.
+              </Typography>
+            )}
+
+            {feedback && (
+              <Alert
+                severity={feedback.severity}
+                role={feedback.severity === 'error' ? 'alert' : undefined}
+                onClose={() => setFeedback(null)}
+              >
+                {feedback.text}
+              </Alert>
+            )}
+
+            {testFeedback && (
+              <Alert
+                severity={testFeedback.severity}
+                role={testFeedback.severity === 'error' ? 'alert' : undefined}
+                onClose={() => setTestFeedback(null)}
+              >
+                {testFeedback.text}
+              </Alert>
+            )}
+
+            {saved.updatedAt && (
+              <Typography variant="labelSmall" tone="muted">
+                Last updated {fmtTime(saved.updatedAt)}{saved.updatedBy ? ` by ${saved.updatedBy}` : ''}.
+              </Typography>
+            )}
+          </Stack>
+        </form>
+      )}
+    </Stack>
   );
 }

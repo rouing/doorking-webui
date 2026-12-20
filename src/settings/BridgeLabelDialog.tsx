@@ -7,24 +7,13 @@
  * CRITICAL: Never prints or encodes the ephemeral RAM-only `claimCode`.
  */
 import { useEffect, useMemo, useState } from 'react';
-import {
-  Box,
-  Button,
-  Chip,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
-  GlobalStyles,
-  Paper,
-  Stack,
-  Typography,
-} from '@mui/material';
-import PrintIcon from '@mui/icons-material/Print';
+import { createPortal } from 'react-dom';
+import { Button, Dialog } from 'material/react';
 import QRCode from 'qrcode';
 import type { BridgeDeviceInfo } from '../types.ts';
 import { formatBoardVariant } from '../lib/shared.ts';
 import { useBackLayer } from '../back.ts';
+import { ICON_SVG, Inline, OverlayHost, Stack, StatusChip, Typography } from '../ui/index.ts';
 
 interface BridgeLabelDialogProps {
   bridge: BridgeDeviceInfo | null;
@@ -45,6 +34,68 @@ export function buildBridgeLabelQrPayload(bridge: BridgeDeviceInfo, gatePhone?: 
   });
 }
 
+function BridgeLabelCard({
+  bridge,
+  gatePhone,
+  onCanvas,
+}: {
+  bridge: BridgeDeviceInfo;
+  gatePhone?: string;
+  onCanvas: (node: HTMLCanvasElement | null) => void;
+}) {
+  return (
+    <div
+      style={{
+        padding: 16,
+        borderRadius: 12,
+        backgroundColor: '#fff',
+        color: '#111',
+        border: '1px solid #666',
+      }}
+    >
+      <Inline gap={16} align="center">
+        <div style={{ flexShrink: 0 }}>
+          <canvas
+            ref={onCanvas}
+            aria-label={`QR code for bridge ${bridge.displayId || bridge.id}`}
+            style={{ display: 'block', borderRadius: 4, background: '#fff' }}
+          />
+        </div>
+        <Stack gap={6} style={{ minWidth: 0 }}>
+          <Typography
+            as="span"
+            variant="titleMedium"
+            style={{ fontWeight: 700, color: '#111', wordBreak: 'break-word' }}
+          >
+            {bridge.name}
+          </Typography>
+          <Typography
+            as="span"
+            variant="bodySmall"
+            mono
+            style={{ fontWeight: 600, color: '#111', wordBreak: 'break-all' }}
+          >
+            {bridge.displayId || bridge.id}
+          </Typography>
+          <div>
+            <StatusChip
+              size="sm"
+              tone="neutral"
+              label={formatBoardVariant(bridge.boardVariant)}
+              style={{ color: '#111', backgroundColor: '#fff', border: '1px solid #666' }}
+            />
+          </div>
+          {gatePhone && (
+            <Typography as="span" variant="bodySmall" style={{ color: '#444' }}>
+              Gate: {gatePhone}
+            </Typography>
+          )}
+        </Stack>
+      </Inline>
+    </div>
+  );
+}
+
 /**
  * Printable permanent `deviceId` + QR code label dialog for a registered Serial Bridge.
  *
@@ -57,7 +108,8 @@ export function buildBridgeLabelQrPayload(bridge: BridgeDeviceInfo, gatePhone?: 
 export function BridgeLabelDialog({ bridge, gatePhone, onClose }: BridgeLabelDialogProps) {
   const open = bridge !== null;
   useBackLayer(open, onClose);
-  const [canvas, setCanvas] = useState<HTMLCanvasElement | null>(null);
+  const [previewCanvas, setPreviewCanvas] = useState<HTMLCanvasElement | null>(null);
+  const [printCanvas, setPrintCanvas] = useState<HTMLCanvasElement | null>(null);
 
   const qrPayload = useMemo(
     () => (bridge ? buildBridgeLabelQrPayload(bridge, gatePhone) : ''),
@@ -65,87 +117,62 @@ export function BridgeLabelDialog({ bridge, gatePhone, onClose }: BridgeLabelDia
   );
 
   useEffect(() => {
-    if (!open || !qrPayload || !canvas) return;
-    QRCode.toCanvas(canvas, qrPayload, { width: 176, margin: 1 }).catch(() => {});
-  }, [open, qrPayload, canvas]);
+    if (!open || typeof document === 'undefined') return;
+    document.body.dataset.printBridgeLabel = '1';
+    return () => {
+      delete document.body.dataset.printBridgeLabel;
+    };
+  }, [open]);
+
+  useEffect(() => {
+    if (!open || !qrPayload) return;
+    if (previewCanvas) {
+      QRCode.toCanvas(previewCanvas, qrPayload, { width: 176, margin: 1 }).catch(() => {});
+    }
+    if (printCanvas) {
+      QRCode.toCanvas(printCanvas, qrPayload, { width: 176, margin: 1 }).catch(() => {});
+    }
+  }, [open, qrPayload, previewCanvas, printCanvas]);
 
   return (
-    <Dialog open={open} onClose={onClose} maxWidth="xs" fullWidth>
-      {open && (
-        <GlobalStyles
-          styles={{
-            '@media print': {
-              'body *': { visibility: 'hidden' },
-              '#bridge-print-label, #bridge-print-label *': { visibility: 'visible' },
-              '#bridge-print-label': {
-                position: 'fixed',
-                left: 0,
-                top: 0,
-                margin: 0,
-                boxShadow: 'none',
-                border: '1px solid #000',
-              },
-            },
-          }}
-        />
-      )}
-      <DialogTitle>Bridge label</DialogTitle>
-      <DialogContent dividers>
-        {bridge && (
-          <Stack spacing={2}>
-            <Typography variant="body2" color="text.secondary">
-              Permanent hardware label for this registered bridge. Claim codes are temporary and are never printed.
-            </Typography>
-            <Paper
-              id="bridge-print-label"
-              variant="outlined"
-              sx={{ p: 2, borderRadius: 2, bgcolor: '#fff', color: '#111' }}
-            >
-              <Stack direction="row" spacing={2} sx={{ alignItems: 'center' }}>
-                <Box sx={{ flexShrink: 0 }}>
-                  <canvas
-                    ref={setCanvas}
-                    aria-label={`QR code for bridge ${bridge.displayId || bridge.id}`}
-                    style={{ display: 'block', borderRadius: 4, background: '#fff' }}
-                  />
-                </Box>
-                <Stack spacing={0.75} sx={{ minWidth: 0 }}>
-                  <Typography variant="subtitle1" sx={{ fontWeight: 700, color: '#111', wordBreak: 'break-word' }}>
-                    {bridge.name}
-                  </Typography>
-                  <Typography variant="caption" sx={{ fontFamily: 'monospace', fontWeight: 600, color: '#111', wordBreak: 'break-all' }}>
-                    {bridge.displayId || bridge.id}
-                  </Typography>
-                  <Box>
-                    <Chip
-                      size="small"
-                      variant="outlined"
-                      label={formatBoardVariant(bridge.boardVariant)}
-                      sx={{ color: '#111', borderColor: '#666' }}
-                    />
-                  </Box>
-                  {gatePhone && (
-                    <Typography variant="caption" sx={{ color: '#444' }}>
-                      Gate: {gatePhone}
-                    </Typography>
-                  )}
-                </Stack>
-              </Stack>
-            </Paper>
-          </Stack>
-        )}
-      </DialogContent>
-      <DialogActions sx={{ px: 3, py: 1.5 }}>
-        <Button color="inherit" onClick={onClose}>Close</Button>
-        <Button
-          variant="contained"
-          startIcon={<PrintIcon />}
-          disabled={!bridge}
-          onClick={() => window.print()}
+    <>
+      <OverlayHost open={open}>
+        <Dialog
+          open
+          size="small"
+          divider
+          headline="Bridge label"
+          onClose={onClose}
+          actions={
+            <>
+              <Button variant="text" onClick={onClose}>Close</Button>
+              <Button
+                variant="filled"
+                icon={ICON_SVG.print}
+                disabled={!bridge}
+                onClick={() => window.print()}
+              >
+                Print label
+              </Button>
+            </>
+          }
         >
-          Print label
-        </Button>
-      </DialogActions>
-    </Dialog>
+          {bridge && (
+            <Stack gap={16}>
+              <Typography variant="bodyMedium" tone="muted">
+                Permanent hardware label for this registered bridge. Claim codes are temporary and are never printed.
+              </Typography>
+              <BridgeLabelCard bridge={bridge} gatePhone={gatePhone} onCanvas={setPreviewCanvas} />
+            </Stack>
+          )}
+        </Dialog>
+      </OverlayHost>
+      {open && bridge && typeof document !== 'undefined' && createPortal(
+        <div className="bridge-print-only">
+          <BridgeLabelCard bridge={bridge} gatePhone={gatePhone} onCanvas={setPrintCanvas} />
+        </div>,
+        document.body,
+      )}
+    </>
   );
 }

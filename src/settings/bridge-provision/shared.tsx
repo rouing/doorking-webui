@@ -1,15 +1,9 @@
-import {
-  Checkbox,
-  Chip,
-  FormControlLabel,
-  Paper,
-  Stack,
-  TextField,
-  Typography,
-} from '@mui/material';
+import { Checkbox, TextField } from 'material/react';
 import type { BridgeBoardVariant } from '../../types.ts';
 import { formatBoardVariant, formatKeySource } from '../../lib/shared.ts';
 import { Field } from '../../panes/fields.tsx';
+import { usePhone } from '../../phone.ts';
+import { FieldRow, Inline, NativeField, Stack, StatusChip, Surface, Typography } from '../../ui/index.ts';
 import {
   BridgeProvisioningError,
   type BridgeConfigurePayload,
@@ -28,7 +22,8 @@ export function isSec2LockError(err: unknown): boolean {
 export function isChooserCancelled(err: unknown): boolean {
   if (!err || typeof err !== 'object') return false;
   const name = (err as { name?: unknown }).name;
-  const msg = String((err as { message?: unknown }).message ?? '').toLowerCase();
+  const rawMessage = (err as { message?: unknown }).message;
+  const msg = typeof rawMessage === 'string' ? rawMessage.toLowerCase() : '';
   if (name === 'NotFoundError' || name === 'AbortError') return true;
   return (
     msg.includes('user cancelled')
@@ -127,33 +122,30 @@ export function waitAbortable(ms: number, signal: AbortSignal): Promise<void> {
 
 export function BridgeInfoSummary({ info }: { info: BridgeProvisionInfo }) {
   return (
-    <Paper elevation={0} sx={{ p: 1.5, borderRadius: 2, bgcolor: 'var(--md-stack-3)' }}>
-      <Stack spacing={0.75}>
-        <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-          <Typography variant="subtitle2" sx={{ fontFamily: 'monospace', fontWeight: 700, overflowWrap: 'anywhere' }}>
+    <Surface level={4} radius="lg" pad={12}>
+      <Stack gap={6}>
+        <Inline gap={8} align="center" wrap>
+          <Typography as="span" variant="titleSmall" mono style={{ overflowWrap: 'anywhere' }}>
             {info.deviceId}
           </Typography>
-          <Chip size="small" variant="outlined" label={formatBoardVariant(info.boardVariant)} />
-          <Chip
-            size="small"
-            variant="outlined"
-            color={info.keySource === 'ecdsa_efuse' ? 'primary' : 'default'}
+          <StatusChip size="sm" tone="neutral" label={formatBoardVariant(info.boardVariant)} />
+          <StatusChip
+            size="sm"
+            tone={info.keySource === 'ecdsa_efuse' ? 'primary' : 'neutral'}
             label={formatKeySource(info.keySource)}
           />
-          <Chip
-            size="small"
-            color={info.linked ? 'success' : 'default'}
-            variant={info.linked ? 'filled' : 'outlined'}
+          <StatusChip
+            size="sm"
+            tone={info.linked ? 'success' : 'neutral'}
             label={info.linked ? 'Linked' : 'Unlinked'}
           />
-          <Chip
-            size="small"
-            variant="outlined"
-            color={info.serialReady ? 'success' : 'warning'}
+          <StatusChip
+            size="sm"
+            tone={info.serialReady ? 'success' : 'warning'}
             label={info.serialReady ? 'Serial ready' : 'Serial not ready'}
           />
-        </Stack>
-        <Typography variant="caption" color="text.secondary">
+        </Inline>
+        <Typography variant="bodySmall" tone="muted">
           Firmware: {info.firmware || 'unknown'}
           {info.chipRev ? ` · Chip rev: ${info.chipRev}` : ''}
           {` · Network: ${info.network.link} (${info.network.ipv4Mode})`}
@@ -161,12 +153,12 @@ export function BridgeInfoSummary({ info }: { info: BridgeProvisionInfo }) {
           {` · Server: ${info.server.stage} (${info.server.state})`}
         </Typography>
         {!info.linked && info.claimCode && (
-          <Typography variant="caption" sx={{ fontFamily: 'monospace', fontWeight: 600 }}>
+          <Typography variant="bodySmall" mono style={{ fontWeight: 600 }}>
             Claim code: {info.claimCode}
           </Typography>
         )}
       </Stack>
-    </Paper>
+    </Surface>
   );
 }
 
@@ -205,101 +197,136 @@ export function ConfigFields({
   hasWifi: boolean;
   busy: boolean;
 }) {
-  return (
-    <Stack spacing={1.5}>
-      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} useFlexGap sx={{ flexWrap: 'wrap' }}>
-        <Field label="Server WebSocket URL">
-          <TextField
-            size="small"
-            value={draft.serverUrl}
-            disabled={busy}
-            placeholder="wss://example.com/bridge/ws"
-            sx={{ width: { xs: '100%', sm: 'auto' }, minWidth: { sm: 280 } }}
-            onChange={(e) => setDraft({ ...draft, serverUrl: e.target.value })}
-          />
-        </Field>
-        <Field label="Hostname">
-          <TextField
-            size="small"
-            value={draft.hostname}
-            disabled={busy}
-            placeholder="dks-bridge-01"
-            sx={{ width: { xs: '100%', sm: 'auto' } }}
-            onChange={(e) => setDraft({ ...draft, hostname: e.target.value })}
-          />
-        </Field>
-      </Stack>
+  const phone = usePhone();
+  const fieldDensity = phone ? 'default' : 'compact';
 
-      <FormControlLabel
+  return (
+    <Stack gap={12}>
+      <Inline gap={12} wrap align="flex-end">
+        <div style={{ flex: phone ? '1 1 100%' : '1 1 280px', minWidth: 0 }}>
+          <Field label="Server WebSocket URL">
+            <TextField
+              variant="filled"
+              density={fieldDensity}
+              value={draft.serverUrl}
+              disabled={busy}
+              placeholder="wss://example.com/bridge/ws"
+              aria-label="Server WebSocket URL"
+              onInput={(e) => setDraft({ ...draft, serverUrl: e.detail.value })}
+            />
+          </Field>
+        </div>
+        <div style={{ flex: phone ? '1 1 100%' : '0 1 220px', minWidth: 0 }}>
+          <Field label="Hostname">
+            <TextField
+              variant="filled"
+              density={fieldDensity}
+              value={draft.hostname}
+              disabled={busy}
+              placeholder="dks-bridge-01"
+              aria-label="Hostname"
+              onInput={(e) => setDraft({ ...draft, hostname: e.detail.value })}
+            />
+          </Field>
+        </div>
+      </Inline>
+
+      <FieldRow
+        disabled={busy}
         control={
           <Checkbox
-            size="small"
             checked={draft.ethUseStatic}
             disabled={busy}
-            onChange={(e) => setDraft({ ...draft, ethUseStatic: e.target.checked })}
+            onChange={(e) => setDraft({ ...draft, ethUseStatic: e.detail.checked })}
           />
         }
         label="Use static IPv4 on Ethernet"
       />
 
       {draft.ethUseStatic && (
-        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} useFlexGap sx={{ flexWrap: 'wrap' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 12 }}>
           <Field label="IP address">
-            <TextField size="small" value={draft.ethIp} disabled={busy} placeholder="192.168.1.50"
-              sx={{ width: { xs: '100%', sm: 'auto' } }}
-              onChange={(e) => setDraft({ ...draft, ethIp: e.target.value })} />
+            <TextField
+              variant="filled"
+              density={fieldDensity}
+              value={draft.ethIp}
+              disabled={busy}
+              placeholder="192.168.1.50"
+              aria-label="IP address"
+              onInput={(e) => setDraft({ ...draft, ethIp: e.detail.value })}
+            />
           </Field>
           <Field label="Netmask">
-            <TextField size="small" value={draft.ethNetmask} disabled={busy} placeholder="255.255.255.0"
-              sx={{ width: { xs: '100%', sm: 'auto' } }}
-              onChange={(e) => setDraft({ ...draft, ethNetmask: e.target.value })} />
+            <TextField
+              variant="filled"
+              density={fieldDensity}
+              value={draft.ethNetmask}
+              disabled={busy}
+              placeholder="255.255.255.0"
+              aria-label="Netmask"
+              onInput={(e) => setDraft({ ...draft, ethNetmask: e.detail.value })}
+            />
           </Field>
           <Field label="Gateway">
-            <TextField size="small" value={draft.ethGateway} disabled={busy} placeholder="192.168.1.1"
-              sx={{ width: { xs: '100%', sm: 'auto' } }}
-              onChange={(e) => setDraft({ ...draft, ethGateway: e.target.value })} />
+            <TextField
+              variant="filled"
+              density={fieldDensity}
+              value={draft.ethGateway}
+              disabled={busy}
+              placeholder="192.168.1.1"
+              aria-label="Gateway"
+              onInput={(e) => setDraft({ ...draft, ethGateway: e.detail.value })}
+            />
           </Field>
           <Field label="DNS">
-            <TextField size="small" value={draft.ethDns} disabled={busy} placeholder="1.1.1.1"
-              sx={{ width: { xs: '100%', sm: 'auto' } }}
-              onChange={(e) => setDraft({ ...draft, ethDns: e.target.value })} />
+            <TextField
+              variant="filled"
+              density={fieldDensity}
+              value={draft.ethDns}
+              disabled={busy}
+              placeholder="1.1.1.1"
+              aria-label="DNS"
+              onInput={(e) => setDraft({ ...draft, ethDns: e.detail.value })}
+            />
           </Field>
-        </Stack>
+        </div>
       )}
 
       {hasWifi && (
-        <Stack spacing={1.25}>
-          <Typography variant="subtitle2">Wi-Fi (`p4-wifi6` / `p4-nano`)</Typography>
-          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} useFlexGap sx={{ flexWrap: 'wrap' }}>
+        <Stack gap={10}>
+          <Typography as="span" variant="titleSmall">Wi-Fi (<code>p4-wifi6</code> / <code>p4-nano</code>)</Typography>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12 }}>
             <Field label="Wi-Fi SSID">
               <TextField
-                size="small"
+                variant="filled"
+                density={fieldDensity}
                 value={draft.wifiSsid}
                 disabled={busy || draft.wifiClear}
                 placeholder="Site-WiFi"
-                sx={{ width: { xs: '100%', sm: 'auto' } }}
-                onChange={(e) => setDraft({ ...draft, wifiSsid: e.target.value })}
+                aria-label="Wi-Fi SSID"
+                onInput={(e) => setDraft({ ...draft, wifiSsid: e.detail.value })}
               />
             </Field>
             <Field label="Wi-Fi password">
-              <TextField
-                size="small"
+              <NativeField
                 type="password"
                 value={draft.wifiPass}
                 disabled={busy || draft.wifiClear}
                 placeholder="8–63 characters"
-                sx={{ width: { xs: '100%', sm: 'auto' } }}
+                aria-label="Wi-Fi password"
+                autoComplete="new-password"
+                fullWidth
                 onChange={(e) => setDraft({ ...draft, wifiPass: e.target.value })}
               />
             </Field>
-          </Stack>
-          <FormControlLabel
+          </div>
+          <FieldRow
+            disabled={busy}
             control={
               <Checkbox
-                size="small"
                 checked={draft.wifiClear}
                 disabled={busy}
-                onChange={(e) => setDraft({ ...draft, wifiClear: e.target.checked })}
+                onChange={(e) => setDraft({ ...draft, wifiClear: e.detail.checked })}
               />
             }
             label="Clear saved Wi-Fi credentials"

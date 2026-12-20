@@ -1,22 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
-import {
-  Alert,
-  Button,
-  Card,
-  CardContent,
-  Chip,
-  IconButton,
-  Paper,
-  Stack,
-  TextField,
-  Typography,
-} from '@mui/material';
-import AddIcon from '@mui/icons-material/Add';
-import DeleteOutlinedIcon from '@mui/icons-material/DeleteOutlined';
+import { Button, IconButton, TextField } from 'material/react';
 import type { DeviceRange, GatePrefs, SystemFamily } from '../types.ts';
 import { errorText, type GateApi } from '../api.ts';
 import { DEFAULT_DEVICE_ASSOCIATION, isSeries1812 } from '../lib/shared.ts';
 import { HelpTip } from '../HelpTip.tsx';
+import { usePhone } from '../phone.ts';
+import {
+  Alert,
+  ICON_SVG,
+  Inline,
+  Stack,
+  StatusChip,
+  Surface,
+  Typography,
+  usePageDisabled,
+} from '../ui/index.ts';
 
 interface RelayNameBoxProps {
   relay: number;
@@ -42,6 +40,8 @@ interface RelayNameBoxProps {
  * @returns Rendered React element.
  */
 export function RelayNameBox({ relay, prefs, gapi, onSaved, fullWidth = false, label, systemFamily }: RelayNameBoxProps) {
+  const phone = usePhone();
+  const pageDisabled = usePageDisabled();
   const k = String(relay);
   const saved = (prefs.relayLabels && prefs.relayLabels[k]) || `Relay ${k}`;
   const [value, setValue] = useState(saved);
@@ -66,30 +66,20 @@ export function RelayNameBox({ relay, prefs, gapi, onSaved, fullWidth = false, l
   };
   return (
     <TextField
-      size="small"
-      fullWidth={fullWidth}
+      variant="filled"
+      density={phone ? 'default' : 'compact'}
       label={label}
       value={value}
+      disabled={pageDisabled}
       error={Boolean(error)}
-      helperText={error || (saving ? 'Saving…' : undefined)}
-      slotProps={{
-        htmlInput: {
-          maxLength: 24,
-          'aria-label': `Relay ${relay} name`,
-          'aria-invalid': Boolean(error) || undefined,
-        },
-      }}
+      supportingText={error || (saving ? 'Saving…' : undefined)}
+      maxlength={24}
+      aria-label={`Relay ${relay} name`}
       title={error || 'Relay name, saved when you leave the box. Shared by every account that manages this gate; not sent to the gate.'}
-      sx={fullWidth ? {
-        '& .MuiFormHelperText-root': { mx: 0 },
-      } : {
-        width: '16ch',
-        '& .MuiInputBase-input': { py: 0.5, px: 1, fontSize: '0.85rem' },
-        '& .MuiFormHelperText-root': { mx: 0 },
-      }}
-      onChange={(event) => { setValue(event.target.value); if (error) setError(''); }}
-      onBlur={save}
-      onKeyDown={(event) => { if (event.key === 'Enter') (event.target as HTMLInputElement).blur(); }}
+      style={{ width: fullWidth ? '100%' : '16ch' }}
+      onInput={(event) => { setValue(event.detail.value); if (error) setError(''); }}
+      onBlur={() => { void save(); }}
+      onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }}
     />
   );
 }
@@ -98,6 +88,7 @@ interface DeviceAssociationProps {
   prefs: GatePrefs;
   gapi: GateApi;
   onSaved: () => Promise<void>;
+  flat?: boolean;
 }
 
 const MAX_DEVICE_ASSOCIATIONS = 10;
@@ -114,9 +105,12 @@ interface DeviceRow extends DeviceRange {
  * @param props.prefs - Gate-scoped preferences object.
  * @param props.gapi - Gate-scoped API fetch helper.
  * @param props.onSaved - On saved.
+ * @param [props.flat] - Omit outer Surface wrapper and duplicate heading when rendered inside an Accordion.
  * @returns Rendered React element.
  */
-export function DeviceAssociation({ prefs, gapi, onSaved }: DeviceAssociationProps) {
+export function DeviceAssociation({ prefs, gapi, onSaved, flat = false }: DeviceAssociationProps) {
+  const phone = usePhone();
+  const pageDisabled = usePageDisabled();
   const initialList = prefs.deviceAssociation ?? DEFAULT_DEVICE_ASSOCIATION;
   const nextRowId = useRef(initialList.length + 1);
   const toRows = (list: DeviceRange[]): DeviceRow[] => list
@@ -134,7 +128,8 @@ export function DeviceAssociation({ prefs, gapi, onSaved }: DeviceAssociationPro
     lastPropKey.current = propKey;
     setRows(toRows(prefs.deviceAssociation ?? DEFAULT_DEVICE_ASSOCIATION));
   }, [propKey, prefs.deviceAssociation]);
-  const set = (i: number, key: keyof DeviceRange, value: string) => setRows((prev) => prev.map((row, j) => (j === i ? { ...row, [key]: value } : row)));
+  const set = (i: number, key: keyof DeviceRange, value: string) =>
+    setRows((prev) => prev.map((row, j) => (j === i ? { ...row, [key]: value } : row)));
   const addRow = () => {
     setRows((prev) => (prev.length >= MAX_DEVICE_ASSOCIATIONS
       ? prev
@@ -147,7 +142,9 @@ export function DeviceAssociation({ prefs, gapi, onSaved }: DeviceAssociationPro
     setError('');
     setInfo('Saving…');
     try {
-      const reply = await gapi<GatePrefs>('PUT', '/prefs', { deviceAssociation: rows.map((row) => ({ name: row.name.trim(), from: row.from.trim(), to: row.to.trim() })) });
+      const reply = await gapi<GatePrefs>('PUT', '/prefs', {
+        deviceAssociation: rows.map((row) => ({ name: row.name.trim(), from: row.from.trim(), to: row.to.trim() })),
+      });
       setRows(toRows(reply.deviceAssociation || []));
       setInfo('Saved.');
       await onSaved(); // card transactions take their Event Type from these ranges
@@ -156,102 +153,105 @@ export function DeviceAssociation({ prefs, gapi, onSaved }: DeviceAssociationPro
       setError(`Save failed: ${errorText(err)}`);
     }
   };
-  return (
-    <Card>
-      <CardContent>
-        <Stack spacing={2}>
-          <Typography variant="h6" component="h2" sx={{ display: 'flex', alignItems: 'center' }}>
-            Device association<HelpTip of="deviceAssociation" />
+  const body = (
+    <Stack gap={16}>
+      {!flat && (
+        <Typography variant="titleLarge" as="h2" style={{ display: 'flex', alignItems: 'center' }}>
+          Device association<HelpTip of="deviceAssociation" />
+        </Typography>
+      )}
+      <Typography variant="bodyMedium" tone="muted">
+        Names (up to 12 characters) for ranges of device codes (00001–65407), like DoorKing32&apos;s <em>Dev Enable</em> window. Up to 10 rows; ranges may not
+        overlap. Stored locally and <strong>shared by every account that manages this gate</strong>. Not sent to the gate.
+      </Typography>
+      <Stack gap={8} style={{ width: '100%', maxWidth: 640 }}>
+        <Inline gap={8} align="center" justify="space-between" wrap>
+          <Typography variant="labelSmall" tone="muted" tabularNums>
+            {rows.length} / {MAX_DEVICE_ASSOCIATIONS}
           </Typography>
-          <Typography variant="body2" color="text.secondary">
-            Names (up to 12 characters) for ranges of device codes (00001–65407), like DoorKing32&apos;s <em>Dev Enable</em> window. Up to 10 rows; ranges may not
-            overlap. Stored locally and <strong>shared by every account that manages this gate</strong>. Not sent to the gate.
+          <Button
+            size="s"
+            variant="outlined"
+            icon={ICON_SVG.add}
+            disabled={pageDisabled || rows.length >= MAX_DEVICE_ASSOCIATIONS}
+            onClick={addRow}
+          >
+            Add device association
+          </Button>
+        </Inline>
+        {rows.length === 0 ? (
+          <Typography variant="bodyMedium" tone="muted">
+            No device associations configured. Click <strong>Add device association</strong> to add a range.
           </Typography>
-          <Stack spacing={1} sx={{ width: '100%', maxWidth: 640 }}>
-            <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
-              <Typography variant="caption" color="text.secondary" sx={{ fontVariantNumeric: 'tabular-nums' }}>
-                {rows.length} / {MAX_DEVICE_ASSOCIATIONS}
-              </Typography>
-              <Button
-                size="small"
-                variant="outlined"
-                startIcon={<AddIcon />}
-                disabled={rows.length >= MAX_DEVICE_ASSOCIATIONS}
-                onClick={addRow}
-              >
-                Add device association
-              </Button>
-            </Stack>
-            {rows.length === 0 ? (
-              <Typography variant="body2" color="text.secondary">
-                No device associations configured. Click <strong>Add device association</strong> to add a range.
-              </Typography>
-            ) : rows.map((row, i) => {
-              const active = Boolean(row.name.trim() || row.from.trim() || row.to.trim());
-              return (
-                <Paper key={row.id} variant="outlined" sx={{ px: 1.5, py: 0.75, width: '100%', boxSizing: 'border-box' }}>
-                  <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', width: '100%', flexWrap: { xs: 'wrap', sm: 'nowrap' } }}>
-                    <Chip
-                      size="small"
-                      color={active ? 'primary' : 'default'}
-                      label={`#${i + 1}`}
-                      sx={{ minWidth: 36, flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}
-                    />
-                    <TextField
-                      size="small"
-                      placeholder="Device name"
-                      value={row.name}
-                      slotProps={{ htmlInput: { maxLength: 12, 'aria-label': `Row ${i + 1} device name` } }}
-                      sx={{ flex: '1 1 10ch', minWidth: 0, '& .MuiInputBase-input': { py: 0.5, px: 1, fontSize: '0.85rem' } }}
-                      onChange={(event) => set(i, 'name', event.target.value)}
-                    />
-                    <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center', flexShrink: 0 }}>
-                      <TextField
-                        size="small"
-                        placeholder="From"
-                        value={row.from}
-                        slotProps={{ htmlInput: { maxLength: 5, inputMode: 'numeric', 'aria-label': `Row ${i + 1} from` } }}
-                        sx={{
-                          width: '7.5ch',
-                          flexShrink: 0,
-                          '& .MuiInputBase-input': { py: 0.5, px: 0.75, fontSize: '0.85rem', textAlign: 'center', fontVariantNumeric: 'tabular-nums' },
-                        }}
-                        onChange={(event) => set(i, 'from', event.target.value)}
-                      />
-                      <Typography variant="caption" color="text.secondary" sx={{ flexShrink: 0 }}>–</Typography>
-                      <TextField
-                        size="small"
-                        placeholder="To"
-                        value={row.to}
-                        slotProps={{ htmlInput: { maxLength: 5, inputMode: 'numeric', 'aria-label': `Row ${i + 1} to` } }}
-                        sx={{
-                          width: '7.5ch',
-                          flexShrink: 0,
-                          '& .MuiInputBase-input': { py: 0.5, px: 0.75, fontSize: '0.85rem', textAlign: 'center', fontVariantNumeric: 'tabular-nums' },
-                        }}
-                        onChange={(event) => set(i, 'to', event.target.value)}
-                      />
-                      <IconButton
-                        size="small"
-                        color="error"
-                        aria-label={`Remove device association ${i + 1}`}
-                        onClick={() => removeRow(i)}
-                      >
-                        <DeleteOutlinedIcon fontSize="small" />
-                      </IconButton>
-                    </Stack>
-                  </Stack>
-                </Paper>
-              );
-            })}
-          </Stack>
-          <Stack direction="row" spacing={2} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-            <Button variant="contained" onClick={save}>Save</Button>
-            {info && <Typography variant="body2" color="text.secondary">{info}</Typography>}
-          </Stack>
-          {error && <Alert severity="error">{error}</Alert>}
-        </Stack>
-      </CardContent>
-    </Card>
+        ) : rows.map((row, i) => {
+          const active = Boolean(row.name.trim() || row.from.trim() || row.to.trim());
+          return (
+            <Surface key={row.id} level={2} radius="md" pad="8px 12px" style={{ width: '100%', boxSizing: 'border-box' }}>
+              <Inline gap={8} align="center" wrap={phone} style={{ width: '100%' }}>
+                <StatusChip
+                  size="sm"
+                  tone={active ? 'primary' : 'neutral'}
+                  label={`#${i + 1}`}
+                  style={{ minWidth: 36, flexShrink: 0, justifyContent: 'center', fontVariantNumeric: 'tabular-nums' }}
+                />
+                <TextField
+                  variant="filled"
+                  density={phone ? 'default' : 'compact'}
+                  placeholder="Device name"
+                  value={row.name}
+                  disabled={pageDisabled}
+                  maxlength={12}
+                  aria-label={`Row ${i + 1} device name`}
+                  style={{ flex: '1 1 10ch', minWidth: 0 }}
+                  onInput={(event) => set(i, 'name', event.detail.value)}
+                />
+                <Inline gap={6} align="center" style={{ flexShrink: 0 }}>
+                  <TextField
+                    variant="filled"
+                    density={phone ? 'default' : 'compact'}
+                    placeholder="From"
+                    value={row.from}
+                    disabled={pageDisabled}
+                    maxlength={5}
+                    inputmode="numeric"
+                    aria-label={`Row ${i + 1} from`}
+                    style={{ width: '8.5ch', flexShrink: 0 }}
+                    onInput={(event) => set(i, 'from', event.detail.value)}
+                  />
+                  <Typography as="span" variant="labelSmall" tone="muted" style={{ flexShrink: 0 }}>–</Typography>
+                  <TextField
+                    variant="filled"
+                    density={phone ? 'default' : 'compact'}
+                    placeholder="To"
+                    value={row.to}
+                    disabled={pageDisabled}
+                    maxlength={5}
+                    inputmode="numeric"
+                    aria-label={`Row ${i + 1} to`}
+                    style={{ width: '8.5ch', flexShrink: 0 }}
+                    onInput={(event) => set(i, 'to', event.detail.value)}
+                  />
+                  <IconButton
+                    size="xs"
+                    variant="standard"
+                    className="dk-tone-error"
+                    disabled={pageDisabled}
+                    icon={ICON_SVG.deleteOutlined}
+                    aria-label={`Remove device association ${i + 1}`}
+                    onClick={() => removeRow(i)}
+                  />
+                </Inline>
+              </Inline>
+            </Surface>
+          );
+        })}
+      </Stack>
+      <Inline gap={16} align="center" wrap>
+        <Button variant="filled" disabled={pageDisabled} onClick={() => { void save(); }}>Save</Button>
+        {info && <Typography variant="bodyMedium" tone="muted">{info}</Typography>}
+      </Inline>
+      {error && <Alert severity="error">{error}</Alert>}
+    </Stack>
   );
+  return flat ? body : <Surface level={1} radius="lg" pad={20}>{body}</Surface>;
 }

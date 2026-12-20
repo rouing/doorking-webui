@@ -1,10 +1,6 @@
 import { useState } from 'react';
-import {
-  Alert,
-  Button,
-  Stack,
-  Typography,
-} from '@mui/material';
+import { Button } from 'material/react';
+import { Alert, Inline, Stack, Typography } from '../ui/index.ts';
 import type { ConflictView, ResidentsReply, SendPreview, SystemFamily } from '../types.ts';
 import { errorText, useReadOnly, type GateApi } from '../api.ts';
 import { useConfirm } from '../Confirm.tsx';
@@ -43,25 +39,25 @@ export function ConflictList({ conflicts, gapi, onDecided }: ConflictListProps) 
   };
   return (
     <Alert severity="error" role="alert">
-      <Stack spacing={1}>
-        <Typography variant="body2">
+      <Stack gap={8}>
+        <Typography variant="bodyMedium">
           <strong>{conflicts.length} change{conflicts.length === 1 ? '' : 's'} to decide before sending.</strong> Since your last pull,
           these were changed at the gate and differently here. Your change is kept until you choose.
         </Typography>
         {conflicts.map((conflict) => (
-          <Stack key={`${conflict.kind}-${conflict.key}`} direction="row" spacing={1.5} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-            <Typography variant="body2">
+          <Inline key={`${conflict.kind}-${conflict.key}`} gap={12} align="center" wrap>
+            <Typography variant="bodyMedium">
               <strong>{conflict.label}</strong>: at the gate {conflict.gate}; yours {conflict.mine}
             </Typography>
             {!readOnly && (
-              <Button size="small" variant="outlined" onClick={() => decide(conflict, 'mine')}>Keep Mine</Button>
+              <Button size="xs" variant="outlined" className="dk-tone-error" onClick={() => decide(conflict, 'mine')}>Keep Mine</Button>
             )}
             {!readOnly && (
-              <Button size="small" variant="outlined" color="inherit" onClick={() => decide(conflict, 'gate')}>Keep Gate&apos;s</Button>
+              <Button size="xs" variant="text" className="dk-tone-error" onClick={() => decide(conflict, 'gate')}>Keep Gate&apos;s</Button>
             )}
-          </Stack>
+          </Inline>
         ))}
-        {error && <Alert severity="error" sx={{ py: 0 }}>{error}</Alert>}
+        {error && <Alert severity="error" style={{ paddingBlock: 4 }}>{error}</Alert>}
       </Stack>
     </Alert>
   );
@@ -207,27 +203,27 @@ function SendSummary({ preview, lines, systemFamily }: SendSummaryProps) {
   const changes = preview.changes || [];
   const is1812 = is1812SendPreview(preview, systemFamily);
   return (
-    <Stack spacing={1.5}>
+    <Stack gap={12}>
       {preview.bridgeUnsafeSection && (
         <Alert severity="error">
           This directory contains a byte sequence that switches the gate&apos;s radio link into command mode (in the {preview.bridgeUnsafeSection} section), so it cannot be sent over the bridge. Change the entry that contains it, or send on site over Web Serial.
         </Alert>
       )}
-      <Typography variant="body1">This changes the physical gate.</Typography>
-      {lines.map((line) => <Typography key={line} variant="body2" color="text.secondary">{line}</Typography>)}
+      <Typography variant="bodyLarge">This changes the physical gate.</Typography>
+      {lines.map((line) => <Typography key={line} variant="bodyMedium" tone="muted">{line}</Typography>)}
       {changes.length > 0 && (
         <ChangesDiffTable changes={changes} fromLabel="Gate" toLabel="New" maxHeight={280} />
       )}
-      <Stack spacing={0.5}>
+      <Stack gap={4}>
         {blocks.map(([file, changed]) => (
-          <Typography key={file} variant="caption" color="text.secondary">{file}: block(s) {changed.join(', ')}</Typography>
+          <Typography key={file} variant="bodySmall" tone="muted">{file}: block(s) {changed.join(', ')}</Typography>
         ))}
-        <Typography variant="caption" color="text.secondary">
+        <Typography variant="bodySmall" tone="muted">
           {is1812
             ? `Directory / device counts: ${preview.residentCounts.join(', ')}`
             : `Resident / vendor counts (from names.bin): ${preview.residentCounts.join(', ')}`}
         </Typography>
-        <Typography variant="caption" color="text.secondary">
+        <Typography variant="bodySmall" tone="muted">
           A residents pull runs afterwards to verify the gate holds these changes.
         </Typography>
       </Stack>

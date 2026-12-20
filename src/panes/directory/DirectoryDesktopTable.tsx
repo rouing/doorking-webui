@@ -1,17 +1,5 @@
-import { Fragment } from 'react';
-import {
-  Box,
-  Button,
-  Checkbox,
-  Paper,
-  Stack,
-  Table,
-  TableBody,
-  TableCell,
-  TableContainer,
-  TableRow,
-} from '@mui/material';
-import { alpha } from '@mui/material/styles';
+import { Fragment, type CSSProperties } from 'react';
+import { Button } from 'material/react';
 import type { DeviceRange, GateFeatures, ResidentRow, ResidentsReply, TransactionRow } from '../../types.ts';
 import { dirCell } from '../../format.ts';
 import { hasDirCodeAnomaly1812 } from '../resident1812.ts';
@@ -22,6 +10,15 @@ import { ResidentForm } from '../ResidentForm.tsx';
 import type { GateApi } from '../../api.ts';
 import { LastEdit, RecentTransactions } from './DirectoryHistory.tsx';
 import { dirCell1812, type DuplicateIndex } from './shared.ts';
+import {
+  DataTable,
+  Inline,
+  Stack,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableRow,
+} from '../../ui/index.ts';
 
 interface DirectoryDesktopTableProps {
   cols: Column[];
@@ -60,6 +57,18 @@ interface DirectoryDesktopTableProps {
   onReload: () => Promise<void>;
 }
 
+const DUP_CELL_STYLE: CSSProperties = {
+  backgroundColor: 'color-mix(in srgb, var(--mtrl-sys-color-error) 16%, transparent)',
+  color: 'var(--mtrl-sys-color-error)',
+  fontWeight: 600,
+};
+
+const ANOMALY_CELL_STYLE: CSSProperties = {
+  backgroundColor: 'color-mix(in srgb, var(--mtrl-sys-color-warning) 16%, transparent)',
+  color: 'var(--mtrl-sys-color-warning)',
+  fontWeight: 600,
+};
+
 export function DirectoryDesktopTable({
   cols,
   sort,
@@ -97,86 +106,99 @@ export function DirectoryDesktopTable({
   onReload,
 }: DirectoryDesktopTableProps) {
   return (
-    <TableContainer component={Paper} variant="outlined">
-      <Table size="small">
+    <TableContainer>
+      <DataTable>
         <SortHead
           cols={cols}
           sort={sort}
           onSort={(column) => setSort(nextSort(sort, column))}
           leading={!readOnly ? (
-            <TableCell sx={{ width: 28 }}>
-              <Checkbox
-                size="small"
+            <TableCell header style={{ width: 28 }}>
+              <input
+                type="checkbox"
+                className="dk-checkbox"
                 checked={allVisibleSelected}
+                aria-label="Select all visible"
                 onChange={toggleAllVisible}
-                slotProps={{ input: { 'aria-label': 'Select all visible' } }}
-                sx={{ p: 0.25 }}
               />
             </TableCell>
           ) : undefined}
         />
         <TableBody>
-          {visibleRows.map((resident) => (
+          {visibleRows.map((resident) => {
+            const isRowOpen = open === resident.directoryCode;
+            const toggleRow = () => {
+              setOpen(isRowOpen ? null : resident.directoryCode);
+              setEditing(false);
+            };
+            return (
             <Fragment key={resident.directoryCode}>
               <TableRow
                 hover
                 className="card-row"
                 data-code={resident.directoryCode}
-                data-open={open === resident.directoryCode || undefined}
-                onClick={() => { setOpen(open === resident.directoryCode ? null : resident.directoryCode); setEditing(false); }}
-                sx={{
+                data-open={isRowOpen || undefined}
+                onClick={toggleRow}
+                style={{
                   cursor: 'pointer',
-                  bgcolor: resident.directoryCode === highlight ? (theme) => alpha(theme.palette.primary.main, 0.14) : undefined,
-                  color: resident.hidden && kind === 'residents' ? 'text.secondary' : undefined,
+                  backgroundColor: resident.directoryCode === highlight
+                    ? 'color-mix(in srgb, var(--mtrl-sys-color-primary) 14%, transparent)'
+                    : undefined,
+                  color: resident.hidden && kind === 'residents'
+                    ? 'var(--mtrl-sys-color-on-surface-variant)'
+                    : undefined,
                 }}
               >
                 {!readOnly && (
                   <TableCell onClick={(event) => event.stopPropagation()}>
-                    <Checkbox
-                      size="small"
+                    <input
+                      type="checkbox"
+                      className="dk-checkbox"
                       checked={selected.has(resident.directoryCode)}
+                      aria-label={`Select ${resident.directoryCode}`}
                       onChange={() => toggleSelected(resident.directoryCode)}
-                      slotProps={{ input: { 'aria-label': `Select ${resident.directoryCode}` } }}
-                      sx={{ p: 0.25 }}
                     />
                   </TableCell>
                 )}
                 {cols.map(([, k]) => {
                   const isAnomaly = is1812 && k === 'directoryCode' && hasDirCodeAnomaly1812(resident);
                   const isDup = dupCell(resident, k);
+                  const cellStyle = isDup ? DUP_CELL_STYLE : isAnomaly ? ANOMALY_CELL_STYLE : undefined;
+                  const cellTitle = isDup
+                    ? 'Also used by another entry'
+                    : isAnomaly
+                      ? `Raw DirCode byte ${resident.dirCodeByte} does not match expected ${(resident.slotIndex ?? 0) + 1}`
+                      : undefined;
+                  const codeLabel = is1812
+                    ? (isAnomaly ? `${resident.directoryCode} (byte ${resident.dirCodeByte})` : dirCell1812(resident, k))
+                    : dirCell(resident, k);
                   return (
-                    <TableCell
-                      key={k}
-                      data-col={k}
-                      sx={
-                        isDup
-                          ? { bgcolor: (theme) => alpha(theme.palette.error.main, 0.16), color: 'error.main', fontWeight: 600 }
-                          : isAnomaly
-                            ? { bgcolor: (theme) => alpha(theme.palette.warning.main, 0.16), color: 'warning.main', fontWeight: 600 }
-                            : undefined
-                      }
-                      title={
-                        isDup
-                          ? 'Also used by another entry'
-                          : isAnomaly
-                            ? `Raw DirCode byte ${resident.dirCodeByte} does not match expected ${(resident.slotIndex ?? 0) + 1}`
-                            : undefined
-                      }
-                    >
+                    <TableCell key={k} data-col={k} style={cellStyle} title={cellTitle}>
                       {k === 'cards' ? <CardList cards={resident.cards} devices={devices} dups={dups.card} />
-                        : k === 'note' ? <Box className="note-cell" title={resident.note || undefined}>{resident.note}</Box>
-                          : is1812 ? (
-                            k === 'directoryCode' && isAnomaly
-                              ? `${resident.directoryCode} (byte ${resident.dirCodeByte})`
-                              : dirCell1812(resident, k)
-                          ) : dirCell(resident, k)}
+                        : k === 'note' ? <div className="note-cell" title={resident.note || undefined}>{resident.note}</div>
+                          : k === 'directoryCode' ? (
+                            <button
+                              type="button"
+                              className={cellStyle ? 'dk-inline-btn dk-inline-btn-flat' : 'dk-inline-btn'}
+                              aria-expanded={isRowOpen}
+                              aria-label={`${isRowOpen ? 'Collapse' : 'Expand'} details for ${resident.directoryCode}${resident.name ? ` (${resident.name})` : ''}`}
+                              onClick={(event) => { event.stopPropagation(); toggleRow(); }}
+                            >
+                              {codeLabel}
+                            </button>
+                          )
+                            : is1812 ? dirCell1812(resident, k)
+                              : dirCell(resident, k)}
                     </TableCell>
                   );
                 })}
               </TableRow>
-              {open === resident.directoryCode && (
+              {isRowOpen && (
                 <TableRow className="detail-row">
-                  <TableCell colSpan={cols.length + (!readOnly ? 1 : 0)} sx={{ bgcolor: 'background.paper' }}>
+                  <TableCell
+                    colSpan={cols.length + (!readOnly ? 1 : 0)}
+                    style={{ backgroundColor: 'var(--mtrl-sys-color-surface-container-low)' }}
+                  >
                     {editing && list ? (
                       <ResidentForm
                         key={resident.directoryCode}
@@ -198,16 +220,20 @@ export function DirectoryDesktopTable({
                         onCancel={() => setEditing(false)}
                       />
                     ) : (
-                      <Stack spacing={1.5}>
-                        <Stack direction="row" spacing={1.5} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-                          {!readOnly && <Button size="small" variant="contained" onClick={() => setEditing(true)}>Edit</Button>}
+                      <Stack gap={12}>
+                        <Inline gap={12} align="center" wrap>
+                          {!readOnly && (
+                            <Button variant="filled" size="xs" onClick={() => setEditing(true)}>
+                              Edit
+                            </Button>
+                          )}
                           {!vendor && (
-                            <Button size="small" variant="outlined" onClick={() => onWelcome(resident)}>
+                            <Button variant="outlined" size="xs" onClick={() => onWelcome(resident)}>
                               Welcome &amp; PDF…
                             </Button>
                           )}
                           <LastEdit resident={resident} gapi={gapi} version={list ? String(list.saved) : ''} />
-                        </Stack>
+                        </Inline>
                         <RecentTransactions resident={resident} tx={tx} snaps={snaps} onOpenSnap={onOpenSnap} />
                       </Stack>
                     )}
@@ -215,9 +241,10 @@ export function DirectoryDesktopTable({
                 </TableRow>
               )}
             </Fragment>
-          ))}
+            );
+          })}
         </TableBody>
-      </Table>
+      </DataTable>
     </TableContainer>
   );
 }

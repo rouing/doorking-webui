@@ -4,21 +4,288 @@
  * Admin System Settings section for viewing, claiming, activating, renaming, identifying, revoking, and forgetting
  * Serial Bridge devices owned by the current gate.
  */
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import {
-  Alert, Box, Button, Checkbox, Chip, CircularProgress, Collapse, Divider, FormControlLabel, IconButton, Paper, Stack, TextField, Tooltip, Typography,
-} from '@mui/material';
-import AddIcon from '@mui/icons-material/Add';
-import SystemUpdateAltIcon from '@mui/icons-material/SystemUpdateAlt';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
+import { Button, Checkbox, Divider, IconButton, LoadingIndicator, TextField, Tooltip } from 'material/react';
 import type { BridgeDeviceInfo, GateLogin, GithubBridgeOtaLatest, GithubBridgeOtaVariant } from '../types.ts';
 import { formatBoardVariant, formatClaimCode, formatKeySource } from '../lib/shared.ts';
 import { bridgeAdminApi, errorText, getGithubLatestBridgeOta, importGithubBridgeOta, type GateApi } from '../api.ts';
 import { useConfirm } from '../Confirm.tsx';
 import { Field } from '../panes/fields.tsx';
+import { usePhone } from '../phone.ts';
+import {
+  Alert,
+  Collapse,
+  FieldRow,
+  ICON_SVG,
+  Inline,
+  InteractiveRow,
+  Stack,
+  StatusChip,
+  Surface,
+  Typography,
+  usePageDisabled,
+} from '../ui/index.ts';
 import { BridgeAdmin, type AdminTab } from './BridgeAdmin.tsx';
 import { isNewerVersion } from './bridge-admin-helpers.ts';
 import { BridgeLabelDialog } from './BridgeLabelDialog.tsx';
 import { BridgeProvisionDialog } from './BridgeProvisionDialog.tsx';
+
+interface BridgeRowProps {
+  bridge: BridgeDeviceInfo;
+  phone?: string;
+  jobRunning: boolean;
+  pageDisabled: boolean;
+  fieldDensity: 'default' | 'compact';
+  isRenaming: boolean;
+  renameValue: string;
+  onRenameValueChange: (value: string) => void;
+  onStartRename: () => void;
+  onSaveRename: () => void;
+  onCancelRename: () => void;
+  busy: boolean;
+  isUpdating: boolean;
+  isManaging: boolean;
+  managingInitialTab: AdminTab;
+  onToggleManage: () => void;
+  onCloseManage: () => void;
+  ghVariant: GithubBridgeOtaVariant | null;
+  ghVersion: string;
+  hasUpdate: boolean;
+  onOneClickUpdate: (variant: GithubBridgeOtaVariant, version: string) => void;
+  onUseForGate: () => void;
+  onOpenLabel: () => void;
+  onIdentify: () => void;
+  onRestart: () => void;
+  onRevoke: () => void;
+  onForget: () => void;
+  onStatusSynced: (patch: { serialReady: boolean; firmware: string }) => void;
+  onChanged: () => void;
+}
+
+function BridgeRow({
+  bridge,
+  phone,
+  jobRunning,
+  pageDisabled,
+  fieldDensity,
+  isRenaming,
+  renameValue,
+  onRenameValueChange,
+  onStartRename,
+  onSaveRename,
+  onCancelRename,
+  busy,
+  isUpdating,
+  isManaging,
+  managingInitialTab,
+  onToggleManage,
+  onCloseManage,
+  ghVariant,
+  ghVersion,
+  hasUpdate,
+  onOneClickUpdate,
+  onUseForGate,
+  onOpenLabel,
+  onIdentify,
+  onRestart,
+  onRevoke,
+  onForget,
+  onStatusSynced,
+  onChanged,
+}: BridgeRowProps) {
+  const statusDotId = useId();
+  const updateTipId = useId();
+  const identifyTipId = useId();
+
+  const isRevoked = bridge.state === 'revoked' || bridge.revokedAt !== null;
+  const isActive = Boolean(bridge.active);
+  const hasIdentifyLed = Boolean(bridge.features?.includes('identify_led'));
+  const identifyDisabled = pageDisabled || busy || !bridge.online;
+  const identifyTitle = !bridge.online ? 'Bridge is offline' : 'Blink the bridge identify LED';
+  const canUseForSerialBridge = !isActive && !isRevoked;
+  const forgetBlocked = isActive && !isRevoked;
+  const forgetTitle = forgetBlocked
+    ? 'Revoke or switch to another bridge before forgetting'
+    : 'Remove this bridge registration';
+  const restartDisabled = pageDisabled || busy || !bridge.online || isRevoked || jobRunning;
+  const updateTitle = !bridge.online
+    ? `Update available: v${ghVersion} (bridge offline)`
+    : `Update available: v${ghVersion} — click to download & install`;
+
+  const statusTone = isRevoked ? 'error' : isActive ? 'success' : 'neutral';
+  const statusLabel = isRevoked ? 'Revoked' : isActive ? 'Active' : 'Standby';
+
+  const summaryContent = (
+    <Stack as="span" gap={4} style={{ minWidth: 0, width: '100%' }}>
+      <Inline as="span" gap={8} align="center" wrap>
+        <span
+          id={statusDotId}
+          aria-label={bridge.online ? 'Online' : 'Offline'}
+          style={{
+            width: 10,
+            height: 10,
+            borderRadius: '50%',
+            flexShrink: 0,
+            display: 'inline-block',
+            backgroundColor: bridge.online ? 'var(--mtrl-sys-color-success)' : 'var(--mtrl-sys-color-outline)',
+          }}
+        />
+        {!isRenaming && (
+          <Typography as="span" variant="titleSmall" style={{ fontWeight: 600 }}>
+            {bridge.name}
+          </Typography>
+        )}
+        <StatusChip size="sm" tone={statusTone} label={statusLabel} />
+        <StatusChip size="sm" tone="neutral" label={formatBoardVariant(bridge.boardVariant)} />
+        <StatusChip
+          size="sm"
+          tone={bridge.keySource === 'ecdsa_efuse' ? 'primary' : 'neutral'}
+          label={formatKeySource(bridge.keySource)}
+        />
+        {bridge.serialReady !== null && (
+          <StatusChip
+            size="sm"
+            tone={bridge.serialReady ? 'success' : 'warning'}
+            label={bridge.serialReady ? 'Serial ready' : 'Serial not ready'}
+          />
+        )}
+      </Inline>
+      <Typography as="span" variant="bodySmall" tone="muted" mono style={{ overflowWrap: 'anywhere' }}>
+        {bridge.displayId || bridge.id}
+        {bridge.firmware ? ` · Firmware: ${bridge.firmware}` : ''}
+        {bridge.serialBaud !== null ? ` · ${bridge.serialBaud} baud` : ''}
+      </Typography>
+    </Stack>
+  );
+
+  return (
+    <Surface
+      level={2}
+      radius="lg"
+      pad={12}
+      style={{ minWidth: 0, maxWidth: '100%', overflow: 'hidden' }}
+    >
+      <Stack gap={8}>
+        <Inline gap={10} align="center" justify="space-between" wrap>
+          {phone && !isRenaming ? (
+            <InteractiveRow
+              aria-expanded={isManaging}
+              onClick={onToggleManage}
+              style={{ flex: '1 1 260px', minWidth: 0, textAlign: 'left', padding: '4px 6px', borderRadius: 8 }}
+            >
+              {summaryContent}
+            </InteractiveRow>
+          ) : (
+            <Stack gap={6} style={{ flex: '1 1 260px', minWidth: 0 }}>
+              {summaryContent}
+              {isRenaming && (
+                <Inline gap={8} align="center" wrap>
+                  <div style={{ flex: '1 1 180px', minWidth: 0, maxWidth: 260 }}>
+                    <TextField
+                      variant="filled"
+                      density={fieldDensity}
+                      value={renameValue}
+                      maxlength={64}
+                      aria-label="Bridge name"
+                      disabled={pageDisabled || busy}
+                      onInput={(event) => onRenameValueChange(event.detail.value)}
+                    />
+                  </div>
+                  <Button
+                    size="s"
+                    variant="filled"
+                    disabled={pageDisabled || busy || !renameValue.trim()}
+                    onClick={onSaveRename}
+                  >
+                    Save
+                  </Button>
+                  <Button
+                    size="s"
+                    variant="text"
+                    disabled={pageDisabled || busy}
+                    onClick={onCancelRename}
+                  >
+                    Cancel
+                  </Button>
+                </Inline>
+              )}
+            </Stack>
+          )}
+          <Tooltip for={statusDotId} text={bridge.online ? 'Online' : 'Offline'} position="top" />
+
+          <Inline gap={8} align="center" wrap style={{ flexShrink: 0, maxWidth: '100%' }}>
+            {phone && hasUpdate && ghVariant && (
+              <>
+                {isUpdating && <LoadingIndicator size={16} aria-label="Updating bridge firmware" />}
+                <span id={updateTipId} style={{ display: 'inline-flex' }}>
+                  <IconButton
+                    size="s"
+                    variant="standard"
+                    icon={ICON_SVG.systemUpdateAlt}
+                    aria-label={`Update available: v${ghVersion}`}
+                    disabled={pageDisabled || busy || isUpdating || !bridge.online || isRevoked || jobRunning}
+                    onClick={() => onOneClickUpdate(ghVariant, ghVersion)}
+                  />
+                </span>
+                <Tooltip for={updateTipId} text={updateTitle} position="top" />
+              </>
+            )}
+            {canUseForSerialBridge && (
+              <Button size="s" variant="filled" disabled={pageDisabled || busy} onClick={onUseForGate}>
+                Use for Serial Bridge
+              </Button>
+            )}
+            {!isRenaming && (
+              <Button size="s" variant="outlined" disabled={pageDisabled || busy} onClick={onStartRename}>
+                Rename
+              </Button>
+            )}
+            <Button size="s" variant="outlined" disabled={pageDisabled || busy} onClick={onOpenLabel}>
+              Label
+            </Button>
+            {hasIdentifyLed && !isRevoked && (
+              <>
+                <span id={identifyTipId} style={{ display: 'inline-flex' }}>
+                  <Button size="s" variant="outlined" disabled={identifyDisabled} onClick={onIdentify}>
+                    Identify
+                  </Button>
+                </span>
+                <Tooltip for={identifyTipId} text={identifyTitle} position="top" />
+              </>
+            )}
+            <Button
+              size="s"
+              variant="outlined"
+              className="dk-tone-error"
+              disabled={restartDisabled}
+              onClick={onRestart}
+            >
+              Restart
+            </Button>
+          </Inline>
+        </Inline>
+        {phone && (
+          <Collapse open={isManaging} unmountOnExit>
+            <BridgeAdmin
+              phone={phone}
+              bridge={bridge}
+              jobRunning={jobRunning}
+              initialTab={managingInitialTab}
+              onClose={onCloseManage}
+              onRevoke={onRevoke}
+              onForget={onForget}
+              actionBusy={busy}
+              forgetBlocked={forgetBlocked}
+              forgetTitle={forgetTitle}
+              onStatusSynced={onStatusSynced}
+              onChanged={onChanged}
+            />
+          </Collapse>
+        )}
+      </Stack>
+    </Surface>
+  );
+}
 
 interface BridgeDevicesCardProps {
   phone?: string;
@@ -39,6 +306,9 @@ interface BridgeDevicesCardProps {
  * @returns Rendered React element.
  */
 export function BridgeDevicesCard({ phone, gapi, bridgeUrl, jobRunning = false, onChanged }: BridgeDevicesCardProps) {
+  const isPhone = usePhone();
+  const pageDisabled = usePageDisabled();
+  const fieldDensity = isPhone ? 'default' : 'compact';
   const [bridges, setBridges] = useState<BridgeDeviceInfo[]>([]);
   const [bridgesLoading, setBridgesLoading] = useState(Boolean(gapi));
   const [bridgesError, setBridgesError] = useState('');
@@ -352,7 +622,7 @@ export function BridgeDevicesCard({ phone, gapi, bridgeUrl, jobRunning = false, 
   };
 
   return (
-    <Stack spacing={2}>
+    <Stack gap={16}>
       {dialog}
       <BridgeProvisionDialog
         open={provisionOpen}
@@ -376,321 +646,149 @@ export function BridgeDevicesCard({ phone, gapi, bridgeUrl, jobRunning = false, 
         gatePhone={phone}
         onClose={() => setLabelBridge(null)}
       />
-      <Typography variant="body2" color="text.secondary">
+      <Typography variant="bodyMedium" tone="muted">
         Point a new bridge at this server via its local setup page, USB-C Web Serial, Bluetooth, or console (bridges built with a default server URL dial out immediately on PoE Ethernet), then register it to this gate with its 8-character claim code.
       </Typography>
       {bridgesError && <Alert severity="error" role="alert">{bridgesError}</Alert>}
       {bridgesFeedback && (
-        <Alert severity={bridgesFeedback.severity} role={bridgesFeedback.severity === 'error' ? 'alert' : undefined}>
+        <Alert severity={bridgesFeedback.severity} role={bridgesFeedback.severity === 'error' ? 'alert' : 'status'}>
           {bridgesFeedback.text}
         </Alert>
       )}
       {bridgesLoading ? (
-        <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-          <CircularProgress size={16} />
-          <Typography variant="body2" color="text.secondary">Loading bridge devices…</Typography>
-        </Stack>
+        <Inline gap={8} align="center">
+          <LoadingIndicator size={16} aria-label="Loading bridge devices" />
+          <Typography as="span" variant="bodyMedium" tone="muted">Loading bridge devices…</Typography>
+        </Inline>
       ) : bridges.length === 0 ? (
-        <Typography variant="body2" color="text.secondary">No bridges registered for this gate.</Typography>
+        <Typography variant="bodyMedium" tone="muted">No bridges registered for this gate.</Typography>
       ) : (
-        <Stack spacing={1.25}>
+        <Stack gap={10}>
           {bridges.map((bridge) => {
-            const isRenaming = renamingBridgeId === bridge.id;
-            const busy = bridgeBusyId === bridge.id;
-            const isRevoked = bridge.state === 'revoked' || bridge.revokedAt !== null;
-            const isActive = Boolean(bridge.active);
-            const hasIdentifyLed = Boolean(bridge.features?.includes('identify_led'));
-            const identifyDisabled = busy || !bridge.online;
-            const identifyTitle = !bridge.online
-              ? 'Bridge is offline'
-              : 'Blink the bridge identify LED';
-            const canUseForSerialBridge = !isActive && !isRevoked;
-            const forgetBlocked = isActive && !isRevoked;
-            const forgetTitle = forgetBlocked
-              ? 'Revoke or switch to another bridge before forgetting'
-              : 'Remove this bridge registration';
             const ghVariant = ghVariants.find((v) => v.boardVariant === bridge.boardVariant) ?? null;
             const ghVersion = (ghVariant?.version ?? ghLatest?.version ?? '').replace(/^v/i, '');
             const hasUpdate = Boolean(
               ghLatest && ghVariant && ghVersion && isNewerVersion(ghVersion, bridge.firmware),
             );
-            const isManaging = managingBridgeId === bridge.id;
-            const toggleManage = () => {
-              if (!phone || isRenaming) return;
-              setManagingInitialTab('status');
-              setManagingBridgeId((curr) => (curr === bridge.id ? '' : bridge.id));
-            };
-            const restartDisabled = busy || !bridge.online || isRevoked || jobRunning;
+            const isRenaming = renamingBridgeId === bridge.id;
             return (
-              <Paper
+              <BridgeRow
                 key={bridge.id}
-                elevation={0}
-                sx={{
-                  p: 1.5,
-                  borderRadius: 2,
-                  bgcolor: 'var(--md-stack-1)',
-                  minWidth: 0,
-                  maxWidth: '100%',
-                  overflow: 'hidden',
+                bridge={bridge}
+                phone={phone}
+                jobRunning={jobRunning}
+                pageDisabled={pageDisabled}
+                fieldDensity={fieldDensity}
+                isRenaming={isRenaming}
+                renameValue={renameBridgeValue}
+                onRenameValueChange={setRenameBridgeValue}
+                onStartRename={() => startRenameBridge(bridge)}
+                onSaveRename={() => { void saveRenameBridge(bridge); }}
+                onCancelRename={() => setRenamingBridgeId('')}
+                busy={bridgeBusyId === bridge.id}
+                isUpdating={updatingBridgeId === bridge.id}
+                isManaging={managingBridgeId === bridge.id}
+                managingInitialTab={managingInitialTab}
+                onToggleManage={() => {
+                  if (!phone || isRenaming) return;
+                  setManagingInitialTab('status');
+                  setManagingBridgeId((curr) => (curr === bridge.id ? '' : bridge.id));
                 }}
-              >
-                <Stack spacing={1}>
-                  <Stack
-                    direction={{ xs: 'column', sm: 'row' }}
-                    spacing={1.25}
-                    role={phone ? 'button' : undefined}
-                    tabIndex={phone ? 0 : undefined}
-                    aria-expanded={phone ? isManaging : undefined}
-                    onClick={toggleManage}
-                    onKeyDown={(e) => {
-                      if (!phone || isRenaming) return;
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        toggleManage();
-                      }
-                    }}
-                    sx={{
-                      alignItems: { sm: 'center' },
-                      justifyContent: 'space-between',
-                      cursor: phone && !isRenaming ? 'pointer' : 'default',
-                      borderRadius: 1,
-                      p: 0.5,
-                      m: -0.5,
-                      transition: 'background-color 120ms ease',
-                      '&:hover': phone && !isRenaming ? { bgcolor: 'var(--md-stack-1-hover)' } : undefined,
-                    }}
-                  >
-                    <Stack spacing={0.5} sx={{ minWidth: 0, flex: 1 }}>
-                      <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-                        <Tooltip title={bridge.online ? 'Online' : 'Offline'}>
-                          <Box
-                            component="span"
-                            aria-label={bridge.online ? 'Online' : 'Offline'}
-                            sx={{
-                              width: 10,
-                              height: 10,
-                              borderRadius: '50%',
-                              flexShrink: 0,
-                              bgcolor: bridge.online ? 'success.main' : 'text.disabled',
-                            }}
-                          />
-                        </Tooltip>
-                        {isRenaming ? (
-                          <Stack
-                            direction="row"
-                            spacing={1}
-                            useFlexGap
-                            onClick={(e) => e.stopPropagation()}
-                            sx={{ alignItems: 'center', flexWrap: 'wrap', width: { xs: '100%', sm: 'auto' } }}
-                          >
-                            <TextField
-                              size="small"
-                              value={renameBridgeValue}
-                              onChange={(event) => setRenameBridgeValue(event.target.value)}
-                              sx={{ width: { xs: '100%', sm: 'auto' } }}
-                              slotProps={{ htmlInput: { maxLength: 64, 'aria-label': 'Bridge name' } }}
-                            />
-                            <Button size="small" variant="contained" disabled={busy || !renameBridgeValue.trim()} onClick={() => { void saveRenameBridge(bridge); }}>
-                              Save
-                            </Button>
-                            <Button size="small" variant="text" disabled={busy} onClick={() => setRenamingBridgeId('')}>
-                              Cancel
-                            </Button>
-                          </Stack>
-                        ) : (
-                          <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>{bridge.name}</Typography>
-                        )}
-                        {isRevoked ? (
-                          <Chip size="small" color="error" label="Revoked" />
-                        ) : isActive ? (
-                          <Chip size="small" color="success" label="Active" />
-                        ) : (
-                          <Chip size="small" variant="outlined" label="Standby" />
-                        )}
-                        <Chip size="small" variant="outlined" label={formatBoardVariant(bridge.boardVariant)} />
-                        <Chip
-                          size="small"
-                          variant="outlined"
-                          color={bridge.keySource === 'ecdsa_efuse' ? 'primary' : 'default'}
-                          label={formatKeySource(bridge.keySource)}
-                        />
-                        {bridge.serialReady !== null && (
-                          <Chip
-                            size="small"
-                            variant="outlined"
-                            color={bridge.serialReady ? 'success' : 'warning'}
-                            label={bridge.serialReady ? 'Serial ready' : 'Serial not ready'}
-                          />
-                        )}
-                      </Stack>
-                      <Typography variant="caption" color="text.secondary" sx={{ fontFamily: 'monospace', overflowWrap: 'anywhere' }}>
-                        {bridge.displayId || bridge.id}
-                        {bridge.firmware ? ` · Firmware: ${bridge.firmware}` : ''}
-                        {bridge.serialBaud !== null ? ` · ${bridge.serialBaud} baud` : ''}
-                      </Typography>
-                    </Stack>
-                    <Stack
-                      direction="row"
-                      spacing={1}
-                      useFlexGap
-                      onClick={(e) => e.stopPropagation()}
-                      sx={{ flexShrink: 0, flexWrap: 'wrap', alignItems: 'center', maxWidth: '100%' }}
-                    >
-                      {phone && hasUpdate && ghVariant && (
-                        <Tooltip title={
-                          !bridge.online
-                            ? `Update available: v${ghVersion} (bridge offline)`
-                            : `Update available: v${ghVersion} — click to download & install`
-                        }>
-                          <span>
-                            <IconButton
-                              size="small"
-                              color="primary"
-                              aria-label={`Update available: v${ghVersion}`}
-                              disabled={busy || updatingBridgeId === bridge.id || !bridge.online || isRevoked || jobRunning}
-                              onClick={() => {
-                                void oneClickUpdateBridge(bridge, ghVariant, ghVersion);
-                              }}
-                            >
-                              {updatingBridgeId === bridge.id
-                                ? <CircularProgress size={16} />
-                                : <SystemUpdateAltIcon fontSize="small" />}
-                            </IconButton>
-                          </span>
-                        </Tooltip>
-                      )}
-                      {canUseForSerialBridge && (
-                        <Button
-                          size="small"
-                          variant="contained"
-                          disabled={busy}
-                          onClick={() => { void useBridgeForGate(bridge); }}
-                        >
-                          Use for Serial Bridge
-                        </Button>
-                      )}
-                      {!isRenaming && (
-                        <Button size="small" variant="outlined" disabled={busy} onClick={() => startRenameBridge(bridge)}>
-                          Rename
-                        </Button>
-                      )}
-                      <Button size="small" variant="outlined" disabled={busy} onClick={() => setLabelBridge(bridge)}>
-                        Label
-                      </Button>
-                      {hasIdentifyLed && !isRevoked && (
-                        <Tooltip title={identifyTitle}>
-                          <span>
-                            <Button
-                              size="small"
-                              variant="outlined"
-                              disabled={identifyDisabled}
-                              onClick={() => { void identifyBridge(bridge); }}
-                            >
-                              Identify
-                            </Button>
-                          </span>
-                        </Tooltip>
-                      )}
-                      <Button
-                        size="small"
-                        variant="outlined"
-                        color="error"
-                        disabled={restartDisabled}
-                        onClick={() => { void restartBridge(bridge); }}
-                      >
-                        Restart
-                      </Button>
-                    </Stack>
-                  </Stack>
-                  {phone && (
-                    <Collapse in={isManaging} unmountOnExit>
-                      <BridgeAdmin
-                        phone={phone}
-                        bridge={bridge}
-                        jobRunning={jobRunning}
-                        initialTab={managingInitialTab}
-                        onClose={() => setManagingBridgeId('')}
-                        onRevoke={() => { void revokeBridge(bridge); }}
-                        onForget={() => { void forgetBridge(bridge); }}
-                        actionBusy={busy}
-                        forgetBlocked={forgetBlocked}
-                        forgetTitle={forgetTitle}
-                        onStatusSynced={(patch) => {
-                          setBridges((prev) => prev.map((b) => (
-                            b.id === bridge.id
-                              ? { ...b, serialReady: patch.serialReady, firmware: patch.firmware || b.firmware }
-                              : b
-                          )));
-                        }}
-                        onChanged={() => {
-                          void loadBridges();
-                          onChanged?.();
-                        }}
-                      />
-                    </Collapse>
-                  )}
-                </Stack>
-              </Paper>
+                onCloseManage={() => setManagingBridgeId('')}
+                ghVariant={ghVariant}
+                ghVersion={ghVersion}
+                hasUpdate={hasUpdate}
+                onOneClickUpdate={(variant, version) => { void oneClickUpdateBridge(bridge, variant, version); }}
+                onUseForGate={() => { void useBridgeForGate(bridge); }}
+                onOpenLabel={() => setLabelBridge(bridge)}
+                onIdentify={() => { void identifyBridge(bridge); }}
+                onRestart={() => { void restartBridge(bridge); }}
+                onRevoke={() => { void revokeBridge(bridge); }}
+                onForget={() => { void forgetBridge(bridge); }}
+                onStatusSynced={(patch) => {
+                  setBridges((prev) => prev.map((b) => (
+                    b.id === bridge.id
+                      ? { ...b, serialReady: patch.serialReady, firmware: patch.firmware || b.firmware }
+                      : b
+                  )));
+                }}
+                onChanged={() => {
+                  void loadBridges();
+                  onChanged?.();
+                }}
+              />
             );
           })}
         </Stack>
       )}
       <Divider />
       <form onSubmit={claimBridge} autoComplete="off">
-        <Stack spacing={1.5}>
-          <Typography variant="subtitle2" component="h3">Register a bridge</Typography>
-          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} useFlexGap sx={{ alignItems: { sm: 'flex-end' }, flexWrap: 'wrap' }}>
-            <Field label="Device ID (16 hex)">
-              <TextField
-                size="small"
-                value={bridgeDeviceId}
-                required
-                placeholder="0123456789ABCDEF"
-                sx={{ width: { xs: '100%', sm: 'auto' } }}
-                slotProps={{ htmlInput: { maxLength: 24, 'aria-label': 'Bridge device ID' } }}
-                onChange={(event) => setBridgeDeviceId(event.target.value)}
-              />
-            </Field>
-            <Field label="Name">
-              <TextField
-                size="small"
-                value={bridgeName}
-                required
-                placeholder="Main Gate Bridge"
-                sx={{ width: { xs: '100%', sm: 'auto' } }}
-                slotProps={{ htmlInput: { maxLength: 64, 'aria-label': 'Bridge name' } }}
-                onChange={(event) => setBridgeName(event.target.value)}
-              />
-            </Field>
-            <Field label="Claim code">
-              <TextField
-                size="small"
-                value={bridgeClaimCode}
-                required
-                placeholder="XXXX-XXXX"
-                sx={{ width: { xs: '100%', sm: 'auto' } }}
-                slotProps={{ htmlInput: { maxLength: 9, 'aria-label': 'Bridge claim code' } }}
-                onChange={(event) => setBridgeClaimCode(formatClaimCode(event.target.value))}
-              />
-            </Field>
+        <Stack gap={12}>
+          <Typography as="h3" variant="titleSmall">Register a bridge</Typography>
+          <Inline gap={12} align="flex-end" wrap>
+            <div style={{ flex: isPhone ? '1 1 100%' : '0 1 190px', minWidth: 0 }}>
+              <Field label="Device ID (16 hex)">
+                <TextField
+                  variant="filled"
+                  density={fieldDensity}
+                  value={bridgeDeviceId}
+                  required
+                  placeholder="0123456789ABCDEF"
+                  maxlength={24}
+                  disabled={pageDisabled}
+                  aria-label="Bridge device ID"
+                  onInput={(event) => setBridgeDeviceId(event.detail.value)}
+                />
+              </Field>
+            </div>
+            <div style={{ flex: isPhone ? '1 1 100%' : '0 1 190px', minWidth: 0 }}>
+              <Field label="Name">
+                <TextField
+                  variant="filled"
+                  density={fieldDensity}
+                  value={bridgeName}
+                  required
+                  placeholder="Main Gate Bridge"
+                  maxlength={64}
+                  disabled={pageDisabled}
+                  aria-label="Bridge name"
+                  onInput={(event) => setBridgeName(event.detail.value)}
+                />
+              </Field>
+            </div>
+            <div style={{ flex: isPhone ? '1 1 100%' : '0 1 150px', minWidth: 0 }}>
+              <Field label="Claim code">
+                <TextField
+                  variant="filled"
+                  density={fieldDensity}
+                  value={bridgeClaimCode}
+                  required
+                  placeholder="XXXX-XXXX"
+                  maxlength={9}
+                  disabled={pageDisabled}
+                  aria-label="Bridge claim code"
+                  onInput={(event) => setBridgeClaimCode(formatClaimCode(event.detail.value))}
+                />
+              </Field>
+            </div>
             <Button
               type="submit"
-              variant="contained"
-              disabled={claimingBridge}
-              startIcon={claimingBridge ? <CircularProgress size={16} color="inherit" /> : undefined}
+              variant="filled"
+              loading={claimingBridge}
+              disabled={pageDisabled || claimingBridge}
             >
               Register bridge
             </Button>
-          </Stack>
-          <FormControlLabel
-            sx={{ ml: 0, mr: 0 }}
+          </Inline>
+          <FieldRow
+            disabled={pageDisabled}
             control={
               <Checkbox
-                size="small"
                 checked={assignAfterRegister}
+                disabled={pageDisabled}
                 onChange={(event) => {
                   setAssignTouched(true);
-                  setAssignAfterRegister(event.target.checked);
+                  setAssignAfterRegister(event.detail.checked);
                 }}
               />
             }
@@ -698,16 +796,17 @@ export function BridgeDevicesCard({ phone, gapi, bridgeUrl, jobRunning = false, 
           />
         </Stack>
       </form>
-      <Stack direction="row" sx={{ justifyContent: 'flex-end', pt: 0.5 }}>
+      <Inline justify="flex-end" style={{ paddingTop: 4 }}>
         <Button
-          variant="contained"
-          size="large"
-          startIcon={<AddIcon sx={{ fontSize: '1.5rem !important' }} />}
+          variant="filled"
+          size="l"
+          icon={ICON_SVG.add}
+          disabled={pageDisabled}
           onClick={() => setProvisionOpen(true)}
         >
           Set up bridge
         </Button>
-      </Stack>
+      </Inline>
     </Stack>
   );
 }

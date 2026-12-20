@@ -1,23 +1,6 @@
 import { useEffect, useState } from 'react';
-import {
-  Alert,
-  Box,
-  Button,
-  Chip,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
-  Divider,
-  IconButton,
-  Paper,
-  Stack,
-  TextField,
-  Tooltip,
-  Typography,
-} from '@mui/material';
-import { alpha } from '@mui/material/styles';
-import CloseIcon from '@mui/icons-material/Close';
+import { Button, Divider, TextField } from 'material/react';
+import { Dialog } from 'material/react';
 import type { GateRole, GateSsoProvider, GateUser, SsoMode } from '../../types.ts';
 import { errorText, type GateApi } from '../../api.ts';
 import { useBackLayer } from '../../back.ts';
@@ -25,7 +8,19 @@ import { fmtDate, fmtIntlPhone, fmtTime, roleColor, roleLabel } from '../../form
 import { buildUserSsoPatch, ssoModeBadgeLabel } from '../../lib/sso.ts';
 import { Choice, Field } from '../../panes/fields.tsx';
 import { useConfirm } from '../../Confirm.tsx';
-import { mfaCounts, SIMPLE_EMAIL_RE, SSO_MODE_OPTIONS } from './shared.tsx';
+import { usePhone } from '../../phone.ts';
+import {
+  Alert,
+  Inline,
+  NativeField,
+  OverlayHost,
+  Stack,
+  StatusChip,
+  Surface,
+  Typography,
+  usePageDisabled,
+} from '../../ui/index.ts';
+import { mfaCounts, SIMPLE_EMAIL_RE, SSO_MODE_OPTIONS, TooltipChip } from './shared.tsx';
 
 interface EditGateUserDialogProps {
   user: GateUser | null;
@@ -48,6 +43,8 @@ interface EditGateUserDialogProps {
 export function EditGateUserDialog({
   user, me, emailEnabled, ssoProviders, gapi, onClose, onUsersUpdated, onRemoved, onReload, onSessionChange,
 }: EditGateUserDialogProps) {
+  const isPhone = usePhone();
+  const pageDisabled = usePageDisabled();
   const [role, setRole] = useState<GateRole>('readonly');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
@@ -287,292 +284,281 @@ export function EditGateUserDialog({
   const roleOptions: readonly [string, string][] = (user?.role === 'resident' || hasPortalUnits)
     ? [['resident', 'Resident (Portal)'], ['readonly', 'Read only'], ['editor', 'Editor'], ['admin', 'Admin']]
     : [['readonly', 'Read only'], ['editor', 'Editor'], ['admin', 'Admin']];
+  const disabled = busy || pageDisabled;
+  const roleBadgeColor = user ? roleColor(user.role) : 'default';
 
   return (
     <>
       {dialog}
-      <Dialog
-        open={user !== null}
-        onClose={() => { if (!busy) onClose(); }}
-        maxWidth="sm"
-        fullWidth
-      >
-        {user && mfa && (
-          <>
-            <DialogTitle sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, pb: 1 }}>
-              <Stack direction="row" spacing={1} sx={{ alignItems: 'center', minWidth: 0, flexWrap: 'wrap' }}>
-                <Typography variant="h6" component="span" sx={{ fontWeight: 600 }}>
-                  {user.username}
-                </Typography>
-                {user.username === me && <Chip size="small" label="you" />}
-              </Stack>
-              <IconButton size="small" aria-label="Close" disabled={busy} onClick={onClose}>
-                <CloseIcon fontSize="small" />
-              </IconButton>
-            </DialogTitle>
-            <DialogContent dividers>
-              <Stack spacing={2.5}>
-                <Stack direction="row" spacing={0.75} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-                  <Chip
-                    size="small"
-                    color={roleColor(user.role)}
-                    label={user.role === 'resident' ? 'Resident (Portal)' : roleLabel(user.role)}
+      <OverlayHost open={user !== null}>
+        <Dialog
+          open
+          headline={user ? (user.username === me ? `${user.username} (you)` : user.username) : ''}
+          size="medium"
+          className="dk-dialog-wide"
+          noCloseOnScrimClick
+          onCancel={(event) => { if (busy) event.preventDefault(); }}
+          onClose={() => { if (!busy) onClose(); }}
+          actions={
+            <Button variant="text" disabled={busy} onClick={onClose}>Close</Button>
+          }
+        >
+          {user && mfa && (
+            <Stack gap={20}>
+              <Inline gap={6} align="center" wrap>
+                <StatusChip
+                  size="sm"
+                  tone={roleBadgeColor === 'default' ? 'neutral' : roleBadgeColor}
+                  label={user.role === 'resident' ? 'Resident (Portal)' : roleLabel(user.role)}
+                />
+                {user.invited && <StatusChip size="sm" label="Invited" tone="warning" />}
+                {user.ssoProviders && user.ssoProviders.length > 0 && (
+                  <TooltipChip label="SSO" tone="primary" tip={`Linked SSO: ${user.ssoProviders.join(', ')}`} />
+                )}
+                {ssoProviders.length > 0 && user.role !== 'resident' && ssoModeBadgeLabel(user.ssoMode) && (
+                  <StatusChip
+                    size="sm"
+                    tone="primary"
+                    label={ssoModeBadgeLabel(user.ssoMode)}
                   />
-                  {user.invited && <Chip size="small" label="Invited" color="warning" />}
-                  {user.ssoProviders && user.ssoProviders.length > 0 && (
-                    <Tooltip title={`Linked SSO: ${user.ssoProviders.join(', ')}`}>
-                      <Chip size="small" label="SSO" color="primary" />
-                    </Tooltip>
-                  )}
-                  {ssoProviders.length > 0 && user.role !== 'resident' && ssoModeBadgeLabel(user.ssoMode) && (
-                    <Chip
-                      size="small"
-                      color="primary"
-                      variant={user.ssoMode === 'required' ? 'filled' : 'outlined'}
-                      label={ssoModeBadgeLabel(user.ssoMode)}
-                    />
-                  )}
-                  <Chip
-                    size="small"
-                    color={mfa.total > 0 ? 'info' : 'default'}
-                    label={`MFA: ${mfa.summary}`}
+                )}
+                <StatusChip
+                  size="sm"
+                  tone={mfa.total > 0 ? 'primary' : 'neutral'}
+                  label={`MFA: ${mfa.summary}`}
+                />
+                <TooltipChip
+                  label={`Last sign-in: ${user.lastSignIn ? fmtDate(user.lastSignIn) : 'Never'}`}
+                  tip={user.lastSignIn ? fmtTime(user.lastSignIn) : 'Has never signed in'}
+                />
+                {user.portalUnits && user.portalUnits.length > 0 && (
+                  <StatusChip
+                    size="sm"
+                    tone="success"
+                    label={`Portal units: ${user.portalUnits.join(', ')}`}
                   />
-                  <Tooltip title={user.lastSignIn ? fmtTime(user.lastSignIn) : 'Has never signed in'}>
-                    <Chip
-                      size="small"
-                      label={`Last sign-in: ${user.lastSignIn ? fmtDate(user.lastSignIn) : 'Never'}`}
-                    />
-                  </Tooltip>
-                  {user.portalUnits && user.portalUnits.length > 0 && (
-                    <Chip
-                      size="small"
-                      color="success"
-                      variant="outlined"
-                      label={`Portal units: ${user.portalUnits.join(', ')}`}
-                    />
-                  )}
-                </Stack>
+                )}
+              </Inline>
 
-                <Stack spacing={1.5}>
-                  <Field label="Role">
-                    <Choice
-                      value={role}
-                      ariaLabel={`Role for ${user.username}`}
-                      disabled={busy}
-                      onChange={(next) => {
-                        const nextRole = next as GateRole;
-                        setRole(nextRole);
-                        if (nextRole === 'resident') {
-                          setSsoMode('off');
-                          setSsoProviderId('');
-                        }
-                      }}
-                      options={roleOptions}
-                    />
-                    {hasPortalUnits && (
-                      <Typography variant="caption" color="text.secondary">
-                        Changing this user&apos;s role preserves their Resident Portal login and unit binding.
-                      </Typography>
-                    )}
-                    {!hasPortalUnits && user.role === 'resident' && role !== 'resident' && (
-                      <Typography variant="caption" color="text.secondary">
-                        Upgrading grants staff access to this gate.
-                      </Typography>
-                    )}
-                  </Field>
-
-                  <Field label="Email">
-                    <TextField
-                      size="small"
-                      type="email"
-                      fullWidth
-                      value={email}
-                      disabled={busy}
-                      error={emailInvalid}
-                      helperText={
-                        emailInvalid
-                          ? 'Enter a valid email address.'
-                          : user.email && user.pendingEmail && user.pendingEmail !== user.email
-                            ? `Confirmed: ${user.email} · Pending: ${user.pendingEmail}`
-                            : !user.email && user.pendingEmail
-                              ? 'Unconfirmed email address'
-                              : undefined
+              <Stack gap={12}>
+                <Field label="Role">
+                  <Choice
+                    value={role}
+                    ariaLabel={`Role for ${user.username}`}
+                    disabled={disabled}
+                    onChange={(next) => {
+                      const nextRole = next as GateRole;
+                      setRole(nextRole);
+                      if (nextRole === 'resident') {
+                        setSsoMode('off');
+                        setSsoProviderId('');
                       }
-                      placeholder="name@example.com"
-                      slotProps={{ htmlInput: { 'aria-label': 'Email address' } }}
-                      onChange={(event) => setEmail(event.target.value)}
-                    />
-                  </Field>
+                    }}
+                    options={roleOptions}
+                  />
+                  {hasPortalUnits && (
+                    <Typography variant="labelSmall" tone="muted">
+                      Changing this user&apos;s role preserves their Resident Portal login and unit binding.
+                    </Typography>
+                  )}
+                  {!hasPortalUnits && user.role === 'resident' && role !== 'resident' && (
+                    <Typography variant="labelSmall" tone="muted">
+                      Upgrading grants staff access to this gate.
+                    </Typography>
+                  )}
+                </Field>
 
-                  <Field label="Phone number">
-                    <TextField
-                      size="small"
-                      type="tel"
-                      fullWidth
-                      value={phone}
-                      disabled={busy}
-                      placeholder="(214) 555-0100 or +44 20 7946 0958"
-                      slotProps={{ htmlInput: { inputMode: 'tel', 'aria-label': 'Phone number' } }}
-                      onChange={(event) => setPhone(event.target.value)}
-                    />
-                  </Field>
+                <Field label="Email">
+                  <TextField
+                    variant="filled"
+                    density={isPhone ? 'default' : 'compact'}
+                    type="email"
+                    value={email}
+                    disabled={disabled}
+                    error={emailInvalid}
+                    supportingText={
+                      emailInvalid
+                        ? 'Enter a valid email address.'
+                        : user.email && user.pendingEmail && user.pendingEmail !== user.email
+                          ? `Confirmed: ${user.email} · Pending: ${user.pendingEmail}`
+                          : !user.email && user.pendingEmail
+                            ? 'Unconfirmed email address'
+                            : undefined
+                    }
+                    placeholder="name@example.com"
+                    aria-label="Email address"
+                    style={{ width: '100%' }}
+                    onInput={(event) => setEmail(event.detail.value)}
+                  />
+                </Field>
 
-                  {showSsoControls && (
-                    <>
-                      <Field label="Single Sign-On">
-                        <Choice
-                          value={ssoMode}
-                          ariaLabel={`Single Sign-On mode for ${user.username}`}
-                          disabled={busy}
-                          options={SSO_MODE_OPTIONS}
-                          onChange={(next) => {
-                            const nextMode = next as SsoMode;
-                            setSsoMode(nextMode);
-                            if (nextMode === 'off') {
-                              setSsoProviderId('');
-                            } else if (!ssoProviderId && enabledSsoProviders.length > 0) {
-                              setSsoProviderId(enabledSsoProviders[0].id);
-                            }
-                          }}
-                        />
-                        {ssoMode === 'required' && (
-                          <Typography variant="caption" color="text.secondary">
-                            Password sign-in will be disabled for this account on this gate (SSO or passkey required).
+                <Field label="Phone number">
+                  <TextField
+                    variant="filled"
+                    density={isPhone ? 'default' : 'compact'}
+                    type="tel"
+                    value={phone}
+                    disabled={disabled}
+                    placeholder="(214) 555-0100 or +44 20 7946 0958"
+                    inputmode="tel"
+                    aria-label="Phone number"
+                    style={{ width: '100%' }}
+                    onInput={(event) => setPhone(event.detail.value)}
+                  />
+                </Field>
+
+                {showSsoControls && (
+                  <>
+                    <Field label="Single Sign-On">
+                      <Choice
+                        value={ssoMode}
+                        ariaLabel={`Single Sign-On mode for ${user.username}`}
+                        disabled={disabled}
+                        options={SSO_MODE_OPTIONS}
+                        onChange={(next) => {
+                          const nextMode = next as SsoMode;
+                          setSsoMode(nextMode);
+                          if (nextMode === 'off') {
+                            setSsoProviderId('');
+                            return;
+                          }
+                          if (!ssoProviderId && enabledSsoProviders.length > 0) {
+                            setSsoProviderId(enabledSsoProviders[0].id);
+                          }
+                        }}
+                      />
+                      {ssoMode === 'required' && (
+                        <Typography variant="labelSmall" tone="muted">
+                          Password sign-in will be disabled for this account on this gate (SSO or passkey required).
+                        </Typography>
+                      )}
+                    </Field>
+
+                    {ssoMode !== 'off' && (
+                      <Field label="SSO provider">
+                        {ssoProviderOptions.length > 0 ? (
+                          <Choice
+                            value={ssoProviderId}
+                            ariaLabel={`SSO provider for ${user.username}`}
+                            disabled={disabled}
+                            options={ssoProviderId ? ssoProviderOptions : [['', 'Select a provider…'], ...ssoProviderOptions]}
+                            onChange={(next) => setSsoProviderId(next)}
+                          />
+                        ) : (
+                          <Typography variant="labelSmall" tone="error">
+                            Enable a gate SSO provider in Single Sign-On settings first.
                           </Typography>
                         )}
                       </Field>
-
-                      {ssoMode !== 'off' && (
-                        <Field label="SSO provider">
-                          {ssoProviderOptions.length > 0 ? (
-                            <Choice
-                              value={ssoProviderId}
-                              ariaLabel={`SSO provider for ${user.username}`}
-                              disabled={busy}
-                              options={ssoProviderId ? ssoProviderOptions : [['', 'Select a provider…'], ...ssoProviderOptions]}
-                              onChange={(next) => setSsoProviderId(next)}
-                            />
-                          ) : (
-                            <Typography variant="caption" color="error">
-                              Enable a gate SSO provider in Single Sign-On settings first.
-                            </Typography>
-                          )}
-                        </Field>
-                      )}
-                    </>
-                  )}
-
-                  <Stack direction="row" spacing={1.5} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-                    <Button
-                      variant="contained"
-                      disabled={busy || !hasChanges || emailInvalid || ssoInvalid}
-                      onClick={saveChanges}
-                    >
-                      Save changes
-                    </Button>
-                  </Stack>
-                </Stack>
-
-                {feedback && <Alert severity="success">{feedback}</Alert>}
-                {warning && <Alert severity="warning">{warning}</Alert>}
-                {error && <Alert severity="error">{error}</Alert>}
-
-                <Divider />
-
-                <Paper elevation={0} sx={{ p: 2, borderRadius: 2, bgcolor: 'var(--md-surface-low)' }}>
-                  <Stack spacing={1.5}>
-                    <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>Account security</Typography>
-                    <Field label="Temporary password (optional)">
-                      <TextField
-                        size="small"
-                        type="password"
-                        fullWidth
-                        autoComplete="new-password"
-                        placeholder="Leave blank to require reset on next sign-in"
-                        value={tempPassword}
-                        disabled={busy}
-                        slotProps={{ htmlInput: { 'aria-label': 'Temporary password' } }}
-                        onChange={(event) => setTempPassword(event.target.value)}
-                      />
-                    </Field>
-                    <Typography variant="caption" color="text.secondary">
-                      Leave blank to require a reset on next sign-in{emailEnabled ? ' and email a reset link if an email address is configured' : ''}.
-                    </Typography>
-                    <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
-                      <Button
-                        size="small"
-                        variant="outlined"
-                        color="warning"
-                        disabled={busy}
-                        onClick={forcePasswordReset}
-                      >
-                        Force password reset
-                      </Button>
-                      <Button
-                        size="small"
-                        variant="outlined"
-                        color="error"
-                        disabled={busy || mfa.total === 0}
-                        onClick={deleteMfa}
-                      >
-                        {mfa.total === 0
-                          ? 'Delete MFA (0 keys)'
-                          : `Delete MFA (${mfa.passkeys} passkey${mfa.passkeys === 1 ? '' : 's'}, ${mfa.biometric} biometric)`}
-                      </Button>
-                      {user.invited && emailEnabled && (
-                        <Button
-                          size="small"
-                          variant="outlined"
-                          disabled={busy}
-                          onClick={resendInvite}
-                        >
-                          Resend invite email
-                        </Button>
-                      )}
-                    </Stack>
-                  </Stack>
-                </Paper>
-
-                {user.username !== me && (
-                  <Paper
-                    elevation={0}
-                    sx={(theme) => ({
-                      p: 2,
-                      borderRadius: 2,
-                      bgcolor: alpha(theme.palette.error.main, 0.08),
-                    })}
-                  >
-                    <Stack spacing={1}>
-                      <Typography variant="subtitle2" color="error" sx={{ fontWeight: 600 }}>
-                        {isPortalUser ? 'Remove portal user' : 'Remove user'}
-                      </Typography>
-                      <Typography variant="caption" color="text.secondary">
-                        {isPortalUser
-                          ? 'Disables resident portal access for their unit(s) and removes the portal user account. The resident directory entry is kept.'
-                          : 'Removes this user\'s access to this gate. Their account stays if they have access to other gates.'}
-                      </Typography>
-                      <Box>
-                        <Button
-                          size="small"
-                          variant="contained"
-                          color="error"
-                          disabled={busy}
-                          onClick={removeUser}
-                        >
-                          {isPortalUser ? 'Remove portal user' : 'Remove user'}
-                        </Button>
-                      </Box>
-                    </Stack>
-                  </Paper>
+                    )}
+                  </>
                 )}
+
+                <Inline gap={12} align="center" wrap>
+                  <Button
+                    variant="filled"
+                    disabled={disabled || !hasChanges || emailInvalid || ssoInvalid}
+                    onClick={() => { void saveChanges(); }}
+                  >
+                    Save changes
+                  </Button>
+                </Inline>
               </Stack>
-            </DialogContent>
-            <DialogActions sx={{ px: 3, py: 1.5 }}>
-              <Button color="inherit" disabled={busy} onClick={onClose}>Close</Button>
-            </DialogActions>
-          </>
-        )}
-      </Dialog>
+
+              {feedback && <Alert severity="success">{feedback}</Alert>}
+              {warning && <Alert severity="warning">{warning}</Alert>}
+              {error && <Alert severity="error">{error}</Alert>}
+
+              <Divider />
+
+              <Surface level={4} radius="md" pad={16}>
+                <Stack gap={12}>
+                  <Typography variant="titleSmall" style={{ fontWeight: 600 }}>Account security</Typography>
+                  <Field label="Temporary password (optional)">
+                    <NativeField
+                      type="password"
+                      fullWidth
+                      autoComplete="new-password"
+                      placeholder="Leave blank to require reset on next sign-in"
+                      value={tempPassword}
+                      disabled={disabled}
+                      aria-label="Temporary password"
+                      onChange={(event) => setTempPassword(event.target.value)}
+                    />
+                  </Field>
+                  <Typography variant="labelSmall" tone="muted">
+                    Leave blank to require a reset on next sign-in{emailEnabled ? ' and email a reset link if an email address is configured' : ''}.
+                  </Typography>
+                  <Inline gap={8} wrap>
+                    <Button
+                      size="s"
+                      variant="outlined"
+                      className="dk-tone-warning"
+                      disabled={disabled}
+                      onClick={() => { void forcePasswordReset(); }}
+                    >
+                      Force password reset
+                    </Button>
+                    <Button
+                      size="s"
+                      variant="outlined"
+                      className="dk-tone-error"
+                      disabled={disabled || mfa.total === 0}
+                      onClick={() => { void deleteMfa(); }}
+                    >
+                      {mfa.total === 0
+                        ? 'Delete MFA (0 keys)'
+                        : `Delete MFA (${mfa.passkeys} passkey${mfa.passkeys === 1 ? '' : 's'}, ${mfa.biometric} biometric)`}
+                    </Button>
+                    {user.invited && emailEnabled && (
+                      <Button
+                        size="s"
+                        variant="outlined"
+                        disabled={disabled}
+                        onClick={() => { void resendInvite(); }}
+                      >
+                        Resend invite email
+                      </Button>
+                    )}
+                  </Inline>
+                </Stack>
+              </Surface>
+
+              {user.username !== me && (
+                <div
+                  style={{
+                    padding: 16,
+                    borderRadius: 'var(--mtrl-sys-shape-corner-medium)',
+                    backgroundColor: 'color-mix(in srgb, var(--mtrl-sys-color-error) 8%, transparent)',
+                  }}
+                >
+                  <Stack gap={8}>
+                    <Typography variant="titleSmall" tone="error" style={{ fontWeight: 600 }}>
+                      {isPortalUser ? 'Remove portal user' : 'Remove user'}
+                    </Typography>
+                    <Typography variant="labelSmall" tone="muted">
+                      {isPortalUser
+                        ? 'Disables resident portal access for their unit(s) and removes the portal user account. The resident directory entry is kept.'
+                        : 'Removes this user\'s access to this gate. Their account stays if they have access to other gates.'}
+                    </Typography>
+                    <div>
+                      <Button
+                        size="s"
+                        variant="filled"
+                        className="dk-tone-error"
+                        disabled={disabled}
+                        onClick={() => { void removeUser(); }}
+                      >
+                        {isPortalUser ? 'Remove portal user' : 'Remove user'}
+                      </Button>
+                    </div>
+                  </Stack>
+                </div>
+              )}
+            </Stack>
+          )}
+        </Dialog>
+      </OverlayHost>
     </>
   );
 }

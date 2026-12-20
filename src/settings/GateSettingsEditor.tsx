@@ -1,32 +1,28 @@
-import type { ReactNode } from 'react';
-import {
-  Alert,
-  Box as MuiBox,
-  Chip,
-  FormControl,
-  FormHelperText,
-  InputLabel,
-  MenuItem,
-  Paper,
-  Select,
-  Stack,
-  Table,
-  TableBody,
-  TableCell,
-  TableContainer,
-  TableHead,
-  TableRow,
-  TextField,
-  Tooltip,
-  Typography,
-} from '@mui/material';
-import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
+import { useId, type CSSProperties, type ReactNode } from 'react';
+import { Select, SelectOption, TextField, Tooltip } from 'material/react';
 import type { BoardInfo, GateCapabilities, GateSettingRow, SystemFamily } from '../types.ts';
 import type { GateApi } from '../api.ts';
 import { HelpTip } from '../HelpTip.tsx';
 import { isSeries1812 } from '../lib/shared.ts';
 import { usePhone } from '../phone.ts';
-import { Box, INVALID_BG, PENDING_BG, setBit, TogglePill, UNSAVED_BG } from './GroupPage.tsx';
+import {
+  Alert,
+  DataTable,
+  Icon,
+  Inline,
+  Stack,
+  StatusChip,
+  Surface,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
+  Typography,
+  usePageDisabled,
+} from '../ui/index.ts';
+import { EMPTY_OPTION_VALUE } from '../panes/fields.tsx';
+import { Box, filledInputTintStyle, INVALID_BG, PENDING_BG, setBit, TogglePill, UNSAVED_BG } from './GroupPage.tsx';
 import { SchemaSettingField } from './SchemaSettingField.tsx';
 import { SettingInput, SettingsBar, settingTitle, settingTone } from './SettingsBar.tsx';
 import { firmwareBanners1812, SERIES1812_SETTING_GROUPS, toneClashes, validateSettingValue1812 } from './settingValue1812.ts';
@@ -44,6 +40,38 @@ const RELAY_TONE_COLS: [string, string][] = [
   ['ToneRelease', 'Release'],
   ['ToneHold1Hr', 'Hold 1 Hr'],
 ];
+
+const TABLE_CONTAINER_STYLE: CSSProperties = {
+  width: 'fit-content',
+  maxWidth: '100%',
+};
+
+interface LockedCellProps {
+  text: string;
+  note: string;
+}
+
+function LockedCell({ text, note }: LockedCellProps) {
+  const tipId = useId();
+  return (
+    <>
+      <span
+        id={tipId}
+        style={{
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: 4,
+          fontSize: '0.875rem',
+          color: 'var(--mtrl-sys-color-on-surface-variant)',
+        }}
+      >
+        <span>{text}</span>
+        <Icon name="lockOutlined" size={14} />
+      </span>
+      <Tooltip for={tipId} text={`Locked: ${note}`} position="top" />
+    </>
+  );
+}
 
 interface RelayToneSelectProps {
   settings: GateSettings;
@@ -65,51 +93,43 @@ export function RelayToneSelect({
   fullWidth = false,
   disabled = false,
 }: RelayToneSelectProps) {
+  const phone = usePhone();
+  const pageDisabled = usePageDisabled();
   const value = settings.current(setting).trim();
   const bg = invalid ? INVALID_BG : settingTone(settings, setting);
   const title = invalid ? `${invalid}\n${settingTitle(settings, setting)}` : settingTitle(settings, setting);
   const hasUnexpectedValue = value !== '' && !(TONE_DIGITS as readonly string[]).includes(value);
-  const labelId = label ? `${setting.key}-label` : undefined;
+  const encodedValue = value === '' ? EMPTY_OPTION_VALUE : value;
 
   return (
-    <FormControl
-      size="small"
-      error={Boolean(invalid)}
-      fullWidth={fullWidth}
-      disabled={disabled || !setting.editable}
-      title={title}
-      sx={fullWidth ? undefined : { minWidth: 72, flexShrink: 0 }}
-    >
-      {label && (
-        <InputLabel id={labelId} shrink>
-          {label}
-        </InputLabel>
-      )}
+    <div title={title} style={{ width: fullWidth ? '100%' : undefined, flexShrink: 0 }}>
       <Select
-        labelId={labelId}
+        variant="filled"
+        density={phone ? 'default' : 'compact'}
         label={label}
-        displayEmpty
-        value={value}
-        inputProps={{
-          'aria-label': setting.name,
-          'aria-invalid': Boolean(invalid) || undefined,
-        }}
-        renderValue={(selected) => (selected ? String(selected) : '—')}
-        sx={{
-          backgroundColor: bg,
+        value={encodedValue}
+        error={Boolean(invalid)}
+        supportingText={invalid}
+        disabled={disabled || pageDisabled || !setting.editable}
+        ariaLabel={setting.name}
+        className={bg ? 'dk-input-tinted' : undefined}
+        style={{
+          ...(fullWidth ? { width: '100%' } : { minWidth: 72 }),
           opacity: setting.editable ? undefined : 0.7,
-          ...(!fullWidth ? { '& .MuiSelect-select': { py: 0.5, fontSize: '0.85rem' } } : {}),
+          ...filledInputTintStyle(bg),
         }}
-        onChange={(event) => settings.edit(setting, String(event.target.value))}
+        onChange={(event) => {
+          const next = event.detail.value ?? '';
+          settings.edit(setting, next === EMPTY_OPTION_VALUE ? '' : next);
+        }}
       >
-        <MenuItem value="">—</MenuItem>
+        <SelectOption value={EMPTY_OPTION_VALUE} label="—" />
         {TONE_DIGITS.map((digit) => (
-          <MenuItem key={digit} value={digit}>{digit}</MenuItem>
+          <SelectOption key={digit} value={digit} label={digit} />
         ))}
-        {hasUnexpectedValue && <MenuItem value={value}>{value}</MenuItem>}
+        {hasUnexpectedValue && <SelectOption value={value} label={value} />}
       </Select>
-      {invalid && <FormHelperText sx={{ mx: 0 }}>{invalid}</FormHelperText>}
-    </FormControl>
+    </div>
   );
 }
 
@@ -132,17 +152,18 @@ interface FieldGridProps {
 
 function FieldGrid({ settings, fields }: FieldGridProps) {
   return (
-    <MuiBox sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', md: 'repeat(3, 1fr)' }, gap: 2 }}>
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 16 }}>
       {fields.map((setting) => (
-        <Stack key={setting.key} spacing={0.5} component="label">
-          <Typography variant="body2" sx={{ display: 'flex', alignItems: 'center' }}>
-            {setting.name}<HelpTip of={setting.key} />
+        <Stack key={setting.key} gap={4} as="label">
+          <Typography variant="bodyMedium" as="div" style={{ display: 'flex', alignItems: 'center' }}>
+            <span>{setting.name}</span>
+            <HelpTip of={setting.key} />
           </Typography>
           <SettingInput settings={settings} setting={setting} />
-          {setting.note && <Typography variant="caption" color="text.secondary">{setting.note}</Typography>}
+          {setting.note && <Typography variant="labelMedium" tone="muted">{setting.note}</Typography>}
         </Stack>
       ))}
-    </MuiBox>
+    </div>
   );
 }
 
@@ -157,18 +178,23 @@ interface FieldRowsProps {
 // One row per setting: label and note on the left, schema-driven or legacy input on the right.
 function FieldRows({ settings, fields, boardInfo, maxRelays, clashKeys }: FieldRowsProps) {
   return (
-    <TableContainer component={Paper} variant="outlined" sx={{ width: 'fit-content', maxWidth: '100%' }}>
-      <Table size="small">
+    <TableContainer style={TABLE_CONTAINER_STYLE}>
+      <DataTable>
         <TableBody>
           {fields.map((setting) => {
             const clashInvalid = clashKeys?.has(setting.key) ? 'Duplicate digit' : undefined;
             return (
               <TableRow key={setting.key}>
-                <TableCell component="th" scope="row">
-                  <Typography variant="body2" sx={{ display: 'flex', alignItems: 'center' }}>
-                    {setting.name}<HelpTip of={setting.key} />
+                <TableCell header scope="row">
+                  <Typography variant="bodyMedium" as="div" style={{ display: 'flex', alignItems: 'center', fontWeight: 500 }}>
+                    <span>{setting.name}</span>
+                    <HelpTip of={setting.key} />
                   </Typography>
-                  {setting.note && <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>{setting.note}</Typography>}
+                  {setting.note && (
+                    <Typography variant="labelMedium" tone="muted" style={{ display: 'block', fontWeight: 400 }}>
+                      {setting.note}
+                    </Typography>
+                  )}
                 </TableCell>
                 <TableCell>
                   {setting.kind
@@ -186,7 +212,7 @@ function FieldRows({ settings, fields, boardInfo, maxRelays, clashKeys }: FieldR
             );
           })}
         </TableBody>
-      </Table>
+      </DataTable>
     </TableContainer>
   );
 }
@@ -220,103 +246,121 @@ interface RelayTableProps {
 function RelayTable({ settings, fields, relayLabels, lockedRelays, relays, nameCell, clash }: RelayTableProps) {
   const byKey = new Map(fields.map((setting) => [setting.key, setting]));
   const used = new Set<string>();
-  const label = (relay: number) => (relayLabels[relay] && relayLabels[relay] !== `Relay ${relay}` ? relayLabels[relay] : '');
   const span = RELAY_COLS.length + RELAY_BITS.length;
-  const rows = relays.map((relay) => (relay > 2 ? (
-    <TableRow key={relay}>
-      <TableCell component="th" scope="row">Relay {relay}</TableCell>
-      <TableCell>{nameCell ? nameCell(relay) : label(relay)}</TableCell>
-      <TableCell colSpan={span}>
-        <Typography variant="caption" color="text.secondary">
-          Tracker relay ({relay <= 10 ? 'Tracker 2, commanded by relay 2' : 'Tracker 1, commanded by relay 1'}): times are set at the hardware
-        </Typography>
-      </TableCell>
-    </TableRow>
-  ) : (
-    <TableRow key={relay}>
-      <TableCell component="th" scope="row">Relay {relay}</TableCell>
-      <TableCell>{nameCell ? nameCell(relay) : label(relay)}</TableCell>
-      {RELAY_COLS.map(([suffix]) => {
-        const setting = byKey.get(`relay${relay}${suffix}`);
-        if (setting) used.add(setting.key);
-        if (setting && lockedRelays[relay]) {
-          const text = suffix === 'Time' ? '00' : settings.current(setting) || '—';
+  const rows = relays.map((relay) => {
+    const customLabel = relayLabels[relay] && relayLabels[relay] !== `Relay ${relay}` ? relayLabels[relay] : '';
+    if (relay > 2) {
+      return (
+        <TableRow key={relay}>
+          <TableCell header scope="row">Relay {relay}</TableCell>
+          <TableCell>{nameCell ? nameCell(relay) : customLabel}</TableCell>
+          <TableCell colSpan={span}>
+            <Typography variant="labelMedium" tone="muted">
+              Tracker relay ({relay <= 10 ? 'Tracker 2, commanded by relay 2' : 'Tracker 1, commanded by relay 1'}): times are set at the hardware
+            </Typography>
+          </TableCell>
+        </TableRow>
+      );
+    }
+    return (
+      <TableRow key={relay}>
+        <TableCell header scope="row">Relay {relay}</TableCell>
+        <TableCell>{nameCell ? nameCell(relay) : customLabel}</TableCell>
+        {RELAY_COLS.map(([suffix]) => {
+          const setting = byKey.get(`relay${relay}${suffix}`);
+          if (setting) used.add(setting.key);
+          if (setting && lockedRelays[relay]) {
+            const text = suffix === 'Time' ? '00' : settings.current(setting) || '—';
+            return (
+              <TableCell key={suffix}>
+                <LockedCell text={text} note={lockedRelays[relay]} />
+              </TableCell>
+            );
+          }
           return (
             <TableCell key={suffix}>
-              <Tooltip title={`Locked: ${lockedRelays[relay]}`}>
-                <Typography variant="body2" color="text.secondary" component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5 }}>
-                  {text}<LockOutlinedIcon sx={{ fontSize: 14 }} />
-                </Typography>
-              </Tooltip>
+              {setting
+                ? (suffix.startsWith('Tone')
+                  ? <RelayToneSelect settings={settings} setting={setting} invalid={clash.keys.has(setting.key) ? 'Duplicate digit' : undefined} />
+                  : <SettingInput settings={settings} setting={setting} invalid={clash.keys.has(setting.key) ? 'Duplicate digit' : undefined} />)
+                : <Typography variant="bodyMedium" tone="muted">—</Typography>}
             </TableCell>
           );
-        }
-        return (
-          <TableCell key={suffix}>
-            {setting
-              ? (suffix.startsWith('Tone')
-                ? <RelayToneSelect settings={settings} setting={setting} invalid={clash.keys.has(setting.key) ? 'Duplicate digit' : undefined} />
-                : <SettingInput settings={settings} setting={setting} invalid={clash.keys.has(setting.key) ? 'Duplicate digit' : undefined} />)
-              : <Typography variant="body2" color="text.secondary">—</Typography>}
-          </TableCell>
-        );
-      })}
-      {RELAY_BITS.map(([key, bitLabel]) => {
-        const setting = byKey.get(key);
-        if (!setting) return <TableCell key={key}><Typography variant="body2" color="text.secondary">—</Typography></TableCell>;
-        used.add(setting.key);
-        const on = settings.current(setting)[relay] === '1';
-        if (lockedRelays[relay]) {
+        })}
+        {RELAY_BITS.map(([key, bitLabel]) => {
+          const setting = byKey.get(key);
+          if (!setting) return <TableCell key={key}><Typography variant="bodyMedium" tone="muted">—</Typography></TableCell>;
+          used.add(setting.key);
+          const on = settings.current(setting)[relay] === '1';
+          if (lockedRelays[relay]) {
+            return (
+              <TableCell key={key}>
+                <LockedCell text={on ? 'On' : 'Off'} note={lockedRelays[relay]} />
+              </TableCell>
+            );
+          }
+          const background = settings.current(setting)[relay] !== setting.value[relay] ? UNSAVED_BG
+            : setting.value[relay] !== setting.gate[relay] ? PENDING_BG : undefined;
           return (
-            <TableCell key={key}>
-              <Tooltip title={`Locked: ${lockedRelays[relay]}`}>
-                <Typography variant="body2" color="text.secondary" component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5 }}>
-                  {on ? 'On' : 'Off'}<LockOutlinedIcon sx={{ fontSize: 14 }} />
-                </Typography>
-              </Tooltip>
+            <TableCell key={key} style={{ backgroundColor: background }}>
+              <Box
+                checked={on}
+                ariaLabel={`${bitLabel} for Relay ${relay}`}
+                onChange={(checked) => settings.edit(setting, setBit(settings.current(setting), relay, checked))}
+              />
             </TableCell>
           );
-        }
-        const background = settings.current(setting)[relay] !== setting.value[relay] ? UNSAVED_BG
-          : setting.value[relay] !== setting.gate[relay] ? PENDING_BG : undefined;
-        return (
-          <TableCell key={key} sx={{ backgroundColor: background }}>
-            <Box
-              checked={on}
-              ariaLabel={`${bitLabel} for Relay ${relay}`}
-              onChange={(checked) => settings.edit(setting, setBit(settings.current(setting), relay, checked))}
-            />
-          </TableCell>
-        );
-      })}
-    </TableRow>
-  )));
+        })}
+      </TableRow>
+    );
+  });
   const rest = fields.filter((setting) => !used.has(setting.key));
   return (
-    <Stack spacing={2}>
-      <TableContainer component={Paper} variant="outlined" sx={{ maxWidth: '100%' }}>
-        <Table size="small">
+    <Stack gap={16}>
+      <TableContainer>
+        <DataTable>
           <TableHead>
             <TableRow>
-              <TableCell rowSpan={2}>Relay</TableCell>
-              <TableCell rowSpan={2}>Name<HelpTip of="relayName" /></TableCell>
-              <TableCell rowSpan={2}>Strike time (s)<HelpTip of="strikeTime" /></TableCell>
-              <TableCell colSpan={4}>Tone to open<HelpTip of="toneToOpen" /></TableCell>
-              <TableCell colSpan={2}>Entry code range<HelpTip of="entryCodeRange" /></TableCell>
-              <TableCell colSpan={2}>Activated by</TableCell>
+              <TableCell header rowSpan={2}>Relay</TableCell>
+              <TableCell header rowSpan={2}>
+                <span style={{ display: 'inline-flex', alignItems: 'center' }}>
+                  <span>Name</span><HelpTip of="relayName" />
+                </span>
+              </TableCell>
+              <TableCell header rowSpan={2}>
+                <span style={{ display: 'inline-flex', alignItems: 'center' }}>
+                  <span>Strike time (s)</span><HelpTip of="strikeTime" />
+                </span>
+              </TableCell>
+              <TableCell header colSpan={4} align="center">
+                <span style={{ display: 'inline-flex', alignItems: 'center' }}>
+                  <span>Tone to open</span><HelpTip of="toneToOpen" />
+                </span>
+              </TableCell>
+              <TableCell header colSpan={2} align="center">
+                <span style={{ display: 'inline-flex', alignItems: 'center' }}>
+                  <span>Entry code range</span><HelpTip of="entryCodeRange" />
+                </span>
+              </TableCell>
+              <TableCell header colSpan={2} align="center">Activated by</TableCell>
             </TableRow>
             <TableRow>
-              {RELAY_COLS.slice(1).map(([k, colLabel]) => <TableCell key={k}>{colLabel}</TableCell>)}
+              {RELAY_COLS.slice(1).map(([k, colLabel]) => <TableCell header key={k}>{colLabel}</TableCell>)}
               {RELAY_BITS.map(([k, colLabel]) => (
-                <TableCell key={k}>{colLabel}<HelpTip of={k === 'relayPostalSwitch' ? 'postalSwitch' : 'rotaryDial9'} /></TableCell>
+                <TableCell header key={k}>
+                  <span style={{ display: 'inline-flex', alignItems: 'center' }}>
+                    <span>{colLabel}</span>
+                    <HelpTip of={k === 'relayPostalSwitch' ? 'postalSwitch' : 'rotaryDial9'} />
+                  </span>
+                </TableCell>
               ))}
             </TableRow>
           </TableHead>
           <TableBody>{rows}</TableBody>
-        </Table>
+        </DataTable>
       </TableContainer>
       {Object.entries(lockedRelays).map(([relay, note]) => (
-        <Typography key={relay} variant="caption" color="text.secondary">Relay {relay}: {note}</Typography>
+        <Typography key={relay} variant="labelMedium" tone="muted">Relay {relay}: {note}</Typography>
       ))}
       {rest.length > 0 && <FieldGrid settings={settings} fields={rest} />}
     </Stack>
@@ -329,6 +373,7 @@ function RelayTable({ settings, fields, relayLabels, lockedRelays, relays, nameC
  * postal switch and rotary dial 9 chips.
  */
 function RelayCards({ settings, fields, relayLabels, lockedRelays, relays, nameCell, clash }: RelayTableProps) {
+  const pageDisabled = usePageDisabled();
   const byKey = new Map(fields.map((setting) => [setting.key, setting]));
   const used = new Set<string>();
   for (const relay of relays) {
@@ -345,7 +390,7 @@ function RelayCards({ settings, fields, relayLabels, lockedRelays, relays, nameC
   const rest = fields.filter((setting) => !used.has(setting.key));
 
   return (
-    <Stack spacing={1.5}>
+    <Stack gap={12}>
       {relays.map((relay) => {
         const customLabel = relayLabels[relay] && relayLabels[relay] !== `Relay ${relay}` ? relayLabels[relay] : '';
         const lockedNote = lockedRelays[relay];
@@ -372,80 +417,73 @@ function RelayCards({ settings, fields, relayLabels, lockedRelays, relays, nameC
         );
         const dirty = relayFields.some((f) => f.key in settings.edits) || bitEdited;
         const pending = !dirty && (relayFields.some((f) => f.value !== f.gate) || bitPending);
+        const timeTone = timeField ? settingTone(settings, timeField) : undefined;
+        const fromTone = rangeFromField ? settingTone(settings, rangeFromField) : undefined;
+        const toTone = rangeToField ? settingTone(settings, rangeToField) : undefined;
 
         return (
-          <Paper
-            key={relay}
-            elevation={0}
-            sx={{
-              p: 2,
-              borderRadius: '12px',
-              bgcolor: 'var(--md-surface-low)',
-            }}
-          >
-            <Stack spacing={1.5}>
-              <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
-                <Stack sx={{ minWidth: 0 }}>
-                  <Typography variant="subtitle1" sx={{ fontWeight: 600 }} noWrap>
+          <Surface key={relay} level={1} pad={16} radius="card">
+            <Stack gap={12}>
+              <Inline gap={8} align="center" justify="space-between">
+                <Stack gap={2} style={{ minWidth: 0 }}>
+                  <Typography variant="titleMedium" noWrap style={{ fontWeight: 600 }}>
                     {customLabel || `Relay ${relay}`}
                   </Typography>
                   {customLabel && (
-                    <Typography variant="caption" color="text.secondary">
+                    <Typography variant="labelMedium" tone="muted">
                       Relay {relay}
                     </Typography>
                   )}
                 </Stack>
                 {isLocked ? (
-                  <Chip size="small" icon={<LockOutlinedIcon sx={{ fontSize: 14 }} />} label="Tracker command" />
+                  <StatusChip size="sm" tone="neutral" icon="lockOutlined" label="Tracker command" />
                 ) : dirty ? (
-                  <Chip size="small" color="primary" label="Unsaved" />
+                  <StatusChip size="sm" tone="primary" label="Unsaved" />
                 ) : pending ? (
-                  <Chip size="small" color="success" label="Not sent" />
+                  <StatusChip size="sm" tone="success" label="Not sent" />
                 ) : null}
-              </Stack>
+              </Inline>
 
               {nameCell ? nameCell(relay) : null}
 
               {relay > 2 ? (
-                <Typography variant="body2" color="text.secondary">
+                <Typography variant="bodyMedium" tone="muted">
                   {relay <= 10
                     ? 'Tracker 2 relay (commanded by Relay 2): times are set at the Tracker hardware.'
                     : 'Tracker 1 relay (commanded by Relay 1): times are set at the Tracker hardware.'}
                 </Typography>
               ) : isLocked ? (
-                <Typography variant="body2" color="text.secondary">
+                <Typography variant="bodyMedium" tone="muted">
                   {lockedNote}
                 </Typography>
               ) : (
                 <>
                   {timeField && (
                     <TextField
-                      size="small"
-                      fullWidth
+                      variant="filled"
                       label="Strike time (seconds)"
                       value={settings.current(timeField)}
                       title={settingTitle(settings, timeField)}
-                      slotProps={{
-                        htmlInput: {
-                          inputMode: 'numeric',
-                          maxLength: 3,
-                          readOnly: !timeField.editable,
-                          'aria-label': timeField.name,
-                        },
+                      inputmode="numeric"
+                      maxlength={3}
+                      readonly={!timeField.editable || undefined}
+                      disabled={pageDisabled || undefined}
+                      ariaLabel={timeField.name}
+                      style={{
+                        width: '100%',
+                        ...filledInputTintStyle(timeTone),
                       }}
-                      sx={{
-                        '& .MuiInputBase-root': { backgroundColor: settingTone(settings, timeField) },
-                      }}
-                      onChange={(event) => settings.edit(timeField, event.target.value)}
+                      onInput={(event) => settings.edit(timeField, event.detail.value)}
                     />
                   )}
 
                   {toneFields.some((t) => t.setting) && (
-                    <Stack spacing={1}>
-                      <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600, display: 'flex', alignItems: 'center' }}>
-                        Tone to open<HelpTip of="toneToOpen" />
+                    <Stack gap={8}>
+                      <Typography variant="labelMedium" tone="muted" as="div" style={{ fontWeight: 600, display: 'flex', alignItems: 'center' }}>
+                        <span>Tone to open</span>
+                        <HelpTip of="toneToOpen" />
                       </Typography>
-                      <MuiBox sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 1.25 }}>
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 10 }}>
                         {toneFields.map(({ suffix, label, setting }) => (setting ? (
                           <RelayToneSelect
                             key={suffix}
@@ -456,70 +494,65 @@ function RelayCards({ settings, fields, relayLabels, lockedRelays, relays, nameC
                             invalid={clash.keys.has(setting.key) ? 'Duplicate digit' : undefined}
                           />
                         ) : null))}
-                      </MuiBox>
+                      </div>
                     </Stack>
                   )}
 
                   {(rangeFromField || rangeToField) && (
-                    <Stack spacing={1}>
-                      <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600, display: 'flex', alignItems: 'center' }}>
-                        Entry code range<HelpTip of="entryCodeRange" />
+                    <Stack gap={8}>
+                      <Typography variant="labelMedium" tone="muted" as="div" style={{ fontWeight: 600, display: 'flex', alignItems: 'center' }}>
+                        <span>Entry code range</span>
+                        <HelpTip of="entryCodeRange" />
                       </Typography>
-                      <MuiBox sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 1.25 }}>
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 10 }}>
                         {rangeFromField && (
                           <TextField
-                            size="small"
-                            fullWidth
+                            variant="filled"
                             label="From"
                             placeholder="0000"
                             value={settings.current(rangeFromField)}
                             title={settingTitle(settings, rangeFromField)}
-                            slotProps={{
-                              htmlInput: {
-                                inputMode: 'numeric',
-                                maxLength: 4,
-                                readOnly: !rangeFromField.editable,
-                                'aria-label': rangeFromField.name,
-                              },
+                            inputmode="numeric"
+                            maxlength={4}
+                            readonly={!rangeFromField.editable || undefined}
+                            disabled={pageDisabled || undefined}
+                            ariaLabel={rangeFromField.name}
+                            style={{
+                              width: '100%',
+                              ...filledInputTintStyle(fromTone),
                             }}
-                            sx={{
-                              '& .MuiInputBase-root': { backgroundColor: settingTone(settings, rangeFromField) },
-                            }}
-                            onChange={(event) => settings.edit(rangeFromField, event.target.value)}
+                            onInput={(event) => settings.edit(rangeFromField, event.detail.value)}
                           />
                         )}
                         {rangeToField && (
                           <TextField
-                            size="small"
-                            fullWidth
+                            variant="filled"
                             label="To"
                             placeholder="0000"
                             value={settings.current(rangeToField)}
                             title={settingTitle(settings, rangeToField)}
-                            slotProps={{
-                              htmlInput: {
-                                inputMode: 'numeric',
-                                maxLength: 4,
-                                readOnly: !rangeToField.editable,
-                                'aria-label': rangeToField.name,
-                              },
+                            inputmode="numeric"
+                            maxlength={4}
+                            readonly={!rangeToField.editable || undefined}
+                            disabled={pageDisabled || undefined}
+                            ariaLabel={rangeToField.name}
+                            style={{
+                              width: '100%',
+                              ...filledInputTintStyle(toTone),
                             }}
-                            sx={{
-                              '& .MuiInputBase-root': { backgroundColor: settingTone(settings, rangeToField) },
-                            }}
-                            onChange={(event) => settings.edit(rangeToField, event.target.value)}
+                            onInput={(event) => settings.edit(rangeToField, event.detail.value)}
                           />
                         )}
-                      </MuiBox>
+                      </div>
                     </Stack>
                   )}
 
                   {(postalField || rotaryField) && (
-                    <Stack spacing={0.75}>
-                      <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600 }}>
+                    <Stack gap={6}>
+                      <Typography variant="labelMedium" tone="muted" style={{ fontWeight: 600 }}>
                         Activated by
                       </Typography>
-                      <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
+                      <Inline gap={8} wrap>
                         {RELAY_BITS.map(([key, bitLabel]) => {
                           const setting = byKey.get(key);
                           if (!setting) return null;
@@ -534,13 +567,13 @@ function RelayCards({ settings, fields, relayLabels, lockedRelays, relays, nameC
                             />
                           );
                         })}
-                      </Stack>
+                      </Inline>
                     </Stack>
                   )}
                 </>
               )}
             </Stack>
-          </Paper>
+          </Surface>
         );
       })}
       {rest.length > 0 && <FieldGrid settings={settings} fields={rest} />}
@@ -619,7 +652,7 @@ export function GateSettingsEditor({ settings, view, displayMode = 'single', rel
   const fwBanners = is1812 ? firmwareBanners1812(boardInfo) : [];
 
   return (
-    <Stack spacing={phone ? 1.5 : 3}>
+    <Stack gap={phone ? 12 : 24}>
       {is1812 && capabilities && capabilities.writesEnabled === false && (
         <Alert severity="info">
           Sending changes to this 1812 board is currently disabled on the server. You can still edit and save the working copy.
@@ -632,12 +665,15 @@ export function GateSettingsEditor({ settings, view, displayMode = 'single', rel
       ))}
       <SettingsBar settings={settings} gapi={gapi} onReload={onReload} blocked={blocked} />
       {view === 'display' ? wanted.map((group) => (
-        <Stack key={group} spacing={1.5}>
-          <Typography variant="h6" component="h3">{group}</Typography>
-          <TableContainer component={Paper} variant="outlined" sx={{ width: 'fit-content', maxWidth: '100%' }}>
-            <Table size="small">
+        <Stack key={group} gap={12}>
+          <Typography variant="titleLarge" as="h3" style={{ fontWeight: 600, margin: 0 }}>{group}</Typography>
+          <TableContainer style={TABLE_CONTAINER_STYLE}>
+            <DataTable>
               <TableHead>
-                <TableRow><TableCell>Setting</TableCell><TableCell>Value</TableCell></TableRow>
+                <TableRow>
+                  <TableCell header>Setting</TableCell>
+                  <TableCell header>Value</TableCell>
+                </TableRow>
               </TableHead>
               <TableBody>
                 {shown.filter((setting) => setting.group === group).map((setting) => (
@@ -647,18 +683,20 @@ export function GateSettingsEditor({ settings, view, displayMode = 'single', rel
                   </TableRow>
                 ))}
               </TableBody>
-            </Table>
+            </DataTable>
           </TableContainer>
         </Stack>
       )) : wanted.map((group) => (
-        <Stack key={group} spacing={1.5}>
-          {view === 'prefs' && <Typography variant="h6" component="h3">{group}</Typography>}
+        <Stack key={group} gap={12}>
+          {view === 'prefs' && (
+            <Typography variant="titleLarge" as="h3" style={{ fontWeight: 600, margin: 0 }}>{group}</Typography>
+          )}
           {group === 'Relays' && clash.lines.length > 0 && (
             <Alert severity="error" role="alert">
-              <MuiBox component="strong">Each tone-open digit can be used only once.</MuiBox> Change the red boxes before saving:
-              <MuiBox component="ul" sx={{ m: 0, pl: 2.5 }}>
+              <strong>Each tone-open digit can be used only once.</strong> Change the red boxes before saving:
+              <ul style={{ margin: 0, paddingLeft: 20 }}>
                 {clash.lines.map((line) => <li key={line}>{line}</li>)}
-              </MuiBox>
+              </ul>
             </Alert>
           )}
           {group === 'Relays' && !is1812
@@ -694,14 +732,15 @@ export function GateSettingsPage({ gapi, onReload, systemFamily, capabilities }:
   const phone = usePhone();
   const settings = useGateSettings(gapi);
   return (
-    <Stack spacing={phone ? 1.25 : 3}>
+    <Stack gap={phone ? 10 : 24}>
       <Typography
-        component="h1"
-        sx={{
+        as="h1"
+        variant={phone ? 'titleLarge' : 'headlineSmall'}
+        style={{
           display: 'flex',
           alignItems: 'center',
-          fontSize: phone ? '1.375rem' : '1.5rem',
           fontWeight: phone ? 500 : 700,
+          margin: 0,
         }}
       >
         Gate Settings

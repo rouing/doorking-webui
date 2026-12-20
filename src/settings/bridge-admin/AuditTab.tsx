@@ -1,16 +1,17 @@
+import { Button, LoadingIndicator } from 'material/react';
+import type { BridgeAuditEvent } from '../../types.ts';
 import {
-  Box,
-  Button,
-  CircularProgress,
+  DataTable,
+  Inline,
   Stack,
-  Table,
   TableBody,
   TableCell,
+  TableContainer,
   TableHead,
   TableRow,
   Typography,
-} from '@mui/material';
-import type { BridgeAuditEvent } from '../../types.ts';
+  usePageDisabled,
+} from '../../ui/index.ts';
 import { formatAuditDetail } from './shared.ts';
 
 interface AuditTabProps {
@@ -28,57 +29,71 @@ export function AuditTab({
   onRefresh,
   onLoadOlder,
 }: AuditTabProps) {
+  const pageDisabled = usePageDisabled();
+
   return (
-    <Stack spacing={1.5}>
-      <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-        <Button size="small" variant="outlined" disabled={auditLoading} onClick={onRefresh}>
+    <Stack gap={12}>
+      <Inline gap={8} align="center">
+        <Button size="s" variant="outlined" disabled={pageDisabled || auditLoading} onClick={onRefresh}>
           Refresh audit log
         </Button>
-        {auditLoading && <CircularProgress size={16} />}
-      </Stack>
+        {auditLoading && <LoadingIndicator size={24} aria-label="Loading audit events" />}
+      </Inline>
       {auditEvents && auditEvents.length === 0 ? (
-        <Typography variant="body2" color="text.secondary">
+        <Typography variant="bodyMedium" tone="muted">
           No audit events recorded for this bridge yet.
         </Typography>
       ) : (
         auditEvents && (
-          <Box sx={{ width: '100%', overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>
-            <Table size="small">
+          <TableContainer embedded>
+            <DataTable>
               <TableHead>
                 <TableRow>
-                  <TableCell>Time</TableCell>
-                  <TableCell>Action</TableCell>
-                  <TableCell>Actor</TableCell>
-                  <TableCell>Detail</TableCell>
+                  <TableCell header>Time</TableCell>
+                  <TableCell header>Action</TableCell>
+                  <TableCell header>Actor</TableCell>
+                  <TableCell header>Detail</TableCell>
                 </TableRow>
               </TableHead>
               <TableBody>
                 {auditEvents.map((ev) => (
                   <TableRow key={ev.id}>
-                    <TableCell sx={{ whiteSpace: 'nowrap' }}>{ev.createdAt}</TableCell>
-                    <TableCell sx={{ fontFamily: 'monospace' }}>{ev.action}</TableCell>
-                    <TableCell>{ev.actor || '—'}</TableCell>
-                    <TableCell sx={{ fontFamily: 'monospace', wordBreak: 'break-word', overflowWrap: 'anywhere' }}>
+                    <TableCell data-label="Time" style={{ whiteSpace: 'nowrap' }}>{ev.createdAt}</TableCell>
+                    <TableCell
+                      data-label="Action"
+                      style={{ fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace' }}
+                    >
+                      {ev.action}
+                    </TableCell>
+                    <TableCell data-label="Actor">{ev.actor || '—'}</TableCell>
+                    <TableCell
+                      data-label="Detail"
+                      style={{
+                        fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+                        wordBreak: 'break-word',
+                        overflowWrap: 'anywhere',
+                      }}
+                    >
                       {formatAuditDetail(ev.detail)}
                     </TableCell>
                   </TableRow>
                 ))}
               </TableBody>
-            </Table>
-          </Box>
+            </DataTable>
+          </TableContainer>
         )
       )}
       {auditNextBefore !== null && (
-        <Box>
+        <div>
           <Button
-            size="small"
+            size="s"
             variant="text"
-            disabled={auditLoading}
+            disabled={pageDisabled || auditLoading}
             onClick={() => onLoadOlder(auditNextBefore)}
           >
             Load older events
           </Button>
-        </Box>
+        </div>
       )}
     </Stack>
   );

@@ -1,29 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useWindowVirtualizer } from '@tanstack/react-virtual';
-import {
-  Alert,
-  Box,
-  Button,
-  Chip,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
-  LinearProgress,
-  Link,
-  Paper,
-  Stack,
-  Table,
-  TableBody,
-  TableCell,
-  TableContainer,
-  TableRow,
-  TextField,
-  Typography,
-} from '@mui/material';
-import StopIcon from '@mui/icons-material/Stop';
+import { Button, Dialog, Progress, TextField } from 'material/react';
 import { MobileFilterChip, MobileSearchBar } from './MobilePrimitives.tsx';
-import { alpha } from '@mui/material/styles';
 import { errorText } from '../api.ts';
 import { Choice } from './fields.tsx';
 import type { ResidentRow, SystemFamily, TransactionRow } from '../types.ts';
@@ -34,6 +12,23 @@ import { useBackLayer } from '../back.ts';
 import { usePhone } from '../phone.ts';
 import { SnapCell } from '../camera/SnapViews.tsx';
 import type { Snaps } from '../camera/snapshots.ts';
+import {
+  Alert,
+  DataTable,
+  ICON_SVG,
+  Inline,
+  Link,
+  OverlayHost,
+  Stack,
+  StatusChip,
+  Surface,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableRow,
+  Typography,
+  type StatusChipTone,
+} from '../ui/index.ts';
 
 export const TX_COLUMNS: Column[] = [['Date', 'date'], ['Time', 'time'], ['Event Type', 'eventType'], ['Number', 'number'],
   ['Name', 'name'], ['Access', 'access'], ['Relay', 'relay'], ['APB', 'apb'], ['Directory Code', 'directoryCode']];
@@ -43,11 +38,11 @@ const txValue = (col: string) => (col === 'time'
   : (transaction: TransactionRow) => fieldOf(transaction, col));
 
 type ToneKey = 'red' | 'amber' | 'green';
-type TonePalette = { error: { main: string }; warning: { main: string }; success: { main: string }; action: { hover: string } };
-const TONE_PALETTE_KEY: Record<ToneKey, 'error' | 'warning' | 'success'> = { red: 'error', amber: 'warning', green: 'success' };
-
-const tableToneBg = (tone: ToneKey | null) =>
-  (tone ? (theme: { palette: TonePalette }) => alpha(theme.palette[TONE_PALETTE_KEY[tone]].main, 0.12) : undefined);
+const TONE_BG: Record<ToneKey, string> = {
+  red: 'color-mix(in srgb, var(--mtrl-sys-color-error) 12%, transparent)',
+  amber: 'color-mix(in srgb, var(--mtrl-sys-color-warning) 12%, transparent)',
+  green: 'color-mix(in srgb, var(--mtrl-sys-color-success) 12%, transparent)',
+};
 
 export interface TransactionCardProps {
   transaction: TransactionRow;
@@ -56,6 +51,7 @@ export interface TransactionCardProps {
   snaps: Snaps;
   compact?: boolean;
   hideApb?: boolean;
+  surfaceLevel?: 1 | 2;
   onOpenResident?: (resident: ResidentRow) => void;
   onOpenSnap: (transaction: TransactionRow) => void;
 }
@@ -86,10 +82,18 @@ function formatRelayPill(relay: string, relayLabels: Partial<Record<string, stri
  * - Trailing: Camera thumbnail / Get video control pinned to the right.
  */
 export function TransactionCard({
-  transaction, person = null, relayLabels = {}, snaps, compact = false, hideApb = false, onOpenResident, onOpenSnap,
+  transaction,
+  person = null,
+  relayLabels = {},
+  snaps,
+  compact = false,
+  hideApb = false,
+  surfaceLevel = 1,
+  onOpenResident,
+  onOpenSnap,
 }: TransactionCardProps) {
   const tone = txTone(transaction);
-  const accessColor = tone === 'green' ? 'success' : tone === 'red' ? 'error' : tone === 'amber' ? 'warning' : 'default';
+  const accessTone: StatusChipTone = tone === 'green' ? 'success' : tone === 'red' ? 'error' : tone === 'amber' ? 'warning' : 'neutral';
   const displayName = transaction.name || transaction.eventType || 'Gate Event';
   const headline = transaction.directoryCode
     ? `${displayName} · #${transaction.directoryCode}`
@@ -100,57 +104,46 @@ export function TransactionCard({
   const combined = combinedEventAccessLabel(transaction);
 
   return (
-    <Paper
-      elevation={0}
-      sx={{
-        p: compact ? 1.5 : 2,
-        borderRadius: '12px',
-        bgcolor: 'var(--md-surface-low)',
-      }}
-    >
-      <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
-        <Stack spacing={0.75} sx={{ flex: 1, minWidth: 0 }}>
+    <Surface level={surfaceLevel} radius="md" pad={compact ? 12 : 16}>
+      <Inline gap={12} align="center" justify="space-between">
+        <Stack gap={6} style={{ flex: 1, minWidth: 0 }}>
           {!compact && (
-            <Typography sx={{ fontSize: '0.875rem', lineHeight: 1.4, fontWeight: 600 }}>
+            <Typography variant="bodyMedium" as="div" style={{ fontWeight: 600 }}>
               {person && transaction.name && transaction.directoryCode && onOpenResident ? (
                 <Link
-                  component="button"
-                  type="button"
                   onClick={() => onOpenResident(person)}
-                  underline="hover"
-                  color="inherit"
-                  sx={{ verticalAlign: 'baseline', textAlign: 'left' }}
+                  style={{ color: 'inherit', verticalAlign: 'baseline', textAlign: 'left' }}
                 >
                   {headline}
                 </Link>
               ) : headline}
             </Typography>
           )}
-          <Stack direction="row" sx={{ gap: '6px', alignItems: 'center', flexWrap: 'wrap' }}>
+          <Inline gap={6} align="center" wrap>
             {combined && (
-              <Chip size="small" color={accessColor} label={combined} sx={{ height: 26, fontSize: '0.75rem', fontWeight: 500 }} />
+              <StatusChip size="sm" tone={accessTone} label={combined} />
             )}
             {dateTimeLabel && (
-              <Chip size="small" label={dateTimeLabel} sx={{ height: 26, fontSize: '0.75rem', fontWeight: 500 }} />
+              <StatusChip size="sm" tone="neutral" label={dateTimeLabel} />
             )}
             {transaction.relay && (
-              <Chip size="small" color="primary" label={formatRelayPill(transaction.relay, relayLabels)} sx={{ height: 26, fontSize: '0.75rem', fontWeight: 500 }} />
+              <StatusChip size="sm" tone="primary" label={formatRelayPill(transaction.relay, relayLabels)} />
             )}
             {!hideApb && transaction.apb && (
-              <Chip size="small" label={`APB · ${transaction.apb}`} sx={{ height: 26, fontSize: '0.75rem', fontWeight: 500 }} />
+              <StatusChip size="sm" tone="neutral" label={`APB · ${transaction.apb}`} />
             )}
             {transaction.emailSent && (
-              <Chip size="small" color="info" label="Email Sent" sx={{ height: 26, fontSize: '0.75rem', fontWeight: 500 }} />
+              <StatusChip size="sm" tone="primary" label="Email Sent" />
             )}
-          </Stack>
+          </Inline>
         </Stack>
         {snaps.settings && transaction.camera && (
-          <Box sx={{ flexShrink: 0, ml: 'auto', display: 'flex', alignItems: 'center' }}>
+          <div style={{ flexShrink: 0, marginLeft: 'auto', display: 'flex', alignItems: 'center' }}>
             <SnapCell transaction={transaction} snaps={snaps} onOpen={onOpenSnap} />
-          </Box>
+          </div>
         )}
-      </Stack>
-    </Paper>
+      </Inline>
+    </Surface>
   );
 }
 
@@ -232,11 +225,9 @@ function TransactionRowView({
   const tone = txTone(transaction);
   const residentLink = (label: string, resident: ResidentRow) => (
     <Link
-      component="button"
-      type="button"
       title={`Open ${resident.name || `directory code ${resident.directoryCode}`} (code ${resident.directoryCode})`}
       onClick={() => onOpenResident(resident)}
-      sx={{ verticalAlign: 'baseline', textAlign: 'left' }}
+      style={{ verticalAlign: 'baseline', textAlign: 'left' }}
     >
       {label}
     </Link>
@@ -247,18 +238,18 @@ function TransactionRowView({
       data-index={index}
       className="card-row"
       data-tone={tone || undefined}
-      sx={{ bgcolor: tableToneBg(tone) }}
+      style={{ backgroundColor: tone ? TONE_BG[tone] : undefined }}
     >
       {cols.map(([, key]) => (
         <TableCell key={key} data-col={key}>
           {key === 'snap' ? <SnapCell transaction={transaction} snaps={snaps} onOpen={onOpenSnap} />
             : key === 'eventType' ? (
-              <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+              <Inline gap={6} align="center" wrap>
                 {transaction.source === 'portal'
-                  ? <Chip color="primary" size="small" label="Portal Open" />
+                  ? <StatusChip tone="primary" size="sm" label="Portal Open" />
                   : <span>{cell(fieldOf(transaction, key))}</span>}
-                {transaction.emailSent && <Chip size="small" color="info" label="Email Sent" />}
-              </Stack>
+                {transaction.emailSent && <StatusChip size="sm" tone="primary" label="Email Sent" />}
+              </Inline>
             )
             : person && key === 'name' && transaction.name && transaction.directoryCode ? residentLink(transaction.name, person)
             : person && key === 'number' && transaction.number ? residentLink(transaction.number, person)
@@ -266,6 +257,33 @@ function TransactionRowView({
         </TableCell>
       ))}
     </TableRow>
+  );
+}
+
+/**
+ * Renders the camera snapshot/video download progress bar with static `ariaLabel` and state key.
+ */
+function CameraDownloadProgress({ percent }: { percent: number | null }) {
+  if (percent !== null) {
+    return (
+      <Progress
+        key={percent === 100 ? 'complete' : 'determinate'}
+        variant="linear"
+        value={percent}
+        max={100}
+        indeterminate={false}
+        ariaLabel="Camera download progress"
+        className={percent === 100 ? 'dk-tone-success' : undefined}
+      />
+    );
+  }
+  return (
+    <Progress
+      key="indeterminate"
+      variant="linear"
+      indeterminate
+      ariaLabel="Camera download progress"
+    />
   );
 }
 
@@ -289,6 +307,9 @@ export function Transactions({ tx, apbEnabled = false, systemFamily, relayLabels
   const baseCols: Column[] = showApb ? TX_COLUMNS : TX_COLUMNS.filter(([, key]) => key !== 'apb');
   const cols: Column[] = snaps.settings ? [...baseCols, ['Camera', 'snap']] : baseCols;
   const progress = snaps.run && snaps.running ? snaps.run.progress : undefined;
+  const progressPercent = progress && progress.frames > 0
+    ? Math.min(100, Math.round((progress.framesDone / progress.frames) * 100))
+    : null;
   const phone = usePhone();
   const [days, setDays] = useState('7');
   const [filter, setFilter] = useState('');
@@ -372,15 +393,20 @@ export function Transactions({ tx, apbEnabled = false, systemFamily, relayLabels
   };
 
   return (
-    <Stack spacing={1.25}>
+    <Stack gap={10}>
       {phone && (
-        <Dialog open={exportDialogOpen} onClose={() => onExportDialogChange?.(false)}>
-          <DialogTitle>Export or download</DialogTitle>
-          <DialogContent>
-            <Stack spacing={1.25} sx={{ pt: 0.5 }}>
+        <OverlayHost open={exportDialogOpen}>
+          <Dialog
+            open
+            headline="Export or download"
+            size="medium"
+            onClose={() => onExportDialogChange?.(false)}
+            actions={<Button variant="text" onClick={() => onExportDialogChange?.(false)}>Close</Button>}
+          >
+            <Stack gap={10} style={{ paddingTop: 4 }}>
               <Button
-                variant="contained"
-                fullWidth
+                variant="filled"
+                className="dk-btn-full"
                 disabled={!rows.length}
                 onClick={() => { onExportDialogChange?.(false); csv(); }}
               >
@@ -388,10 +414,10 @@ export function Transactions({ tx, apbEnabled = false, systemFamily, relayLabels
               </Button>
               {snaps.settings && (
                 <Button
-                  variant="contained"
-                  fullWidth
+                  variant="filled"
+                  className="dk-btn-full"
                   disabled={snaps.running}
-                  onClick={() => { onExportDialogChange?.(false); snaps.runAll(); }}
+                  onClick={() => { onExportDialogChange?.(false); void snaps.runAll(); }}
                 >
                   {snaps.running
                     ? 'Camera download already running'
@@ -401,22 +427,19 @@ export function Transactions({ tx, apbEnabled = false, systemFamily, relayLabels
                 </Button>
               )}
             </Stack>
-          </DialogContent>
-          <DialogActions>
-            <Button onClick={() => onExportDialogChange?.(false)}>Close</Button>
-          </DialogActions>
-        </Dialog>
+          </Dialog>
+        </OverlayHost>
       )}
-      {!phone && <Typography variant="h5">Activity</Typography>}
+      {!phone && <Typography variant="headlineSmall" as="h2">Activity</Typography>}
       {phone ? (
-        <Stack spacing={1}>
+        <Stack gap={8}>
           <MobileSearchBar
             value={filter}
             onChange={setFilter}
             placeholder="Search activity"
           />
-          <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
-            <Stack direction="row" sx={{ gap: '6px', alignItems: 'center' }}>
+          <Inline align="center" justify="space-between" gap={8}>
+            <Inline gap={6} align="center">
               {([['1', '24h'], ['7', '7d'], ['30', '30d'], ['0', 'All']] as const).map(([val, label]) => (
                 <MobileFilterChip
                   key={val}
@@ -426,53 +449,38 @@ export function Transactions({ tx, apbEnabled = false, systemFamily, relayLabels
                   onClick={() => setDays(val)}
                 />
               ))}
-            </Stack>
-            <Chip
-              size="small"
-              label={`${rows.length} shown`}
-              sx={{
-                height: 26,
-                fontSize: '0.75rem',
-                fontWeight: 500,
-                bgcolor: 'var(--md-surface-highest)',
-                color: 'text.secondary',
-              }}
-            />
-          </Stack>
+            </Inline>
+            <StatusChip size="sm" tone="neutral" label={`${rows.length} shown`} />
+          </Inline>
           {snaps.settings && snaps.running && (
-            <Paper elevation={0} sx={{ p: 2, borderRadius: '12px', bgcolor: 'var(--md-surface-high)' }}>
-              <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center' }}>
-                <Stack spacing={0.75} sx={{ flex: 1, minWidth: 0 }}>
-                  <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>
+            <Surface level={2} radius="md" pad={16}>
+              <Inline gap={10} align="center">
+                <Stack gap={6} style={{ flex: 1, minWidth: 0 }}>
+                  <Typography variant="titleSmall" as="div" style={{ fontWeight: 600 }}>
                     {snaps.run?.stopping
                       ? `Stopping camera ${snaps.video ? 'videos' : 'snapshots'}…`
                       : progress && progress.frames > 0
                         ? `Downloading camera ${snaps.video ? 'videos' : 'snapshots'} (${progress.framesDone}/${progress.frames})…`
                         : `Downloading camera ${snaps.video ? 'videos' : 'snapshots'}…`}
                   </Typography>
-                  <LinearProgress
-                    variant={progress && progress.frames ? 'determinate' : 'indeterminate'}
-                    value={progress && progress.frames ? (progress.framesDone / progress.frames) * 100 : undefined}
-                    sx={{ borderRadius: 1 }}
-                  />
+                  <CameraDownloadProgress percent={progressPercent} />
                 </Stack>
                 <Button
-                  size="small"
-                  variant="contained"
-                  color="error"
-                  startIcon={<StopIcon />}
+                  size="s"
+                  variant="filled"
+                  className="dk-tone-error"
+                  icon={ICON_SVG.stop}
                   disabled={Boolean(snaps.run?.stopping)}
                   onClick={snaps.stop}
-                  sx={{ boxShadow: 'none' }}
                 >
                   Stop
                 </Button>
-              </Stack>
-            </Paper>
+              </Inline>
+            </Surface>
           )}
         </Stack>
       ) : (
-        <Stack direction="row" spacing={1.5} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+        <Inline gap={12} align="center" wrap>
           <Choice
             value={days}
             onChange={setDays}
@@ -480,39 +488,37 @@ export function Transactions({ tx, apbEnabled = false, systemFamily, relayLabels
             options={[['1', 'Last 24 hours'], ['7', 'Last 7 days'], ['30', 'Last 30 days'], ['0', 'All']]}
           />
           <TextField
-            size="small"
+            density="compact"
             type="search"
             placeholder="Filter rows"
-            slotProps={{ htmlInput: { 'aria-label': 'Filter rows' } }}
+            ariaLabel="Filter rows"
             value={filter}
-            onChange={(event) => setFilter(event.target.value)}
+            onInput={(event) => setFilter(event.detail.value)}
           />
-          <Button variant="outlined" onClick={csv} disabled={!rows.length}>Export Activity CSV</Button>
+          <Button variant="outlined" size="s" onClick={csv} disabled={!rows.length}>Export Activity CSV</Button>
           {snaps.settings && (
-            <Button variant="outlined" disabled={snaps.running} onClick={snaps.runAll}>
+            <Button variant="outlined" size="s" disabled={snaps.running} onClick={snaps.runAll}>
               {snaps.video ? 'Get camera videos' : 'Get camera snapshots'}
             </Button>
           )}
           {snaps.settings && snaps.running && (
-            <Button variant="outlined" color="inherit" disabled={Boolean(snaps.run?.stopping)} onClick={snaps.stop}>
+            <Button variant="outlined" size="s" disabled={Boolean(snaps.run?.stopping)} onClick={snaps.stop}>
               {snaps.video ? 'Stop videos' : 'Stop snapshots'}
             </Button>
           )}
           {snaps.settings && snaps.running && (
-            <LinearProgress
-              variant={progress && progress.frames ? 'determinate' : 'indeterminate'}
-              value={progress && progress.frames ? (progress.framesDone / progress.frames) * 100 : undefined}
-              sx={{ width: 120 }}
-            />
+            <div style={{ width: 120 }}>
+              <CameraDownloadProgress percent={progressPercent} />
+            </div>
           )}
-          <Typography variant="body2" color="text.secondary">
+          <Typography variant="bodyMedium" tone="muted">
             {!tx ? 'No transactions yet. Pull transactions from the gate.'
               : `${rows.length} transactions · downloaded ${fmtTime(tx.updated)}`}
           </Typography>
           {tx && tx.next != null && (
             <Button
               variant="outlined"
-              color="inherit"
+              size="s"
               onClick={loadOlder}
               disabled={olderLoading}
               title={pastDateWindow
@@ -522,13 +528,13 @@ export function Transactions({ tx, apbEnabled = false, systemFamily, relayLabels
               {olderLoading ? 'Loading…' : pastDateWindow ? 'Load older (All dates)' : 'Load older transactions'}
             </Button>
           )}
-        </Stack>
+        </Inline>
       )}
       {olderError && <Alert severity="error">{olderError}</Alert>}
-      {!phone && snaps.settings && snaps.info && <Typography variant="body2" color="text.secondary">{snaps.info}</Typography>}
+      {!phone && snaps.settings && snaps.info && <Typography variant="bodyMedium" tone="muted">{snaps.info}</Typography>}
       {phone ? (
-        <Stack spacing={1.25}>
-          <Stack spacing={1.25}>
+        <Stack gap={10}>
+          <Stack gap={10}>
             {rows.slice(0, limit).map((transaction, index) => (
               <TransactionCard
                 key={`${transaction.raw}-${index}`}
@@ -537,30 +543,31 @@ export function Transactions({ tx, apbEnabled = false, systemFamily, relayLabels
                 relayLabels={relayLabels}
                 snaps={snaps}
                 hideApb={systemFamily === 'series1812'}
+                surfaceLevel={1}
                 onOpenResident={onOpenResident}
                 onOpenSnap={onOpenSnap}
               />
             ))}
           </Stack>
           {rows.length > limit ? (
-            <Stack spacing={0.75} sx={{ alignItems: 'center', pt: 0.5 }}>
-              <Typography variant="caption" color="text.secondary">
+            <Stack gap={6} align="center" style={{ paddingTop: 4 }}>
+              <Typography variant="bodySmall" tone="muted">
                 Showing {limit} of {rows.length} transactions
               </Typography>
-              <Button variant="outlined" fullWidth onClick={showMore}>
+              <Button variant="outlined" className="dk-btn-full" onClick={showMore}>
                 Load more
               </Button>
             </Stack>
           ) : tx && tx.next != null ? (
-            <Button variant="outlined" fullWidth disabled={olderLoading} onClick={loadOlder}>
+            <Button variant="outlined" className="dk-btn-full" disabled={olderLoading} onClick={loadOlder}>
               {olderLoading ? 'Loading…' : pastDateWindow ? 'Load older (All dates)' : 'Load more'}
             </Button>
           ) : null}
         </Stack>
       ) : (
         <div ref={containerRef}>
-          <TableContainer component={Paper} variant="outlined">
-            <Table size="small">
+          <TableContainer>
+            <DataTable>
               <SortHead
                 cols={cols}
                 sort={sort}
@@ -580,7 +587,7 @@ export function Transactions({ tx, apbEnabled = false, systemFamily, relayLabels
                   </tr>
                 )}
               </TableBody>
-            </Table>
+            </DataTable>
           </TableContainer>
         </div>
       )}

@@ -1,9 +1,5 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Alert, Box, IconButton, Tab, Tabs } from '@mui/material';
-import CloseIcon from '@mui/icons-material/Close';
-import DownloadOutlinedIcon from '@mui/icons-material/DownloadOutlined';
-import SwapHorizOutlinedIcon from '@mui/icons-material/SwapHorizOutlined';
-import VideocamOutlinedIcon from '@mui/icons-material/VideocamOutlined';
+import { IconButton, Tab, Tabs } from 'material/react';
 import type { GateInfo, ResidentRow, TransactionRow } from './types.ts';
 import { api, DraftActionsContext, errorText, gateApi, GateRoleContext, ReadOnlyContext, WorkingCopySavedContext, type DraftActions, type SocialHashNotice } from './api.ts';
 import { useGateData, useGateJob } from './gateData.ts';
@@ -18,6 +14,7 @@ import { LiveView } from './camera/LiveView.tsx';
 import { SnapViewer } from './camera/SnapViews.tsx';
 import { useSnapshots } from './camera/snapshots.ts';
 import { useConfirm } from './Confirm.tsx';
+import { Alert, DisabledFieldset, ICON_SVG, Inline } from './ui/index.ts';
 import { gateLabel } from './Gates.tsx';
 import { JobDock, type DockState } from './JobDock.tsx';
 import { Directory } from './panes/Directory.tsx';
@@ -95,7 +92,7 @@ export function GateApp({
   const afterLoad = useCallback(() => loadSnaps.current(), []);
   const { data, residents, prefs, cameras, loadError, loadData, loadOlder } = useGateData(gapi, afterLoad);
   const snaps = useSnapshots(gate.phoneNumber, gapi, cameras);
-  loadSnaps.current = snaps.load;
+  loadSnaps.current = () => { void snaps.load(); };
   const [dock, setDock] = useState<DockState>('closed');
   const [moreHub, setMoreHub] = useState(false); // full-page "More" hub on phones (replaces sidebar drawer)
   const [navHistory, setNavHistory] = useState<NavEntry[]>([]);
@@ -125,7 +122,7 @@ export function GateApp({
   const { job, start: watchJob, stop: stopWatching, started } = useGateJob(gate.phoneNumber, gapi, {
     onRunning: () => setDock((current) => (current === 'closed' ? 'open' : current)),
     onFinished: (finished) => {
-      setNav(finished.what === 'transactions' ? 'transactions' : 'residents'); window.scrollTo(0, 0); loadData();
+      setNav(finished.what === 'transactions' ? 'transactions' : 'residents'); window.scrollTo(0, 0); void loadData();
       if (connTypeCheck.current) { connTypeCheck.current = false; onChange(); }
     },
     onFailed: () => {
@@ -137,7 +134,7 @@ export function GateApp({
   const phone = usePhone();
 
   useEffect(() => {
-    loadData();
+    void loadData();
     watchJob();
     return stopWatching;
   }, [loadData, watchJob, stopWatching]);
@@ -164,8 +161,11 @@ export function GateApp({
     setMoreHub(false);
     setGateSheet(false);
     if (!isServer) {
-      if (isAdmin && webSerial) openWebSerial(what, false);
-      else setActionInfo(!isAdmin ? 'Ask a gate admin to pull via Local RS-232.' : LOCAL_SERIAL_UNSUPPORTED_NOTE);
+      if (isAdmin && webSerial) {
+        openWebSerial(what, false);
+        return;
+      }
+      setActionInfo(!isAdmin ? 'Ask a gate admin to pull via Local RS-232.' : LOCAL_SERIAL_UNSUPPORTED_NOTE);
       return;
     }
     const whatLabel = what === 'transactions' ? 'activity' : what;
@@ -360,37 +360,37 @@ export function GateApp({
           workingCopy={workingCopy}
           running={running}
           rightAction={
-            <Box sx={{ display: 'flex', alignItems: 'center' }}>
+            <Inline gap={0} align="center" style={{ flexShrink: 0 }}>
               {moreHub ? (
                 cameras ? (
-                  <IconButton aria-label="Live camera view" onClick={() => setLiveCamSignal((n) => n + 1)} sx={{ color: 'text.primary' }}>
-                    <VideocamOutlinedIcon />
-                  </IconButton>
+                  <IconButton
+                    aria-label="Live camera view"
+                    icon={ICON_SVG.videocamOutlined}
+                    onClick={() => setLiveCamSignal((n) => n + 1)}
+                  />
                 ) : null
               ) : !isPhoneSubPage && (effectiveNav === 'residents' || effectiveNav === 'vendors') ? (
                 <IconButton
                   aria-label={effectiveNav === 'vendors' ? 'Export vendors CSV' : 'Export residents CSV'}
+                  icon={ICON_SVG.downloadOutlined}
                   disabled={!residents}
                   onClick={() => setDirExportSignal((n) => n + 1)}
-                  sx={{ color: 'text.primary' }}
-                >
-                  <DownloadOutlinedIcon />
-                </IconButton>
+                />
               ) : !isPhoneSubPage && effectiveNav === 'transactions' ? (
                 <IconButton
                   aria-label="Export CSV or download cameras"
+                  icon={ICON_SVG.downloadOutlined}
                   onClick={() => setTxExportOpen(true)}
-                  sx={{ color: 'text.primary' }}
-                >
-                  <DownloadOutlinedIcon />
-                </IconButton>
+                />
               ) : null}
               {hasPortalUnit && onOpenPortal && (
-                <IconButton aria-label="Switch to resident portal" onClick={onOpenPortal} sx={{ color: 'text.primary' }}>
-                  <SwapHorizOutlinedIcon />
-                </IconButton>
+                <IconButton
+                  aria-label="Switch to resident portal"
+                  icon={ICON_SVG.swapHorizOutlined}
+                  onClick={onOpenPortal}
+                />
               )}
-            </Box>
+            </Inline>
           }
           onOpenGate={openGateSheet}
         />
@@ -428,41 +428,37 @@ export function GateApp({
       )}
       <main className="content">
         {phone && !moreHub && isBoardSettingPage(effectiveNav) && (
-          <Box sx={{ borderBottom: 1, borderColor: 'divider', mx: -2, mb: 2, px: 1 }}>
+          <div style={{ borderBottom: '1px solid var(--mtrl-sys-color-outline-variant)', marginInline: -16, marginBottom: 16, paddingInline: 8 }}>
             <Tabs
               value={effectiveNav}
-              onChange={(_e, next: NavKey) => go(next)}
-              variant="scrollable"
-              scrollButtons={false}
+              scrollable
               aria-label="Board Settings sections"
+              onChange={(event) => {
+                const next = event.detail.value;
+                if (next && boardTabs.some((t) => t.key === next)) go(next as NavKey);
+              }}
             >
               {boardTabs.map((t) => (
-                <Tab key={t.key} value={t.key} label={t.label} sx={{ minHeight: 44, textTransform: 'none' }} />
+                <Tab key={t.key} value={t.key} label={t.label} />
               ))}
             </Tabs>
-          </Box>
+          </div>
         )}
         {readOnly && effectiveNav !== 'user' && !moreHub && (
-          <Alert severity="info" sx={{ mb: 2 }}>
+          <Alert severity="info" style={{ marginBottom: 16 }}>
             Read only: you can look at everything, pull from the gate and use the cameras. Ask a gate admin to make changes.
           </Alert>
         )}
         {gate.role === 'editor' && effectiveNav !== 'user' && !moreHub && (
-          <Alert severity="info" sx={{ mb: 2 }}>
+          <Alert severity="info" style={{ marginBottom: 16 }}>
             Editor access: your edits save to the working copy. Ask a gate admin to review and click <strong>Send to gate</strong>.
           </Alert>
         )}
-        {[error, loadError].filter(Boolean).map((text) => <Alert key={text} severity="error" sx={{ mb: 2 }}>{text}</Alert>)}
+        {[error, loadError].filter(Boolean).map((text) => (
+          <Alert key={text} severity="error" style={{ marginBottom: 16 }}>{text}</Alert>
+        ))}
         {actionInfo && (
-          <Alert
-            severity="info"
-            sx={{ mb: 2 }}
-            action={
-              <IconButton size="small" color="inherit" aria-label="Dismiss" onClick={() => setActionInfo('')}>
-                <CloseIcon fontSize="small" />
-              </IconButton>
-            }
-          >
+          <Alert severity="info" style={{ marginBottom: 16 }} onClose={() => setActionInfo('')}>
             {actionInfo}
           </Alert>
         )}
@@ -480,8 +476,9 @@ export function GateApp({
             <ReadOnlyContext.Provider value={readOnly}>
               <WorkingCopySavedContext.Provider value={loadData}>
                 <DraftActionsContext.Provider value={setDraft}>
-                  {((readOnly && EDIT_PAGES.includes(effectiveNav)) || (!isAdmin && ADMIN_ONLY_PAGES.includes(effectiveNav)))
-                    ? <fieldset disabled className="readonly-page">{page}</fieldset> : page}
+                  <DisabledFieldset disabled={(readOnly && EDIT_PAGES.includes(effectiveNav)) || (!isAdmin && ADMIN_ONLY_PAGES.includes(effectiveNav))}>
+                    {page}
+                  </DisabledFieldset>
                 </DraftActionsContext.Provider>
               </WorkingCopySavedContext.Provider>
             </ReadOnlyContext.Provider>

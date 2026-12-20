@@ -1,16 +1,5 @@
 import { useEffect, useState } from 'react';
-import {
-  Alert,
-  Box,
-  Button,
-  Card,
-  CardContent,
-  FormControlLabel,
-  Stack,
-  Switch,
-  TextField,
-  Typography,
-} from '@mui/material';
+import { Button, Switch, TextField } from 'material/react';
 import type { GateConfig as Config, GateFeatures, GatePrefs, ResidentsReply, SystemFamily } from '../types.ts';
 import { errorText, type GateApi } from '../api.ts';
 import { useConfirm } from '../Confirm.tsx';
@@ -18,6 +7,8 @@ import { featuresOf, trackerOf } from '../format.ts';
 import { Choice, Field } from '../panes/fields.tsx';
 import { HelpTip } from '../HelpTip.tsx';
 import { GATE_CONFIG_KEYS, isSeries1812, SERIES1812_GATE_CONFIG_KEYS } from '../lib/shared.ts';
+import { usePhone } from '../phone.ts';
+import { Alert, FieldRow, Inline, Stack, Surface, Typography, usePageDisabled } from '../ui/index.ts';
 
 export const CONFIG_OPTIONS: Partial<Record<keyof Config, string[]>> = {
   memorySize: ['1000', '2000', '3000'], areaCodes: ['10 Area Codes', '255 Area Codes'], modelNumber: ['1833/1835/1837/1838', '1834'],
@@ -49,10 +40,12 @@ interface ConfigFieldsProps {
  * @returns Rendered React element.
  */
 export function ConfigFields({ config, onChange, disabled, lock255AreaCodes, systemFamily }: ConfigFieldsProps) {
+  const phone = usePhone();
+  const pageDisabled = usePageDisabled();
   const is1812 = isSeries1812(systemFamily);
   const keys = is1812 ? SERIES1812_GATE_CONFIG_KEYS : GATE_CONFIG_KEYS;
   return (
-    <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', md: is1812 ? 'repeat(2, 1fr)' : 'repeat(3, 1fr)' }, gap: 2 }}>
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))', gap: 16 }}>
       {keys.map((key) => {
         const areaCodesLocked = !is1812 && key === 'areaCodes' && Boolean(lock255AreaCodes);
         const options = is1812 && key === 'modelNumber'
@@ -73,25 +66,27 @@ export function ConfigFields({ config, onChange, disabled, lock255AreaCodes, sys
                     disabled={disabled || areaCodesLocked}
                   />
                   {areaCodesLocked && (
-                    <Typography variant="caption" color="text.secondary">
+                    <Typography variant="bodySmall" tone="muted">
                       Local RS-232 requires 255-area-code mode.
                     </Typography>
                   )}
                 </>
               ) : (
                 <TextField
-                  size="small"
+                  density={phone ? 'default' : 'compact'}
                   value={config[key] ?? ''}
                   placeholder={is1812 && key === 'modelNumber' ? '1812' : undefined}
-                  slotProps={{ htmlInput: { maxLength: 40, 'aria-label': CONFIG_LABELS[key] } }}
-                  onChange={(event) => onChange({ ...config, [key]: event.target.value })}
-                  disabled={disabled}
+                  maxlength={40}
+                  ariaLabel={CONFIG_LABELS[key]}
+                  onInput={(event) => onChange({ ...config, [key]: event.detail.value })}
+                  disabled={disabled || pageDisabled}
+                  style={{ width: '100%' }}
                 />
               )}
           </Field>
         );
       })}
-    </Box>
+    </div>
   );
 }
 
@@ -103,6 +98,7 @@ interface GateConfigProps {
   gate?: { memory?: string; chips?: string; systemFamily?: SystemFamily };
   systemFamily?: SystemFamily;
   onSaved: () => Promise<void>;
+  flat?: boolean;
 }
 
 /**
@@ -115,9 +111,11 @@ interface GateConfigProps {
  * @param props.gapi - Gate-scoped API fetch helper.
  * @param [props.gate] - Currently open gate summary (`GateInfo`).
  * @param props.onSaved - On saved.
+ * @param [props.flat] - When true, renders flat content without an outer Surface container.
  * @returns Rendered React element.
  */
-export function GateConfig({ prefs, defaults, list, gapi, gate = {}, systemFamily, onSaved }: GateConfigProps) {
+export function GateConfig({ prefs, defaults, list, gapi, gate = {}, systemFamily, onSaved, flat = false }: GateConfigProps) {
+  const pageDisabled = usePageDisabled();
   const effectiveFamily: SystemFamily = systemFamily ?? gate.systemFamily ?? 'series30';
   const is1812 = isSeries1812(effectiveFamily);
   const initialCfg = () => Object.fromEntries(
@@ -238,93 +236,104 @@ export function GateConfig({ prefs, defaults, list, gapi, gate = {}, systemFamil
     }
   }
 
-  return (
-    <Card>
-      {dialog}
-      <CardContent>
-        <Stack spacing={2}>
-          <Typography variant="h6" component="h2">Gate configuration</Typography>
-          <Typography variant="body2" color="text.secondary">
-            These must match the gate&apos;s own settings; DKS Cloud uses them to connect. Stored locally and <strong>shared by every
-            account that manages this gate</strong> (keyed by system phone number). Pulls and sends use them automatically.
-          </Typography>
-          <ConfigFields config={cfg} onChange={setCfg} systemFamily={effectiveFamily} />
-          {mismatches.map((mismatch) => (
-            <Alert key={mismatch} severity="error" role="alert">
-              {mismatch} They must match, or pulls and sends fail.
-            </Alert>
-          ))}
-          <Stack direction="row" spacing={2} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-            <Button variant="contained" onClick={save}>Save gate configuration</Button>
-            {info && <Typography variant="body2" color="text.secondary">{info}</Typography>}
+  const body = (
+    <Stack gap={16}>
+      {!flat && <Typography variant="titleLarge" as="h2">Gate configuration</Typography>}
+      <Typography variant="bodyMedium" tone="muted">
+        These must match the gate&apos;s own settings; DKS Cloud uses them to connect. Stored locally and <strong>shared by every
+        account that manages this gate</strong> (keyed by system phone number). Pulls and sends use them automatically.
+      </Typography>
+      <ConfigFields config={cfg} onChange={setCfg} systemFamily={effectiveFamily} />
+      {mismatches.map((mismatch) => (
+        <Alert key={mismatch} severity="error" role="alert">
+          {mismatch} They must match, or pulls and sends fail.
+        </Alert>
+      ))}
+      <Inline gap={16} align="center" wrap>
+        <Button variant="filled" disabled={pageDisabled} onClick={save}>Save gate configuration</Button>
+        {info && <Typography variant="bodyMedium" tone="muted">{info}</Typography>}
+      </Inline>
+      {error && <Alert severity="error">{error}</Alert>}
+
+      {!is1812 && (
+        <>
+          <Stack gap={4}>
+            <Inline gap={12} align="center" wrap>
+              <FieldRow
+                disabled={pageDisabled}
+                control={
+                  <Switch
+                    checked={tracker}
+                    disabled={pageDisabled}
+                    onChange={(event) => toggleTracker(event.detail.checked)}
+                  />
+                }
+                label="Tracker (Tracker expansion boards are connected; not for the 1834)"
+                help={<HelpTip of="tracker" />}
+              />
+              {trackerInfo && <Typography variant="bodyMedium" tone="muted">{trackerInfo}</Typography>}
+            </Inline>
+            <Typography variant="bodySmall" tone="muted">
+              Shows the &ldquo;Additional relays&rdquo; choices on the Relays page. Saved for this page only, not sent to the gate.
+            </Typography>
+            {trackerError && <Alert severity="error">{trackerError}</Alert>}
           </Stack>
-          {error && <Alert severity="error">{error}</Alert>}
 
-          {!is1812 && (
-            <>
-              <Stack spacing={0.5}>
-                <Stack direction="row" spacing={1.5} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-                  <FormControlLabel
-                    sx={{ mr: 0 }}
-                    control={<Switch checked={tracker} onChange={(_, checked) => toggleTracker(checked)} />}
-                    label={
-                      <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center' }}>
-                        Tracker (Tracker expansion boards are connected; not for the 1834)
-                        <HelpTip of="tracker" />
-                      </Box>
-                    }
+          <Stack gap={8}>
+            <Typography variant="bodyMedium" as="div" style={{ fontWeight: 500, display: 'flex', alignItems: 'center' }}>
+              Show on the page<HelpTip of="showOnPage" />
+            </Typography>
+            <Typography variant="bodyMedium" tone="muted">
+              Turn off what this gate doesn&apos;t use to hide it from the tables and forms. Nothing on the gate changes, and
+              the stored values are kept.
+            </Typography>
+            <Inline gap={20} align="center" wrap>
+              <FieldRow
+                disabled={pageDisabled}
+                control={
+                  <Switch
+                    checked={features.floors}
+                    disabled={pageDisabled}
+                    onChange={(event) => toggle('floors', event.detail.checked)}
                   />
-                  {trackerInfo && <Typography variant="body2" color="text.secondary">{trackerInfo}</Typography>}
-                </Stack>
-                <Typography variant="caption" color="text.secondary">
-                  Shows the &ldquo;Additional relays&rdquo; choices on the Relays page. Saved for this page only, not sent to the gate.
-                </Typography>
-                {trackerError && <Alert severity="error">{trackerError}</Alert>}
-              </Stack>
-
-              <Stack spacing={1}>
-                <Typography variant="body2" component="div" sx={{ fontWeight: 500, display: 'flex', alignItems: 'center' }}>
-                  Show on the page<HelpTip of="showOnPage" />
-                </Typography>
-                <Typography variant="body2" color="text.secondary">
-                  Turn off what this gate doesn&apos;t use to hide it from the tables and forms. Nothing on the gate changes, and
-                  the stored values are kept.
-                </Typography>
-                <Stack direction="row" spacing={2.5} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-                  <FormControlLabel
-                    sx={{ mr: 0 }}
-                    control={<Switch checked={features.floors} onChange={(_, checked) => toggle('floors', checked)} />}
-                    label="Floors (Residents Floor column and field, Security Levels Floors column)"
+                }
+                label="Floors (Residents Floor column and field, Security Levels Floors column)"
+              />
+              <FieldRow
+                disabled={pageDisabled}
+                control={
+                  <Switch
+                    checked={features.elevators}
+                    disabled={pageDisabled}
+                    onChange={(event) => toggle('elevators', event.detail.checked)}
                   />
-                  <FormControlLabel
-                    sx={{ mr: 0 }}
-                    control={<Switch checked={features.elevators} onChange={(_, checked) => toggle('elevators', checked)} />}
-                    label="Elevators (Residents Elevator column and field, Elevator Reference and Relay / Elevator pages)"
-                  />
-                  {featuresInfo && <Typography variant="body2" color="text.secondary">{featuresInfo}</Typography>}
-                </Stack>
-                {featuresError && <Alert severity="error">{featuresError}</Alert>}
-              </Stack>
+                }
+                label="Elevators (Residents Elevator column and field, Elevator Reference and Relay / Elevator pages)"
+              />
+              {featuresInfo && <Typography variant="bodyMedium" tone="muted">{featuresInfo}</Typography>}
+            </Inline>
+            {featuresError && <Alert severity="error">{featuresError}</Alert>}
+          </Stack>
 
-              {areaCodes.length > 0 && (
-                <Typography variant="body2" color="text.secondary">
-                  Working copy has {areaCodes.length} area code{areaCodes.length === 1 ? '' : 's'}: {areaCodes.map((areaCode) => `${areaCode.code} (${areaCode.uses})`).join(', ')}.
-                  4-digit codes (1 + area code) are dialed as long distance.
-                </Typography>
-              )}
-
-              <Stack direction="row" spacing={2} useFlexGap sx={{ alignItems: 'flex-end', flexWrap: 'wrap' }}>
-                <Field label="Num of digits in dir code" help="dirDigits">
-                  <Choice value={digits} ariaLabel="Number of digits in directory code" onChange={setDigits} options={['1', '2', '3', '4']} />
-                </Field>
-                <Button variant="outlined" onClick={changeDigits} disabled={!list}>Change digits</Button>
-                {digitsInfo && <Typography variant="body2" color="text.secondary">{digitsInfo}</Typography>}
-              </Stack>
-              {digitsError && <Alert severity="error">{digitsError}</Alert>}
-            </>
+          {areaCodes.length > 0 && (
+            <Typography variant="bodyMedium" tone="muted">
+              Working copy has {areaCodes.length} area code{areaCodes.length === 1 ? '' : 's'}: {areaCodes.map((areaCode) => `${areaCode.code} (${areaCode.uses})`).join(', ')}.
+              4-digit codes (1 + area code) are dialed as long distance.
+            </Typography>
           )}
-        </Stack>
-      </CardContent>
-    </Card>
+
+          <Inline gap={16} align="flex-end" wrap>
+            <Field label="Num of digits in dir code" help="dirDigits">
+              <Choice value={digits} ariaLabel="Number of digits in directory code" onChange={setDigits} options={['1', '2', '3', '4']} />
+            </Field>
+            <Button variant="outlined" onClick={changeDigits} disabled={pageDisabled || !list}>Change digits</Button>
+            {digitsInfo && <Typography variant="bodyMedium" tone="muted">{digitsInfo}</Typography>}
+          </Inline>
+          {digitsError && <Alert severity="error">{digitsError}</Alert>}
+        </>
+      )}
+    </Stack>
   );
+
+  return flat ? <>{dialog}{body}</> : <Surface level={1} pad={20}>{dialog}{body}</Surface>;
 }

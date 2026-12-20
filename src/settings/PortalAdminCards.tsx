@@ -1,31 +1,11 @@
 /**
  * @module web/ui/settings/PortalAdminCards
  *
- * Admin cards in System Settings for configuring the Resident Self-Service Portal & "Buzz Me In" PWA and viewing
+ * Admin sections in System Settings for configuring the Resident Self-Service Portal & "Buzz Me In" PWA and viewing
  * the per-gate Login Audit Log.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  Accordion,
-  AccordionDetails,
-  AccordionSummary,
-  Alert,
-  Box,
-  Button,
-  Card,
-  CardContent,
-  Chip,
-  CircularProgress,
-  FormControlLabel,
-  Paper,
-  Stack,
-  Switch,
-  TextField,
-  ToggleButton,
-  ToggleButtonGroup,
-  Typography,
-} from '@mui/material';
-import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
+import { Button, ButtonGroup, ButtonGroupItem, LoadingIndicator, Switch } from 'material/react';
 import type { ConnType, GateCapabilities, GatePrefs, LoginAuditEntry, ResidentPortalPrefs, ResidentRequest, SuspiciousReport, SystemFamily } from '../types.ts';
 import { DEFAULT_RESIDENT_PORTAL_PREFS, liveRelaysUnavailableNote, normalizeCapabilities } from '../lib/shared.ts';
 import { errorText, useIsAdmin, useReadOnly, type GateApi } from '../api.ts';
@@ -33,6 +13,19 @@ import { fmtTime, openableRelaysOf, relayLabel } from '../format.ts';
 import { usePhone } from '../phone.ts';
 import { Field } from '../panes/fields.tsx';
 import { ResidentRequestsSection, SuspiciousReportsSection } from '../panes/AuditSections.tsx';
+import {
+  Accordion,
+  Alert,
+  DisabledFieldset,
+  FieldRow,
+  Inline,
+  NativeField,
+  Stack,
+  StatusChip,
+  Surface,
+  Typography,
+  usePageDisabled,
+} from '../ui/index.ts';
 
 interface ResidentPortalSettingsCardProps {
   prefs: GatePrefs;
@@ -59,6 +52,7 @@ export function ResidentPortalSettingsCard({
   openableRelays: serverOpenableRelays,
   onSaved,
 }: ResidentPortalSettingsCardProps) {
+  const pageDisabled = usePageDisabled();
   const portalJson = JSON.stringify(prefs.residentPortal || {});
   const initial: ResidentPortalPrefs = { ...DEFAULT_RESIDENT_PORTAL_PREFS, ...(prefs.residentPortal || {}) };
   const [cfg, setCfg] = useState<ResidentPortalPrefs>(initial);
@@ -143,162 +137,207 @@ export function ResidentPortalSettingsCard({
     }
   };
 
+  const disabled = busy || pageDisabled;
+
   return (
-    <Card>
-      <CardContent>
-        <Stack spacing={2}>
-          <Stack direction="row" spacing={2} useFlexGap sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
-            <Stack spacing={0.5} sx={{ flex: '1 1 20rem' }}>
-              <Typography variant="h6" component="h2">Resident Self-Service Portal</Typography>
-              <Typography variant="body2" color="text.secondary">
-                Lets enabled residents sign in by email (password, passkey, or enabled social login; no staff SSO) to view their own gate access, reroll
-                their {caps.entryCodeDigits}-digit code, inspect their own activity, report suspicious opens, and optionally buzz the gate open.
+    <Stack gap={16}>
+      <Inline gap={16} align="center" justify="space-between" wrap>
+        <Stack gap={4} style={{ flex: '1 1 20rem' }}>
+          <Typography variant="titleSmall" as="h3" style={{ fontWeight: 600 }}>Resident Self-Service Portal</Typography>
+          <Typography variant="bodyMedium" tone="muted">
+            Lets enabled residents sign in by email (password, passkey, or enabled social login; no staff SSO) to view their own gate access, reroll
+            their {caps.entryCodeDigits}-digit code, inspect their own activity, report suspicious opens, and optionally buzz the gate open.
+          </Typography>
+        </Stack>
+        <Switch
+          checked={cfg.enabled}
+          disabled={disabled}
+          aria-label="Enable Resident Self-Service Portal"
+          onChange={(event) => { void toggleEnabled(event.detail.checked); }}
+        />
+      </Inline>
+      {cfg.enabled && (
+        <>
+          <Stack gap={10}>
+            <FieldRow
+              disabled={disabled}
+              control={
+                <Switch
+                  checked={cfg.buzzEnabled}
+                  disabled={disabled}
+                  onChange={(event) => setCfg({ ...cfg, buzzEnabled: event.detail.checked })}
+                />
+              }
+              label="Enable “Buzz Me In” remote gate opening (momentary pulse backed by auto-release timer)"
+            />
+            {!liveRelays && (
+              <Alert severity="info">
+                {`${liveRelaysUnavailableNote(connType, caps.systemFamily)} Residents see no Buzz Me In buttons.`}
+              </Alert>
+            )}
+            {cfg.buzzEnabled && (
+              <Inline gap={20} align="center" wrap style={{ paddingLeft: 24 }}>
+                <Inline gap={12} align="center" wrap>
+                  <Typography as="span" variant="bodyMedium" tone="muted">
+                    Relays for residents (admins always see all):
+                  </Typography>
+                  {openableRelays.map((r) => {
+                    const name = relayLabel(prefs.relayLabels, r);
+                    return (
+                      <FieldRow
+                        key={r}
+                        disabled={disabled}
+                        control={
+                          <Switch
+                            checked={cfg.buzzRelays.includes(r)}
+                            disabled={disabled}
+                            aria-label={`Allow residents to buzz ${name}`}
+                            onChange={(event) => toggleRelay(r, event.detail.checked)}
+                          />
+                        }
+                        label={name}
+                      />
+                    );
+                  })}
+                </Inline>
+                <Inline gap={8} align="center">
+                  <Typography as="span" variant="bodyMedium" tone="muted">Pulse (sec):</Typography>
+                  <NativeField
+                    type="number"
+                    min={2}
+                    max={15}
+                    disabled={disabled}
+                    value={pulseText}
+                    error={pulseInvalid}
+                    supportingText={pulseInvalid ? '2–15 sec' : undefined}
+                    aria-label="Pulse duration in seconds"
+                    wrapperStyle={{ width: '6.5rem' }}
+                    onChange={(e) => setPulseText(e.target.value)}
+                  />
+                </Inline>
+                <FieldRow
+                  disabled={disabled}
+                  control={
+                    <Switch
+                      checked={cfg.requirePasskeyForBuzz}
+                      disabled={disabled}
+                      onChange={(event) => setCfg({ ...cfg, requirePasskeyForBuzz: event.detail.checked })}
+                    />
+                  }
+                  label="Require passkey confirmation to buzz"
+                />
+              </Inline>
+            )}
+            <Stack gap={2}>
+              <FieldRow
+                disabled={disabled || !serverInitiated}
+                control={
+                  <Switch
+                    disabled={disabled || !serverInitiated}
+                    checked={serverInitiated && cfg.autoSendReroll}
+                    onChange={(event) => setCfg({ ...cfg, autoSendReroll: event.detail.checked })}
+                  />
+                }
+                label="Auto-send to gate immediately when a resident rerolls their entry code (off = save to working copy & notify admins / wait for scheduled send)"
+              />
+              {!serverInitiated ? (
+                <Typography variant="labelSmall" tone="muted" style={{ paddingLeft: 36 }}>
+                  Unavailable on Local RS-232 gates — resident code rerolls stay staged in the working copy until the next Local RS-232 sync.
+                </Typography>
+              ) : is1812 && !caps.writesEnabled ? (
+                <Typography variant="labelSmall" tone="muted" style={{ paddingLeft: 36 }}>
+                  Writes to this 1812 gate are currently disabled — resident code rerolls stay staged in the working copy until writes are enabled.
+                </Typography>
+              ) : null}
+            </Stack>
+            {caps.supportsHiddenDirectory && (
+              <Stack gap={2}>
+                <FieldRow
+                  disabled={disabled || !serverInitiated}
+                  control={
+                    <Switch
+                      disabled={disabled || !serverInitiated}
+                      checked={serverInitiated && Boolean(cfg.autoSendVisibility)}
+                      onChange={(event) => setCfg({ ...cfg, autoSendVisibility: event.detail.checked })}
+                    />
+                  }
+                  label="Auto-send to gate immediately when a resident hides or unhides themselves"
+                />
+                {!serverInitiated && (
+                  <Typography variant="labelSmall" tone="muted" style={{ paddingLeft: 36 }}>
+                    Unavailable on Local RS-232 gates — directory visibility changes stay staged in the working copy until the next Local RS-232 sync.
+                  </Typography>
+                )}
+              </Stack>
+            )}
+            <FieldRow
+              disabled={disabled}
+              control={
+                <Switch
+                  checked={cfg.showSnapshots}
+                  disabled={disabled}
+                  onChange={(event) => setCfg({ ...cfg, showSnapshots: event.detail.checked })}
+                />
+              }
+              label="Allow residents to view camera snapshots for their own unit's activity"
+            />
+            <FieldRow
+              disabled={disabled}
+              control={
+                <Switch
+                  checked={cfg.allowRequests}
+                  disabled={disabled}
+                  onChange={(event) => setCfg({ ...cfg, allowRequests: event.detail.checked })}
+                />
+              }
+              label="Allow residents to submit self-service change requests"
+            />
+            <Stack gap={2}>
+              <FieldRow
+                disabled={disabled}
+                control={
+                  <Switch
+                    checked={cfg.allowSocialLogin !== false}
+                    disabled={disabled}
+                    onChange={(event) => setCfg({ ...cfg, allowSocialLogin: event.detail.checked })}
+                  />
+                }
+                label="Allow resident social sign-in"
+              />
+              <Typography variant="labelSmall" tone="muted" style={{ paddingLeft: 36 }}>
+                Let residents sign in to this gate&apos;s Resident Portal with server-configured social providers
+                (Google, Microsoft, Apple, Facebook, LinkedIn). Staff and admins can never access gate management
+                via social login.
+                {socialConfigured === false && ' No social providers are currently configured on this server.'}
               </Typography>
             </Stack>
-            <Switch
-              checked={cfg.enabled}
-              disabled={busy}
-              onChange={(_, enabled) => toggleEnabled(enabled)}
-              slotProps={{ input: { 'aria-label': 'Enable Resident Self-Service Portal' } }}
-            />
           </Stack>
-          {cfg.enabled && (
-            <>
-              <Stack spacing={1}>
-                <FormControlLabel
-                  control={<Switch size="small" checked={cfg.buzzEnabled} onChange={(_, checked) => setCfg({ ...cfg, buzzEnabled: checked })} />}
-                  label="Enable “Buzz Me In” remote gate opening (momentary pulse backed by auto-release timer)"
-                />
-                {!liveRelays && (
-                  <Alert severity="info">
-                    {`${liveRelaysUnavailableNote(connType, caps.systemFamily)} Residents see no Buzz Me In buttons.`}
-                  </Alert>
-                )}
-                {cfg.buzzEnabled && (
-                  <Stack direction="row" spacing={3} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap', pl: 3 }}>
-                    <Stack direction="row" spacing={1.5} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-                      <Typography variant="body2" color="text.secondary">Relays for residents (admins always see all):</Typography>
-                      {openableRelays.map((r) => (
-                        <FormControlLabel
-                          key={r}
-                          sx={{ mr: 0 }}
-                          control={<Switch size="small" checked={cfg.buzzRelays.includes(r)} onChange={(_, checked) => toggleRelay(r, checked)} />}
-                          label={relayLabel(prefs.relayLabels, r)}
-                        />
-                      ))}
-                    </Stack>
-                    <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-                      <Typography variant="body2" color="text.secondary">Pulse (sec):</Typography>
-                      <TextField
-                        size="small"
-                        type="number"
-                        value={pulseText}
-                        error={pulseInvalid}
-                        helperText={pulseInvalid ? '2–15 sec' : undefined}
-                        slotProps={{ htmlInput: { min: 2, max: 15, 'aria-label': 'Pulse duration in seconds' } }}
-                        sx={{ width: '6rem' }}
-                        onChange={(e) => setPulseText(e.target.value)}
-                      />
-                    </Stack>
-                    <FormControlLabel
-                      sx={{ mr: 0 }}
-                      control={<Switch size="small" checked={cfg.requirePasskeyForBuzz} onChange={(_, checked) => setCfg({ ...cfg, requirePasskeyForBuzz: checked })} />}
-                      label="Require passkey confirmation to buzz"
-                    />
-                  </Stack>
-                )}
-                <Stack spacing={0.25}>
-                  <FormControlLabel
-                    control={
-                      <Switch
-                        size="small"
-                        disabled={!serverInitiated}
-                        checked={serverInitiated && cfg.autoSendReroll}
-                        onChange={(_, checked) => setCfg({ ...cfg, autoSendReroll: checked })}
-                      />
-                    }
-                    label="Auto-send to gate immediately when a resident rerolls their entry code (off = save to working copy & notify admins / wait for scheduled send)"
-                  />
-                  {!serverInitiated ? (
-                    <Typography variant="caption" color="text.secondary" sx={{ pl: 4.5 }}>
-                      Unavailable on Local RS-232 gates — resident code rerolls stay staged in the working copy until the next Local RS-232 sync.
-                    </Typography>
-                  ) : is1812 && !caps.writesEnabled ? (
-                    <Typography variant="caption" color="text.secondary" sx={{ pl: 4.5 }}>
-                      Writes to this 1812 gate are currently disabled — resident code rerolls stay staged in the working copy until writes are enabled.
-                    </Typography>
-                  ) : null}
-                </Stack>
-                {caps.supportsHiddenDirectory && (
-                  <Stack spacing={0.25}>
-                    <FormControlLabel
-                      control={
-                        <Switch
-                          size="small"
-                          disabled={!serverInitiated}
-                          checked={serverInitiated && Boolean(cfg.autoSendVisibility)}
-                          onChange={(_, checked) => setCfg({ ...cfg, autoSendVisibility: checked })}
-                        />
-                      }
-                      label="Auto-send to gate immediately when a resident hides or unhides themselves"
-                    />
-                    {!serverInitiated && (
-                      <Typography variant="caption" color="text.secondary" sx={{ pl: 4.5 }}>
-                        Unavailable on Local RS-232 gates — directory visibility changes stay staged in the working copy until the next Local RS-232 sync.
-                      </Typography>
-                    )}
-                  </Stack>
-                )}
-                <FormControlLabel
-                  control={<Switch size="small" checked={cfg.showSnapshots} onChange={(_, checked) => setCfg({ ...cfg, showSnapshots: checked })} />}
-                  label="Allow residents to view camera snapshots for their own unit's activity"
-                />
-                <FormControlLabel
-                  control={<Switch size="small" checked={cfg.allowRequests} onChange={(_, checked) => setCfg({ ...cfg, allowRequests: checked })} />}
-                  label="Allow residents to submit self-service change requests"
-                />
-                <Stack spacing={0.25}>
-                  <FormControlLabel
-                    control={
-                      <Switch
-                        size="small"
-                        checked={cfg.allowSocialLogin !== false}
-                        onChange={(_, checked) => setCfg({ ...cfg, allowSocialLogin: checked })}
-                      />
-                    }
-                    label="Allow resident social sign-in"
-                  />
-                  <Typography variant="caption" color="text.secondary" sx={{ pl: 4.5 }}>
-                    Let residents sign in to this gate&apos;s Resident Portal with server-configured social providers
-                    (Google, Microsoft, Apple, Facebook, LinkedIn). Staff and admins can never access gate management
-                    via social login.
-                    {socialConfigured === false && ' No social providers are currently configured on this server.'}
-                  </Typography>
-                </Stack>
-              </Stack>
-              <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)' }, gap: 2, maxWidth: 420 }}>
-                <Field label="Max entry code rerolls per 24h (0 = off)">
-                  <TextField
-                    size="small"
-                    type="number"
-                    value={rerollsText}
-                    error={rerollsInvalid}
-                    helperText={rerollsInvalid ? 'Enter 0–10' : undefined}
-                    slotProps={{ htmlInput: { min: 0, max: 10, 'aria-label': 'Max entry code rerolls per 24h' } }}
-                    onChange={(e) => setRerollsText(e.target.value)}
-                  />
-                </Field>
-              </Box>
-            </>
-          )}
-          <Stack direction="row" spacing={2} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-            <Button variant="contained" disabled={busy || pulseInvalid || rerollsInvalid} onClick={save}>Save portal settings</Button>
-            {info && <Typography variant="body2" color="text.secondary">{info}</Typography>}
-          </Stack>
-          {error && <Alert severity="error">{error}</Alert>}
-        </Stack>
-      </CardContent>
-    </Card>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))', gap: 16, maxWidth: 420 }}>
+            <Field label="Max entry code rerolls per 24h (0 = off)">
+              <NativeField
+                type="number"
+                fullWidth
+                min={0}
+                max={10}
+                disabled={disabled}
+                value={rerollsText}
+                error={rerollsInvalid}
+                supportingText={rerollsInvalid ? 'Enter 0–10' : undefined}
+                aria-label="Max entry code rerolls per 24h"
+                onChange={(e) => setRerollsText(e.target.value)}
+              />
+            </Field>
+          </div>
+        </>
+      )}
+      <Inline gap={16} align="center" wrap>
+        <Button variant="filled" disabled={disabled || pulseInvalid || rerollsInvalid} onClick={() => { void save(); }}>
+          Save portal settings
+        </Button>
+        {info && <Typography variant="bodyMedium" tone="muted">{info}</Typography>}
+      </Inline>
+      {error && <Alert severity="error">{error}</Alert>}
+    </Stack>
   );
 }
 
@@ -308,13 +347,14 @@ export interface PortalReviewsSectionProps {
 }
 
 /**
- * Admin review cards for Suspicious Activity Reports and Pending Resident Requests, mounted lazily inside
+ * Admin review sections for Suspicious Activity Reports and Pending Resident Requests, mounted lazily inside
  * System Settings → Security & Resident Portal so they only fetch when the accordion expands.
  *
  * @param props - Component props.
  * @returns Rendered React element.
  */
 export function PortalReviewsSection({ gapi, onReload }: PortalReviewsSectionProps) {
+  const pageDisabled = usePageDisabled();
   const [reports, setReports] = useState<SuspiciousReport[]>([]);
   const [requests, setRequests] = useState<ResidentRequest[]>([]);
   const [loading, setLoading] = useState(true);
@@ -340,11 +380,11 @@ export function PortalReviewsSection({ gapi, onReload }: PortalReviewsSectionPro
       if (reqId.current !== id) return;
       const warnings: string[] = [];
       if (repsRes.status === 'fulfilled') setReports(repsRes.value.reports);
-      else warnings.push(`Suspicious reports unavailable: ${errorText(repsRes.reason)}`);
+      if (repsRes.status !== 'fulfilled') warnings.push(`Suspicious reports unavailable: ${errorText(repsRes.reason)}`);
       if (reqsRes.status === 'fulfilled') setRequests(reqsRes.value.requests);
-      else warnings.push(`Resident requests unavailable: ${errorText(reqsRes.reason)}`);
+      if (reqsRes.status !== 'fulfilled') warnings.push(`Resident requests unavailable: ${errorText(reqsRes.reason)}`);
       if (warnings.length === 2) setError(warnings.join(' · '));
-      else if (warnings.length === 1) setPartialWarning(warnings[0]);
+      if (warnings.length === 1) setPartialWarning(warnings[0]);
     } catch (err) {
       if (reqId.current !== id) return;
       setError(errorText(err));
@@ -392,33 +432,37 @@ export function PortalReviewsSection({ gapi, onReload }: PortalReviewsSectionPro
   };
 
   return (
-    <Stack spacing={2}>
-      <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', justifyContent: 'flex-end' }}>
-        {loading && <CircularProgress size={16} />}
-        <Button size="small" variant="outlined" color="inherit" disabled={loading || actionBusy} onClick={load}>
+    <Stack gap={16}>
+      <Inline gap={12} align="center" justify="flex-end">
+        {loading && (
+          <LoadingIndicator size={24} aria-label="Loading reports and requests" />
+        )}
+        <Button size="s" variant="outlined" disabled={pageDisabled || loading || actionBusy} onClick={() => { void load(); }}>
           Refresh reports &amp; requests
         </Button>
-      </Stack>
+      </Inline>
       {error && <Alert severity="error">{error}</Alert>}
       {partialWarning && <Alert severity="warning">{partialWarning}</Alert>}
-      <Box component="fieldset" disabled={actionBusy} sx={{ border: 0, m: 0, p: 0, minWidth: 0, opacity: actionBusy ? 0.6 : 1 }}>
-        <Stack spacing={2}>
+      <DisabledFieldset disabled={actionBusy}>
+        <Stack gap={16}>
           <SuspiciousReportsSection
             reports={reports}
             isAdmin={isAdmin}
             phone={phone}
             showEmpty
-            onResolve={resolveReport}
+            cardLevel={2}
+            onResolve={(id) => { void resolveReport(id); }}
           />
           <ResidentRequestsSection
             requests={requests}
             readOnly={readOnly || !isAdmin}
             phone={phone}
             showEmpty
-            onReview={reviewRequest}
+            cardLevel={2}
+            onReview={(id, decision) => { void reviewRequest(id, decision); }}
           />
         </Stack>
-      </Box>
+      </DisabledFieldset>
     </Stack>
   );
 }
@@ -431,12 +475,13 @@ const AUDIT_PAGE = 10;
 
 /**
  * Collapsible Admin Login Audit Log card (staff + resident sign-ins and failed attempts), rendered as paged compact
- * cards so long histories stay scannable on phones.
+ * cards so long histories stay scannable on phones. Standalone L1 Accordion on History page.
  *
  * @param props - Component props.
  * @returns Rendered React element.
  */
 export function LoginAuditCard({ gapi }: LoginAuditCardProps) {
+  const pageDisabled = usePageDisabled();
   const [expanded, setExpanded] = useState(false);
   const [entries, setEntries] = useState<LoginAuditEntry[]>([]);
   const [filter, setFilter] = useState<'all' | 'failed'>('all');
@@ -468,95 +513,94 @@ export function LoginAuditCard({ gapi }: LoginAuditCardProps) {
 
   return (
     <Accordion
-      disableGutters
-      elevation={0}
       expanded={expanded}
-      onChange={(_, open) => setExpanded(open)}
-      sx={{ border: 'none', borderRadius: '16px !important', bgcolor: 'var(--md-surface-high)' }}
+      onChange={setExpanded}
+      summary={
+        <Typography as="span" variant="titleMedium" style={{ fontWeight: 500 }}>
+          Login audit log{entries.length > 0 ? ` (${entries.length})` : ''}
+        </Typography>
+      }
     >
-      <AccordionSummary expandIcon={<ExpandMoreIcon />}>
-        <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap', pr: 1 }} useFlexGap>
-          <Typography variant="subtitle1" component="h2" sx={{ fontWeight: 500 }}>
-            Login audit log{entries.length > 0 ? ` (${entries.length})` : ''}
+      <Stack gap={12}>
+        <Inline gap={12} align="center" justify="space-between" wrap>
+          <Typography variant="bodyMedium" tone="muted">
+            Recent sign-in attempts for staff and residents on this gate (retained for 180 days).
           </Typography>
-        </Stack>
-      </AccordionSummary>
-      <AccordionDetails sx={{ pt: 0 }}>
-        <Stack spacing={1.5}>
-          <Stack direction="row" spacing={1.5} useFlexGap sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
-            <Typography variant="body2" color="text.secondary">
-              Recent sign-in attempts for staff and residents on this gate (retained for 180 days).
-            </Typography>
-            <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-              <ToggleButtonGroup
-                size="small"
-                exclusive
-                value={filter}
-                aria-label="Filter login audit entries"
-                onChange={(_, next) => { if (next) setFilter(next); }}
-              >
-                <ToggleButton value="all">All</ToggleButton>
-                <ToggleButton value="failed">Failures</ToggleButton>
-              </ToggleButtonGroup>
-              <Button size="small" variant="outlined" disabled={loading} onClick={load}>Refresh</Button>
-            </Stack>
-          </Stack>
-          {error && <Alert severity="error">{error}</Alert>}
-          {loading && !entries.length ? (
-            <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center' }}>
-              <CircularProgress size={18} />
-              <Typography variant="body2" color="text.secondary">Loading login events…</Typography>
-            </Stack>
-          ) : !entries.length ? (
-            <Typography variant="body2" color="text.secondary">No login events recorded yet.</Typography>
-          ) : (
-            <Stack spacing={1}>
-              {visible.map((entry) => (
-                <Paper key={entry.id} elevation={0} sx={{ p: 1.5, borderRadius: '12px', bgcolor: 'var(--md-surface-lowest)' }}>
-                  <Stack spacing={0.5}>
-                    <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
-                      <Stack direction="row" spacing={0.75} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-                        <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>{entry.username || entry.identifier}</Typography>
-                        {entry.role && (
-                          <Chip
-                            size="small"
-                            label={entry.role}
-                            color={entry.role === 'resident' ? 'success' : 'primary'}
-                          />
-                        )}
-                      </Stack>
-                      <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center' }}>
-                        <Chip size="small" label={entry.method} />
-                        <Chip
-                          size="small"
-                          label={entry.outcome}
-                          color={entry.outcome === 'success' ? 'success' : entry.outcome === 'rate_limited' ? 'warning' : 'error'}
+          <Inline gap={8} align="center" wrap>
+            <ButtonGroup
+              kind="connected"
+              selection="single"
+              required
+              size="s"
+              disabled={pageDisabled}
+              value={filter}
+              ariaLabel="Filter login audit entries"
+              onChange={(event) => {
+                const next = event.detail.value;
+                if (next === 'all' || next === 'failed') setFilter(next);
+              }}
+            >
+              <ButtonGroupItem value="all" label="All" />
+              <ButtonGroupItem value="failed" label="Failures" />
+            </ButtonGroup>
+            <Button size="s" variant="outlined" disabled={pageDisabled || loading} onClick={() => { void load(); }}>Refresh</Button>
+          </Inline>
+        </Inline>
+        {error && <Alert severity="error">{error}</Alert>}
+        {loading && !entries.length ? (
+          <Inline gap={12} align="center">
+            <LoadingIndicator size={24} aria-label="Loading login events" />
+            <Typography variant="bodyMedium" tone="muted">Loading login events…</Typography>
+          </Inline>
+        ) : !entries.length ? (
+          <Typography variant="bodyMedium" tone="muted">No login events recorded yet.</Typography>
+        ) : (
+          <Stack gap={8}>
+            {visible.map((entry) => (
+              <Surface key={entry.id} level={2} radius="md" pad={14}>
+                <Stack gap={4}>
+                  <Inline gap={8} align="center" justify="space-between" wrap>
+                    <Inline gap={6} align="center" wrap>
+                      <Typography variant="titleSmall" style={{ fontWeight: 600 }}>{entry.username || entry.identifier}</Typography>
+                      {entry.role && (
+                        <StatusChip
+                          size="sm"
+                          label={entry.role}
+                          tone={entry.role === 'resident' ? 'success' : 'primary'}
                         />
-                      </Stack>
-                    </Stack>
-                    <Typography variant="caption" color="text.secondary">
-                      {fmtTime(entry.createdAt)} · {entry.ip}
-                    </Typography>
-                    {entry.reason && (
-                      <Typography variant="caption" color="error.main">{entry.reason}</Typography>
-                    )}
-                  </Stack>
-                </Paper>
-              ))}
-              {entries.length > shown && (
-                <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', pt: 0.5 }}>
-                  <Button size="small" variant="outlined" onClick={() => setShown((n) => n + AUDIT_PAGE)}>
-                    Show {Math.min(AUDIT_PAGE, entries.length - shown)} more
-                  </Button>
-                  <Typography variant="caption" color="text.secondary">
-                    Showing {shown} of {entries.length}
+                      )}
+                    </Inline>
+                    <Inline gap={6} align="center">
+                      <StatusChip size="sm" label={entry.method} />
+                      <StatusChip
+                        size="sm"
+                        label={entry.outcome}
+                        tone={entry.outcome === 'success' ? 'success' : entry.outcome === 'rate_limited' ? 'warning' : 'error'}
+                      />
+                    </Inline>
+                  </Inline>
+                  <Typography variant="labelSmall" tone="muted">
+                    {fmtTime(entry.createdAt)} · {entry.ip}
                   </Typography>
+                  {entry.reason && (
+                    <Typography variant="labelSmall" tone="error">{entry.reason}</Typography>
+                  )}
                 </Stack>
-              )}
-            </Stack>
-          )}
-        </Stack>
-      </AccordionDetails>
+              </Surface>
+            ))}
+            {entries.length > shown && (
+              <Inline gap={12} align="center" style={{ paddingTop: 4 }}>
+                <Button size="s" variant="outlined" onClick={() => setShown((n) => n + AUDIT_PAGE)}>
+                  Show {Math.min(AUDIT_PAGE, entries.length - shown)} more
+                </Button>
+                <Typography as="span" variant="labelSmall" tone="muted">
+                  Showing {shown} of {entries.length}
+                </Typography>
+              </Inline>
+            )}
+          </Stack>
+        )}
+      </Stack>
     </Accordion>
   );
 }

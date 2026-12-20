@@ -1,16 +1,28 @@
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Box, Button, Chip, IconButton, LinearProgress, Paper, Stack, Typography } from '@mui/material';
-import CloseIcon from '@mui/icons-material/Close';
-import ExpandLessIcon from '@mui/icons-material/ExpandLess';
-import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
-import OpenInFullIcon from '@mui/icons-material/OpenInFull';
-import RemoveIcon from '@mui/icons-material/Remove';
+import { Button, IconButton, Progress } from 'material/react';
 import type { Job } from './types.ts';
+import {
+  Alert,
+  ICON_SVG,
+  Icon,
+  Inline,
+  Stack,
+  StatusChip,
+  Surface,
+  Typography,
+  type StatusChipTone,
+} from './ui/index.ts';
 export { jobLabel } from './format.ts';
 
 export type DockState = 'closed' | 'min' | 'open';
+export type JobStatus = Job['state'];
 
-export const JOB_COLORS = { idle: 'default', running: 'primary', done: 'success', failed: 'error' } as const;
+export const JOB_TONES: Record<JobStatus, StatusChipTone> = {
+  idle: 'neutral',
+  running: 'primary',
+  done: 'success',
+  failed: 'error',
+};
 
 const LOG_PERCENT_RE = /(\d{1,3})\s*%/;
 const LOG_TS_PREFIX_RE = /^\s*\d{1,2}:\d{2}:\d{2}\s*(?:AM|PM)?\s+/i;
@@ -77,63 +89,90 @@ export function JobDock({ job, state, onState }: JobDockProps) {
   const prog = parseJobProgress(job);
   const title = isLinkOffline ? 'Gate offline' : formatJobTitle(job.what, prog.complete);
   return (
-    <Paper elevation={6} className="dock" sx={{ p: 2 }}>
-      <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-        <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>{title}</Typography>
-        {isLinkOffline && <Chip size="small" color="warning" label="Offline" />}
-        <Box sx={{ flexGrow: 1 }} />
+    <Surface
+      level={3}
+      pad={16}
+      className="dock"
+      style={{ boxShadow: '0 6px 20px color-mix(in srgb, var(--mtrl-sys-color-shadow) 22%, transparent)' }}
+    >
+      <Inline gap={8} align="center">
+        <Typography variant="titleSmall" style={{ fontWeight: 700 }}>{title}</Typography>
+        {isLinkOffline && <StatusChip size="sm" tone="warning" label="Offline" />}
+        <div style={{ flexGrow: 1 }} />
         <IconButton
-          size="small"
-          aria-label={state === 'min' ? 'Restore' : 'Minimize'}
+          variant="standard"
+          size="xs"
+          ariaLabel={state === 'min' ? 'Restore' : 'Minimize'}
           title={state === 'min' ? 'Restore' : 'Minimize'}
+          icon={state === 'min' ? ICON_SVG.openInFull : ICON_SVG.remove}
           onClick={() => onState(state === 'min' ? 'open' : 'min')}
-        >
-          {state === 'min' ? <OpenInFullIcon fontSize="small" /> : <RemoveIcon fontSize="small" />}
-        </IconButton>
-        <IconButton size="small" aria-label="Close" title="Close" onClick={() => onState('closed')}>
-          <CloseIcon fontSize="small" />
-        </IconButton>
-      </Stack>
-      <Stack spacing={1} sx={{ mt: 1 }}>
-        <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
-          <Typography variant="caption" color="text.secondary" noWrap>{prog.statusLabel}</Typography>
+        />
+        <IconButton
+          variant="standard"
+          size="xs"
+          ariaLabel="Close"
+          title="Close"
+          icon={ICON_SVG.close}
+          onClick={() => onState('closed')}
+        />
+      </Inline>
+      <Stack gap={8} style={{ marginTop: 8 }}>
+        <Inline gap={8} align="center" justify="space-between">
+          <Typography variant="bodySmall" tone="muted" noWrap>{prog.statusLabel}</Typography>
           {prog.percent !== null && (
-            <Typography variant="caption" sx={{ fontWeight: 700, color: prog.complete ? 'success.main' : 'primary.main' }}>
+            <Typography
+              variant="labelMedium"
+              tone={prog.complete ? 'success' : 'primary'}
+              tabularNums
+              style={{ fontWeight: 700 }}
+            >
               {prog.percent}%
             </Typography>
           )}
-        </Stack>
+        </Inline>
         {prog.percent !== null ? (
-          <LinearProgress
-            variant="determinate"
+          <Progress
+            key={prog.complete ? 'complete' : 'determinate'}
+            variant="linear"
             value={prog.percent}
-            color={prog.complete ? 'success' : 'primary'}
-            sx={{ borderRadius: 1 }}
+            max={100}
+            indeterminate={false}
+            ariaLabel="Gate connection progress"
+            className={prog.complete ? 'dk-tone-success' : undefined}
           />
         ) : job.state === 'running' ? (
-          <LinearProgress sx={{ borderRadius: 1 }} />
+          <Progress key="indeterminate" variant="linear" indeterminate ariaLabel="Gate connection progress" />
         ) : null}
       </Stack>
       {isLinkOffline && (
-        <Alert severity="warning" sx={{ mt: 1, py: 0.25 }}>
+        <Alert severity="warning" style={{ marginTop: 8 }}>
           Bridge device is offline. Pulls, sends, and live relays are unavailable until it reconnects.
         </Alert>
       )}
       {state === 'open' && (
-        <Stack spacing={1} sx={{ mt: 1.25 }}>
+        <Stack gap={8} style={{ marginTop: 10 }}>
           <Button
-            size="small"
+            size="s"
             variant="outlined"
-            color="inherit"
-            fullWidth
-            startIcon={showRawLog ? <ExpandLessIcon /> : <ExpandMoreIcon />}
             onClick={() => setShowRawLog((v) => !v)}
+            className="dk-btn-full"
           >
-            {showRawLog ? 'Hide raw log' : 'Show raw log'}
+            <Inline gap={6} align="center" as="span">
+              <Icon name={showRawLog ? 'expandLess' : 'expandMore'} size={18} />
+              <span>{showRawLog ? 'Hide raw log' : 'Show raw log'}</span>
+            </Inline>
           </Button>
-          {showRawLog && <pre ref={log} className="job-log" style={{ marginTop: 0 }}>{job.log.join('\n')}</pre>}
+          {showRawLog && (
+            <pre
+              ref={log}
+              className="job-log"
+              style={{ marginTop: 0, backgroundColor: 'var(--mtrl-sys-color-surface-container-highest)' }}
+            >
+              {job.log.join('\n')}
+            </pre>
+          )}
         </Stack>
       )}
-    </Paper>
+    </Surface>
   );
 }

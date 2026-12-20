@@ -1,24 +1,30 @@
-import { Box, Button, Chip, Divider, List, ListItemButton, ListItemText, Stack, Tooltip, Typography } from '@mui/material';
-import OpenInNewIcon from '@mui/icons-material/OpenInNew';
-import SearchIcon from '@mui/icons-material/Search';
-import UsbIcon from '@mui/icons-material/Usb';
+import { useId } from 'react';
+import { Button, Divider, Tooltip } from 'material/react';
 import type { GateCapabilities, GateInfo, Job, SystemFamily } from '../types.ts';
 import type { DraftActions, GateApi } from '../api.ts';
 import { HelpTip } from '../HelpTip.tsx';
 import { roleLabel } from '../format.ts';
-import { JOB_COLORS, jobLabel } from '../JobDock.tsx';
+import { JOB_TONES, jobLabel } from '../JobDock.tsx';
 import { useGateActions, type WorkingCopyState } from '../panes/WorkingCopyBar.tsx';
 import { fullImageSync, LOCAL_SERIAL_UNSUPPORTED_NOTE, serverInitiated } from '../lib/shared.ts';
 import { isWebSerialSupported } from '../serial/web-serial-stream.ts';
 import type { WebSerialMode } from '../serial/WebSerialModal.tsx';
+import {
+  ICON_SVG,
+  Inline,
+  InteractiveRow,
+  Stack,
+  StatusChip,
+  Typography,
+} from '../ui/index.ts';
 import { GateSwitcher } from './GateSwitcher.tsx';
 import { NAV, pageShown, PINNED_NAV, type NavKey } from './pages.ts';
 
 const WORKING_COPY_COLOR: Record<WorkingCopyState['color'], string> = {
-  gray: 'text.secondary',
-  red: 'error.main',
-  amber: 'warning.main',
-  green: 'success.main',
+  gray: 'var(--mtrl-sys-color-on-surface-variant)',
+  red: 'var(--mtrl-sys-color-error)',
+  amber: 'var(--mtrl-sys-color-warning)',
+  green: 'var(--mtrl-sys-color-success)',
 };
 
 interface SidebarItemsProps {
@@ -66,17 +72,21 @@ interface NavButtonProps {
  */
 function NavButton({ label, current, onClick }: NavButtonProps) {
   return (
-    <ListItemButton
-      selected={current}
+    <InteractiveRow
       aria-current={current ? 'page' : undefined}
       onClick={onClick}
-      sx={{ borderRadius: 1.5, py: 0.5, px: 1.25 }}
+      style={{
+        borderRadius: 9999,
+        padding: '6px 12px',
+        minHeight: 34,
+        backgroundColor: current ? 'var(--mtrl-sys-color-secondary-container)' : undefined,
+        color: current ? 'var(--mtrl-sys-color-on-secondary-container)' : 'var(--mtrl-sys-color-on-surface)',
+      }}
     >
-      <ListItemText
-        primary={label}
-        slotProps={{ primary: { variant: 'body2', sx: { fontWeight: current ? 600 : 400 } } }}
-      />
-    </ListItemButton>
+      <Typography variant="bodyMedium" as="span" style={{ fontWeight: current ? 600 : 400 }}>
+        {label}
+      </Typography>
+    </InteractiveRow>
   );
 }
 
@@ -107,6 +117,9 @@ interface GateConnectionProps {
  */
 function GateConnection({ job, progressShown, gapi, readOnly, isAdmin, workingCopy, hasWorkingCopy, draft, onPull, onShowProgress, onReset, onJobStarted,
   onNotify, fullImageSync, serverInitiated: isServer, systemFamily, writesEnabled = true, onOpenWebSerial }: GateConnectionProps) {
+  const sendTipId = useId();
+  const pullResTipId = useId();
+  const pullActTipId = useId();
   const running = job?.state === 'running';
   const actions = useGateActions({ gapi, workingCopy, hasWorkingCopy, running, onReset, onJobStarted, onNotify, fullImageSync, systemFamily });
   const statusLabel = jobLabel(job);
@@ -125,18 +138,21 @@ function GateConnection({ job, progressShown, gapi, readOnly, isAdmin, workingCo
   const showPulls = !running;
   const showProgress = !progressShown && Boolean(job && job.log.length > 0);
   return (
-    <Stack spacing={0.75} sx={{ mt: 0.5 }}>
+    <Stack gap={6} style={{ marginTop: 4 }}>
       {actions.dialog}
       <Divider />
-      <Typography variant="overline" color="text.secondary" sx={{ px: 0.5, lineHeight: 1.4, fontWeight: 700 }}>
+      <Typography
+        variant="labelSmall"
+        tone="muted"
+        style={{ paddingInline: 4, textTransform: 'uppercase', letterSpacing: '0.06em', fontWeight: 700 }}
+      >
         Gate connection
       </Typography>
       {showSave && draft && (
         <Button
-          fullWidth
-          size="small"
-          variant="contained"
-          color="success"
+          variant="filled"
+          size="xs"
+          className="dk-btn-full dk-tone-success"
           onClick={() => { void draft.save(); }}
         >
           Save to working copy ({draft.unsaved})
@@ -144,96 +160,101 @@ function GateConnection({ job, progressShown, gapi, readOnly, isAdmin, workingCo
       )}
       {showDiscard && draft && (
         <Button
-          fullWidth
-          size="small"
-          variant="contained"
-          color="error"
+          variant="filled"
+          size="xs"
+          className="dk-btn-full dk-tone-error"
           onClick={() => draft.discard()}
         >
           Discard unsaved
         </Button>
       )}
       {showSend && (
-        <Tooltip title={sendDisabledReason}>
-          <span>
+        <>
+          <span id={sendTipId} style={{ display: 'block', width: '100%' }}>
             <Button
-              fullWidth
-              size="small"
-              variant="contained"
+              variant="filled"
+              size="xs"
+              className="dk-btn-full"
               disabled={sendDisabled}
               onClick={() => {
                 onNotify('');
-                if (!isServer && onOpenWebSerial) onOpenWebSerial('send', false);
-                else actions.send();
+                if (!isServer && onOpenWebSerial) {
+                  onOpenWebSerial('send', false);
+                  return;
+                }
+                void actions.send();
               }}
             >
               Send to gate
             </Button>
           </span>
-        </Tooltip>
+          {sendDisabledReason && <Tooltip for={sendTipId} text={sendDisabledReason} position="right" />}
+        </>
       )}
       {!readOnly && isAdmin && !writesEnabled && (
-        <Typography variant="caption" color="text.secondary" sx={{ px: 0.5, lineHeight: 1.35 }}>
+        <Typography variant="bodySmall" tone="muted" style={{ paddingInline: 4, lineHeight: 1.35 }}>
           {writesDisabledReason}
         </Typography>
       )}
       {showReset && (
         <Button
-          fullWidth
-          size="small"
           variant="outlined"
-          color="error"
-          onClick={() => { onNotify(''); actions.reset(); }}
+          size="xs"
+          className="dk-btn-full dk-tone-error"
+          onClick={() => { onNotify(''); void actions.reset(); }}
         >
           Reset to Gate
         </Button>
       )}
       {showPulls && (
         <>
-          <Tooltip title={localBlocked ? localDisabledReason : ''}>
-            <span>
-              <Button
-                fullWidth
-                size="small"
-                variant="outlined"
-                disabled={localBlocked}
-                onClick={() => {
-                  if (!isServer && onOpenWebSerial) onOpenWebSerial('residents', false);
-                  else onPull('residents');
-                }}
-              >
-                Pull residents
-              </Button>
-            </span>
-          </Tooltip>
-          <Tooltip title={localBlocked ? localDisabledReason : ''}>
-            <span>
-              <Button
-                fullWidth
-                size="small"
-                variant="outlined"
-                disabled={localBlocked}
-                onClick={() => {
-                  if (!isServer && onOpenWebSerial) onOpenWebSerial('transactions', false);
-                  else onPull('transactions');
-                }}
-              >
-                Pull activity
-              </Button>
-            </span>
-          </Tooltip>
+          <span id={pullResTipId} style={{ display: 'block', width: '100%' }}>
+            <Button
+              variant="outlined"
+              size="xs"
+              className="dk-btn-full"
+              disabled={localBlocked}
+              onClick={() => {
+                if (!isServer && onOpenWebSerial) {
+                  onOpenWebSerial('residents', false);
+                  return;
+                }
+                onPull('residents');
+              }}
+            >
+              Pull residents
+            </Button>
+          </span>
+          {localBlocked && localDisabledReason && <Tooltip for={pullResTipId} text={localDisabledReason} position="right" />}
+          <span id={pullActTipId} style={{ display: 'block', width: '100%' }}>
+            <Button
+              variant="outlined"
+              size="xs"
+              className="dk-btn-full"
+              disabled={localBlocked}
+              onClick={() => {
+                if (!isServer && onOpenWebSerial) {
+                  onOpenWebSerial('transactions', false);
+                  return;
+                }
+                onPull('transactions');
+              }}
+            >
+              Pull activity
+            </Button>
+          </span>
+          {localBlocked && localDisabledReason && <Tooltip for={pullActTipId} text={localDisabledReason} position="right" />}
           {localBlocked && localDisabledReason && (
-            <Typography variant="caption" color="text.secondary" sx={{ px: 0.5, lineHeight: 1.35 }}>
+            <Typography variant="bodySmall" tone="muted" style={{ paddingInline: 4, lineHeight: 1.35 }}>
               {localDisabledReason}
             </Typography>
           )}
           {isServer && isAdmin && webSerial && onOpenWebSerial && (
             <Button
-              fullWidth
-              size="small"
               variant="outlined"
-              color="inherit"
-              startIcon={<UsbIcon fontSize="small" />}
+              size="xs"
+              className="dk-btn-full"
+              icon={ICON_SVG.usb}
               onClick={() => onOpenWebSerial('residents', true)}
               title="Connect on-site via USB-to-RS-232 (Web Serial) without changing this gate's connection type"
             >
@@ -243,10 +264,12 @@ function GateConnection({ job, progressShown, gapi, readOnly, isAdmin, workingCo
         </>
       )}
       {(statusLabel || showProgress) && (
-        <Stack spacing={0.5} sx={{ alignItems: 'stretch' }}>
-          {statusLabel && job && <Chip size="small" label={statusLabel} color={JOB_COLORS[job.state]} sx={{ width: '100%' }} />}
+        <Stack gap={4} align="stretch">
+          {statusLabel && job && (
+            <StatusChip size="sm" tone={JOB_TONES[job.state]} label={statusLabel} style={{ width: '100%', justifyContent: 'center' }} />
+          )}
           {showProgress && (
-            <Button variant="text" size="small" onClick={onShowProgress}>Show progress</Button>
+            <Button variant="text" size="xs" className="dk-btn-full" onClick={onShowProgress}>Show progress</Button>
           )}
         </Stack>
       )}
@@ -285,73 +308,95 @@ export function SidebarItems({ gate, user, page, elevators, capabilities, job, p
   onOpenSearch, onSwitchGate, onAllGates, onPull, onShowProgress, onReset, onJobStarted, onNotify, onOpenPortal, onOpenWebSerial, onSignOut }: SidebarItemsProps) {
   return (
     <>
-      <Box className="sidebar-nav" sx={{ p: 1.5, display: 'flex', flexDirection: 'column', gap: 0.75 }}>
+      <div className="sidebar-nav" style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 6 }}>
         <GateSwitcher gate={gate} onSwitch={onSwitchGate} onAllGates={onAllGates} />
-        <Box sx={{ display: 'flex', alignItems: 'center', px: 1 }}>
-          <Typography variant="caption" sx={{ color: WORKING_COPY_COLOR[workingCopy.color], display: 'flex', alignItems: 'center' }}>
-            <Box component="span" sx={{ display: 'inline-block', width: 7, height: 7, borderRadius: '50%', bgcolor: 'currentColor', mr: 0.75, flexShrink: 0 }} />
+        <Inline gap={4} align="center" style={{ paddingInline: 8 }}>
+          <Typography
+            variant="bodySmall"
+            as="span"
+            style={{ color: WORKING_COPY_COLOR[workingCopy.color], display: 'inline-flex', alignItems: 'center' }}
+          >
+            <span
+              style={{
+                display: 'inline-block',
+                width: 7,
+                height: 7,
+                borderRadius: '50%',
+                backgroundColor: 'currentColor',
+                marginRight: 6,
+                flexShrink: 0,
+              }}
+            />
             {workingCopy.label}
           </Typography>
           <HelpTip of="workingCopy" />
-        </Box>
+        </Inline>
         <Button
-          fullWidth
-          size="small"
           variant="outlined"
-          color="inherit"
-          startIcon={<SearchIcon fontSize="small" />}
+          size="xs"
+          className="dk-btn-full dk-btn-start"
+          icon={ICON_SVG.search}
           onClick={onOpenSearch}
           title="Quick search across residents, cards, entry codes, activity and pages"
-          sx={{ justifyContent: 'flex-start', borderColor: 'divider', color: 'text.secondary' }}
         >
-          Search…
-          <Typography component="span" variant="caption" color="text.secondary" sx={{ ml: 'auto' }}>
-            Ctrl+K
-          </Typography>
+          Search… Ctrl+K
         </Button>
         {onOpenPortal && (
           <Button
-            fullWidth
-            size="small"
             variant="outlined"
-            color="success"
-            endIcon={<OpenInNewIcon fontSize="small" />}
+            size="xs"
+            className="dk-btn-full dk-tone-success"
+            icon={ICON_SVG.openInNew}
+            iconPosition="end"
             onClick={onOpenPortal}
             title="Switch to the Resident Portal view for your unit"
-            sx={{ justifyContent: 'space-between' }}
           >
             Resident Portal
           </Button>
         )}
-        <List dense disablePadding>
+        <nav aria-label="Gate pages" style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
           {NAV.map((item) => ('section' in item
             ? (
               <Typography
                 key={item.section}
-                variant="overline"
-                color="text.secondary"
-                sx={{ px: 1.25, pt: 1.25, pb: 0.25, display: 'block', lineHeight: 1.4, fontWeight: 700 }}
+                variant="labelSmall"
+                tone="muted"
+                style={{
+                  padding: '10px 12px 2px',
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.06em',
+                  fontWeight: 700,
+                }}
               >
                 {item.section}
               </Typography>
             )
             : pageShown(item.key, elevators, capabilities) && <NavButton key={item.key} label={item.label} current={page === item.key} onClick={() => onGo(item.key)} />))}
-        </List>
-      </Box>
-      <Box className="sidebar-bottom" sx={{ p: 1.5, pt: 0.75, display: 'flex', flexDirection: 'column', gap: 0.75, borderTop: 1, borderColor: 'divider' }}>
-        <List dense disablePadding>
+        </nav>
+      </div>
+      <div
+        className="sidebar-bottom"
+        style={{
+          padding: '6px 12px 12px',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 6,
+          borderTop: '1px solid var(--mtrl-sys-color-outline-variant)',
+        }}
+      >
+        <nav aria-label="Tools and settings" style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
           {PINNED_NAV.map((item) => <NavButton key={item.key} label={item.label} current={page === item.key} onClick={() => onGo(item.key)} />)}
-          <ListItemButton
-            component="a"
+          <a
             href="/help"
             target="_blank"
             rel="noopener"
             title="Open the user guide in a new tab"
-            sx={{ borderRadius: 1.5, py: 0.5, px: 1.25 }}
+            className="dk-interactive-row"
+            style={{ borderRadius: 9999, padding: '6px 12px', minHeight: 34, textDecoration: 'none' }}
           >
-            <ListItemText primary="Help ↗" slotProps={{ primary: { variant: 'body2' } }} />
-          </ListItemButton>
-        </List>
+            <Typography variant="bodyMedium" as="span">Help ↗</Typography>
+          </a>
+        </nav>
         <GateConnection
           job={job}
           progressShown={progressShown}
@@ -373,21 +418,20 @@ export function SidebarItems({ gate, user, page, elevators, capabilities, job, p
           onOpenWebSerial={onOpenWebSerial}
         />
         <Divider />
-        <Typography variant="caption" color="text.secondary" sx={{ px: 0.5 }}>
+        <Typography variant="bodySmall" tone="muted" style={{ paddingInline: 4 }}>
           {user} · {roleLabel(gate.role)}
         </Typography>
-        <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
+        <Inline gap={6} wrap>
           <Button
-            size="small"
-            variant={page === 'user' ? 'contained' : 'outlined'}
-            color={page === 'user' ? 'primary' : 'inherit'}
+            size="xs"
+            variant={page === 'user' ? 'filled' : 'outlined'}
             onClick={() => onGo('user')}
           >
             User Settings
           </Button>
-          <Button size="small" variant="outlined" color="inherit" onClick={onSignOut}>Sign out</Button>
-        </Stack>
-      </Box>
+          <Button size="xs" variant="outlined" onClick={onSignOut}>Sign out</Button>
+        </Inline>
+      </div>
     </>
   );
 }

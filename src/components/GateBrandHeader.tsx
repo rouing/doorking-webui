@@ -1,8 +1,8 @@
 // Reusable gate brand header rendering transparent icon/banner assets per surface and theme with text fallback.
-import { useEffect, useState, type ElementType, type ReactNode } from 'react';
-import { Box, Stack, Typography, useTheme, type SxProps, type Theme, type TypographyProps } from '@mui/material';
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import type { LogoMode } from '../types.ts';
 import { resolveBrandDisplay, type BrandSurface } from '../lib/branding.ts';
+import { Inline, Typography, useColorMode, type TypographyVariant } from '../ui/index.ts';
 
 export interface GateBrandHeaderProps {
   siteName: string;
@@ -15,12 +15,13 @@ export interface GateBrandHeaderProps {
   forceDark?: boolean;
   maxHeight?: number;
   maxWidth?: number;
-  titleVariant?: TypographyProps['variant'];
-  titleComponent?: ElementType;
-  titleSx?: SxProps<Theme>;
+  titleVariant?: TypographyVariant;
+  titleAs?: 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6' | 'p' | 'span' | 'div';
+  titleStyle?: CSSProperties;
   noWrap?: boolean;
   fallback?: ReactNode;
-  sx?: SxProps<Theme>;
+  style?: CSSProperties;
+  className?: string;
 }
 
 // Renders a gate's icon or banner and/or site name transparently on any surface with automatic text fallback.
@@ -35,15 +36,16 @@ export function GateBrandHeader({
   forceDark,
   maxHeight,
   maxWidth,
-  titleVariant = 'subtitle1',
-  titleComponent,
-  titleSx,
+  titleVariant = 'titleMedium',
+  titleAs = 'span',
+  titleStyle,
   noWrap = false,
   fallback,
-  sx,
+  style,
+  className,
 }: GateBrandHeaderProps) {
-  const theme = useTheme();
-  const isDark = forceDark ?? (theme.palette.mode === 'dark');
+  const darkMode = useColorMode();
+  const isDark = forceDark ?? darkMode;
   const [imgFailed, setImgFailed] = useState(false);
 
   const { safeLogoUrl, isBanner, showLogo, showName } = resolveBrandDisplay({
@@ -70,11 +72,11 @@ export function GateBrandHeader({
     ? (surface === 'hero' ? Math.max(baseMaxWidth, 320) : Math.max(baseMaxWidth, 160))
     : baseMaxWidth;
 
+  const LogoContainer = showName ? 'span' : titleAs;
   const logoElement = showLogo && safeLogoUrl ? (
-    <Box
-      component={!showName && titleComponent ? titleComponent : 'span'}
-      sx={{
-        m: 0,
+    <LogoContainer
+      style={{
+        margin: 0,
         display: 'inline-flex',
         alignItems: 'center',
         justifyContent: 'flex-start',
@@ -98,32 +100,28 @@ export function GateBrandHeader({
           display: 'block',
         }}
       />
-    </Box>
+    </LogoContainer>
   ) : null;
 
   return (
-    <Stack
-      direction="row"
-      spacing={1}
-      sx={[
-        { alignItems: 'center', minWidth: 0, maxWidth: '100%' },
-        ...(Array.isArray(sx) ? sx : sx ? [sx] : []),
-      ]}
+    <Inline
+      as={titleAs === 'span' ? 'span' : 'div'}
+      gap={8}
+      align="center"
+      className={className}
+      style={{ minWidth: 0, maxWidth: '100%', ...style }}
     >
       {logoElement ?? fallback ?? null}
       {showName && (
         <Typography
           variant={titleVariant}
-          component={titleComponent ?? 'span'}
+          as={titleAs}
           noWrap={noWrap}
-          sx={[
-            { minWidth: 0, flex: noWrap ? 1 : undefined },
-            ...(Array.isArray(titleSx) ? titleSx : titleSx ? [titleSx] : []),
-          ]}
+          style={{ minWidth: 0, flex: noWrap ? 1 : undefined, ...titleStyle }}
         >
           {siteName}
         </Typography>
       )}
-    </Stack>
+    </Inline>
   );
 }

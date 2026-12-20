@@ -5,10 +5,7 @@
  * and Account Settings social identity management card.
  */
 import { useEffect, useState, type FormEvent } from 'react';
-import {
-  Alert, Box, Button, Card, CardContent, CircularProgress, Paper, Stack, TextField, Typography,
-} from '@mui/material';
-import AccountCircleOutlinedIcon from '@mui/icons-material/AccountCircleOutlined';
+import { Button, LoadingIndicator } from 'material/react';
 import type {
   PublicSocialProviderInfo, SocialAccountsReply, SocialIdentityInfo, SocialProviderKind,
 } from '../types.ts';
@@ -16,7 +13,8 @@ import { api, errorText, startAuthRedirect, type SocialHashNotice } from '../api
 import { useConfirm } from '../Confirm.tsx';
 import { fmtTime } from '../format.ts';
 import type { SignedIn } from '../App.tsx';
-import { Field } from '../panes/fields.tsx';
+import { Alert, ICON_SVG, Icon, Inline, Stack, Surface, Typography } from '../ui/index.ts';
+import { HiddenFormSubmit, PasswordField } from './passwords.tsx';
 
 /**
  * Starts a social OAuth/OIDC flow (`/api/social/start` for login/invite, or `/api/me/social/start` for linking)
@@ -29,6 +27,51 @@ export async function startSocialAuth(
   return startAuthRedirect(path, body, 'Invalid social sign-in redirect URL.');
 }
 
+interface SvgPath {
+  fill: string;
+  d: string;
+}
+
+// Official OAuth provider brand marks; single source for both raw SVG HTML and JSX rendering.
+const SOCIAL_PROVIDER_PATHS: Record<SocialProviderKind, readonly SvgPath[]> = {
+  google: [
+    { fill: '#4285F4', d: 'M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.51h6.47a5.53 5.53 0 0 1-2.4 3.63v3.02h3.88c2.27-2.09 3.54-5.17 3.54-8.89Z' },
+    { fill: '#34A853', d: 'M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.02c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.11A12 12 0 0 0 12 24Z' },
+    { fill: '#FBBC05', d: 'M5.28 14.27a7.2 7.2 0 0 1 0-4.54V6.62H1.29a12 12 0 0 0 0 10.76l3.99-3.11Z' },
+    { fill: '#EA4335', d: 'M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.29 6.62l3.99 3.11c.95-2.85 3.6-4.98 6.72-4.98Z' },
+  ],
+  microsoft: [
+    { fill: '#F25022', d: 'M2 2h9.5v9.5H2Z' },
+    { fill: '#7FBA00', d: 'M12.5 2H22v9.5h-9.5Z' },
+    { fill: '#00A4EF', d: 'M2 12.5h9.5V22H2Z' },
+    { fill: '#FFB900', d: 'M12.5 12.5H22V22h-9.5Z' },
+  ],
+  apple: [
+    { fill: 'currentColor', d: 'M16.37 12.71c.02 2.41 2.11 3.21 2.14 3.22-.02.06-.33 1.14-1.1 2.26-.66.97-1.35 1.94-2.43 1.96-1.06.02-1.4-.63-2.61-.63-1.22 0-1.6.61-2.6.65-1.04.04-1.84-1.05-2.51-2.01-1.37-1.98-2.42-5.59-1.01-8.03.7-1.21 1.95-1.98 3.31-2 1.03-.02 2 .69 2.63.69.63 0 1.81-.86 3.05-.73.52.02 1.98.21 2.91 1.58-.08.05-1.74 1.01-1.72 3.04Zm-2.01-5.65c.56-.68.93-1.62.83-2.56-.8.03-1.78.53-2.35 1.21-.51.59-.96 1.55-.84 2.47.9.07 1.81-.45 2.36-1.12Z' },
+  ],
+  facebook: [
+    { fill: '#1877F2', d: 'M12 1a11 11 0 1 0 0 22 11 11 0 1 0 0-22Z' },
+    { fill: '#FFFFFF', d: 'M15.65 15.17 16.15 12h-3.04V9.94c0-.87.43-1.71 1.79-1.71h1.39V5.53s-1.26-.22-2.46-.22c-2.51 0-4.15 1.52-4.15 4.28V12H6.9v3.17h2.78v7.66c.56.09 1.13.13 1.72.13s1.16-.04 1.71-.13v-7.66h2.54Z' },
+  ],
+  linkedin: [
+    { fill: '#0A66C2', d: 'M5 1.5h14a3.5 3.5 0 0 1 3.5 3.5v14a3.5 3.5 0 0 1-3.5 3.5H5A3.5 3.5 0 0 1 1.5 19V5A3.5 3.5 0 0 1 5 1.5Z' },
+    { fill: '#FFFFFF', d: 'M7.08 9.64H4.42v8.55h2.66V9.64ZM5.75 5.39a1.54 1.54 0 1 0 0 3.08 1.54 1.54 0 0 0 0-3.08Zm13.84 7.72c0-2.66-1.42-3.9-3.32-3.9-1.53 0-2.21.84-2.59 1.43V9.64h-2.66c.04.76 0 8.55 0 8.55h2.66v-4.78c0-.26.02-.51.09-.69.21-.51.68-1.05 1.47-1.05 1.04 0 1.46.79 1.46 1.95v4.57h2.89v-5.08Z' },
+  ],
+};
+
+function getProviderPaths(kind: SocialProviderKind | null): readonly SvgPath[] | null {
+  if (kind && Object.hasOwn(SOCIAL_PROVIDER_PATHS, kind)) {
+    return SOCIAL_PROVIDER_PATHS[kind];
+  }
+  return null;
+}
+
+function socialProviderIconHtml(kind: SocialProviderKind | null): string {
+  const paths = getProviderPaths(kind);
+  if (!paths) return ICON_SVG.accountCircleOutlined;
+  return `<svg viewBox="0 0 24 24" aria-hidden="true">${paths.map(({ fill, d }) => `<path fill="${fill}" d="${d}"/>`).join('')}</svg>`;
+}
+
 interface SocialProviderIconProps {
   kind: SocialProviderKind | null;
   size?: number;
@@ -38,59 +81,22 @@ interface SocialProviderIconProps {
  * Minimal, dark-mode aware SVG brand mark for supported social providers.
  */
 function SocialProviderIcon({ kind, size = 18 }: SocialProviderIconProps) {
-  if (kind === 'google') {
+  const paths = getProviderPaths(kind);
+  if (!paths) {
     return (
-      <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" style={{ display: 'block', flexShrink: 0 }}>
-        <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.51h6.47a5.53 5.53 0 0 1-2.4 3.63v3.02h3.88c2.27-2.09 3.54-5.17 3.54-8.89Z" />
-        <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.02c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.11A12 12 0 0 0 12 24Z" />
-        <path fill="#FBBC05" d="M5.28 14.27a7.2 7.2 0 0 1 0-4.54V6.62H1.29a12 12 0 0 0 0 10.76l3.99-3.11Z" />
-        <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.29 6.62l3.99 3.11c.95-2.85 3.6-4.98 6.72-4.98Z" />
-      </svg>
+      <Icon
+        name="accountCircleOutlined"
+        size={size}
+        style={{ color: 'var(--mtrl-sys-color-on-surface-variant)' }}
+        aria-hidden="true"
+      />
     );
   }
-  if (kind === 'microsoft') {
-    return (
-      <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" style={{ display: 'block', flexShrink: 0 }}>
-        <rect x="2" y="2" width="9.5" height="9.5" fill="#F25022" />
-        <rect x="12.5" y="2" width="9.5" height="9.5" fill="#7FBA00" />
-        <rect x="2" y="12.5" width="9.5" height="9.5" fill="#00A4EF" />
-        <rect x="12.5" y="12.5" width="9.5" height="9.5" fill="#FFB900" />
-      </svg>
-    );
-  }
-  if (kind === 'apple') {
-    return (
-      <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" style={{ display: 'block', flexShrink: 0 }}>
-        <path
-          fill="currentColor"
-          d="M16.37 12.71c.02 2.41 2.11 3.21 2.14 3.22-.02.06-.33 1.14-1.1 2.26-.66.97-1.35 1.94-2.43 1.96-1.06.02-1.4-.63-2.61-.63-1.22 0-1.6.61-2.6.65-1.04.04-1.84-1.05-2.51-2.01-1.37-1.98-2.42-5.59-1.01-8.03.7-1.21 1.95-1.98 3.31-2 1.03-.02 2 .69 2.63.69.63 0 1.81-.86 3.05-.73.52.02 1.98.21 2.91 1.58-.08.05-1.74 1.01-1.72 3.04Zm-2.01-5.65c.56-.68.93-1.62.83-2.56-.8.03-1.78.53-2.35 1.21-.51.59-.96 1.55-.84 2.47.9.07 1.81-.45 2.36-1.12Z"
-        />
-      </svg>
-    );
-  }
-  if (kind === 'facebook') {
-    return (
-      <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" style={{ display: 'block', flexShrink: 0 }}>
-        <circle cx="12" cy="12" r="11" fill="#1877F2" />
-        <path
-          fill="#FFFFFF"
-          d="M15.65 15.17 16.15 12h-3.04V9.94c0-.87.43-1.71 1.79-1.71h1.39V5.53s-1.26-.22-2.46-.22c-2.51 0-4.15 1.52-4.15 4.28V12H6.9v3.17h2.78v7.66c.56.09 1.13.13 1.72.13s1.16-.04 1.71-.13v-7.66h2.54Z"
-        />
-      </svg>
-    );
-  }
-  if (kind === 'linkedin') {
-    return (
-      <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" style={{ display: 'block', flexShrink: 0 }}>
-        <rect x="1.5" y="1.5" width="21" height="21" rx="3.5" fill="#0A66C2" />
-        <path
-          fill="#FFFFFF"
-          d="M7.08 9.64H4.42v8.55h2.66V9.64ZM5.75 5.39a1.54 1.54 0 1 0 0 3.08 1.54 1.54 0 0 0 0-3.08Zm13.84 7.72c0-2.66-1.42-3.9-3.32-3.9-1.53 0-2.21.84-2.59 1.43V9.64h-2.66c.04.76 0 8.55 0 8.55h2.66v-4.78c0-.26.02-.51.09-.69.21-.51.68-1.05 1.47-1.05 1.04 0 1.46.79 1.46 1.95v4.57h2.89v-5.08Z"
-        />
-      </svg>
-    );
-  }
-  return <AccountCircleOutlinedIcon sx={{ fontSize: size, color: 'text.secondary' }} aria-hidden="true" />;
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" style={{ display: 'block', flexShrink: 0 }}>
+      {paths.map(({ fill, d }, index) => <path key={index} fill={fill} d={d} />)}
+    </svg>
+  );
 }
 
 interface SocialProviderButtonsProps {
@@ -113,7 +119,7 @@ export function SocialProviderButtons({
 }: SocialProviderButtonsProps) {
   if (!providers.length) return null;
   return (
-    <Stack spacing={1.25}>
+    <Stack gap={10}>
       {providers.map((provider) => {
         const loading = busyProviderId === provider.id;
         return (
@@ -121,17 +127,11 @@ export function SocialProviderButtons({
             key={provider.id}
             type="button"
             variant="outlined"
-            color="inherit"
-            fullWidth
+            className="dk-btn-full"
             disabled={disabled || busyProviderId !== ''}
-            startIcon={loading ? <CircularProgress size={16} color="inherit" /> : <SocialProviderIcon kind={provider.kind} />}
+            loading={loading}
+            icon={socialProviderIconHtml(provider.kind)}
             onClick={() => onSelect(provider)}
-            sx={{
-              justifyContent: 'center',
-              textTransform: 'none',
-              fontWeight: 500,
-              borderColor: 'divider',
-            }}
           >
             {labelPrefix} {provider.name}
           </Button>
@@ -156,17 +156,16 @@ export function HiddenStaffGatesBanner({ onSignOut, busy = false }: HiddenStaffG
       severity="info"
       action={
         <Button
-          size="small"
-          color="inherit"
+          size="xs"
           variant="outlined"
+          loading={busy}
           disabled={busy}
           onClick={() => { void onSignOut(); }}
-          sx={{ whiteSpace: 'nowrap' }}
+          style={{ whiteSpace: 'nowrap' }}
         >
           Sign out
         </Button>
       }
-      sx={{ alignItems: 'center' }}
     >
       Signed in with social login (Resident Portal only). Your staff/admin gates are hidden &mdash; sign out and sign in
       with your password, passkey, or staff SSO to manage gates.
@@ -195,7 +194,7 @@ export function SocialAccountsCard({ session, notice = null, onClearNotice }: So
   useEffect(() => {
     let alive = true;
     setLoading(true);
-    api<SocialAccountsReply>('GET', '/api/me/social')
+    void api<SocialAccountsReply>('GET', '/api/me/social')
       .then((reply) => {
         if (!alive) return;
         setData(reply);
@@ -272,112 +271,107 @@ export function SocialAccountsCard({ session, notice = null, onClearNotice }: So
   };
 
   return (
-    <Card>
+    <Surface level={1} pad={20}>
       {dialog}
-      <CardContent>
-        <Stack spacing={2}>
-          <Typography variant="h6" component="h2">Social Sign-In (Resident Portal)</Typography>
-          <Typography variant="body2" color="text.secondary">
-            Sign in to the Resident Portal with a linked social account. Social login never grants access to gate
-            management or staff consoles.
-          </Typography>
-          {showNotice && (
-            <Alert
-              severity={notice.ok ? 'success' : 'error'}
-              role={notice.ok ? 'status' : 'alert'}
-              onClose={onClearNotice}
-            >
-              {notice.text}
-            </Alert>
-          )}
-          {loading && !data && (
-            <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center' }}>
-              <CircularProgress size={16} />
-              <Typography variant="body2" color="text.secondary">Loading linked social accounts…</Typography>
-            </Stack>
-          )}
-          {identities.length > 0 && (
-            <Stack spacing={1.25}>
-              {identities.map((identity) => {
-                const key = `${identity.provider}/${identity.subject}`;
-                return (
-                  <Paper key={key} elevation={0} sx={{ p: 1.5, borderRadius: '12px', bgcolor: 'var(--md-surface-lowest)' }}>
-                    <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }} useFlexGap>
-                      <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center', minWidth: 0, flex: '1 1 12rem' }}>
-                        <SocialProviderIcon kind={identity.providerKind} size={20} />
-                        <Box sx={{ minWidth: 0 }}>
-                          <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>
-                            {identity.providerName}{identity.email ? ` · ${identity.email}` : ''}
-                          </Typography>
-                          <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
-                            Linked {fmtTime(identity.linkedAt)} · Last used {identity.lastUsedAt ? fmtTime(identity.lastUsedAt) : 'never'}
-                          </Typography>
-                        </Box>
-                      </Stack>
-                      {canUnlink && (
-                        <Button
-                          size="small"
-                          color="error"
-                          variant="text"
-                          disabled={unlinkingKey !== '' || busyProviderId !== ''}
-                          onClick={() => { void unlinkIdentity(identity); }}
-                        >
-                          {unlinkingKey === key ? 'Unlinking…' : 'Unlink'}
-                        </Button>
-                      )}
-                    </Stack>
-                  </Paper>
-                );
-              })}
-            </Stack>
-          )}
-          {data && !data.canLink && data.lockReason && (
-            <Alert severity="info">{data.lockReason}</Alert>
-          )}
-          {data?.canLink && unlinkedProviders.length > 0 && (
-            <form onSubmit={onFormSubmit} autoComplete="off">
-              <Stack spacing={1.5} sx={{ maxWidth: 420 }}>
-                {needsPasswordForLink && (
-                  <Field label="Your current password">
-                    <TextField
-                      type="password"
-                      size="small"
-                      fullWidth
-                      value={password}
-                      autoComplete="current-password"
-                      onChange={(event) => setPassword(event.target.value)}
-                    />
-                  </Field>
-                )}
-                <Stack direction="row" spacing={1.25} useFlexGap sx={{ flexWrap: 'wrap' }}>
-                  {unlinkedProviders.map((provider) => {
-                    const isBusy = busyProviderId === provider.id;
-                    return (
+      <Stack gap={16}>
+        <Typography variant="titleLarge" as="h2">Social Sign-In (Resident Portal)</Typography>
+        <Typography variant="bodyMedium" tone="muted">
+          Sign in to the Resident Portal with a linked social account. Social login never grants access to gate
+          management or staff consoles.
+        </Typography>
+        {showNotice && (
+          <Alert
+            severity={notice.ok ? 'success' : 'error'}
+            role={notice.ok ? 'status' : 'alert'}
+            onClose={onClearNotice}
+          >
+            {notice.text}
+          </Alert>
+        )}
+        {loading && !data && (
+          <Inline gap={10} align="center">
+            <LoadingIndicator size={16} aria-label="Loading linked social accounts" />
+            <Typography variant="bodyMedium" tone="muted">Loading linked social accounts…</Typography>
+          </Inline>
+        )}
+        {identities.length > 0 && (
+          <Stack gap={10}>
+            {identities.map((identity) => {
+              const key = `${identity.provider}/${identity.subject}`;
+              return (
+                <Surface key={key} level={2} pad={12} radius="md">
+                  <Inline gap={12} align="center" justify="space-between" wrap>
+                    <Inline gap={10} align="center" style={{ minWidth: 0, flex: '1 1 12rem' }}>
+                      <SocialProviderIcon kind={identity.providerKind} size={20} />
+                      <div style={{ minWidth: 0 }}>
+                        <Typography variant="titleSmall">
+                          {identity.providerName}{identity.email ? ` · ${identity.email}` : ''}
+                        </Typography>
+                        <Typography variant="bodySmall" tone="muted">
+                          Linked {fmtTime(identity.linkedAt)} · Last used {identity.lastUsedAt ? fmtTime(identity.lastUsedAt) : 'never'}
+                        </Typography>
+                      </div>
+                    </Inline>
+                    {canUnlink && (
                       <Button
-                        key={provider.id}
-                        type="button"
-                        variant="outlined"
-                        color="inherit"
-                        disabled={busyProviderId !== '' || unlinkingKey !== ''}
-                        startIcon={isBusy ? <CircularProgress size={16} color="inherit" /> : <SocialProviderIcon kind={provider.kind} />}
-                        onClick={() => { void linkProvider(provider); }}
-                        sx={{ textTransform: 'none', borderColor: 'divider' }}
+                        size="xs"
+                        variant="text"
+                        className="dk-tone-error"
+                        loading={unlinkingKey === key}
+                        disabled={unlinkingKey !== '' || busyProviderId !== ''}
+                        onClick={() => { void unlinkIdentity(identity); }}
                       >
-                        Link {provider.name}
+                        Unlink
                       </Button>
-                    );
-                  })}
-                </Stack>
-              </Stack>
-            </form>
-          )}
-          {feedback && (
-            <Alert severity={feedback.severity} role={feedback.severity === 'error' ? 'alert' : undefined}>
-              {feedback.text}
-            </Alert>
-          )}
-        </Stack>
-      </CardContent>
-    </Card>
+                    )}
+                  </Inline>
+                </Surface>
+              );
+            })}
+          </Stack>
+        )}
+        {data && !data.canLink && data.lockReason && (
+          <Alert severity="info">{data.lockReason}</Alert>
+        )}
+        {data?.canLink && unlinkedProviders.length > 0 && (
+          <form onSubmit={onFormSubmit} autoComplete="off">
+            <HiddenFormSubmit disabled={busyProviderId !== '' || unlinkingKey !== ''} />
+            <Stack gap={12} style={{ maxWidth: 420 }}>
+              {needsPasswordForLink && (
+                <PasswordField
+                  label="Your current password"
+                  value={password}
+                  autoComplete="current-password"
+                  onChange={setPassword}
+                />
+              )}
+              <Inline gap={10} wrap>
+                {unlinkedProviders.map((provider) => {
+                  const isBusy = busyProviderId === provider.id;
+                  return (
+                    <Button
+                      key={provider.id}
+                      type="button"
+                      variant="outlined"
+                      loading={isBusy}
+                      disabled={busyProviderId !== '' || unlinkingKey !== ''}
+                      icon={socialProviderIconHtml(provider.kind)}
+                      onClick={() => { void linkProvider(provider); }}
+                    >
+                      Link {provider.name}
+                    </Button>
+                  );
+                })}
+              </Inline>
+            </Stack>
+          </form>
+        )}
+        {feedback && (
+          <Alert severity={feedback.severity} role={feedback.severity === 'error' ? 'alert' : 'status'}>
+            {feedback.text}
+          </Alert>
+        )}
+      </Stack>
+    </Surface>
   );
 }

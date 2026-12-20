@@ -49,7 +49,7 @@ function readInitialHashOnce(): InitialHashState {
   return consumedInitialHash;
 }
 
-function defaultDarkMode(): boolean {
+export function defaultDarkMode(): boolean {
   const saved = lsGet<boolean | null>('dk-theme', null);
   if (typeof saved === 'boolean') return saved;
   return typeof window !== 'undefined'
@@ -170,7 +170,7 @@ function MainApp() {
     return () => window.removeEventListener('online', reload);
   }, [error, session, reload]);
 
-  const dark = session && session.loggedIn ? session.dark : lsGet('dk-theme', false);
+  const dark = session && session.loggedIn ? session.dark : defaultDarkMode();
   const theme = useMemo(() => createAppTheme(dark), [dark]);
   useSyncThemeColor(dark, theme.palette.background.paper);
 

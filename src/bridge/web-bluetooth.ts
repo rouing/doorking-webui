@@ -18,6 +18,7 @@ import {
   type BridgeConfigureResponse,
   type BridgeProvisionInfo,
 } from './provisioning.ts';
+import { sha256Hex } from '../lib/shared.ts';
 import { createSec2ClientHandshake, type Sec2Cipher } from './sec2.ts';
 
 export const BRIDGE_BLE_NAME_PREFIX = 'DKS-Bridge-';
@@ -25,14 +26,14 @@ export const BRIDGE_BLE_SERVICE_UUID = 'd9a40000-7b3c-4f2e-9a1d-6c8e5f102b00';
 export const BRIDGE_BLE_INFO_CHAR_UUID = 'd9a40001-7b3c-4f2e-9a1d-6c8e5f102b00';
 export const BRIDGE_BLE_CONTROL_CHAR_UUID = 'd9a40002-7b3c-4f2e-9a1d-6c8e5f102b00';
 export const BRIDGE_BLE_OTA_CHAR_UUID = 'd9a40003-7b3c-4f2e-9a1d-6c8e5f102b00';
-export const BLE_PLAIN_CHUNK_BYTES = 20;
+const BLE_PLAIN_CHUNK_BYTES = 20;
 export const BLE_CHAN_SEC2_SESSION = 0x01;
 export const BLE_CHAN_SEC2_CMD = 0x02;
-export const BLE_SEC2_MAX_FRAME_BYTES = 2048;
+const BLE_SEC2_MAX_FRAME_BYTES = 2048;
 export const BLE_OTA_WINDOW_BYTES = 16384;
-export const BLE_OTA_MAX_CHUNK_BYTES = 496;
-export const BLE_OTA_ACK_TIMEOUT_MS = 10000;
-export const DEFAULT_BLE_COMMAND_TIMEOUT_MS = 8000;
+const BLE_OTA_MAX_CHUNK_BYTES = 496;
+const BLE_OTA_ACK_TIMEOUT_MS = 10000;
+const DEFAULT_BLE_COMMAND_TIMEOUT_MS = 8000;
 
 const te = new TextEncoder();
 const td = new TextDecoder();
@@ -136,18 +137,6 @@ export function encodeBleOtaPacket(offset: number, payload: Uint8Array): Uint8Ar
   out[3] = (offset >>> 24) & 0xff;
   out.set(payload, 4);
   return out;
-}
-
-async function sha256HexBytes(bytes: Uint8Array): Promise<string> {
-  const copy = new Uint8Array(bytes.byteLength);
-  copy.set(bytes);
-  const digest = await globalThis.crypto.subtle.digest('SHA-256', copy);
-  const out = new Uint8Array(digest);
-  let hex = '';
-  for (let i = 0; i < out.length; i++) {
-    hex += out[i]!.toString(16).padStart(2, '0');
-  }
-  return hex;
 }
 
 export function encodeBleSec2Frame(channel: number, payload: Uint8Array): Uint8Array {
@@ -777,7 +766,7 @@ export async function connectBridgeBluetooth(
     otaChar.addEventListener('characteristicvaluechanged', onOtaNotification);
 
     try {
-      const sha256 = await sha256HexBytes(bytes);
+      const sha256 = await sha256Hex(bytes);
       if (otaAborted || otaOpts?.signal?.aborted) {
         throw new DOMException('Bluetooth OTA aborted.', 'AbortError');
       }

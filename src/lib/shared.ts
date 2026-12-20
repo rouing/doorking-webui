@@ -39,7 +39,7 @@ export const DIRECT_CONN_TYPES: readonly DirectConnType[] = ['network_tcp', 'rs2
 /** Connection types bridged from the admin's desktop browser over Web Serial (no server transport needed). */
 export const CLIENT_CONN_TYPES: readonly ClientConnType[] = ['local_serial'];
 export const CONN_TYPES: readonly ConnType[] = [...SOAP_CONN_TYPES, ...DIRECT_CONN_TYPES, ...CLIENT_CONN_TYPES];
-export const SERIES4E_ALLOWED_CONN_TYPES: readonly ConnType[] = [
+const SERIES4E_ALLOWED_CONN_TYPES: readonly ConnType[] = [
   'im_server_modem', 'rs232', 'local_serial',
 ];
 export const SERIES1812_ALLOWED_CONN_TYPES: readonly ConnType[] = [
@@ -682,3 +682,58 @@ export const frameJobs = (
     ...frameOffsets(cfg.frames).map((second) => ({ channel, off: second, file: `ch${channel}-${pad(second)}.jpg` })),
     ...frameOffsets(cfg.framesAfter || 0).map((second) => ({ channel, off: 60 + second, file: `ch${channel}-a${pad(second)}.jpg` })),
   ]));
+
+/** Returns true when `value` parses as an absolute URL with the `https:` protocol. */
+export function isSafeHttpsUrl(value?: string | null): boolean {
+  if (!value) return false;
+  try {
+    return new URL(value).protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+const BASE64_CHUNK_BYTES = 0x2000;
+
+/** Encodes a binary `Uint8Array` to base64 in 8 KiB chunks (avoids call-stack overflow on large images). */
+export function bytesToBase64(bytes: Uint8Array): string {
+  const parts: string[] = [];
+  for (let offset = 0; offset < bytes.length; offset += BASE64_CHUNK_BYTES) {
+    const end = Math.min(offset + BASE64_CHUNK_BYTES, bytes.length);
+    let chunk = '';
+    for (let i = offset; i < end; i++) {
+      chunk += String.fromCharCode(bytes[i]);
+    }
+    parts.push(chunk);
+  }
+  return btoa(parts.join(''));
+}
+
+/** Decodes a standard base64 string into a `Uint8Array` backed by an `ArrayBuffer`. */
+export function base64ToBytes(b64: string): Uint8Array<ArrayBuffer> {
+  const binary = atob(b64);
+  const out = new Uint8Array(new ArrayBuffer(binary.length));
+  for (let i = 0; i < binary.length; i++) {
+    out[i] = binary.charCodeAt(i);
+  }
+  return out;
+}
+
+/** Decodes a base64url string (with optional omitted padding) into a `Uint8Array`. */
+export function base64UrlToBytes(b64url: string): Uint8Array<ArrayBuffer> {
+  const padding = '='.repeat((4 - (b64url.length % 4)) % 4);
+  return base64ToBytes((b64url + padding).replace(/-/g, '+').replace(/_/g, '/'));
+}
+
+/** Computes lowercase hex SHA-256 digest of `bytes` using Web Crypto (`crypto.subtle.digest`). */
+export async function sha256Hex(bytes: Uint8Array): Promise<string> {
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  const digest = await globalThis.crypto.subtle.digest('SHA-256', copy);
+  const out = new Uint8Array(digest);
+  let hex = '';
+  for (let i = 0; i < out.length; i++) {
+    hex += out[i].toString(16).padStart(2, '0');
+  }
+  return hex;
+}

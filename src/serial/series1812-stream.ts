@@ -17,14 +17,15 @@
 
 import type { BoardInfo } from '../types.ts';
 import type { ByteStream, StreamFactory } from './series30-stream.ts';
+import { checkAborted as assertNotAborted, hexByte as hex, sleepAbortable } from './stream-utils.ts';
 
 /** Canonical `data1812.bin` geometry mirrored from `api/src/board-1812.ts`. */
 export const DATA1812_SIZE = 6_144;
 export const DATA1812_BLOCK_SIZE = 64;
-export const DATA1812_BLOCK_COUNT = 96;
+const DATA1812_BLOCK_COUNT = 96;
 export const TROUBLESHOOTING_OFFSET = 0x17d4;
 export const TROUBLESHOOTING_SIZE = 21;
-export const VERIFY_IGNORE_1812: readonly (readonly [number, number])[] = [[0x17d4, 0x17e9]];
+const VERIFY_IGNORE_1812: readonly (readonly [number, number])[] = [[0x17d4, 0x17e9]];
 
 /** Stream-specific wire geometry. */
 export const S1812_TX_BASE_ADDR = 0x3300;
@@ -155,30 +156,9 @@ interface ReplyFrame {
 }
 
 const bcd = (value: number): number => ((Math.floor(value / 10) % 10) << 4) | (value % 10);
-const hex = (byte: number): string => `0x${byte.toString(16).padStart(2, '0')}`;
-
-function checkAborted(signal?: AbortSignal): void {
-  if (signal?.aborted) throw new Series1812Error('Transfer aborted', false);
-}
-
-// ES2023-safe abortable delay.
-function sleep(ms: number, signal?: AbortSignal): Promise<void> {
-  return new Promise<void>((resolve, reject) => {
-    if (signal?.aborted) {
-      reject(new Series1812Error('Transfer aborted', false));
-      return;
-    }
-    const onAbort = () => {
-      clearTimeout(timer);
-      reject(new Series1812Error('Transfer aborted', false));
-    };
-    const timer = setTimeout(() => {
-      signal?.removeEventListener('abort', onAbort);
-      resolve();
-    }, Math.max(0, ms));
-    signal?.addEventListener('abort', onAbort, { once: true });
-  });
-}
+const abortedError1812 = () => new Series1812Error('Transfer aborted', false);
+const checkAborted = (signal?: AbortSignal): void => assertNotAborted(signal, abortedError1812);
+const sleep = (ms: number, signal?: AbortSignal): Promise<void> => sleepAbortable(ms, signal, abortedError1812);
 
 // Validates a 4-digit decimal Master Code (`^\d{4}$`).
 function parseMasterCode(code: string): number {

@@ -15,7 +15,8 @@ import { formatBoardVariant, formatClaimCode, formatKeySource } from '../lib/sha
 import { bridgeAdminApi, errorText, getGithubLatestBridgeOta, importGithubBridgeOta, type GateApi } from '../api.ts';
 import { useConfirm } from '../Confirm.tsx';
 import { Field } from '../panes/fields.tsx';
-import { BridgeAdmin, isNewerVersion, type AdminTab } from './BridgeAdmin.tsx';
+import { BridgeAdmin, type AdminTab } from './BridgeAdmin.tsx';
+import { isNewerVersion } from './bridge-admin-helpers.ts';
 import { BridgeLabelDialog } from './BridgeLabelDialog.tsx';
 import { BridgeProvisionDialog } from './BridgeProvisionDialog.tsx';
 

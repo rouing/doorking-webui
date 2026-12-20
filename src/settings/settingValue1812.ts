@@ -1,7 +1,6 @@
 import type { BoardInfo, GateSettingOption, GateSettingRow } from '../types.ts';
 import { deviceNumberMax1812, type DevType1812 } from '../panes/resident1812.ts';
 
-export const MASK_CHAR = '•';
 const ALL_BULLETS_RE = /^•+$/;
 const INT_RE = /^-?\d+$/;
 const TIME_RANGE_RE = /^(\d{2}):(\d{2})-(\d{2}):(\d{2})$/;

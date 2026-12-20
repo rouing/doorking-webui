@@ -76,7 +76,7 @@ import {
   uploadBridgeOtaRelease,
 } from '../api.ts';
 import { useConfirm } from '../Confirm.tsx';
-import { detectUsbRadioKind, formatBoardVariant, formatKeySource } from '../lib/shared.ts';
+import { bytesToBase64, detectUsbRadioKind, formatBoardVariant, isSafeHttpsUrl, sha256Hex } from '../lib/shared.ts';
 import { Field } from '../panes/fields.tsx';
 import {
   BRIDGE_ADMIN_MESSAGES,
@@ -96,6 +96,7 @@ import {
   getE220BandInfo,
   getE220PowerOptions,
   isE220NoReplyError,
+  isNewerVersion,
   MAX_RADIO_CHANGES,
   RADIO_FIELD_SPECS,
   validateBridgeConfigDraft,
@@ -133,24 +134,6 @@ function formatAuditDetail(detail: BridgeAuditEvent['detail']): string {
   }
 }
 
-function bytesToBase64(bytes: Uint8Array): string {
-  let bin = '';
-  const chunk = 0x8000;
-  for (let i = 0; i < bytes.byteLength; i += chunk) {
-    bin += String.fromCharCode(...bytes.subarray(i, Math.min(i + chunk, bytes.byteLength)));
-  }
-  return btoa(bin);
-}
-
-async function computeSha256Hex(bytes: Uint8Array): Promise<string | undefined> {
-  const subtle = globalThis.crypto?.subtle;
-  if (!subtle) return undefined;
-  const copy = new Uint8Array(bytes.byteLength);
-  copy.set(bytes);
-  const digest = await subtle.digest('SHA-256', copy.buffer);
-  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
-}
-
 function formatUptime(seconds: number): string {
   const s = Math.max(0, Math.floor(seconds));
   const d = Math.floor(s / 86400);
@@ -167,30 +150,6 @@ function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KiB`;
   return `${(bytes / (1024 * 1024)).toFixed(2)} MiB`;
-}
-
-function parseSemverTuple(raw: string): [number, number, number] | null {
-  const cleaned = raw.trim().replace(/^v/i, '').split(/[-+]/)[0] ?? '';
-  if (!cleaned) return null;
-  const parts = cleaned.split('.');
-  if (parts.length === 0 || parts.length > 3) return null;
-  const nums: [number, number, number] = [0, 0, 0];
-  for (let i = 0; i < parts.length; i += 1) {
-    if (!/^\d+$/.test(parts[i]!)) return null;
-    nums[i] = Number.parseInt(parts[i]!, 10);
-  }
-  return nums;
-}
-
-/** Returns true if `latest` is strictly newer than `current` (strips leading `v`, compares numeric `major.minor.patch`). */
-export function isNewerVersion(latest: string, current?: string | null): boolean {
-  if (!current) return false;
-  const a = parseSemverTuple(latest);
-  const b = parseSemverTuple(current);
-  if (!a || !b) return false;
-  if (a[0] !== b[0]) return a[0] > b[0];
-  if (a[1] !== b[1]) return a[1] > b[1];
-  return a[2] > b[2];
 }
 
 const MAX_POLL_ERRORS = 10;
@@ -271,7 +230,6 @@ export function BridgeAdmin({
   const [atText, setAtText] = useState('');
   const [atAck, setAtAck] = useState(false);
   const [atResults, setAtResults] = useState<BridgeAtCommandResult[] | null>(null);
-  const [restartBusy, setRestartBusy] = useState(false);
 
   // E220 LoRa Radio Config (DSD TECH SH-L1A) state
   const [e220Config, setE220Config] = useState<BridgeE220Config | null>(null);
@@ -764,28 +722,6 @@ export function BridgeAdmin({
     statusLoading,
     tab,
   ]);
-
-  const handleRestart = async () => {
-    if (adminState.restartDisabled || restartBusy) return;
-    const ok = await confirm({
-      title: `Restart "${bridge.name}"?`,
-      body: 'The bridge restarts. A running pull or send is not possible meanwhile.',
-      action: 'Restart bridge',
-      color: 'red',
-    });
-    if (!ok) return;
-    setRestartBusy(true);
-    setFeedback(null);
-    try {
-      await client.restart();
-      setFeedback({ severity: 'info', text: 'Bridge is restarting…' });
-      onChanged?.();
-    } catch (err) {
-      setFeedback({ severity: 'error', text: `Restart failed: ${errorText(err)}`, offerStatus: true });
-    } finally {
-      setRestartBusy(false);
-    }
-  };
 
   const configErrors = useMemo(
     () => (configDraft ? validateBridgeConfigDraft(configDraft) : {}),
@@ -1354,7 +1290,7 @@ export function BridgeAdmin({
     setFeedback(null);
     try {
       const buf = new Uint8Array(await uploadFile.arrayBuffer());
-      const sha256 = await computeSha256Hex(buf);
+      const sha256 = globalThis.crypto?.subtle ? await sha256Hex(buf) : undefined;
       const binaryBase64 = bytesToBase64(buf);
       const reply = await uploadBridgeOtaRelease({
         version: uploadVersion.trim(),
@@ -3048,9 +2984,13 @@ export function BridgeAdmin({
                     <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
                       <Typography variant="body2">
                         Latest on GitHub:{' '}
-                        <Link href={ghLatest.releaseUrl} target="_blank" rel="noopener noreferrer">
-                          v{ghDisplayVersion}
-                        </Link>
+                        {isSafeHttpsUrl(ghLatest.releaseUrl) ? (
+                          <Link href={ghLatest.releaseUrl} target="_blank" rel="noopener noreferrer">
+                            v{ghDisplayVersion}
+                          </Link>
+                        ) : (
+                          <span>v{ghDisplayVersion}</span>
+                        )}
                         {ghLatest.publishedAt ? ` · ${new Date(ghLatest.publishedAt).toLocaleDateString()}` : ''}
                       </Typography>
                       {ghUpdateAvailable ? (

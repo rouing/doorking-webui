@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  base64ToBytes,
+  bytesToBase64,
   CONN_TYPE_CAPABILITIES,
   CONN_TYPE_HELP,
   CONN_TYPE_LABELS,
@@ -11,8 +13,6 @@ import {
 } from '../src/lib/shared.ts';
 import { ApiError } from '../src/api.ts';
 import {
-  base64ToBytes,
-  bytesToBase64,
   runWebSerialRelaysSet,
   runWebSerialSend,
 } from '../src/serial/local-sync.ts';

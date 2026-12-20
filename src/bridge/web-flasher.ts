@@ -6,6 +6,7 @@
  * Lazy-loads `esptool-js` so it stays in a separate Vite chunk.
  */
 import type { Before, IEspLoaderTerminal } from 'esptool-js';
+import { sha256Hex } from '../lib/shared.ts';
 import { isWebSerialSupported } from '../serial/web-serial-stream.ts';
 
 export { isWebSerialSupported };
@@ -58,21 +59,6 @@ export function bytesToBinaryString(bytes: Uint8Array): string {
     parts.push(String.fromCharCode(...chunk));
   }
   return parts.join('');
-}
-
-/**
- * Computes lowercase hex SHA-256 digest of `bytes` using Web Crypto (`crypto.subtle.digest`).
- */
-export async function sha256Hex(bytes: Uint8Array): Promise<string> {
-  const copy = new Uint8Array(bytes.byteLength);
-  copy.set(bytes);
-  const digest = await globalThis.crypto.subtle.digest('SHA-256', copy);
-  const out = new Uint8Array(digest);
-  let hex = '';
-  for (let i = 0; i < out.length; i++) {
-    hex += out[i]!.toString(16).padStart(2, '0');
-  }
-  return hex;
 }
 
 /**

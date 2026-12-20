@@ -10,6 +10,8 @@
  * and returns `firmware` on `Series30SendResult` for check-pull download-stamp verification.
  */
 
+import { checkAborted as assertNotAborted, hexByte as hex, sleepAbortable } from './stream-utils.ts';
+
 /** A raw duplex byte link to the gate (Web Serial session or test double). */
 export interface ByteStream {
   /** Resolves with 1..count bytes as soon as any are available, or an empty array after timeoutMs (0 = only what is buffered). */
@@ -79,7 +81,6 @@ export const S30_IMAGE_SIZE = S30_IMAGE_SIZE_BYTES;
 export const S30_NAMES_LEN = 64000;
 export const S30_GAP_LEN = 0x1380;
 export const S30_PHONE_LEN = 0x7580;
-export const S30_CARDS_LEN = 0x7d00;
 /** The 'C' pull: TMP.BIN = rcv_out.bin (10000 x 10-byte ring + 6-byte trailer). */
 export const S30_TRANSACTIONS_SIZE = 100_006;
 /** The names header sent in four pieces (3 x 0x400 + 0x380) before the paced body. */
@@ -126,31 +127,13 @@ export interface Series30Options {
   expectedCapacity?: number;
 }
 
-function checkAborted(signal?: AbortSignal): void {
-  if (signal?.aborted) throw new Series30Error('Operation cancelled', false);
-}
-
-function sleep(ms: number, signal?: AbortSignal): Promise<void> {
-  checkAborted(signal);
-  const delay = Math.max(0, ms);
-  if (!signal) return new Promise((resolve) => { setTimeout(resolve, delay); });
-  return new Promise((resolve, reject) => {
-    const onAbort = () => {
-      clearTimeout(timer);
-      reject(new Series30Error('Operation cancelled', false));
-    };
-    const timer = setTimeout(() => {
-      signal.removeEventListener('abort', onAbort);
-      resolve();
-    }, delay);
-    signal.addEventListener('abort', onAbort, { once: true });
-  });
-}
+const abortedError30 = () => new Series30Error('Operation cancelled', false);
+const checkAborted = (signal?: AbortSignal): void => assertNotAborted(signal, abortedError30);
+const sleep = (ms: number, signal?: AbortSignal): Promise<void> => sleepAbortable(ms, signal, abortedError30);
 
 const timingOf = (timing?: Partial<Series30Timing>): Series30Timing => ({ ...DEFAULT_SERIES30_TIMING, ...timing });
 const polls = (totalMs: number, stepMs: number): number => Math.max(1, Math.floor(totalMs / Math.max(1, stepMs)));
 const one = (byte: number): Uint8Array => Uint8Array.of(byte);
-const hex = (byte: number): string => `0x${byte.toString(16).padStart(2, '0')}`;
 const u32le = (bytes: Uint8Array, at: number): number =>
   (bytes[at] | (bytes[at + 1] << 8) | (bytes[at + 2] << 16) | (bytes[at + 3] << 24)) >>> 0;
 const putU32le = (bytes: Uint8Array, at: number, value: number): void => {

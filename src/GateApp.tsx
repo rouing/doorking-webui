@@ -40,7 +40,7 @@ import { SystemSettings } from './settings/SystemSettings.tsx';
 import { Transactions } from './panes/Transactions.tsx';
 import type { SignedIn } from './App.tsx';
 
-const EDIT_PAGES: NavKey[] = ['display', 'relays', 'relaySettings', 'holdOpen', 'holidays', 'security', 'facility', 'elevator', 'relayElevator', 'apb', 'deviceAssociation', 'gateSettings', 'schedules'];
+const EDIT_PAGES: NavKey[] = ['relaySettings', 'holdOpen', 'holidays', 'security', 'facility', 'elevator', 'relayElevator', 'apb', 'deviceAssociation', 'gateSettings', 'schedules'];
 const ADMIN_ONLY_PAGES: NavKey[] = ['schedules'];
 const MAX_NAV_HISTORY = 25;
 

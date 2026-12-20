@@ -17,6 +17,7 @@ import VideocamIcon from '@mui/icons-material/Videocam';
 import type { PortalActivityReply, TransactionRow } from '../types.ts';
 import { isVideo } from '../camera/snapshots.ts';
 import { startWebTrace, type WebTraceHandle } from '../firebase.ts';
+import { txTone } from '../format.ts';
 import { posterFile } from '../lib/shared.ts';
 import { useBackLayer } from '../back.ts';
 import { portalUrl } from './usePortalData.ts';
@@ -117,6 +118,8 @@ export function PortalActivityTab({
                 {activity.rows.map((row) => {
                   const files = row.snapshotFiles || [];
                   const hasVideo = files.some(isVideo);
+                  const tone = txTone(row);
+                  const accessColor = tone === 'green' ? 'success' : tone === 'red' ? 'error' : tone === 'amber' ? 'warning' : 'default';
                   return (
                     <Box key={`${row.source || 'gate'}-${row.txKey || row.ts}`} sx={{ pt: 0.5 }}>
                       <Stack spacing={0.75}>
@@ -129,7 +132,7 @@ export function PortalActivityTab({
                                 {row.eventType}{row.number ? ` #${row.number}` : ''}
                               </Typography>
                             )}
-                            <Chip size="small" color={row.access === 'Admit' ? 'success' : 'error'} label={row.access} />
+                            {row.access && <Chip size="small" color={accessColor} label={row.access} />}
                           </Stack>
                           <Typography variant="caption" color="text.secondary">
                             {row.date} · {row.time}

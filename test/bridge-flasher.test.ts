@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { sha256Hex } from '../src/lib/shared.ts';
 import {
   APP_PARTITION_OFFSET,
   bytesToBinaryString,
   isEsp32P4Chip,
   MAX_MERGED_IMAGE_BYTES,
   MIN_MERGED_IMAGE_BYTES,
-  sha256Hex,
   validateAppImage,
   validateMergedImage,
 } from '../src/bridge/web-flasher.ts';

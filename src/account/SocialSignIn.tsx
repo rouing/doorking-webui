@@ -12,7 +12,7 @@ import AccountCircleOutlinedIcon from '@mui/icons-material/AccountCircleOutlined
 import type {
   PublicSocialProviderInfo, SocialAccountsReply, SocialIdentityInfo, SocialProviderKind,
 } from '../types.ts';
-import { api, errorText, type SocialHashNotice } from '../api.ts';
+import { api, errorText, startAuthRedirect, type SocialHashNotice } from '../api.ts';
 import { useConfirm } from '../Confirm.tsx';
 import { fmtTime } from '../format.ts';
 import type { SignedIn } from '../App.tsx';
@@ -26,12 +26,7 @@ export async function startSocialAuth(
   path: '/api/social/start' | '/api/me/social/start',
   body: Record<string, unknown>,
 ): Promise<void> {
-  const { url } = await api<{ url: string }>('POST', path, body);
-  const parsed = new URL(url, window.location.origin);
-  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
-    throw new Error('Invalid social sign-in redirect URL.');
-  }
-  window.location.assign(parsed.href);
+  return startAuthRedirect(path, body, 'Invalid social sign-in redirect URL.');
 }
 
 interface SocialProviderIconProps {
@@ -42,7 +37,7 @@ interface SocialProviderIconProps {
 /**
  * Minimal, dark-mode aware SVG brand mark for supported social providers.
  */
-export function SocialProviderIcon({ kind, size = 18 }: SocialProviderIconProps) {
+function SocialProviderIcon({ kind, size = 18 }: SocialProviderIconProps) {
   if (kind === 'google') {
     return (
       <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" style={{ display: 'block', flexShrink: 0 }}>

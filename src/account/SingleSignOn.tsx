@@ -8,7 +8,7 @@ import {
   Alert, Box, Button, Card, CardContent, Paper, Stack, TextField, Typography,
 } from '@mui/material';
 import type { SsoIdentityInfo } from '../types.ts';
-import { api, errorText } from '../api.ts';
+import { api, errorText, startAuthRedirect } from '../api.ts';
 import { useConfirm } from '../Confirm.tsx';
 import { fmtTime } from '../format.ts';
 import type { SignedIn } from '../App.tsx';
@@ -22,12 +22,7 @@ import { Field } from '../panes/fields.tsx';
  * @param body - Parsed JSON request body.
  */
 export async function startSso(path: string, body: Record<string, unknown>): Promise<void> {
-  const { url } = await api<{ url: string }>('POST', path, body);
-  const parsed = new URL(url, window.location.origin);
-  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
-    throw new Error('Invalid single sign-on redirect URL.');
-  }
-  window.location.assign(parsed.href);
+  return startAuthRedirect(path, body, 'Invalid single sign-on redirect URL.');
 }
 
 interface SingleSignOnProps {

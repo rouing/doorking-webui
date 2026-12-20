@@ -27,7 +27,7 @@ import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import UsbIcon from '@mui/icons-material/Usb';
 import type { ConnType, GateCapabilities, GatePrefs, Relay, RelayTimer, SystemFamily } from '../types.ts';
-import { errorText, useIsAdmin, type GateApi } from '../api.ts';
+import { errorText, useIsAdmin, useReadOnly, type GateApi } from '../api.ts';
 import { useBackLayer } from '../back.ts';
 import { detectWebSurface, startWebTrace } from '../firebase.ts';
 import { useConfirm } from '../Confirm.tsx';
@@ -490,6 +490,7 @@ interface RelaysPageProps extends Common {
  */
 export function RelaysPage({ prefs, liveRelays = true, connType, systemFamily, capabilities, openableRelays, onOpenWebSerialRelays, ...common }: RelaysPageProps) {
   const isAdmin = useIsAdmin();
+  const readOnly = useReadOnly();
   const webSerial = isWebSerialSupported();
   const settings = useGateSettings(common.gapi);
   const caps = normalizeCapabilities(capabilities, systemFamily);
@@ -537,17 +538,24 @@ export function RelaysPage({ prefs, liveRelays = true, connType, systemFamily, c
           </Stack>
         </Alert>
       )}
-      {!is1812 && tracker.enabled && <TrackerRelays prefs={prefs} settings={settings} gapi={common.gapi} onReload={common.onReload} />}
-      <Card>
-        <CardContent>
-          <Stack spacing={2}>
-            <Typography variant="h6" component="h2">Relay settings</Typography>
-            <GateSettingsEditor settings={settings} view="relays" relayLabels={labels} lockedRelays={lockedRelays} relays={relays}
-              systemFamily={caps.systemFamily} capabilities={caps}
-              nameCell={is1812 ? undefined : (relay) => <RelayNameBox relay={relay} prefs={prefs} gapi={common.gapi} onSaved={common.onReload} />} {...common} />
+      {(() => {
+        const editable = (
+          <Stack spacing={3}>
+            {!is1812 && tracker.enabled && <TrackerRelays prefs={prefs} settings={settings} gapi={common.gapi} onReload={common.onReload} />}
+            <Card>
+              <CardContent>
+                <Stack spacing={2}>
+                  <Typography variant="h6" component="h2">Relay settings</Typography>
+                  <GateSettingsEditor settings={settings} view="relays" relayLabels={labels} lockedRelays={lockedRelays} relays={relays}
+                    systemFamily={caps.systemFamily} capabilities={caps}
+                    nameCell={is1812 ? undefined : (relay) => <RelayNameBox relay={relay} prefs={prefs} gapi={common.gapi} onSaved={common.onReload} />} {...common} />
+                </Stack>
+              </CardContent>
+            </Card>
           </Stack>
-        </CardContent>
-      </Card>
+        );
+        return readOnly ? <fieldset disabled className="readonly-page">{editable}</fieldset> : editable;
+      })()}
     </Stack>
   );
 }
@@ -956,6 +964,7 @@ function isCustomizedDisplayField(field: { key: string; value: string }): boolea
  */
 export function DisplayPage(common: Common) {
   const phone = usePhone();
+  const readOnly = useReadOnly();
   const settings = useGateSettings(common.gapi);
   const [mode, setMode] = useState<'single' | '8line'>('single');
   const [initialized, setInitialized] = useState(false);
@@ -1042,7 +1051,13 @@ export function DisplayPage(common: Common) {
           </Stack>
         </CardContent>
       </Card>
-      <GateSettingsEditor settings={settings} view="display" displayMode={mode} {...common} />
+      {readOnly
+        ? (
+          <fieldset disabled className="readonly-page">
+            <GateSettingsEditor settings={settings} view="display" displayMode={mode} {...common} />
+          </fieldset>
+        )
+        : <GateSettingsEditor settings={settings} view="display" displayMode={mode} {...common} />}
     </Stack>
   );
 }

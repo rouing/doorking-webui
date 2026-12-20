@@ -1,4 +1,4 @@
-import { useState, type MouseEvent } from 'react';
+import { useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { Box, IconButton, Popover, Tooltip, Typography, useMediaQuery } from '@mui/material';
 import { HelpOutlineOutlined as HelpOutlineIcon } from '@mui/icons-material';
 import { HELP } from './help.ts';
@@ -10,6 +10,8 @@ interface HelpTipProps {
 
 /**
  * A small "?" icon button that shows more detail on hover/focus (desktop) or tap popover (touch screens).
+ * Uses `component="span"` with `role="button"` so ancestor `<fieldset disabled>` wrappers on read-only pages
+ * do not disable help icons.
  *
  * @param props - Component props.
  * @param props.of - Key in `HELP`.
@@ -22,7 +24,7 @@ export function HelpTip({ of, text }: HelpTipProps) {
   const content = text ?? (of ? HELP[of] : undefined);
   if (!content) return null;
 
-  const stop = (event: MouseEvent<HTMLButtonElement>) => {
+  const stop = (event: MouseEvent<HTMLElement> | KeyboardEvent<HTMLElement>) => {
     event.preventDefault();
     event.stopPropagation();
   };
@@ -30,7 +32,11 @@ export function HelpTip({ of, text }: HelpTipProps) {
   if (!touch) {
     return (
       <Tooltip title={<Box sx={{ maxWidth: 320, whiteSpace: 'normal' }}>{content}</Box>} arrow>
-        <IconButton size="small" aria-label="More information" onClick={stop}
+        <IconButton component="span" role="button" tabIndex={0} size="small" aria-label="More information"
+          onClick={stop}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' || event.key === ' ') stop(event);
+          }}
           sx={{ ml: 0.5, p: 0.25, color: 'text.secondary', verticalAlign: 'middle' }}>
           <HelpOutlineIcon sx={{ fontSize: 16 }} />
         </IconButton>
@@ -40,8 +46,11 @@ export function HelpTip({ of, text }: HelpTipProps) {
 
   return (
     <>
-      <IconButton size="small" aria-label="More information"
+      <IconButton component="span" size="small" aria-label="More information"
         onClick={(event) => { stop(event); setAnchorEl(anchorEl ? null : event.currentTarget); }}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter' || event.key === ' ') event.stopPropagation();
+        }}
         sx={{ ml: 0.5, p: 0.5, color: 'text.secondary', verticalAlign: 'middle' }}>
         <HelpOutlineIcon sx={{ fontSize: 16 }} />
       </IconButton>

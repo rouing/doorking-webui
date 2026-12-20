@@ -61,7 +61,6 @@ export const PAGE_TITLES: Record<NavKey, string> = {
   prefs: 'System Settings',
   user: 'User Settings',
 };
-// Pages that only edit gate settings: shown with every control disabled for read-only users.
 
 const SERIES30_ONLY_PAGES: Partial<Record<NavKey, true>> = {
   display: true,

@@ -635,3 +635,28 @@ export function isE220NoReplyError(err: unknown): boolean {
   }
   return err instanceof Error ? err.message.includes('e220_no_reply') : String(err).includes('e220_no_reply');
 }
+
+function parseSemverTuple(raw: string): [number, number, number] | null {
+  const cleaned = raw.trim().replace(/^v/i, '').split(/[-+]/)[0] ?? '';
+  if (!cleaned) return null;
+  const parts = cleaned.split('.');
+  if (parts.length === 0 || parts.length > 3) return null;
+  const nums: [number, number, number] = [0, 0, 0];
+  for (let i = 0; i < parts.length; i += 1) {
+    const part = parts[i];
+    if (!/^\d+$/.test(part)) return null;
+    nums[i] = Number.parseInt(part, 10);
+  }
+  return nums;
+}
+
+/** Returns true if `latest` is strictly newer than `current` (strips leading `v`, compares numeric `major.minor.patch`). */
+export function isNewerVersion(latest: string, current?: string | null): boolean {
+  if (!current) return false;
+  const a = parseSemverTuple(latest);
+  const b = parseSemverTuple(current);
+  if (!a || !b) return false;
+  if (a[0] !== b[0]) return a[0] > b[0];
+  if (a[1] !== b[1]) return a[1] > b[1];
+  return a[2] > b[2];
+}

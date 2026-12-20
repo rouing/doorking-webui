@@ -120,6 +120,23 @@ async function call<T>(method: string, url: string, body: unknown): Promise<T> {
   }
 }
 
+/**
+ * Starts an OAuth/SSO/social redirect flow by POSTing to `path`, validating the returned redirect URL
+ * uses `https:` or `http:`, and navigating the browser to it.
+ */
+export async function startAuthRedirect(
+  path: string,
+  body: Record<string, unknown>,
+  invalidUrlMessage = 'Invalid sign-in redirect URL.',
+): Promise<void> {
+  const { url } = await api<{ url: string }>('POST', path, body);
+  const parsed = new URL(url, window.location.origin);
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    throw new Error(invalidUrlMessage);
+  }
+  window.location.assign(parsed.href);
+}
+
 export type GateApi = <T = unknown>(method: string, sub: string, body?: unknown) => Promise<T>;
 
 /**
@@ -336,12 +353,7 @@ export async function fetchGithubMergedBridgeFirmware(
 ): Promise<GithubMergedBridgeFirmware> {
   const qs = tag?.trim() ? `?tag=${encodeURIComponent(tag.trim())}` : '';
   const url = `/api/bridge/ota-releases/github-merged/${encodeURIComponent(variant)}${qs}`;
-  const res = await fetch(url, { credentials: 'include' });
-  if (!res.ok) {
-    const json = await res.json().catch(() => ({})) as Record<string, unknown>;
-    if (res.status === 401) signedOut();
-    throw new ApiError(typeof json.error === 'string' ? json.error : `HTTP ${res.status}`, res.status, json);
-  }
+  const res = await fetchWithAuth('GET', url, undefined, false);
   const bytes = new Uint8Array(await res.arrayBuffer());
   const version =
     res.headers.get('x-bridge-version')
@@ -371,12 +383,7 @@ export async function fetchGithubBridgeAppBinary(
   const params = new URLSearchParams({ variant: String(variant) });
   if (version?.trim()) params.set('version', version.trim());
   const url = `${gateUrl(gatePhone, '/bridges/github-ota/app-bin')}?${params.toString()}`;
-  const res = await fetch(url, { credentials: 'include' });
-  if (!res.ok) {
-    const json = await res.json().catch(() => ({})) as Record<string, unknown>;
-    if (res.status === 401) signedOut();
-    throw new ApiError(typeof json.error === 'string' ? json.error : `HTTP ${res.status}`, res.status, json);
-  }
+  const res = await fetchWithAuth('GET', url, undefined, false);
   const bytes = new Uint8Array(await res.arrayBuffer());
   const resolvedVersion =
     res.headers.get('x-bridge-version')

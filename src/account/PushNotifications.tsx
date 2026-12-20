@@ -12,15 +12,8 @@ import type { PushSubscriptionInfo } from '../types.ts';
 import { api, errorText } from '../api.ts';
 import { useConfirm } from '../Confirm.tsx';
 import { fmtTime } from '../format.ts';
+import { base64UrlToBytes } from '../lib/shared.ts';
 import { describeDevice } from './Passkeys.tsx';
-
-function urlBase64ToUint8Array(base64: string): Uint8Array<ArrayBuffer> {
-  const padding = '='.repeat((4 - (base64.length % 4)) % 4);
-  const raw = atob((base64 + padding).replace(/-/g, '+').replace(/_/g, '/'));
-  const bytes = new Uint8Array(new ArrayBuffer(raw.length));
-  for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
-  return bytes;
-}
 
 /**
  * Push notification settings card: lets users enable/disable Web Push on this device, test delivery, and remove
@@ -94,7 +87,7 @@ export function PushNotificationsCard() {
       const existing = await reg.pushManager.getSubscription();
       const sub = existing || await reg.pushManager.subscribe({
         userVisibleOnly: true,
-        applicationServerKey: urlBase64ToUint8Array(publicKey),
+        applicationServerKey: base64UrlToBytes(publicKey),
       });
       const json = sub.toJSON();
       const reply = await api<{ subscriptions: PushSubscriptionInfo[] }>('POST', '/api/me/push', {

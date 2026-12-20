@@ -13,6 +13,7 @@
  *   orchestrator here so transient user activation is never lost across network/step-up awaits.
  */
 import { api, ApiError, errorText, gateUrl, lsGet, lsSet } from '../api.ts';
+import { base64ToBytes, bytesToBase64 } from '../lib/shared.ts';
 import type { BoardInfo, GateLogin, SystemFamily } from '../types.ts';
 import {
   pullResidents1812,
@@ -34,7 +35,6 @@ import {
   type SerialFlowControl,
 } from './web-serial-stream.ts';
 
-const BASE64_CHUNK_BYTES = 8192;
 const HEARTBEAT_INTERVAL_MS = 25_000;
 const MAX_CLIENT_LOG_LINES = 200;
 const MAX_HEARTBEAT_LOG_LINES = 50;
@@ -82,32 +82,6 @@ export interface LocalSyncOptions {
 
 export interface WebSerialSendOptions extends LocalSyncOptions {
   expectedChangedBlocks?: ChangedBlocksSummary;
-}
-
-/**
- * Encodes a binary Uint8Array to base64 in 8 KB chunks (avoids call-stack overflow on 131,072-byte images).
- */
-export function bytesToBase64(bytes: Uint8Array): string {
-  const parts: string[] = [];
-  for (let offset = 0; offset < bytes.length; offset += BASE64_CHUNK_BYTES) {
-    const end = Math.min(offset + BASE64_CHUNK_BYTES, bytes.length);
-    let chunk = '';
-    for (let i = offset; i < end; i++) {
-      chunk += String.fromCharCode(bytes[i]);
-    }
-    parts.push(chunk);
-  }
-  return btoa(parts.join(''));
-}
-
-/** Decodes a base64 string into a Uint8Array. */
-export function base64ToBytes(b64: string): Uint8Array {
-  const binary = atob(b64);
-  const out = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) {
-    out[i] = binary.charCodeAt(i);
-  }
-  return out;
 }
 
 const prefsKey = (phone: string) => `dk.webSerial.${phone}`;

@@ -159,7 +159,7 @@ const TX_SYSTEM = new Set([...NO_FOOTAGE_EVENTS, 'System']);
  * @returns `'red' | 'amber' | 'green' | null` result.
  */
 export function txTone(transaction: TransactionRow): 'red' | 'amber' | 'green' | null {
-  if (transaction.access === 'Deny') return 'red';
+  if (transaction.access === 'Deny' || transaction.access === 'Denied') return 'red';
   if (TX_SYSTEM.has(transaction.eventType) || (!transaction.eventType && !transaction.lookup && transaction.name)) return 'amber';
   if (transaction.access === 'Admit') return 'green';
   return null;

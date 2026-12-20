@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
+import { base64ToBytes } from '../src/lib/shared.ts';
 import {
-  base64ToBytes,
   loadWebSerialPrefs,
   runWebSerialLoginVerify,
   runWebSerialPull,

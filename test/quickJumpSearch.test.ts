@@ -47,3 +47,33 @@ test('searchGate hides Series-30-only pages on Series 1812 capabilities while ke
   assert.strictEqual(relaysHits[0]?.kind, 'page');
   if (relaysHits[0]?.kind === 'page') assert.strictEqual(relaysHits[0].page, 'relays');
 });
+
+test('searchGate finds unnamed 1812 transmitter/other slots by deviceNumber and devType', () => {
+  const residents = [
+    {
+      directoryCode: 'dev-51',
+      name: '',
+      type: 'Device' as const,
+      hidden: false,
+      areaCode: '',
+      areaCodeIndex: null,
+      phone: '',
+      entryCode: '',
+      securityLevel: '' as const,
+      elevatorRef: '' as const,
+      floor: '' as const,
+      cards: [],
+      entryOffset: 0,
+      recordOffset: 0,
+      devType: 'transmitter' as const,
+      deviceNumber: '00421',
+    },
+  ];
+  const byNumber = searchGate('421', { residents, transactions: [], elevators: false });
+  assert.strictEqual(byNumber[0]?.kind, 'resident');
+  if (byNumber[0]?.kind === 'resident') assert.strictEqual(byNumber[0].resident.directoryCode, 'dev-51');
+
+  const byType = searchGate('transmitter', { residents, transactions: [], elevators: false });
+  assert.strictEqual(byType[0]?.kind, 'resident');
+  if (byType[0]?.kind === 'resident') assert.strictEqual(byType[0].resident.directoryCode, 'dev-51');
+});

@@ -330,3 +330,45 @@ export function settingFirmwareNotice(
   }
   return undefined;
 }
+
+/**
+ * Tone-open settings whose digit another tone also uses, and one line per clashing digit.
+ * On 1812 gates, only active relays `0..(1 + expansionRelayCount)` are checked, and only when a tone field or
+ * `expansionRelayCount` is in pending edits.
+ */
+export function toneClashes(
+  settings: {
+    fields: readonly GateSettingRow[];
+    current: (setting: GateSettingRow) => string;
+    edits: Record<string, string>;
+    field: (key: string) => GateSettingRow | undefined;
+  },
+  locked: Record<number, string>,
+  is1812 = false,
+): { keys: Set<string>; lines: string[] } {
+  if (is1812) {
+    const editedKeys = Object.keys(settings.edits);
+    const touchesToneOrCount = editedKeys.includes('expansionRelayCount')
+      || editedKeys.some((key) => key.startsWith('relay') && key.includes('Tone'));
+    if (!touchesToneOrCount) return { keys: new Set<string>(), lines: [] };
+  }
+  const expField = is1812 ? settings.field('expansionRelayCount') : undefined;
+  const rawExp = expField ? Number(settings.current(expField).trim()) : NaN;
+  const expansion = Number.isInteger(rawExp) && rawExp >= 0 ? Math.min(rawExp, 6) : 6;
+  const maxActiveRelay = is1812 ? 1 + expansion : Infinity;
+
+  const uses = new Map<string, GateSettingRow[]>();
+  for (const setting of settings.fields) {
+    const match = /^relay(\d)Tone/.exec(setting.key);
+    const v = settings.current(setting).trim();
+    if (!match || !v) continue;
+    const relayIdx = Number(match[1]);
+    if (locked[relayIdx] || relayIdx > maxActiveRelay) continue;
+    uses.set(v, [...(uses.get(v) || []), setting]);
+  }
+  const clashes = [...uses].filter(([, list]) => list.length > 1);
+  return {
+    keys: new Set(clashes.flatMap(([, list]) => list.map((setting) => setting.key))),
+    lines: clashes.map(([digit, list]) => `Digit ${digit}: ${list.map((setting) => setting.name.replace(' tone open: ', ' ')).join(', ')}`),
+  };
+}

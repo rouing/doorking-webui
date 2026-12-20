@@ -10,8 +10,9 @@ import {
 } from '@mui/material';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import type { PortalMeReply, ResidentRequest } from '../types.ts';
-import { fmtPhone, parseNanpPhone } from '../lib/shared.ts';
+import { fmtPhone, normalizeCapabilities, parseNanpPhone } from '../lib/shared.ts';
 import { fmtTime } from '../format.ts';
+import { PHONE_MAX_LENGTH_1812, phoneAllowedForSlot1812, validatePhone1812 } from '../panes/resident1812.ts';
 
 type RequestKind = ResidentRequest['kind'];
 
@@ -56,14 +57,32 @@ export function PortalRequestsTab({
   }
   if (!me) return null;
 
+  const caps = normalizeCapabilities(me.gate.capabilities, me.gate.systemFamily);
+  const is1812 = caps.systemFamily === 'series1812';
+  const showHiddenOption = caps.supportsHiddenDirectory;
+  const activeKind: RequestKind = reqKind === 'hidden' && !showHiddenOption ? 'phone' : reqKind;
+  const phoneSlotAllowed = !is1812 || phoneAllowedForSlot1812(me.unit.directoryCode);
+
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
-    if (reqKind === 'phone' && !parseNanpPhone(reqPhone)) {
-      setReqPhoneError('Enter a valid 7- or 10-digit phone number (e.g. (214) 555-0100).');
-      return;
+    if (activeKind === 'phone') {
+      if (is1812) {
+        if (!phoneSlotAllowed) {
+          setReqPhoneError(validatePhone1812(reqPhone || '1', me.unit.directoryCode) || 'Phone numbers are only supported on directory codes 24..50.');
+          return;
+        }
+        const phoneErr = validatePhone1812(reqPhone, me.unit.directoryCode);
+        if (phoneErr || !reqPhone.trim()) {
+          setReqPhoneError(phoneErr || 'Enter a phone number (up to 20 characters: digits and * # , - ( )).');
+          return;
+        }
+      } else if (!parseNanpPhone(reqPhone)) {
+        setReqPhoneError('Enter a valid 7- or 10-digit phone number (e.g. (214) 555-0100).');
+        return;
+      }
     }
     setReqPhoneError('');
-    if (await onSubmit({ kind: reqKind, phone: reqPhone.trim(), note: reqNote.trim() })) {
+    if (await onSubmit({ kind: activeKind, phone: reqPhone.trim(), note: reqNote.trim() })) {
       setReqPhone('');
       setReqNote('');
     }
@@ -82,31 +101,44 @@ export function PortalRequestsTab({
                   <Select
                     labelId="portal-request-kind-label"
                     label="What do you need?"
-                    value={reqKind}
+                    value={activeKind}
                     onChange={(event) => {
-                      setReqKind(event.target.value as RequestKind);
+                      setReqKind(event.target.value);
                       setReqPhoneError('');
                     }}
                   >
                     <MenuItem value="phone">{REQUEST_KIND_LABELS.phone}</MenuItem>
-                    <MenuItem value="hidden">{REQUEST_KIND_LABELS.hidden}</MenuItem>
+                    {showHiddenOption && <MenuItem value="hidden">{REQUEST_KIND_LABELS.hidden}</MenuItem>}
                     <MenuItem value="cardIssue">{REQUEST_KIND_LABELS.cardIssue}</MenuItem>
                     <MenuItem value="other">{REQUEST_KIND_LABELS.other}</MenuItem>
                   </Select>
                 </FormControl>
 
-                {reqKind === 'phone' && (
+                {activeKind === 'phone' && (
                   <TextField
                     size="small"
                     fullWidth
                     type="tel"
                     label="New call-box phone number"
-                    placeholder="(214) 555-0100"
+                    placeholder={is1812 ? '555-0100' : '(214) 555-0100'}
                     value={reqPhone}
                     required
-                    error={Boolean(reqPhoneError)}
-                    helperText={reqPhoneError || 'Enter a 7- or 10-digit phone number.'}
-                    slotProps={{ htmlInput: { inputMode: 'tel' } }}
+                    disabled={!phoneSlotAllowed}
+                    error={Boolean(reqPhoneError) || !phoneSlotAllowed}
+                    helperText={
+                      reqPhoneError
+                      || (!phoneSlotAllowed
+                        ? `Directory code ${me.unit.directoryCode} cannot store a phone number on 1812 gates (slots 24..50 only).`
+                        : is1812
+                          ? `Up to ${PHONE_MAX_LENGTH_1812} characters: digits and * # , - ( ).`
+                          : 'Enter a 7- or 10-digit phone number.')
+                    }
+                    slotProps={{
+                      htmlInput: {
+                        inputMode: 'tel',
+                        ...(is1812 ? { maxLength: PHONE_MAX_LENGTH_1812 } : {}),
+                      },
+                    }}
                     onChange={(event) => {
                       setReqPhone(event.target.value);
                       if (reqPhoneError) setReqPhoneError('');

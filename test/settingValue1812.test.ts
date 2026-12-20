@@ -19,6 +19,7 @@ import {
   stripMaskedSecretEdits,
   toggleDayMask1812,
   toggleRelayMask1812,
+  toneClashes,
   validateDate1812,
   validateDevice1812,
   validateSettingValue1812,
@@ -168,4 +169,34 @@ test('firmware banners and per-row notices for <=5, <12, and >20', () => {
     settingFirmwareNotice({ maxFwRev: 5 }, { boardId: 1971, fwRev: 6, compatSuffix: '' }) || '',
     /5/,
   );
+});
+
+test('toneClashes on 1812 checks only active relays and only when tone or expansionRelayCount is edited', () => {
+  const fields: GateSettingRow[] = [
+    row({ key: 'expansionRelayCount', name: 'Expansion relays', value: '0' }),
+    row({ key: 'relay0ToneMomentary', name: 'Relay 0 tone open: Momentary', value: '1' }),
+    row({ key: 'relay1ToneMomentary', name: 'Relay 1 tone open: Momentary', value: '2' }),
+    row({ key: 'relay2ToneMomentary', name: 'Relay 2 tone open: Momentary', value: '1' }),
+  ];
+  const makeSettings = (edits: Record<string, string>) => ({
+    fields,
+    edits,
+    current: (setting: GateSettingRow) => (setting.key in edits ? edits[setting.key] : setting.value),
+    field: (key: string) => fields.find((f) => f.key === key),
+  });
+
+  // Unrelated edit: skips tone check even if active relays clashed.
+  assert.deepEqual([...toneClashes(makeSettings({ siteName: 'Oak' }), {}, true).keys], []);
+
+  // Editing relay0ToneMomentary with expansionRelayCount=0 ignores inactive relay2 (maxActiveRelay=1).
+  assert.deepEqual([...toneClashes(makeSettings({ relay0ToneMomentary: '1' }), {}, true).keys], []);
+
+  // Raising expansionRelayCount to 1 activates relay2, surfacing the clash with relay0.
+  const activeClash = toneClashes(makeSettings({ expansionRelayCount: '1' }), {}, true);
+  assert.deepEqual([...activeClash.keys].sort(), ['relay0ToneMomentary', 'relay2ToneMomentary']);
+  assert.equal(activeClash.lines.length, 1);
+
+  // Active relay0 vs relay1 clash when tone is edited.
+  const builtInClash = toneClashes(makeSettings({ relay1ToneMomentary: '1' }), {}, true);
+  assert.deepEqual([...builtInClash.keys].sort(), ['relay0ToneMomentary', 'relay1ToneMomentary']);
 });

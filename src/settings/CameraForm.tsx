@@ -35,6 +35,7 @@ interface CameraFormProps {
   phone: string;
   gapi: GateApi;
   systemFamily?: SystemFamily;
+  openableRelays?: number[];
   onSaved: () => Promise<void>;
 }
 
@@ -68,8 +69,8 @@ const formFromSettings = (saved: CameraSettings | null) => ({
 const channelsSignature = (list: { channel: string; name: string; relays: number[] }[]) =>
   JSON.stringify(list.map((c) => [c.channel, c.name, c.relays]));
 
-export function CameraForm({ settings, prefs, phone, gapi, systemFamily, onSaved }: CameraFormProps) {
-  const openableRelays = openableRelaysOf(prefs, systemFamily);
+export function CameraForm({ settings, prefs, phone, gapi, systemFamily, openableRelays: serverOpenableRelays, onSaved }: CameraFormProps) {
+  const openableRelays = openableRelaysOf(prefs, systemFamily, serverOpenableRelays);
   const nextRowId = useRef((settings?.channels?.length || 0) + 1);
   const mapChannels = (saved: CameraSettings | null) => (saved?.channels || []).map((channel) => ({
     id: nextRowId.current++,

@@ -8,14 +8,14 @@ import {
   isWebFirebaseConfigured, logWebEvent, sanitizeWebEventParams, sanitizeWebTraceToken,
   sendWebTestDiagnostic, setWebDiagnosticsEnabled, startWebTrace,
 } from '../src/firebase.ts';
-import { fmtDate, fmtIntlPhone, formatPhoneDigits, hidePortalHoldNoise, jobLabel, openableRelaysOf, phoneFull } from '../src/format.ts';
+import { fmtDate, fmtIntlPhone, formatPhoneDigits, hidePortalHoldNoise, isEmptySlot, jobLabel, openableRelaysOf, phoneFull, residentFinder } from '../src/format.ts';
 import { extractJobPayload, openVisibilitySse, parsePortalStatus } from '../src/gateData.ts';
 import { channelsForTransaction, snapFiles, transactionRelays } from '../src/camera/snapshots.ts';
 import {
   addGatePayload, channelsForRelays, CLIENT_CONN_TYPES, CONN_TYPE_CAPABILITIES, CONN_TYPE_HELP, CONN_TYPE_LABELS, CONN_TYPES, connTypeOptions,
   DEFAULT_CONN_TYPE, DEFAULT_NET_PORT, DEFAULT_NET_PORT_1812, defaultNetPortFor, detectUsbRadioKind, DIRECT_CONN_TYPES, EMPTY_GATE_LINK_FORM,
-  fmtPhone, formatBoardVariant, formatClaimCode, formatKeySource, fullImageSync, FULL_IMAGE_SYNC_1812_NOTE, gateLoginPayload, generateSafeEntryCode,
-  isDirectConnType, isSeries1812, isWeakEntryCode, liveRelaysSupported, normalizeCapabilities, parseNanpPhone, resolveAlertPrefs,
+  fmtPhone, formatBoardVariant, formatClaimCode, formatKeySource, fullImageSync, FULL_IMAGE_SYNC_1812_NOTE, gateLoginPayload,
+  isDirectConnType, isSeries1812, liveRelaysSupported, normalizeCapabilities, parseNanpPhone, resolveAlertPrefs,
   SERIES1812_ALLOWED_CONN_TYPES, SOAP_CONN_TYPES,
 } from '../src/lib/shared.ts';
 import type { CameraChannel, CameraSettings, ResidentRow, SnapshotMinute, TransactionRow } from '../src/types.ts';
@@ -64,19 +64,6 @@ test('doorKingCsv escapes quotes, sorts cards ascending, and marks hidden reside
   assert.ok(lines[0].startsWith('ACCOUNT,Resident,H,AAC,PHONE,Dir,ENT,SL,Device'));
   assert.ok(lines[1].includes('"Alice, ""A""",N,214,5550100,101,4821,1,00042'));
   assert.ok(lines[2].includes('"Hidden User",Y,214,5550100,102,4821,1,00500'));
-});
-
-test('generateSafeEntryCode avoids weak patterns and existing codes', () => {
-  assert.equal(isWeakEntryCode('1234'), true);
-  assert.equal(isWeakEntryCode('0000'), true);
-  assert.equal(isWeakEntryCode('1212'), true);
-  assert.equal(isWeakEntryCode('4829'), false);
-
-  const taken = ['4829', '7391'];
-  const code = generateSafeEntryCode(taken);
-  assert.match(code, /^\d{4}$/);
-  assert.equal(taken.includes(code), false);
-  assert.equal(isWeakEntryCode(code), false);
 });
 
 test('doorKingCsv attaches unassignedCards to directory code 000', () => {
@@ -1032,6 +1019,8 @@ test('1812 helpers: defaultNetPortFor, isSeries1812, normalizeCapabilities, and 
   assert.equal(s30.entryCodeDigits, 4);
   assert.equal(s30.writesEnabled, true);
   assert.equal(s30.supportsTracker, true);
+  assert.equal(s30.supportsCards, true);
+  assert.equal(s30.supportsSecurityLevels, true);
 
   const s1812 = normalizeCapabilities({ liveRelays: true, fullImageSync: true }, 'series1812');
   assert.equal(s1812.systemFamily, 'series1812');
@@ -1042,6 +1031,8 @@ test('1812 helpers: defaultNetPortFor, isSeries1812, normalizeCapabilities, and 
   assert.equal(s1812.entryCodeDigits, 5);
   assert.equal(s1812.supportsTracker, false);
   assert.equal(s1812.supportsHiddenDirectory, false);
+  assert.equal(s1812.supportsCards, false);
+  assert.equal(s1812.supportsSecurityLevels, false);
   assert.deepEqual(s1812.allowedConnTypes, [...SERIES1812_ALLOWED_CONN_TYPES]);
 
   assert.deepEqual(openableRelaysOf(undefined), [0, 1, 2]);
@@ -1049,6 +1040,52 @@ test('1812 helpers: defaultNetPortFor, isSeries1812, normalizeCapabilities, and 
   assert.deepEqual(
     openableRelaysOf({ tracker: { enabled: true, tracker1: true, tracker2: true } }, 'series1812'),
     [0, 1, 2, 3, 4, 5, 6, 7],
+  );
+  const s4e = normalizeCapabilities(undefined, 'series4e');
+  assert.equal(s4e.systemFamily, 'series4e');
+  assert.equal(s4e.supportsApb, false);
+  assert.equal(s4e.liveRelays, false);
+  assert.deepEqual(s4e.allowedConnTypes, ['im_server_modem', 'rs232', 'local_serial']);
+
+  assert.deepEqual(openableRelaysOf(undefined, 'series1812', [0, 1, 2, 3]), [0, 1, 2, 3]);
+  assert.deepEqual(openableRelaysOf(undefined, 'series1812', []), []);
+  assert.deepEqual(openableRelaysOf({ tracker: { enabled: true, tracker1: true, tracker2: false } }, 'series30', []), []);
+});
+
+test('isEmptySlot and residentFinder support unnamed 1812 transmitter/other devices', () => {
+  const txRow = sampleResident({
+    directoryCode: 'dev-51',
+    name: '',
+    type: 'Device',
+    areaCode: '',
+    phone: '',
+    entryCode: '',
+    cards: [],
+    devType: 'transmitter',
+    deviceNumber: '00421',
+  });
+  const otherRow = sampleResident({
+    directoryCode: 'dev-52',
+    name: '',
+    type: 'Device',
+    areaCode: '',
+    phone: '',
+    entryCode: '',
+    cards: [],
+    devType: 'other',
+    deviceNumber: '8888',
+  });
+  assert.equal(isEmptySlot(txRow), false);
+  assert.equal(isEmptySlot(otherRow), false);
+
+  const find = residentFinder([txRow, otherRow]);
+  assert.equal(
+    find(sampleTx({ ts: 1, minute: '20261201-0900', date: '2026-12-01', time: '9:00 AM', eventType: 'Card', access: 'Admit', raw: '01', lookup: 'card', number: '421' }))?.directoryCode,
+    'dev-51',
+  );
+  assert.equal(
+    find(sampleTx({ ts: 2, minute: '20261201-0901', date: '2026-12-01', time: '9:01 AM', eventType: 'Card', access: 'Admit', raw: '02', lookup: 'card', number: '8888' }))?.directoryCode,
+    'dev-52',
   );
 });
 

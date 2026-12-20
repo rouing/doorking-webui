@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import {
   Box,
+  Button,
   Chip,
   FormControl,
   FormControlLabel,
@@ -20,7 +21,6 @@ import VisibilityIcon from '@mui/icons-material/Visibility';
 import VisibilityOffIcon from '@mui/icons-material/VisibilityOff';
 import type { BoardInfo, GateSettingRow } from '../types.ts';
 import { INVALID_BG } from './GroupPage.tsx';
-import { deviceNumberMax1812 } from '../panes/resident1812.ts';
 import { settingTitle, settingTone } from './SettingsBar.tsx';
 import {
   DAY_MASK_LETTERS,
@@ -91,51 +91,71 @@ export function SchemaSettingField({
 
   if (setting.secret) {
     const masked = isMaskedSecret(value);
+    const hasOriginalSecret = isMaskedSecret(setting.value) || Boolean(setting.value);
+    const isCleared = setting.key in settings.edits && value === '' && hasOriginalSecret;
     return (
-      <TextField
-        size="small"
-        type={revealSecret ? 'text' : 'password'}
-        value={masked ? '' : value}
-        placeholder={masked ? 'Unchanged (hidden)' : undefined}
-        error={Boolean(invalid)}
-        helperText={invalid ?? (masked ? 'Leave blank to keep the current value.' : helper)}
-        title={title}
-        slotProps={{
-          htmlInput: {
-            maxLength: setting.maxLength ?? undefined,
-            autoComplete: 'new-password',
-            'aria-label': setting.name,
-            'aria-invalid': Boolean(invalid) || undefined,
-          },
-          input: {
-            endAdornment: (
-              <InputAdornment position="end">
-                <IconButton
-                  size="small"
-                  aria-label={revealSecret ? `Hide ${setting.name}` : `Show ${setting.name}`}
-                  onClick={() => setRevealSecret((prev) => !prev)}
-                  edge="end"
-                >
-                  {revealSecret ? <VisibilityOffIcon fontSize="small" /> : <VisibilityIcon fontSize="small" />}
-                </IconButton>
-              </InputAdornment>
-            ),
-          },
-        }}
-        sx={{
-          minWidth: 220,
-          '& .MuiInputBase-root': { backgroundColor: bg },
-          '& .MuiFormHelperText-root': { mx: 0 },
-        }}
-        onChange={(event) => {
-          const next = event.target.value;
-          if (!next || !shouldSubmitSecretEdit(setting, next)) {
-            settings.edit(setting, setting.value);
-            return;
-          }
-          settings.edit(setting, next);
-        }}
-      />
+      <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'flex-start', flexWrap: 'wrap' }}>
+        <TextField
+          size="small"
+          type={revealSecret ? 'text' : 'password'}
+          value={masked ? '' : value}
+          placeholder={isCleared ? 'Cleared (will remove on save)' : masked ? 'Unchanged (hidden)' : undefined}
+          error={Boolean(invalid)}
+          helperText={invalid ?? (isCleared ? 'Secret will be cleared when saved.' : masked ? 'Leave blank to keep the current value.' : helper)}
+          title={title}
+          slotProps={{
+            htmlInput: {
+              maxLength: setting.maxLength ?? undefined,
+              autoComplete: 'new-password',
+              'aria-label': setting.name,
+              'aria-invalid': Boolean(invalid) || undefined,
+            },
+            input: {
+              endAdornment: (
+                <InputAdornment position="end">
+                  <IconButton
+                    size="small"
+                    aria-label={revealSecret ? `Hide ${setting.name}` : `Show ${setting.name}`}
+                    onClick={() => setRevealSecret((prev) => !prev)}
+                    edge="end"
+                  >
+                    {revealSecret ? <VisibilityOffIcon fontSize="small" /> : <VisibilityIcon fontSize="small" />}
+                  </IconButton>
+                </InputAdornment>
+              ),
+            },
+          }}
+          sx={{
+            minWidth: 220,
+            '& .MuiInputBase-root': { backgroundColor: bg },
+            '& .MuiFormHelperText-root': { mx: 0 },
+          }}
+          onChange={(event) => {
+            const next = event.target.value;
+            if (!shouldSubmitSecretEdit(setting, next)) {
+              settings.edit(setting, setting.value);
+              return;
+            }
+            if (!next && !isCleared) {
+              settings.edit(setting, setting.value);
+              return;
+            }
+            settings.edit(setting, next);
+          }}
+        />
+        {hasOriginalSecret && (
+          <Button
+            size="small"
+            variant="outlined"
+            color={isCleared ? 'inherit' : 'warning'}
+            aria-label={isCleared ? `Keep ${setting.name}` : `Clear ${setting.name}`}
+            onClick={() => settings.edit(setting, isCleared ? setting.value : '')}
+            sx={{ mt: 0.25 }}
+          >
+            {isCleared ? 'Undo' : 'Clear'}
+          </Button>
+        )}
+      </Stack>
     );
   }
 
@@ -359,7 +379,6 @@ export function SchemaSettingField({
 
       case 'device': {
         const parsed = parseDevice1812(value);
-        const maxNum = parsed.devType ? deviceNumberMax1812(parsed.devType) : undefined;
         return (
           <Stack spacing={0.5} title={title}>
             <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap', backgroundColor: bg, borderRadius: 1, p: 0.5 }}>
@@ -389,16 +408,14 @@ export function SchemaSettingField({
               </FormControl>
               <TextField
                 size="small"
-                type="number"
+                type="text"
                 label="Number"
                 disabled={!parsed.devType}
                 value={parsed.deviceNumber}
                 error={Boolean(invalid)}
                 slotProps={{
                   htmlInput: {
-                    min: 0,
-                    max: maxNum,
-                    step: 1,
+                    inputMode: 'numeric',
                     'aria-label': `${setting.name} number`,
                   },
                 }}

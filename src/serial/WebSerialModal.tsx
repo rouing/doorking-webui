@@ -338,7 +338,7 @@ export function WebSerialModal({
     }
   };
 
-  const openableRelays = openableRelaysOf(prefs, gate.systemFamily);
+  const openableRelays = openableRelaysOf(prefs, gate.systemFamily, gate.openableRelays);
   const visibleRelays = openableRelays.filter((r) => !hiddenRelays.includes(r));
   const displayedRelays = visibleRelays.length > 0 ? visibleRelays : openableRelays;
   const changedBlocks = sendPreview ? Object.entries(sendPreview.changedBlocks).filter(([, list]) => list.length > 0) : [];

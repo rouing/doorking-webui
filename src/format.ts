@@ -22,8 +22,13 @@ export const roleColor = (role: GateRole): 'primary' | 'warning' | 'success' | '
 export const relayLabel = (relayLabels: Partial<Record<string, string>> | undefined, relay: number): string =>
   relayLabels?.[String(relay)]?.trim() || `Relay ${relay}`;
 
-/** Openable gate relays: 0-2 minus Tracker command relays plus Tracker expansion on Series-30, or 0-7 on 1812. */
-export const openableRelaysOf = (prefs: GatePrefs | undefined, systemFamily?: SystemFamily | null): number[] => {
+/** Openable gate relays: prefers server-computed `openableRelays`, else derives from Tracker prefs or 1812 max relays. */
+export const openableRelaysOf = (
+  prefs: GatePrefs | undefined,
+  systemFamily?: SystemFamily | null,
+  serverOpenableRelays?: number[] | null,
+): number[] => {
+  if (Array.isArray(serverOpenableRelays)) return [...serverOpenableRelays];
   if (systemFamily === 'series1812') return Array.from({ length: 8 }, (_, i) => i);
   const tracker = trackerOf(prefs || {});
   return trackerRelays(tracker).filter((relay) => !(relay === 2 && tracker.tracker2) && !(relay === 1 && tracker.tracker1));
@@ -72,7 +77,8 @@ export function cmpCells(a: unknown, b: unknown): number {
  * @param resident - Resident/vendor row.
  * @returns Computed result.
  */
-export const isEmptySlot = (resident: ResidentRow) => !resident.name && !resident.phone && !resident.entryCode && !(resident.cards && resident.cards.length);
+export const isEmptySlot = (resident: ResidentRow) =>
+  !resident.name && !resident.phone && !resident.entryCode && !resident.deviceNumber && !(resident.cards && resident.cards.length);
 
 /**
  * The phone as one value; the gate stores the area code (3 digits, or 4 as 1 + area code for long distance) and
@@ -173,6 +179,10 @@ export function residentFinder(rows: ResidentRow[]): (transaction: TransactionRo
     by.directory.set(resident.directoryCode, resident);
     if (resident.entryCode) by.entryCode.set(resident.entryCode, resident);
     for (const card of resident.cards) by.card.set(Number(card), resident);
+    if (resident.deviceNumber && (resident.devType === 'card' || resident.devType === 'transmitter' || resident.devType === 'other')) {
+      const num = Number(resident.deviceNumber);
+      if (!Number.isNaN(num)) by.card.set(num, resident);
+    }
   }
   return (transaction) => {
     const direct = transaction.directoryCode ? by.directory.get(transaction.directoryCode) : undefined;

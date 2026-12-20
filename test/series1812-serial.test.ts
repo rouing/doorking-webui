@@ -24,6 +24,7 @@ import {
   encodeClock1812,
   encodeFrame1812,
   handshake1812,
+  parseHandshake1812,
   pullResidents1812,
   pullTransactions1812,
   sendResidents1812,
@@ -412,6 +413,20 @@ test('handshake1812 over mock SerialPort uses flowControl none (rtscts false), 6
     netBoard.commands.map((c) => c.op),
     [S1812.HANDSHAKE, S1812.SET_ADDR, S1812.NETWORK_AUTH, S1812.READ_BLOCK, S1812.CHECKSUM, S1812.SERIAL_AUTH],
   );
+});
+
+test('parseHandshake1812 rejects system IDs below 1000 such as 0971 and accepts 1000..9999', () => {
+  const mkReply = (ascii: string) => {
+    const out = new Uint8Array(12);
+    out[0] = 1;
+    out[1] = S1812.HANDSHAKE;
+    out[2] = 12;
+    for (let i = 0; i < ascii.length; i++) out[3 + i] = ascii.charCodeAt(i);
+    return out;
+  };
+  assert.throws(() => parseHandshake1812(mkReply('0971015AA')), /Invalid 1812 system ID "0971"/);
+  assert.deepEqual(parseHandshake1812(mkReply('1000015AA')), { boardId: 1000, fwRev: 15, compatSuffix: 'AA' });
+  assert.deepEqual(parseHandshake1812(mkReply('1971015AA')), { boardId: 1971, fwRev: 15, compatSuffix: 'AA' });
 });
 
 test('pullResidents1812 and pullTransactions1812 over SerialPort return 6,144 B (+ 0x19 tail) and 6,528 B with 0x07 -> 0x21 -> 0x0C', async () => {

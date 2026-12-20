@@ -64,23 +64,38 @@ export function searchGate(
     const codeNoZero = code.replace(/^0+/, '') || '0';
     const entry = resident.entryCode.toLowerCase();
     const cards = resident.cards.map((card) => card.toLowerCase());
+    const deviceNumber = (resident.deviceNumber || '').toLowerCase();
+    const deviceNumberNoZero = deviceNumber.replace(/^0+/, '') || (deviceNumber ? '0' : '');
+    const devType = (resident.devType || '').toLowerCase();
     const name = resident.name.toLowerCase();
     const phoneDigits = `${resident.areaCode}${resident.phone}`.replace(/\D/g, '');
     const note = (resident.note || '').toLowerCase();
 
     let score = 0;
-    if (digits && (cards.some((card) => card === digits || card.replace(/^0+/, '') === digits) || entry === digits)) score = 100;
+    if (digits && (
+      cards.some((card) => card === digits || card.replace(/^0+/, '') === digits)
+      || entry === digits
+      || (deviceNumber && (deviceNumber === digits || deviceNumberNoZero === digits))
+    )) score = 100;
     else if (digits && (code === digits || codeNoZero === digits)) score = 95;
     else if (name.startsWith(trimmed)) score = 80;
     else if (name.includes(trimmed)) score = 70;
-    else if (digits && digits.length >= 3 && (phoneDigits.includes(digits) || cards.some((card) => card.includes(digits)) || entry.includes(digits))) score = 60;
-    else if (note.includes(trimmed)) score = 50;
+    else if (digits && digits.length >= 3 && (
+      phoneDigits.includes(digits)
+      || cards.some((card) => card.includes(digits))
+      || entry.includes(digits)
+      || deviceNumber.includes(digits)
+    )) score = 60;
+    else if ((devType && devType.includes(trimmed)) || note.includes(trimmed)) score = 50;
 
     if (!score) continue;
     const details = [
       resident.type,
       `Code ${resident.directoryCode}`,
       resident.entryCode && `Entry ${resident.entryCode}`,
+      resident.devType && resident.deviceNumber
+        ? `${resident.devType} ${resident.deviceNumber}`
+        : resident.deviceNumber && `Device ${resident.deviceNumber}`,
       phoneFull(resident),
       resident.cards.length && `Cards ${resident.cards.slice(0, 3).join(', ')}${resident.cards.length > 3 ? '…' : ''}`,
     ].filter(Boolean).join(' · ');

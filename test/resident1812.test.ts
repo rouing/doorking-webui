@@ -3,16 +3,14 @@ import assert from 'node:assert/strict';
 import type { ResidentsReply } from '../src/types.ts';
 import {
   deviceDuplicateKey1812,
-  excludeOwnEntryCode,
+  exportCsv1812,
   formatDeviceNumber1812,
-  generateEntryCode1812,
   hasDirCodeAnomaly1812,
   indexDuplicates,
   is1812ResidentsList,
   is1812SendPreview,
   isDeviceOnlySlot1812,
   isEmptySlot1812Row,
-  isWeakEntryCode1812,
   parseImportCsv1812,
   parseSlotKey1812,
   parseTimeZonesCell1812,
@@ -104,23 +102,6 @@ test('time zone mutual exclusion and chip toggle behavior', () => {
   assert.deepEqual(toggleTimeZone1812([3], 5), [3, 5]);
 });
 
-test('generateEntryCode1812 creates non-colliding strong 5-digit codes', () => {
-  assert.equal(isWeakEntryCode1812('11111'), true);
-  assert.equal(isWeakEntryCode1812('12345'), true);
-  assert.equal(isWeakEntryCode1812('54321'), true);
-  assert.equal(isWeakEntryCode1812('12321'), true);
-  assert.equal(isWeakEntryCode1812('48291'), false);
-
-  const taken = ['48291', '00042'];
-  const code = generateEntryCode1812(taken);
-  assert.match(code, /^\d{5}$/);
-  assert.equal(taken.includes(code), false);
-  assert.equal(isWeakEntryCode1812(code), false);
-
-  const sixDigit = generateEntryCode1812([], 6);
-  assert.match(sixDigit, /^\d{6}$/);
-});
-
 test('DirCode anomaly and empty-slot detection', () => {
   assert.equal(hasDirCodeAnomaly1812({ slotIndex: 0, dirCodeByte: 1, deviceOnly: false }), false);
   assert.equal(hasDirCodeAnomaly1812({ slotIndex: 0, dirCodeByte: 9, deviceOnly: false }), true);
@@ -168,6 +149,82 @@ test('CSV import parsing and validation enforce 1812 rules', () => {
 
   assert.deepEqual(parseTimeZonesCell1812('T0').value, [0]);
   assert.match(parseTimeZonesCell1812('T9').error ?? '', /Invalid time zone/);
+
+  assert.match(
+    validateImportRow1812({ directoryCode: '24', name: 'Type Only', devType: 'card', deviceNumber: '' }) ?? '',
+    /both be provided or both left blank/,
+  );
+  assert.match(
+    validateImportRow1812({ directoryCode: '25', name: 'Num Only', devType: '', deviceNumber: '123' }) ?? '',
+    /both be provided or both left blank/,
+  );
+  assert.equal(
+    validateImportRow1812({ directoryCode: '26', name: 'No Device', devType: '', deviceNumber: '' }),
+    null,
+  );
+});
+
+test('exportCsv1812 exports 1812 columns with CSV escaping and round-trips through parseImportCsv1812', () => {
+  const csv = exportCsv1812([
+    {
+      directoryCode: 'dev-51',
+      name: '',
+      type: 'Device',
+      hidden: false,
+      areaCode: '',
+      areaCodeIndex: null,
+      phone: '',
+      entryCode: '',
+      securityLevel: '',
+      elevatorRef: '',
+      floor: '',
+      cards: [],
+      entryOffset: 0,
+      recordOffset: 0,
+      slotIndex: 50,
+      deviceOnly: true,
+      devType: 'transmitter',
+      deviceNumber: '42',
+      timeZones: [3],
+      relayMode: 'momentary',
+      note: 'Gate, "west"',
+    },
+    {
+      directoryCode: '24',
+      name: 'Alice',
+      type: 'Resident',
+      hidden: false,
+      areaCode: '',
+      areaCodeIndex: null,
+      phone: '555-0100',
+      entryCode: '',
+      securityLevel: '',
+      elevatorRef: '',
+      floor: '',
+      cards: [],
+      entryOffset: 0,
+      recordOffset: 0,
+      slotIndex: 23,
+      deviceOnly: false,
+      devType: 'access_code',
+      deviceNumber: '00421',
+      timeZones: [1, 2],
+      relayMode: 'hold',
+      note: 'Lobby',
+    },
+  ]);
+  const lines = csv.trim().split('\r\n');
+  assert.equal(lines[0], 'directoryCode,name,phone,devType,deviceNumber,timeZones,relayMode,note');
+  const parsed = parseImportCsv1812(csv);
+  assert.equal(parsed.length, 2);
+  assert.equal(parsed[0].directoryCode, '24');
+  assert.equal(parsed[0].devType, 'access_code');
+  assert.equal(parsed[0].deviceNumber, '00421');
+  assert.deepEqual(parsed[0].timeZones, [1, 2]);
+  assert.equal(parsed[0].relayMode, 'hold');
+  assert.equal(parsed[1].directoryCode, 'dev-51');
+  assert.equal(parsed[1].devType, 'transmitter');
+  assert.equal(parsed[1].note, 'Gate, "west"');
 });
 
 test('is1812ResidentsList and is1812SendPreview detect 1812 payloads', () => {
@@ -207,30 +264,4 @@ test('indexDuplicates indexes 1812 kind=device entries by devType and normalized
   assert.equal(dups.device.has(deviceDuplicateKey1812('card', '00421') ?? ''), true);
   assert.equal(dups.device.has(deviceDuplicateKey1812('transmitter', '421') ?? ''), false);
   assert.equal(dups.device.size, 2);
-});
-
-test('excludeOwnEntryCode only drops 1812 deviceNumber when devType is access_code', () => {
-  const used = ['12345', '67890'];
-
-  assert.deepEqual(excludeOwnEntryCode(used, null, true), ['12345', '67890']);
-  assert.deepEqual(
-    excludeOwnEntryCode(used, { devType: 'card', deviceNumber: '12345', entryCode: '' }, true),
-    ['12345', '67890'],
-  );
-  assert.deepEqual(
-    excludeOwnEntryCode(used, { devType: 'transmitter', deviceNumber: '12345', entryCode: '' }, true),
-    ['12345', '67890'],
-  );
-  assert.deepEqual(
-    excludeOwnEntryCode(used, { devType: 'other', deviceNumber: '12345', entryCode: '' }, true),
-    ['12345', '67890'],
-  );
-  assert.deepEqual(
-    excludeOwnEntryCode(used, { devType: 'access_code', deviceNumber: '12345', entryCode: '' }, true),
-    ['67890'],
-  );
-  assert.deepEqual(
-    excludeOwnEntryCode(used, { devType: undefined, deviceNumber: '', entryCode: '67890' }, false),
-    ['12345'],
-  );
 });

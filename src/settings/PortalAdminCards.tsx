@@ -43,6 +43,7 @@ interface ResidentPortalSettingsCardProps {
   connType?: ConnType;
   systemFamily?: SystemFamily;
   capabilities?: Partial<GateCapabilities>;
+  openableRelays?: number[];
   onSaved: () => Promise<void>;
 }
 
@@ -55,6 +56,7 @@ export function ResidentPortalSettingsCard({
   connType,
   systemFamily,
   capabilities,
+  openableRelays: serverOpenableRelays,
   onSaved,
 }: ResidentPortalSettingsCardProps) {
   const portalJson = JSON.stringify(prefs.residentPortal || {});
@@ -68,7 +70,7 @@ export function ResidentPortalSettingsCard({
   const prevPortalJson = useRef(portalJson);
   const caps = normalizeCapabilities(capabilities, systemFamily);
   const is1812 = caps.systemFamily === 'series1812';
-  const openableRelays = openableRelaysOf(prefs, caps.systemFamily);
+  const openableRelays = openableRelaysOf(prefs, caps.systemFamily, serverOpenableRelays);
 
   useEffect(() => {
     if (prevPortalJson.current === portalJson) return;

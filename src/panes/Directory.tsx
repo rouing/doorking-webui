@@ -50,7 +50,7 @@ import {
   DEV_TYPE_LABELS_1812,
   RESIDENT_SLOT_COUNT_1812,
   deviceDuplicateKey1812,
-  excludeOwnEntryCode,
+  exportCsv1812,
   hasDirCodeAnomaly1812,
   indexDuplicates,
   is1812ResidentsList,
@@ -177,14 +177,6 @@ export function Directory({ kind, systemFamily, entryCodeDigits, gatePhone, admi
   const [importing, setImporting] = useState(false);
   const [welcomeResident, setWelcomeResident] = useState<ResidentRow | null>(null);
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
-  const usedEntryCodes = useMemo(
-    () => (list?.rows ?? []).flatMap((row) => (
-      is1812 && row.devType === 'access_code' && row.deviceNumber
-        ? [row.deviceNumber]
-        : row.entryCode ? [row.entryCode] : []
-    )),
-    [list, is1812],
-  );
   const grantAccessDigit = list?.grantAccessDigit || '9';
   const [bulkLevel, setBulkLevel] = useState('1');
   const [bulkBusy, setBulkBusy] = useState(false);
@@ -320,7 +312,9 @@ export function Directory({ kind, systemFamily, entryCodeDigits, gatePhone, admi
    */
   const csv = () => list && downloadText(
     vendor ? `vendors-${gatePhone}.csv` : `residents-${gatePhone}.csv`,
-    doorKingCsv(account, list.rows || [], list.unassignedCards),
+    is1812
+      ? exportCsv1812(list.rows || [])
+      : doorKingCsv(account, list.rows || [], list.unassignedCards),
   );
   const lastExport = useRef(exportSignal);
   useEffect(() => {
@@ -425,7 +419,6 @@ export function Directory({ kind, systemFamily, entryCodeDigits, gatePhone, admi
               siteName={account}
               dirDigits={list.dirDigits}
               emptyCodes={list.emptyCodes}
-              usedEntryCodes={usedEntryCodes}
               adminPhone={adminPhone}
               grantAccessDigit={grantAccessDigit}
               devices={devices}
@@ -951,7 +944,6 @@ export function Directory({ kind, systemFamily, entryCodeDigits, gatePhone, admi
                   siteName={account}
                   dirDigits={list.dirDigits}
                   emptyCodes={list.emptyCodes}
-                  usedEntryCodes={excludeOwnEntryCode(usedEntryCodes, activeEditingTarget, is1812)}
                   adminPhone={adminPhone}
                   grantAccessDigit={grantAccessDigit}
                   devices={devices}
@@ -1057,7 +1049,6 @@ export function Directory({ kind, systemFamily, entryCodeDigits, gatePhone, admi
                             siteName={account}
                             dirDigits={list.dirDigits}
                             emptyCodes={list.emptyCodes}
-                            usedEntryCodes={excludeOwnEntryCode(usedEntryCodes, resident, is1812)}
                             adminPhone={adminPhone}
                             grantAccessDigit={grantAccessDigit}
                             devices={devices}

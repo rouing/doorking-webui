@@ -24,19 +24,6 @@ export const DEV_TYPE_LABELS_1812: Record<DevType1812, string> = {
 export const TIME_ZONES_1812 = [0, 1, 2, 3, 4, 5, 6] as const;
 
 const PHONE_PATTERN_1812 = /^[0-9*#,\-()]*$/;
-const WEAK_ENTRY_CODES_1812: Record<string, true> = {
-  '00001': true,
-  '10000': true,
-  '20000': true,
-  '12340': true,
-  '54321': true,
-  '13579': true,
-  '24680': true,
-  '02468': true,
-  '97531': true,
-  '12121': true,
-  '01010': true,
-};
 
 export interface ImportRow1812 {
   directoryCode?: string;
@@ -59,7 +46,7 @@ export function is1812ResidentsList(
   systemFamily?: SystemFamily | null,
 ): boolean {
   if (systemFamily === 'series1812') return true;
-  if (systemFamily === 'series30') return false;
+  if (systemFamily === 'series30' || systemFamily === 'series4e') return false;
   if (!list) return false;
   if ('systemFamily' in list && list.systemFamily === 'series1812') return true;
   if (list.rows.some((r) => (
@@ -202,52 +189,6 @@ export function isEmptySlot1812Row(row: ResidentRow): boolean {
   return !row.name && !row.phone && !row.entryCode && !row.devType && !row.deviceNumber && !(row.cards && row.cards.length);
 }
 
-// True when a generated access code is weak/predictable (all same, palindrome, sequential run, or common pattern).
-export function isWeakEntryCode1812(code: string, digits = DEFAULT_ENTRY_CODE_DIGITS_1812): boolean {
-  if (code.length !== digits || !/^\d+$/.test(code)) return true;
-  if (digits === 5 && Object.hasOwn(WEAK_ENTRY_CODES_1812, code)) return true;
-  if (new Set(code).size === 1) return true;
-  const reversed = [...code].reverse().join('');
-  if (code === reversed) return true;
-  if (digits >= 4) {
-    for (let i = 0; i <= code.length - 4; i++) {
-      if (code[i] === code[i + 1] && code[i + 1] === code[i + 2] && code[i + 2] === code[i + 3]) return true;
-    }
-  }
-  const nums = [...code].map(Number);
-  const ascending = nums.every((digit, i) => i === 0 || digit === nums[i - 1] + 1);
-  const descending = nums.every((digit, i) => i === 0 || digit === nums[i - 1] - 1);
-  return ascending || descending;
-}
-
-// Generates a cryptographically random access code of `digits` length (default 5 for 1812), avoiding collisions and weak codes.
-export function generateEntryCode1812(
-  usedCodes: Iterable<string>,
-  digits = DEFAULT_ENTRY_CODE_DIGITS_1812,
-): string {
-  const space = 10 ** digits;
-  const taken = new Set<string>();
-  for (const raw of usedCodes) {
-    const clean = String(raw ?? '').replace(/\D/g, '');
-    if (clean) taken.add(clean.padStart(digits, '0'));
-  }
-  const randomBuf = new Uint32Array(1);
-  for (let attempt = 0; attempt < 500; attempt++) {
-    globalThis.crypto.getRandomValues(randomBuf);
-    const candidate = String(randomBuf[0] % space).padStart(digits, '0');
-    if (!taken.has(candidate) && !isWeakEntryCode1812(candidate, digits)) return candidate;
-  }
-  for (let n = 0; n < space; n++) {
-    const candidate = String(n).padStart(digits, '0');
-    if (!taken.has(candidate) && !isWeakEntryCode1812(candidate, digits)) return candidate;
-  }
-  for (let n = 0; n < space; n++) {
-    const candidate = String(n).padStart(digits, '0');
-    if (!taken.has(candidate)) return candidate;
-  }
-  throw new Error(`No unused ${digits}-digit entry codes remain.`);
-}
-
 // Parses a `T0,T1` or `0 1 2` time-zone cell from CSV. Returns `{ value, error }`.
 export function parseTimeZonesCell1812(raw: string): { value: number[]; error: string | null } {
   const trimmed = raw.trim();
@@ -366,6 +307,9 @@ export function validateImportRow1812(row: ImportRow1812): string | null {
   if (row.rawDevType) {
     return `Invalid device type "${row.rawDevType}". Expected card, transmitter, access_code, or other.`;
   }
+  if (Boolean(row.devType) !== Boolean(row.deviceNumber?.trim())) {
+    return 'Device type and device number must both be provided or both left blank.';
+  }
   if (row.devType && row.deviceNumber) {
     const devErr = validateDeviceNumber1812(row.devType, row.deviceNumber);
     if (devErr) return devErr;
@@ -402,10 +346,31 @@ export function toApiImportRow1812(row: ImportRow1812): Record<string, unknown> 
   };
 }
 
+// Serializes 1812 resident and device rows into RFC 4180 CSV matching `parseImportCsv1812`.
+export function exportCsv1812(rows: readonly ResidentRow[]): string {
+  const header = ['directoryCode', 'name', 'phone', 'devType', 'deviceNumber', 'timeZones', 'relayMode', 'note'];
+  const ordered = [...rows].sort((a, b) => (
+    (a.slotIndex ?? parseSlotKey1812(a.directoryCode) ?? Infinity)
+    - (b.slotIndex ?? parseSlotKey1812(b.directoryCode) ?? Infinity)
+    || a.directoryCode.localeCompare(b.directoryCode)
+  ));
+  const data = ordered.map((row) => [
+    row.directoryCode ?? '',
+    row.name ?? '',
+    row.phone ?? '',
+    row.devType ?? '',
+    row.deviceNumber ?? '',
+    row.timeZones?.length ? row.timeZones.map((tz) => `T${tz}`).join(' ') : '',
+    row.relayMode ?? '',
+    row.note ?? '',
+  ]);
+  return `${Papa.unparse([header, ...data], { newline: '\r\n' })}\r\n`;
+}
+
 // True when a `SendPreview` belongs to a 1812 gate (`data1812.bin`) rather than Series-30 (`names.bin`).
 export function is1812SendPreview(preview: SendPreview, systemFamily?: SystemFamily | null): boolean {
   if (systemFamily === 'series1812') return true;
-  if (systemFamily === 'series30') return false;
+  if (systemFamily === 'series30' || systemFamily === 'series4e') return false;
   return Object.keys(preview.changedBlocks || {}).some((file) => file.toLowerCase().includes('1812'));
 }
 
@@ -445,18 +410,4 @@ export function indexDuplicates(duplicates: readonly DuplicateEntry[] | undefine
     }
   }
   return { directoryCode, entryCode, card, device };
-}
-
-// Removes the active row's own entry/access code from the collision set without dropping matching card/transmitter numbers.
-export function excludeOwnEntryCode(
-  usedEntryCodes: string[],
-  resident: Pick<ResidentRow, 'devType' | 'deviceNumber' | 'entryCode'> | null | undefined,
-  is1812: boolean,
-): string[] {
-  if (!resident) return usedEntryCodes;
-  const own = is1812
-    ? (resident.devType === 'access_code' ? resident.deviceNumber : undefined)
-    : resident.entryCode;
-  if (!own) return usedEntryCodes;
-  return usedEntryCodes.filter((code) => code !== own);
 }

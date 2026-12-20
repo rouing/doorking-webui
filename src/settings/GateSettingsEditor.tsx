@@ -29,7 +29,7 @@ import { usePhone } from '../phone.ts';
 import { Box, INVALID_BG, PENDING_BG, setBit, TogglePill, UNSAVED_BG } from './GroupPage.tsx';
 import { SchemaSettingField } from './SchemaSettingField.tsx';
 import { SettingInput, SettingsBar, settingTitle, settingTone } from './SettingsBar.tsx';
-import { firmwareBanners1812, SERIES1812_SETTING_GROUPS, validateSettingValue1812 } from './settingValue1812.ts';
+import { firmwareBanners1812, SERIES1812_SETTING_GROUPS, toneClashes, validateSettingValue1812 } from './settingValue1812.ts';
 import { useGateSettings, type GateSettings } from './useGateSettings.ts';
 
 /** Relay bitmask settings shown as a checkbox per relay (bit r = relay r). */
@@ -189,29 +189,6 @@ function FieldRows({ settings, fields, boardInfo, maxRelays, clashKeys }: FieldR
       </Table>
     </TableContainer>
   );
-}
-
-/**
- * Tone-open settings whose digit another tone also uses, and one line per clashing digit. Tracker command relays are
- * left out (their row is locked); the server refuses the same clashes.
- *
- * @param settings - Settings map or configuration.
- * @param locked - `Record<number, string>` value.
- * @returns `{ keys: Set<string>; lines: string[] }` result.
- */
-function toneClashes(settings: GateSettings, locked: Record<number, string>): { keys: Set<string>; lines: string[] } {
-  const uses = new Map<string, GateSettingRow[]>();
-  for (const setting of settings.fields) {
-    const match = /^relay(\d)Tone/.exec(setting.key);
-    const v = settings.current(setting).trim();
-    if (!match || !v || locked[Number(match[1])]) continue;
-    uses.set(v, [...(uses.get(v) || []), setting]);
-  }
-  const clashes = [...uses].filter(([, list]) => list.length > 1);
-  return {
-    keys: new Set(clashes.flatMap(([, list]) => list.map((setting) => setting.key))),
-    lines: clashes.map(([digit, list]) => `Digit ${digit}: ${list.map((setting) => setting.name.replace(' tone open: ', ' ')).join(', ')}`),
-  };
 }
 
 interface RelayTableProps {
@@ -623,7 +600,7 @@ export function GateSettingsEditor({ settings, view, displayMode = 'single', rel
     ? orderedGroups
     : orderedGroups.filter((group) => (view === 'display' ? group.startsWith('Display') && group !== hiddenDisplay
       : view === 'relays' ? group === 'Relays' : !group.startsWith('Display') && group !== 'Relays'));
-  const clash = wanted.includes('Relays') ? toneClashes(settings, lockedRelays) : { keys: new Set<string>(), lines: [] };
+  const clash = wanted.includes('Relays') ? toneClashes(settings, lockedRelays, is1812) : { keys: new Set<string>(), lines: [] };
   const schemaErrors = is1812
     ? Object.keys(settings.edits)
         .map((key) => {

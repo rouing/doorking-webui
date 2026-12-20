@@ -10,7 +10,7 @@ import { useGateData, useGateJob } from './gateData.ts';
 import { useBackLayer } from './back.ts';
 import { usePhone } from './phone.ts';
 import { UserSettings } from './account/UserSettings.tsx';
-import { featuresOf, trackerOf, trackerRelays } from './format.ts';
+import { featuresOf, openableRelaysOf } from './format.ts';
 import { DEFAULT_DEVICE_ASSOCIATION, fullImageSync, isSeries1812, liveRelaysSupported, LOCAL_SERIAL_UNSUPPORTED_NOTE, normalizeCapabilities, serverInitiated } from './lib/shared.ts';
 import { isWebSerialSupported } from './serial/web-serial-stream.ts';
 import { WebSerialModal, type WebSerialMode } from './serial/WebSerialModal.tsx';
@@ -258,7 +258,7 @@ export function GateApp({
     setHighlight(resident.directoryCode);
   };
   const running = job?.state === 'running';
-  const relays = trackerRelays(trackerOf(prefs));
+  const relays = openableRelaysOf(prefs, caps.systemFamily, gate.openableRelays);
 
   const directory = (kind: 'residents' | 'vendors') => (
     <Directory key={kind} kind={kind} systemFamily={caps.systemFamily} entryCodeDigits={caps.entryCodeDigits} gatePhone={gate.phoneNumber} adminPhone={prefs.adminPhone || ''} account={gate.siteName} list={residents} tx={data?.transactions?.rows ?? null} highlight={highlight}
@@ -299,6 +299,7 @@ export function GateApp({
         connType={gate.connType}
         systemFamily={caps.systemFamily}
         capabilities={caps}
+        openableRelays={gate.openableRelays}
         onOpenWebSerialRelays={() => openWebSerial('relays', false)}
         onReload={loadData}
       />
@@ -310,6 +311,7 @@ export function GateApp({
         connType={gate.connType}
         systemFamily={caps.systemFamily}
         capabilities={caps}
+        openableRelays={gate.openableRelays}
         onReload={loadData}
       />
     ),
@@ -514,6 +516,7 @@ export function GateApp({
               isAdmin={isAdmin}
               systemFamily={caps.systemFamily}
               capabilities={caps}
+              openableRelays={gate.openableRelays}
               connType={gate.connType}
               onReload={loadData}
             />

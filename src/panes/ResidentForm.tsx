@@ -17,7 +17,7 @@ import { useConfirm } from '../Confirm.tsx';
 import { phoneFull, securityText } from '../format.ts';
 import { CardsEditor, Choice, Field, PhoneField } from './fields.tsx';
 import { HelpTip } from '../HelpTip.tsx';
-import { generateSafeEntryCode, NOTE_MAX } from '../lib/shared.ts';
+import { NOTE_MAX } from '../lib/shared.ts';
 import { WelcomeInstructionsDialog } from './WelcomeInstructionsDialog.tsx';
 import {
   DEFAULT_ENTRY_CODE_DIGITS_1812,
@@ -28,7 +28,6 @@ import {
   TIME_ZONES_1812,
   deviceNumberMax1812,
   formatDeviceNumber1812,
-  generateEntryCode1812,
   isDeviceOnlySlot1812,
   phoneAllowedForSlot1812,
   toggleTimeZone1812,
@@ -58,7 +57,6 @@ interface ResidentFormProps {
   siteName: string;
   dirDigits: number;
   emptyCodes: string[];
-  usedEntryCodes: string[];
   adminPhone: string;
   grantAccessDigit: string;
   devices: DeviceRange[];
@@ -70,9 +68,9 @@ interface ResidentFormProps {
 }
 
 function ResidentForm1812({
-  resident, gatePhone, siteName, emptyCodes, usedEntryCodes, adminPhone, grantAccessDigit,
+  resident, gatePhone, siteName, emptyCodes, adminPhone, grantAccessDigit,
   entryCodeDigits = DEFAULT_ENTRY_CODE_DIGITS_1812, gapi, onDone, onAdminPhoneSaved, onCancel,
-}: Pick<ResidentFormProps, 'resident' | 'gatePhone' | 'siteName' | 'emptyCodes' | 'usedEntryCodes' | 'adminPhone' | 'grantAccessDigit' | 'entryCodeDigits' | 'gapi' | 'onDone' | 'onAdminPhoneSaved' | 'onCancel'>) {
+}: Pick<ResidentFormProps, 'resident' | 'gatePhone' | 'siteName' | 'emptyCodes' | 'adminPhone' | 'grantAccessDigit' | 'entryCodeDigits' | 'gapi' | 'onDone' | 'onAdminPhoneSaved' | 'onCancel'>) {
   const [slotKey, setSlotKey] = useState(resident ? resident.directoryCode : (emptyCodes[0] || ''));
   const [name, setName] = useState(resident ? resident.name : '');
   const [phone, setPhone] = useState(resident ? resident.phone : '');
@@ -84,6 +82,7 @@ function ResidentForm1812({
   const [email, setEmail] = useState(resident?.email || '');
   const [portalEnabled, setPortalEnabled] = useState(Boolean(resident?.portalEnabled));
   const [busy, setBusy] = useState(false);
+  const [suggesting, setSuggesting] = useState(false);
   const [info, setInfo] = useState('');
   const [error, setError] = useState('');
   const [welcomeOpen, setWelcomeOpen] = useState(false);
@@ -102,17 +101,22 @@ function ResidentForm1812({
   const willDisablePortal = Boolean(resident?.portalEnabled) && (!portalEnabled || !nextEmail);
   const willReplaceResident = Boolean(resident?.portalEnabled) && portalEnabled && Boolean(prevEmail && nextEmail && prevEmail !== nextEmail);
 
-  const generateCode = () => {
+  const generateCode = async () => {
+    if (suggesting || busy) return;
+    setSuggesting(true);
     setError('');
+    setInfo('Suggesting access code…');
     try {
-      const taken = [...usedEntryCodes, ...(deviceNumber ? [deviceNumber] : [])];
-      const next = generateEntryCode1812(taken, entryCodeDigits);
+      const reply = await gapi<{ code: string; codes: string[]; digits: number }>('GET', '/residents/suggest-code');
+      const next = reply.code;
       setDevType('access_code');
       setDeviceNumber(next);
-      setInfo(`Generated safe ${entryCodeDigits}-digit access code ${next}.`);
+      setInfo(`Suggested ${reply.digits || entryCodeDigits}-digit access code ${next}.`);
     } catch (err) {
       setInfo('');
       setError(errorText(err));
+    } finally {
+      setSuggesting(false);
     }
   };
 
@@ -287,10 +291,10 @@ function ResidentForm1812({
                 color="inherit"
                 size="small"
                 onClick={generateCode}
-                disabled={busy}
-                title={`Generate a random non-colliding ${entryCodeDigits}-digit access code`}
+                disabled={busy || suggesting}
+                title={`Suggest a random non-colliding ${entryCodeDigits}-digit access code`}
               >
-                Generate
+                {suggesting ? 'Suggesting…' : 'Generate'}
               </Button>
             )}
           </Stack>
@@ -457,7 +461,6 @@ export function ResidentForm(props: ResidentFormProps) {
         gatePhone={props.gatePhone}
         siteName={props.siteName}
         emptyCodes={props.emptyCodes}
-        usedEntryCodes={props.usedEntryCodes}
         adminPhone={props.adminPhone}
         grantAccessDigit={props.grantAccessDigit}
         entryCodeDigits={props.entryCodeDigits}
@@ -472,7 +475,7 @@ export function ResidentForm(props: ResidentFormProps) {
 }
 
 function ResidentFormSeries30({
-  resident, vendor, gatePhone, siteName, dirDigits, emptyCodes, usedEntryCodes, adminPhone, grantAccessDigit,
+  resident, vendor, gatePhone, siteName, dirDigits, emptyCodes, adminPhone, grantAccessDigit,
   devices, features, gapi, onDone, onAdminPhoneSaved, onCancel,
 }: ResidentFormProps) {
   const [code, setCode] = useState(resident ? resident.directoryCode : emptyCodes.find((emptyCode) => !reservedCode(emptyCode)) || '');
@@ -519,16 +522,23 @@ function ResidentFormSeries30({
     setBusy(false);
   };
 
-  const generateCode = () => {
+  const [suggesting, setSuggesting] = useState(false);
+
+  const generateCode = async () => {
+    if (suggesting || busy) return;
+    setSuggesting(true);
     setError('');
+    setInfo('Suggesting entry code…');
     try {
-      const taken = [...usedEntryCodes, ...(entryCode ? [entryCode] : [])];
-      const next = generateSafeEntryCode(taken);
+      const reply = await gapi<{ code: string; codes: string[]; digits: number }>('GET', '/residents/suggest-code');
+      const next = reply.code;
       setEntryCode(next);
-      setInfo(`Generated safe entry code ${next}.`);
+      setInfo(`Suggested ${reply.digits || 4}-digit entry code ${next}.`);
     } catch (err) {
       setInfo('');
       setError(errorText(err));
+    } finally {
+      setSuggesting(false);
     }
   };
 
@@ -677,10 +687,10 @@ function ResidentFormSeries30({
               color="inherit"
               size="small"
               onClick={generateCode}
-              disabled={busy}
-              title="Generate a random non-colliding 4-digit code (avoids repeating digits and sequences)"
+              disabled={busy || suggesting}
+              title="Suggest a random non-colliding 4-digit code (avoids repeating digits and sequences)"
             >
-              Generate
+              {suggesting ? 'Suggesting…' : 'Generate'}
             </Button>
           </Stack>
         </Field>

@@ -485,7 +485,7 @@ export interface GateLogoReply {
   logoSlug: string | null;
 }
 
-export type SystemFamily = 'series30' | 'series1812';
+export type SystemFamily = 'series30' | 'series4e' | 'series1812';
 
 export interface BoardInfo {
   boardId: number;
@@ -935,6 +935,8 @@ export interface GateCapabilities {
   supportsAreaCodes: boolean;
   supportsDirDigits: boolean;
   supportsHiddenDirectory: boolean;
+  supportsCards: boolean;
+  supportsSecurityLevels: boolean;
   supportsFlashCodes: boolean;
   supportsCallForward: boolean;
   supportsDnd: boolean;
@@ -961,6 +963,7 @@ export interface GateInfo {
   boardInfo?: BoardInfo | null;
   connType?: ConnType;
   capabilities?: GateCapabilities;
+  openableRelays?: number[];
   serialBaud?: number;
 }
 

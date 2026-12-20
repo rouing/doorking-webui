@@ -427,6 +427,7 @@ export function SystemSettings({ gate, phone, gapi, prefs, defaults, list, camer
           connType={gate.connType}
           systemFamily={gate.systemFamily}
           capabilities={gate.capabilities}
+          openableRelays={gate.openableRelays}
           onSaved={async () => { await onReload(); onSessionChange(); }}
         />
         <PortalReviewsSection gapi={gapi} onReload={onReload} />
@@ -482,7 +483,7 @@ export function SystemSettings({ gate, phone, gapi, prefs, defaults, list, camer
         {!isPhone && !is1812 && <DeviceAssociation prefs={prefs} gapi={gapi} onSaved={onReload} />}
       </SettingsSection>
       <SettingsSection title="Cameras">
-        <CameraForm settings={cameras} prefs={prefs} phone={phone} gapi={gapi} systemFamily={gate.systemFamily} onSaved={onReload} />
+        <CameraForm settings={cameras} prefs={prefs} phone={phone} gapi={gapi} systemFamily={gate.systemFamily} openableRelays={gate.openableRelays} onSaved={onReload} />
       </SettingsSection>
       <SettingsSection title="Danger zone">
         <DeleteGateData phone={phone} gapi={gapi} onDeleted={onSessionChange} />

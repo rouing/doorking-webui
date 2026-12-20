@@ -39,6 +39,9 @@ export const DIRECT_CONN_TYPES: readonly DirectConnType[] = ['network_tcp', 'rs2
 /** Connection types bridged from the admin's desktop browser over Web Serial (no server transport needed). */
 export const CLIENT_CONN_TYPES: readonly ClientConnType[] = ['local_serial'];
 export const CONN_TYPES: readonly ConnType[] = [...SOAP_CONN_TYPES, ...DIRECT_CONN_TYPES, ...CLIENT_CONN_TYPES];
+export const SERIES4E_ALLOWED_CONN_TYPES: readonly ConnType[] = [
+  'im_server_modem', 'rs232', 'local_serial',
+];
 export const SERIES1812_ALLOWED_CONN_TYPES: readonly ConnType[] = [
   'dks_cellular', 'im_server_modem', 'network_tcp', 'rs232', 'local_serial',
 ];
@@ -77,6 +80,8 @@ const SERIES30_DEFAULT_CAPABILITIES: Omit<GateCapabilities, 'liveRelays' | 'full
   supportsAreaCodes: true,
   supportsDirDigits: true,
   supportsHiddenDirectory: true,
+  supportsCards: true,
+  supportsSecurityLevels: true,
   supportsFlashCodes: false,
   supportsCallForward: false,
   supportsDnd: false,
@@ -100,6 +105,8 @@ const SERIES1812_DEFAULT_CAPABILITIES: Omit<GateCapabilities, 'liveRelays' | 'fu
   supportsAreaCodes: false,
   supportsDirDigits: false,
   supportsHiddenDirectory: false,
+  supportsCards: false,
+  supportsSecurityLevels: false,
   supportsFlashCodes: true,
   supportsCallForward: true,
   supportsDnd: true,
@@ -110,16 +117,27 @@ const SERIES1812_DEFAULT_CAPABILITIES: Omit<GateCapabilities, 'liveRelays' | 'fu
   allowedConnTypes: [...SERIES1812_ALLOWED_CONN_TYPES],
 };
 
-// Fill missing capability fields from older API replies using Series-30 defaults (or 1812 when indicated).
+const SERIES4E_DEFAULT_CAPABILITIES: Omit<GateCapabilities, 'liveRelays' | 'fullImageSync' | 'incrementalTransactions' | 'serverInitiated'> = {
+  ...SERIES30_DEFAULT_CAPABILITIES,
+  systemFamily: 'series4e',
+  supportsApb: false,
+  allowedConnTypes: [...SERIES4E_ALLOWED_CONN_TYPES],
+};
+
+// Fill missing capability fields from older API replies using family defaults (series30, series4e, or series1812).
 export function normalizeCapabilities(
   caps?: Partial<GateCapabilities> | null,
   systemFamily?: SystemFamily | null,
 ): GateCapabilities {
   const family: SystemFamily = caps?.systemFamily ?? systemFamily ?? 'series30';
-  const base = family === 'series1812' ? SERIES1812_DEFAULT_CAPABILITIES : SERIES30_DEFAULT_CAPABILITIES;
+  const base = family === 'series1812'
+    ? SERIES1812_DEFAULT_CAPABILITIES
+    : family === 'series4e'
+      ? SERIES4E_DEFAULT_CAPABILITIES
+      : SERIES30_DEFAULT_CAPABILITIES;
   return {
     ...base,
-    liveRelays: caps?.liveRelays ?? true,
+    liveRelays: caps?.liveRelays ?? (family !== 'series4e'),
     fullImageSync: caps?.fullImageSync ?? false,
     incrementalTransactions: caps?.incrementalTransactions ?? false,
     serverInitiated: caps?.serverInitiated ?? true,
@@ -527,46 +545,6 @@ export function fmtIntlPhone(e164: string): string {
       : parsed.formatInternational();
   }
   return raw;
-}
-
-const WEAK_ENTRY_CODES = new Set(['0001', '1000', '2000', '2580', '0852', '1999', '1230', '4321', '1357', '2468']);
-
-export function isWeakEntryCode(code: string): boolean {
-  if (!/^\d{4}$/.test(code)) return true;
-  if (WEAK_ENTRY_CODES.has(code)) return true;
-  if (code[0] === code[1] && code[1] === code[2] && code[2] === code[3]) return true;
-  if (code.slice(0, 2) === code.slice(2)) return true;
-  if (code[0] === code[1] && code[2] === code[3]) return true;
-  if (code[0] === code[3] && code[1] === code[2]) return true;
-  const digits = [...code].map(Number);
-  const ascending = digits[1] === digits[0] + 1 && digits[2] === digits[1] + 1 && digits[3] === digits[2] + 1;
-  const descending = digits[1] === digits[0] - 1 && digits[2] === digits[1] - 1 && digits[3] === digits[2] - 1;
-  if (ascending || descending) return true;
-  const numeric = Number(code);
-  return numeric >= 2000 && numeric <= 2035;
-}
-
-export function generateSafeEntryCode(usedCodes: Iterable<string>): string {
-  const taken = new Set<string>();
-  for (const raw of usedCodes) {
-    const digits = String(raw || '').replace(/\D/g, '');
-    if (digits) taken.add(digits.padStart(4, '0'));
-  }
-  const buf = new Uint32Array(1);
-  for (let attempt = 0; attempt < 500; attempt++) {
-    globalThis.crypto.getRandomValues(buf);
-    const candidate = String(buf[0] % 10000).padStart(4, '0');
-    if (!taken.has(candidate) && !isWeakEntryCode(candidate)) return candidate;
-  }
-  for (let n = 0; n < 10000; n++) {
-    const candidate = String(n).padStart(4, '0');
-    if (!taken.has(candidate) && !isWeakEntryCode(candidate)) return candidate;
-  }
-  for (let n = 0; n < 10000; n++) {
-    const candidate = String(n).padStart(4, '0');
-    if (!taken.has(candidate)) return candidate;
-  }
-  throw new Error('No unused 4-digit entry codes remain.');
 }
 
 export interface WelcomeMessageInput {

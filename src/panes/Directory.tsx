@@ -1,54 +1,19 @@
-import { Fragment, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import {
   Alert,
   Box,
-  Button,
   Card,
   CardContent,
-  Checkbox,
-  Chip,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
-  Divider,
   Drawer,
   Fab,
-  IconButton,
-  Link,
-  Paper,
   Stack,
-  Table,
-  TableBody,
-  TableCell,
-  TableContainer,
-  TableHead,
-  TableRow,
-  TextField,
   Typography,
 } from '@mui/material';
-import { alpha } from '@mui/material/styles';
 import AddIcon from '@mui/icons-material/Add';
-import CheckCircleIcon from '@mui/icons-material/CheckCircle';
-import CloseIcon from '@mui/icons-material/Close';
-import ContentCopyOutlinedIcon from '@mui/icons-material/ContentCopyOutlined';
-import CreditCardOutlinedIcon from '@mui/icons-material/CreditCardOutlined';
-import DeleteOutlinedIcon from '@mui/icons-material/DeleteOutlined';
-import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
-import ExpandLessIcon from '@mui/icons-material/ExpandLess';
-import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
-import KeyOutlinedIcon from '@mui/icons-material/KeyOutlined';
-import PictureAsPdfOutlinedIcon from '@mui/icons-material/PictureAsPdfOutlined';
-import RadioButtonUncheckedIcon from '@mui/icons-material/RadioButtonUnchecked';
-import SensorsOutlinedIcon from '@mui/icons-material/SensorsOutlined';
-import { MobileFilterChip, MobileSearchBar } from './MobilePrimitives.tsx';
-import type { DeviceRange, EntryChange, GateFeatures, ResidentRow, ResidentsReply, SystemFamily, TransactionRow } from '../types.ts';
-import { cardKind, cell, dirCell, doorKingCsv, downloadText, fieldOf, fmtTime, isEmptySlot, phoneFull, txTone } from '../format.ts';
-import { deviceNameFor } from '../lib/shared.ts';
+import type { DeviceRange, GateFeatures, ResidentRow, ResidentsReply, SystemFamily, TransactionRow } from '../types.ts';
+import { dirCell, doorKingCsv, downloadText, isEmptySlot } from '../format.ts';
 import {
   DEFAULT_ENTRY_CODE_DIGITS_1812,
-  DEV_TYPE_LABELS_1812,
-  RESIDENT_SLOT_COUNT_1812,
   deviceDuplicateKey1812,
   exportCsv1812,
   hasDirCodeAnomaly1812,
@@ -56,68 +21,20 @@ import {
   is1812ResidentsList,
   isEmptySlot1812Row,
 } from './resident1812.ts';
-import { nextSort, SortHead, sortRows, useShownRows, type Column, type Sort } from '../table.tsx';
-import { CardList } from './fields.tsx';
-import { SnapCell } from '../camera/SnapViews.tsx';
+import { sortRows, useShownRows, type Sort } from '../table.tsx';
 import type { Snaps } from '../camera/snapshots.ts';
 import { ImportCsvDialog } from './ImportCsvDialog.tsx';
 import { ResidentForm } from './ResidentForm.tsx';
 import { WelcomeInstructionsDialog } from './WelcomeInstructionsDialog.tsx';
-import { hidePortalHoldNoise, TransactionCard } from './Transactions.tsx';
-import { ACTIONS } from './History.tsx';
 import { WorkingCopyBar } from './WorkingCopyBar.tsx';
 import { errorText, useReadOnly, type GateApi } from '../api.ts';
 import { useBackLayer } from '../back.ts';
 import { usePhone } from '../phone.ts';
 import { useConfirm } from '../Confirm.tsx';
-
-const COLUMNS: Record<'residents' | 'vendors', Column[]> = {
-  residents: [['Directory Code', 'directoryCode'], ['Name', 'name'], ['Hidden', 'hidden'], ['Phone', 'phoneFull'],
-    ['Entry Code', 'entryCode'], ['Security', 'securityLevel'], ['Floor', 'floor'], ['Elevator', 'elevatorRef'], ['Cards', 'cards'],
-    ['Notes', 'note']],
-  vendors: [['Directory Code', 'directoryCode'], ['Name', 'name'], ['Entry Code', 'entryCode'], ['Security', 'securityLevel'],
-    ['Cards', 'cards'], ['Notes', 'note']],
-};
-
-const COLUMNS_1812: Column[] = [
-  ['Slot', 'directoryCode'],
-  ['Name', 'name'],
-  ['Phone', 'phone'],
-  ['Device Type', 'devType'],
-  ['Device Number', 'deviceNumber'],
-  ['Time Zones', 'timeZones'],
-  ['Relay Mode', 'relayMode'],
-  ['Notes', 'note'],
-];
-
-const dirCell1812 = (resident: ResidentRow, key: string): string => {
-  if (key === 'devType') return resident.devType ? DEV_TYPE_LABELS_1812[resident.devType] : '';
-  if (key === 'timeZones') return (resident.timeZones ?? []).map((tz) => `T${tz}`).join(', ');
-  if (key === 'relayMode') return resident.relayMode === 'hold' ? 'Hold' : resident.relayMode === 'momentary' ? 'Momentary' : '';
-  if (key === 'phone') return resident.phone || '';
-  return dirCell(resident, key);
-};
-
-const residentSearchText = (resident: ResidentRow): string => [
-  resident.directoryCode,
-  resident.name,
-  resident.type,
-  dirCell(resident, 'hidden'),
-  phoneFull(resident),
-  resident.areaCode,
-  resident.phone,
-  resident.entryCode,
-  resident.devType ? DEV_TYPE_LABELS_1812[resident.devType] : '',
-  resident.deviceNumber || '',
-  (resident.timeZones ?? []).map((tz) => `t${tz}`).join(' '),
-  resident.relayMode || '',
-  dirCell(resident, 'securityLevel'),
-  resident.floor === '' ? '' : String(resident.floor),
-  resident.elevatorRef === '' ? '' : String(resident.elevatorRef),
-  resident.cards.join(' '),
-  resident.note || '',
-  resident.email || '',
-].join(' ').toLowerCase();
+import { COLUMNS, COLUMNS_1812, dirCell1812, residentSearchText } from './directory/shared.ts';
+import { DirectoryBulkToolbar, DirectoryFilterBar } from './directory/DirectoryToolbar.tsx';
+import { DirectoryMobileCards } from './directory/DirectoryMobileCards.tsx';
+import { DirectoryDesktopTable } from './directory/DirectoryDesktopTable.tsx';
 
 interface DirectoryProps {
   kind: 'residents' | 'vendors';
@@ -431,457 +348,70 @@ export function Directory({ kind, systemFamily, entryCodeDigits, gatePhone, admi
           </CardContent>
         </Card>
       )}
-      {phone ? (
-        <Stack spacing={1}>
-          <MobileSearchBar
-            value={filter}
-            onChange={setFilter}
-            placeholder={vendor ? 'Search vendors' : 'Search residents'}
-          />
-          <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
-            <Stack direction="row" sx={{ gap: '6px', alignItems: 'center', flexWrap: 'wrap' }}>
-              {is1812 ? (
-                <>
-                  <MobileFilterChip
-                    label="All"
-                    selected={deviceFilter === 'all'}
-                    showCheck
-                    onClick={() => setDeviceFilter('all')}
-                  />
-                  <MobileFilterChip
-                    label="Device-Only"
-                    selected={deviceFilter === 'device'}
-                    showCheck
-                    onClick={() => setDeviceFilter('device')}
-                  />
-                </>
-              ) : (
-                ([['Name', 'name'], ['Unit', 'directoryCode'], ['Code', 'entryCode']] as const).map(([label, key]) => {
-                  const active = sort?.col === key;
-                  return (
-                    <MobileFilterChip
-                      key={key}
-                      label={label}
-                      selected={active}
-                      showCheck
-                      onClick={() => setSort(nextSort(sort, key))}
-                    />
-                  );
-                })
-              )}
-            </Stack>
-            {list && (
-              <Chip
-                size="small"
-                label={is1812 ? `${populated1812.length}/${RESIDENT_SLOT_COUNT_1812} slots` : `${rows.length} shown`}
-                sx={{
-                  height: 26,
-                  fontSize: '0.75rem',
-                  fontWeight: 500,
-                  bgcolor: 'var(--md-surface-highest)',
-                  color: 'text.secondary',
-                }}
-              />
-            )}
-          </Stack>
-        </Stack>
-      ) : (
-        <Stack direction="row" spacing={1.5} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-          {!readOnly && (
-            <Button variant="contained" onClick={() => { setFormWarning(''); setAdding(!adding); }} disabled={!list}>
-              {vendor ? 'Add vendor' : 'Add resident'}
-            </Button>
-          )}
-          {!readOnly && (
-            <Button variant="outlined" onClick={() => setImporting(true)} disabled={!list}>Import CSV</Button>
-          )}
-          <TextField
-            size="small"
-            type="search"
-            placeholder="Filter rows"
-            slotProps={{ htmlInput: { 'aria-label': 'Filter rows' } }}
-            value={filter}
-            onChange={(event) => setFilter(event.target.value)}
-          />
-          {is1812 && (
-            <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center' }}>
-              {([['all', 'All'], ['directory', 'Directory'], ['device', 'Device-Only']] as const).map(([value, label]) => (
-                <Chip
-                  key={value}
-                  size="small"
-                  label={label}
-                  color={deviceFilter === value ? 'primary' : 'default'}
-                  variant={deviceFilter === value ? 'filled' : 'outlined'}
-                  onClick={() => setDeviceFilter(value)}
-                />
-              ))}
-            </Stack>
-          )}
-          <Button
-            variant="outlined"
-            onClick={csv}
-            disabled={!list}
-            title="Every directory code (residents, vendors and empty units), in the format DoorKing's cloud exports"
-          >
-            Export CSV
-          </Button>
-          <Typography variant="body2" color="text.secondary">
-            {!list ? 'No data yet. Pull residents from the gate.'
-              : is1812
-                ? `${populated1812.length}/${RESIDENT_SLOT_COUNT_1812} slots used (${populated1812.length - deviceOnlyCount1812} directory, ${deviceOnlyCount1812} device-only) · downloaded ${fmtTime(list.updated)}`
-                : `${rows.length} ${kind}${rows.length > limit ? ` (first ${limit} shown)` : ''} · downloaded ${fmtTime(list.updated)}`
-                  + (kind === 'residents' && list.unassignedCards.length ? ` · ${list.unassignedCards.length} cards without a directory code` : '')}
-          </Typography>
-        </Stack>
+      <DirectoryFilterBar
+        phone={phone}
+        readOnly={readOnly}
+        vendor={vendor}
+        kind={kind}
+        is1812={is1812}
+        list={list}
+        filter={filter}
+        setFilter={setFilter}
+        deviceFilter={deviceFilter}
+        setDeviceFilter={setDeviceFilter}
+        sort={sort}
+        setSort={setSort}
+        populated1812Count={populated1812.length}
+        deviceOnlyCount1812={deviceOnlyCount1812}
+        rowsCount={rows.length}
+        limit={limit}
+        onToggleAdd={() => { setFormWarning(''); setAdding(!adding); }}
+        onOpenImport={() => setImporting(true)}
+        onExportCsv={csv}
+      />
+      {!readOnly && selected.size > 0 && (
+        <DirectoryBulkToolbar
+          phone={phone}
+          is1812={is1812}
+          selectedCount={selected.size}
+          bulkLevel={bulkLevel}
+          setBulkLevel={setBulkLevel}
+          bulkBusy={bulkBusy}
+          onRunBulk={runBulk}
+          onClear={() => setSelected(new Set())}
+        />
       )}
-      {!readOnly && selected.size > 0 && (phone ? (
-        <Paper
-          elevation={0}
-          sx={{
-            position: 'sticky',
-            top: 8,
-            zIndex: 10,
-            p: 1.5,
-            borderRadius: '16px',
-            bgcolor: 'var(--md-primary-container)',
-            color: 'var(--md-on-primary-container)',
-          }}
-        >
-          <Stack spacing={1}>
-            <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
-              <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>
-                {selected.size} selected
-              </Typography>
-              <Button
-                size="small"
-                variant="text"
-                color="inherit"
-                disabled={bulkBusy}
-                onClick={() => setSelected(new Set())}
-              >
-                Cancel
-              </Button>
-            </Stack>
-            <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-              {!is1812 && (
-                <>
-                  <TextField
-                    size="small"
-                    type="number"
-                    slotProps={{ htmlInput: { min: 0, max: 30, 'aria-label': 'Bulk security level' } }}
-                    sx={{
-                      width: '7ch',
-                      '& .MuiOutlinedInput-root': { bgcolor: 'var(--md-surface-lowest)', borderRadius: '10px' },
-                    }}
-                    value={bulkLevel}
-                    onChange={(event) => setBulkLevel(event.target.value)}
-                  />
-                  <Button size="small" variant="contained" disabled={bulkBusy} onClick={() => runBulk('setSecurityLevel')}>
-                    Set level
-                  </Button>
-                </>
-              )}
-              <Button size="small" variant="contained" color="error" disabled={bulkBusy} onClick={() => runBulk('delete')}>
-                Delete
-              </Button>
-            </Stack>
-          </Stack>
-        </Paper>
-      ) : (
-        <Alert severity="info">
-          <Stack spacing={1}>
-            <Stack direction="row" spacing={1.5} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-              <Typography variant="body2" sx={{ fontWeight: 500 }}>{selected.size} selected</Typography>
-              {!is1812 && (
-                <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-                  <Typography variant="caption" color="text.secondary">Security level:</Typography>
-                  <TextField
-                    size="small"
-                    type="number"
-                    slotProps={{ htmlInput: { min: 0, max: 30, 'aria-label': 'Bulk security level' } }}
-                    sx={{ width: '8ch' }}
-                    value={bulkLevel}
-                    onChange={(event) => setBulkLevel(event.target.value)}
-                  />
-                  <Button size="small" variant="outlined" disabled={bulkBusy} onClick={() => runBulk('setSecurityLevel')}>Set level</Button>
-                </Stack>
-              )}
-              <Button size="small" variant="outlined" color="error" disabled={bulkBusy} onClick={() => runBulk('delete')}>Delete selected</Button>
-              <Button size="small" variant="text" color="inherit" onClick={() => setSelected(new Set())}>Clear</Button>
-            </Stack>
-          </Stack>
-        </Alert>
-      ))}
       {bulkError && <Alert severity="error" onClose={() => setBulkError('')}>{bulkError}</Alert>}
       {formWarning && <Alert severity="warning" onClose={() => setFormWarning('')}>{formWarning}</Alert>}
       {phone ? (
         <>
-          <Stack spacing={1.25}>
-            {visibleRows.map((resident) => {
-              const selectionMode = !readOnly && selected.size > 0;
-              const isSelected = !readOnly && selected.has(resident.directoryCode);
-              const isOpen = !selectionMode && open === resident.directoryCode;
-              const phoneText = !vendor ? phoneFull(resident) : '';
-              const hasDup = dupCell(resident, 'directoryCode') || dupCell(resident, 'entryCode') || dupCell(resident, 'cards') || dupCell(resident, 'deviceNumber');
-              return (
-                <Paper
-                  key={resident.directoryCode}
-                  elevation={0}
-                  data-code={resident.directoryCode}
-                  data-selected={isSelected || undefined}
-                  sx={{
-                    p: 2,
-                    borderRadius: '12px',
-                    bgcolor: isSelected || resident.directoryCode === highlight
-                      ? (theme) => alpha(theme.palette.primary.main, 0.14)
-                      : hasDup
-                        ? (theme) => alpha(theme.palette.error.main, 0.1)
-                        : 'var(--md-surface-low)',
-                    outline: isSelected ? '2px solid' : undefined,
-                    outlineColor: isSelected ? 'primary.main' : undefined,
-                    outlineOffset: isSelected ? '-2px' : undefined,
-                    color: resident.hidden && !vendor ? 'text.secondary' : undefined,
-                  }}
-                >
-                  <Stack spacing={1}>
-                    <Box
-                      onPointerDown={(event) => handleCardPointerDown(event, resident.directoryCode)}
-                      onPointerMove={handleCardPointerMove}
-                      onPointerUp={clearLongPress}
-                      onPointerCancel={clearLongPress}
-                      onPointerLeave={clearLongPress}
-                      onContextMenu={(event) => { if (!readOnly) event.preventDefault(); }}
-                      onClick={() => {
-                        if (longPressRef.current.triggered && longPressRef.current.code === resident.directoryCode) {
-                          longPressRef.current.triggered = false;
-                          return;
-                        }
-                        if (selectionMode) {
-                          toggleSelected(resident.directoryCode);
-                          return;
-                        }
-                        setOpen(isOpen ? null : resident.directoryCode);
-                      }}
-                      sx={{
-                        cursor: 'pointer',
-                        userSelect: !readOnly ? 'none' : undefined,
-                        WebkitUserSelect: !readOnly ? 'none' : undefined,
-                        WebkitTouchCallout: !readOnly ? 'none' : undefined,
-                      }}
-                    >
-                      <Stack spacing={1}>
-                        <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-                          {selectionMode && (
-                            isSelected ? (
-                              <CheckCircleIcon sx={{ fontSize: 22, color: 'primary.main', flexShrink: 0 }} />
-                            ) : (
-                              <RadioButtonUncheckedIcon sx={{ fontSize: 22, color: 'text.disabled', flexShrink: 0 }} />
-                            )
-                          )}
-                          <Typography
-                            sx={{
-                              fontSize: '1rem',
-                              lineHeight: 1.4,
-                              fontWeight: 500,
-                              flex: 1,
-                              minWidth: 0,
-                              overflow: 'hidden',
-                              textOverflow: 'ellipsis',
-                              whiteSpace: 'nowrap',
-                            }}
-                          >
-                            {resident.name || '(Unnamed)'}
-                          </Typography>
-                          <Chip
-                            size="small"
-                            color="primary"
-                            label={vendor ? `#${resident.directoryCode}` : `Unit ${resident.directoryCode}`}
-                            sx={{ height: 26, fontSize: '0.75rem', fontWeight: 500 }}
-                          />
-                          {!selectionMode && (
-                            isOpen ? (
-                              <ExpandLessIcon sx={{ fontSize: 22, color: 'text.secondary', flexShrink: 0 }} />
-                            ) : (
-                              <ExpandMoreIcon sx={{ fontSize: 22, color: 'text.secondary', flexShrink: 0 }} />
-                            )
-                          )}
-                        </Stack>
-                        <Stack direction="row" sx={{ gap: '6px', alignItems: 'center', flexWrap: 'wrap' }}>
-                          {resident.entryCode && (
-                            <Chip
-                              size="small"
-                              color={dupCell(resident, 'entryCode') ? 'error' : 'success'}
-                              label={`#${resident.entryCode}`}
-                              sx={{ height: 26, fontSize: '0.75rem', fontWeight: 500 }}
-                            />
-                          )}
-                          {phoneText && (
-                            <Chip size="small" label={phoneText} sx={{ height: 26, fontSize: '0.75rem', fontWeight: 500 }} />
-                          )}
-                          {resident.cards.length > 0 && (
-                            <Chip
-                              size="small"
-                              label={`${resident.cards.length} card${resident.cards.length === 1 ? '' : 's'}`}
-                              sx={{ height: 26, fontSize: '0.75rem', fontWeight: 500 }}
-                            />
-                          )}
-                          {resident.portalEnabled && !vendor && (
-                            <Chip size="small" color="success" label="Portal" sx={{ height: 26, fontSize: '0.75rem', fontWeight: 500 }} />
-                          )}
-                          {vendor && (
-                            <Chip size="small" label="Vendor" sx={{ height: 26, fontSize: '0.75rem', fontWeight: 500 }} />
-                          )}
-                          {resident.hidden && !vendor && (
-                            <Chip size="small" color="warning" label="Hidden" sx={{ height: 26, fontSize: '0.75rem', fontWeight: 500 }} />
-                          )}
-                          {is1812 && (resident.deviceOnly || resident.type === 'Device') && (
-                            <Chip size="small" label="Device-Only" sx={{ height: 26, fontSize: '0.75rem', fontWeight: 500 }} />
-                          )}
-                          {is1812 && resident.devType && resident.deviceNumber && (
-                            <Chip
-                              size="small"
-                              color={dupCell(resident, 'deviceNumber') ? 'error' : undefined}
-                              label={`${DEV_TYPE_LABELS_1812[resident.devType]} ${resident.deviceNumber}`}
-                              sx={{ height: 26, fontSize: '0.75rem', fontWeight: 500 }}
-                            />
-                          )}
-                          {is1812 && hasDirCodeAnomaly1812(resident) && (
-                            <Chip size="small" color="warning" label="DirCode mismatch" sx={{ height: 26, fontSize: '0.75rem', fontWeight: 500 }} />
-                          )}
-                          {hasDup && (
-                            <Chip size="small" color="error" label="Duplicate" sx={{ height: 26, fontSize: '0.75rem', fontWeight: 500 }} />
-                          )}
-                        </Stack>
-                      </Stack>
-                    </Box>
-
-                    {isOpen && (
-                      <Stack spacing={1.25} sx={{ pt: 0.5 }}>
-                        <Divider />
-                        {resident.cards.length > 0 && (
-                          <Paper elevation={0} sx={{ p: 1.5, borderRadius: '16px', bgcolor: 'var(--md-surface-high)' }}>
-                            <Stack spacing={1}>
-                              <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
-                                <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600 }}>
-                                  Access cards &amp; remotes
-                                </Typography>
-                                <Chip size="small" color="primary" label={`${resident.cards.length}`} sx={{ height: 22 }} />
-                              </Stack>
-                              <Stack spacing="4px">
-                                {resident.cards.map((cardNum, idx) => {
-                                  const devLabel = deviceNameFor(devices, cardNum) || 'Access Card';
-                                  const kindOfCard = cardKind(devLabel);
-                                  const isDupCard = dups.card.has(cardNum);
-                                  const topR = idx === 0 ? '12px' : '4px';
-                                  const botR = idx === resident.cards.length - 1 ? '12px' : '4px';
-                                  return (
-                                    <Paper
-                                      key={cardNum}
-                                      elevation={0}
-                                      sx={{
-                                        px: 1.5,
-                                        py: 1,
-                                        borderRadius: `${topR} ${topR} ${botR} ${botR}`,
-                                        bgcolor: isDupCard ? 'var(--md-error-container)' : 'var(--md-surface-lowest)',
-                                      }}
-                                    >
-                                      <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center' }}>
-                                        {kindOfCard === 'remote' ? (
-                                          <SensorsOutlinedIcon sx={{ fontSize: 18, color: 'primary.main' }} />
-                                        ) : kindOfCard === 'fob' ? (
-                                          <KeyOutlinedIcon sx={{ fontSize: 18, color: 'primary.main' }} />
-                                        ) : (
-                                          <CreditCardOutlinedIcon sx={{ fontSize: 18, color: 'primary.main' }} />
-                                        )}
-                                        <Box sx={{ flex: 1, minWidth: 0 }}>
-                                          <Typography variant="caption" color="text.secondary" sx={{ display: 'block', lineHeight: 1.2 }}>
-                                            {devLabel}
-                                          </Typography>
-                                          <Typography sx={{ fontFamily: 'monospace', fontWeight: 700, fontSize: '0.875rem' }}>
-                                            #{cardNum}
-                                          </Typography>
-                                        </Box>
-                                        <IconButton
-                                          size="small"
-                                          aria-label={`Copy card ${cardNum}`}
-                                          onClick={() => { void navigator.clipboard?.writeText(cardNum); }}
-                                          sx={{ color: 'text.secondary' }}
-                                        >
-                                          <ContentCopyOutlinedIcon sx={{ fontSize: 16 }} />
-                                        </IconButton>
-                                      </Stack>
-                                    </Paper>
-                                  );
-                                })}
-                              </Stack>
-                            </Stack>
-                          </Paper>
-                        )}
-                        {resident.note && (
-                          <Typography variant="body2" color="text.secondary">
-                            Note: {resident.note}
-                          </Typography>
-                        )}
-                        <MobileRecentTransactions resident={resident} tx={tx} snaps={snaps} onOpenSnap={onOpenSnap} />
-                        <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-                          {!readOnly && (
-                            <Button
-                              variant="contained"
-                              startIcon={<EditOutlinedIcon sx={{ fontSize: 18 }} />}
-                              onClick={() => setEditingTarget(resident)}
-                              sx={{ flex: 1, minHeight: 44, borderRadius: '14px' }}
-                            >
-                              Edit
-                            </Button>
-                          )}
-                          {!vendor && (
-                            <Button
-                              variant="outlined"
-                              startIcon={<PictureAsPdfOutlinedIcon sx={{ fontSize: 18 }} />}
-                              onClick={() => setWelcomeResident(resident)}
-                              sx={{ flex: 1, minHeight: 44, borderRadius: '14px' }}
-                            >
-                              PDF
-                            </Button>
-                          )}
-                          {!readOnly && (
-                            <IconButton
-                              aria-label={`Delete ${resident.name || resident.directoryCode}`}
-                              onClick={async () => {
-                                if (!await confirm({
-                                  title: `Delete ${resident.name || resident.directoryCode}?`,
-                                  body: 'Removes this entry in the working copy. Nothing touches the physical gate until you Send to gate.',
-                                  action: 'Delete',
-                                  color: 'red',
-                                })) return;
-                                try {
-                                  await gapi('DELETE', `/residents/${encodeURIComponent(resident.directoryCode)}`);
-                                  setOpen(null);
-                                  await onReload();
-                                } catch (err) {
-                                  setBulkError(errorText(err));
-                                }
-                              }}
-                              sx={{
-                                width: 44,
-                                height: 44,
-                                borderRadius: '14px',
-                                bgcolor: 'var(--md-error-container)',
-                                color: 'var(--md-on-error-container)',
-                                '&:hover': { bgcolor: 'var(--md-error-container)', filter: 'brightness(0.95)' },
-                              }}
-                            >
-                              <DeleteOutlinedIcon />
-                            </IconButton>
-                          )}
-                        </Stack>
-                      </Stack>
-                    )}
-                  </Stack>
-                </Paper>
-              );
-            })}
-          </Stack>
+          <DirectoryMobileCards
+            visibleRows={visibleRows}
+            readOnly={readOnly}
+            vendor={vendor}
+            is1812={is1812}
+            selected={selected}
+            open={open}
+            setOpen={setOpen}
+            highlight={highlight}
+            devices={devices}
+            dups={dups}
+            dupCell={dupCell}
+            tx={tx}
+            snaps={snaps}
+            onOpenSnap={onOpenSnap}
+            longPressRef={longPressRef}
+            clearLongPress={clearLongPress}
+            handleCardPointerDown={handleCardPointerDown}
+            handleCardPointerMove={handleCardPointerMove}
+            toggleSelected={toggleSelected}
+            onEdit={setEditingTarget}
+            onWelcome={setWelcomeResident}
+            confirm={confirm}
+            gapi={gapi}
+            onReload={onReload}
+            onError={setBulkError}
+          />
 
           {/* Material 3 Extended FAB matching Android "+ Add resident" / "+ Add vendor" (primaryContainer) */}
           {!readOnly && list && selected.size === 0 && (
@@ -958,397 +488,44 @@ export function Directory({ kind, systemFamily, entryCodeDigits, gatePhone, admi
           </Drawer>
         </>
       ) : (
-        <TableContainer component={Paper} variant="outlined">
-          <Table size="small">
-            <SortHead
-              cols={cols}
-              sort={sort}
-              onSort={(column) => setSort(nextSort(sort, column))}
-              leading={!readOnly ? (
-                <TableCell sx={{ width: 28 }}>
-                  <Checkbox
-                    size="small"
-                    checked={allVisibleSelected}
-                    onChange={toggleAllVisible}
-                    slotProps={{ input: { 'aria-label': 'Select all visible' } }}
-                    sx={{ p: 0.25 }}
-                  />
-                </TableCell>
-              ) : undefined}
-            />
-            <TableBody>
-              {visibleRows.map((resident) => (
-                <Fragment key={resident.directoryCode}>
-                  <TableRow
-                    hover
-                    className="card-row"
-                    data-code={resident.directoryCode}
-                    data-open={open === resident.directoryCode || undefined}
-                    onClick={() => { setOpen(open === resident.directoryCode ? null : resident.directoryCode); setEditing(false); }}
-                    sx={{
-                      cursor: 'pointer',
-                      bgcolor: resident.directoryCode === highlight ? (theme) => alpha(theme.palette.primary.main, 0.14) : undefined,
-                      color: resident.hidden && kind === 'residents' ? 'text.secondary' : undefined,
-                    }}
-                  >
-                    {!readOnly && (
-                      <TableCell onClick={(event) => event.stopPropagation()}>
-                        <Checkbox
-                          size="small"
-                          checked={selected.has(resident.directoryCode)}
-                          onChange={() => toggleSelected(resident.directoryCode)}
-                          slotProps={{ input: { 'aria-label': `Select ${resident.directoryCode}` } }}
-                          sx={{ p: 0.25 }}
-                        />
-                      </TableCell>
-                    )}
-                    {cols.map(([, k]) => {
-                      const isAnomaly = is1812 && k === 'directoryCode' && hasDirCodeAnomaly1812(resident);
-                      const isDup = dupCell(resident, k);
-                      return (
-                        <TableCell
-                          key={k}
-                          data-col={k}
-                          sx={
-                            isDup
-                              ? { bgcolor: (theme) => alpha(theme.palette.error.main, 0.16), color: 'error.main', fontWeight: 600 }
-                              : isAnomaly
-                                ? { bgcolor: (theme) => alpha(theme.palette.warning.main, 0.16), color: 'warning.main', fontWeight: 600 }
-                                : undefined
-                          }
-                          title={
-                            isDup
-                              ? 'Also used by another entry'
-                              : isAnomaly
-                                ? `Raw DirCode byte ${resident.dirCodeByte} does not match expected ${(resident.slotIndex ?? 0) + 1}`
-                                : undefined
-                          }
-                        >
-                          {k === 'cards' ? <CardList cards={resident.cards} devices={devices} dups={dups.card} />
-                            : k === 'note' ? <Box className="note-cell" title={resident.note || undefined}>{resident.note}</Box>
-                              : is1812 ? (
-                                k === 'directoryCode' && isAnomaly
-                                  ? `${resident.directoryCode} (byte ${resident.dirCodeByte})`
-                                  : dirCell1812(resident, k)
-                              ) : dirCell(resident, k)}
-                        </TableCell>
-                      );
-                    })}
-                  </TableRow>
-                  {open === resident.directoryCode && (
-                    <TableRow className="detail-row">
-                      <TableCell colSpan={cols.length + (!readOnly ? 1 : 0)} sx={{ bgcolor: 'background.paper' }}>
-                        {editing && list ? (
-                          <ResidentForm
-                            key={resident.directoryCode}
-                            resident={resident}
-                            vendor={vendor}
-                            is1812={is1812}
-                            entryCodeDigits={codeDigits}
-                            gatePhone={gatePhone}
-                            siteName={account}
-                            dirDigits={list.dirDigits}
-                            emptyCodes={list.emptyCodes}
-                            adminPhone={adminPhone}
-                            grantAccessDigit={grantAccessDigit}
-                            devices={devices}
-                            features={features}
-                            gapi={gapi}
-                            onDone={async (warning) => { await onReload(); setEditing(false); if (warning) setFormWarning(warning); }}
-                            onAdminPhoneSaved={onReload}
-                            onCancel={() => setEditing(false)}
-                          />
-                        ) : (
-                          <Stack spacing={1.5}>
-                            <Stack direction="row" spacing={1.5} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-                              {!readOnly && <Button size="small" variant="contained" onClick={() => setEditing(true)}>Edit</Button>}
-                              {!vendor && (
-                                <Button size="small" variant="outlined" onClick={() => setWelcomeResident(resident)}>
-                                  Welcome &amp; PDF…
-                                </Button>
-                              )}
-                              <LastEdit resident={resident} gapi={gapi} version={list ? String(list.saved) : ''} />
-                            </Stack>
-                            <RecentTransactions resident={resident} tx={tx} snaps={snaps} onOpenSnap={onOpenSnap} />
-                          </Stack>
-                        )}
-                      </TableCell>
-                    </TableRow>
-                  )}
-                </Fragment>
-              ))}
-            </TableBody>
-          </Table>
-        </TableContainer>
+        <DirectoryDesktopTable
+          cols={cols}
+          sort={sort}
+          setSort={setSort}
+          readOnly={readOnly}
+          kind={kind}
+          vendor={vendor}
+          is1812={is1812}
+          codeDigits={codeDigits}
+          gatePhone={gatePhone}
+          account={account}
+          adminPhone={adminPhone}
+          grantAccessDigit={grantAccessDigit}
+          list={list}
+          visibleRows={visibleRows}
+          selected={selected}
+          allVisibleSelected={allVisibleSelected}
+          toggleAllVisible={toggleAllVisible}
+          toggleSelected={toggleSelected}
+          open={open}
+          setOpen={setOpen}
+          editing={editing}
+          setEditing={setEditing}
+          highlight={highlight}
+          devices={devices}
+          features={features}
+          dups={dups}
+          dupCell={dupCell}
+          tx={tx}
+          snaps={snaps}
+          onOpenSnap={onOpenSnap}
+          onWelcome={setWelcomeResident}
+          onFormWarning={setFormWarning}
+          gapi={gapi}
+          onReload={onReload}
+        />
       )}
       {more}
     </Stack>
-  );
-}
-
-interface LastEditProps {
-  resident: ResidentRow;
-  gapi: GateApi;
-  version: string;
-}
-
-/**
- * "Last edited by <user>, <time>" for a directory code, from History; clicking it lists every recorded change (what,
- * when, who). Nothing is shown when History has none. version: reloads after the working copy changes.
- *
- * @param props - Component props.
- * @param props.resident - Resident/vendor row.
- * @param props.gapi - Gate-scoped API fetch helper.
- * @param props.version - Reloads after the working copy changes.
- * @returns Rendered React element.
- */
-function LastEdit({ resident, gapi, version }: LastEditProps) {
-  const [changes, setChanges] = useState<EntryChange[] | null>(null);
-  const [error, setError] = useState('');
-  const [open, setOpen] = useState(false);
-  useBackLayer(open, () => setOpen(false));
-  useEffect(() => {
-    let live = true;
-    gapi<{ changes: EntryChange[] }>('GET', `/residents/${encodeURIComponent(resident.directoryCode)}/history`)
-      .then((reply) => { if (live) { setChanges(reply.changes); setError(''); } }, (err) => { if (live) setError(errorText(err)); });
-    return () => { live = false; };
-  }, [gapi, resident.directoryCode, version]);
-  if (error) return <Alert severity="error" sx={{ py: 0 }}>Change history unavailable: {error}</Alert>;
-  if (!changes || !changes.length) return null;
-  const last = changes[0];
-  return (
-    <>
-      <Link
-        href="#"
-        variant="body2"
-        title="See every recorded change to this entry"
-        onClick={(event) => { event.preventDefault(); event.stopPropagation(); setOpen(true); }}
-      >
-        Last edited by {last.user} · {fmtTime(last.time)}{changes.length > 1 ? ` (${changes.length} changes)` : ''}
-      </Link>
-      <Dialog open={open} onClose={() => setOpen(false)} maxWidth="md" fullWidth onClick={(event) => event.stopPropagation()}>
-        <DialogTitle sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
-          <span>Changes to directory code {resident.directoryCode}{resident.name ? ` (${resident.name})` : ''}</span>
-          <IconButton size="small" aria-label="Close" onClick={() => setOpen(false)}>
-            <CloseIcon fontSize="small" />
-          </IconButton>
-        </DialogTitle>
-        <DialogContent dividers>
-          <Stack spacing={2}>
-            {changes.map((change) => (
-              <Card key={change.id}>
-                <CardContent>
-                  <Stack spacing={1}>
-                    <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-                      <Typography variant="body2" sx={{ fontWeight: 500 }}>{fmtTime(change.time)}</Typography>
-                      <Typography variant="body2">by {change.user}</Typography>
-                      <Chip size="small" label={ACTIONS[change.action] || change.action} />
-                      {change.change !== 'changed' && (
-                        <Chip size="small" color={change.change === 'added' ? 'success' : 'error'} label={change.change} />
-                      )}
-                      {change.revertedBy && (
-                        <Chip
-                          size="small"
-                          color="warning"
-                          label="Reverted"
-                          title={`${change.revertedBy.user}, ${fmtTime(change.revertedBy.time)}`}
-                        />
-                      )}
-                    </Stack>
-                    <Typography variant="caption" color="text.secondary">{change.summary}</Typography>
-                    {change.fields.length > 0 && (
-                      <TableContainer component={Paper} variant="outlined">
-                        <Table size="small">
-                          <TableHead>
-                            <TableRow>
-                              {['What', 'Before', 'After'].map((header) => <TableCell key={header}>{header}</TableCell>)}
-                            </TableRow>
-                          </TableHead>
-                          <TableBody>
-                            {change.fields.map((field, i) => (
-                              <TableRow key={i}>
-                                <TableCell>{field.field}</TableCell>
-                                <TableCell>
-                                  <Typography variant="body2" color="text.secondary">{field.from || '—'}</Typography>
-                                </TableCell>
-                                <TableCell>{field.to || '—'}</TableCell>
-                              </TableRow>
-                            ))}
-                          </TableBody>
-                        </Table>
-                      </TableContainer>
-                    )}
-                  </Stack>
-                </CardContent>
-              </Card>
-            ))}
-          </Stack>
-        </DialogContent>
-        <DialogActions sx={{ px: 3, py: 1.5 }}>
-          <Button color="inherit" onClick={() => setOpen(false)}>Close</Button>
-        </DialogActions>
-      </Dialog>
-    </>
-  );
-}
-
-interface RecentTransactionsProps {
-  resident: ResidentRow;
-  tx: TransactionRow[] | null;
-  snaps: Snaps;
-  onOpenSnap: (transaction: TransactionRow) => void;
-}
-
-/**
- * Last 5 transactions for a resident (transaction rows are newest first), matched on directory code.
- *
- * @param props - Component props.
- * @param props.resident - Resident/vendor row.
- * @param props.tx - Loaded transaction rows for recent-activity lookups, or `null`.
- * @param props.snaps - Gate snapshot state and actions hook.
- * @param props.onOpenSnap - Callback to open the snapshot viewer for a transaction.
- * @returns Rendered React element.
- */
-const RECENT_TX_COLS: [string, string][] = [
-  ['Date', 'date'],
-  ['Time', 'time'],
-  ['Event Type', 'eventType'],
-  ['Number', 'number'],
-  ['Access', 'access'],
-  ['Relay', 'relay'],
-];
-
-const RECENT_TONE_KEY = { red: 'error', amber: 'warning', green: 'success' } as const;
-
-const normalizeDirCode = (code: string) => code.trim().replace(/^0+/, '') || code.trim();
-
-function recentTransactionsForResident(tx: TransactionRow[] | null, directoryCode: string): TransactionRow[] {
-  if (!tx) return [];
-  const target = normalizeDirCode(directoryCode);
-  const matching = tx.filter((t) => t.directoryCode && normalizeDirCode(t.directoryCode) === target);
-  return hidePortalHoldNoise(matching).slice(0, 5);
-}
-
-/**
- * Classic compact desktop table of the last 5 transactions for a resident/vendor (matched on directory code).
- * Used strictly in the desktop Residents/Vendors expanded row; mobile uses `MobileRecentTransactions`.
- */
-function RecentTransactions({ resident, tx, snaps, onOpenSnap }: RecentTransactionsProps) {
-  const recent = useMemo(
-    () => recentTransactionsForResident(tx, resident.directoryCode),
-    [tx, resident.directoryCode],
-  );
-  if (!tx) return <Typography variant="body2" color="text.secondary">No transactions yet. Pull transactions from the gate.</Typography>;
-  if (!recent.length) return <Typography variant="body2" color="text.secondary">No transactions for this entry.</Typography>;
-  const cols = snaps.settings ? [...RECENT_TX_COLS, ['Camera', 'snap'] as [string, string]] : RECENT_TX_COLS;
-  return (
-    <TableContainer component={Paper} variant="outlined">
-      <Table size="small">
-        <TableHead>
-          <TableRow>
-            {cols.map(([header]) => (
-              <TableCell key={header}>{header}</TableCell>
-            ))}
-          </TableRow>
-        </TableHead>
-        <TableBody>
-          {recent.map((transaction, i) => {
-            const tone = txTone(transaction);
-            return (
-              <TableRow
-                key={`${transaction.raw}-${i}`}
-                sx={{
-                  bgcolor: tone ? (theme) => alpha(theme.palette[RECENT_TONE_KEY[tone]].main, 0.12) : undefined,
-                }}
-              >
-                {cols.map(([, key]) => (
-                  <TableCell key={key}>
-                    {key === 'snap' ? (
-                      <SnapCell transaction={transaction} snaps={snaps} onOpen={onOpenSnap} />
-                    ) : key === 'eventType' && transaction.source === 'portal' ? (
-                      <Chip color="primary" size="small" label="Portal Open" />
-                    ) : (
-                      cell(fieldOf(transaction, key))
-                    )}
-                  </TableCell>
-                ))}
-              </TableRow>
-            );
-          })}
-        </TableBody>
-      </Table>
-    </TableContainer>
-  );
-}
-
-/**
- * Collapsible mobile Recent Transactions container cloning Android's `ResidentRecentTransactionsSection`.
- */
-function MobileRecentTransactions({ resident, tx, snaps, onOpenSnap }: RecentTransactionsProps) {
-  const [expanded, setExpanded] = useState(false);
-  const recent = useMemo(
-    () => recentTransactionsForResident(tx, resident.directoryCode),
-    [tx, resident.directoryCode],
-  );
-  return (
-    <Paper elevation={0} sx={{ borderRadius: '16px', bgcolor: 'var(--md-surface-high)', overflow: 'hidden' }}>
-      <Box
-        onClick={() => setExpanded((v) => !v)}
-        role="button"
-        tabIndex={0}
-        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setExpanded((v) => !v); } }}
-        sx={{
-          px: 1.5,
-          py: 1.25,
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          cursor: 'pointer',
-        }}
-      >
-        <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600 }}>
-          Recent transactions
-        </Typography>
-        <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center' }}>
-          <Chip
-            size="small"
-            color={recent.length > 0 ? 'primary' : 'default'}
-            label={tx ? `${recent.length}` : '—'}
-            sx={{ height: 22 }}
-          />
-          {expanded ? (
-            <ExpandLessIcon sx={{ fontSize: 20, color: 'text.secondary' }} />
-          ) : (
-            <ExpandMoreIcon sx={{ fontSize: 20, color: 'text.secondary' }} />
-          )}
-        </Stack>
-      </Box>
-      {expanded && (
-        <Box sx={{ px: 1.5, pb: 1.5 }}>
-          {!tx ? (
-            <Typography variant="caption" color="text.secondary">
-              Pull transactions from the Gate tab to see recent activity.
-            </Typography>
-          ) : recent.length === 0 ? (
-            <Typography variant="caption" color="text.secondary">
-              No recent activity for this unit.
-            </Typography>
-          ) : (
-            <Stack spacing={0.75}>
-              {recent.map((transaction, i) => (
-                <Box key={`${transaction.raw}-${i}`} sx={{ '& > .MuiPaper-root': { bgcolor: 'var(--md-surface-lowest)' } }}>
-                  <TransactionCard
-                    transaction={transaction}
-                    snaps={snaps}
-                    compact
-                    onOpenSnap={onOpenSnap}
-                  />
-                </Box>
-              ))}
-            </Stack>
-          )}
-        </Box>
-      )}
-    </Paper>
   );
 }

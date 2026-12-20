@@ -151,7 +151,8 @@ test('firmware banners and per-row notices for <=5, <12, and >20', () => {
 
   assert.deepEqual(firmwareBanners1812({ boardId: 1971, fwRev: 15, compatSuffix: '' }), []);
 
-  const fw21 = firmwareBanners1812({ boardId: 1974, fwRev: 21, compatSuffix: '' });
+  const fw21 = firmwareBanners1812({ boardId: 1971, fwRev: 21, compatSuffix: '' });
+
   assert.equal(fw21.length, 1);
   assert.match(fw21[0].message, /above 20/);
 

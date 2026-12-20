@@ -80,7 +80,7 @@ interface MockBoardState {
 
 // Disassembly-faithful DoorKing 1812 simulator attached to a mock Web Serial SerialPort.
 function createMock1812SerialPort(cfg: MockBoardConfig = {}): MockBoardState {
-  const boardAscii = cfg.boardAscii ?? '1974015AA';
+  const boardAscii = cfg.boardAscii ?? '1971015AA';
   const masterCode = cfg.masterCode ?? 1234;
   const dataImage = cfg.dataImage ? new Uint8Array(cfg.dataImage) : new Uint8Array(DATA1812_SIZE).fill(0xff);
   dataImage[0] = masterCode & 0xff;
@@ -383,11 +383,11 @@ test('encodeClock1812 produces exact 8-byte vectors for hour=0, hour=12, and PM 
 });
 
 test('handshake1812 over mock SerialPort uses flowControl none (rtscts false), 64 B serial / 72 B network auth blocks, and wire seq >= 2', async () => {
-  const serBoard = createMock1812SerialPort({ boardAscii: '1974021CD', masterCode: 7 });
+  const serBoard = createMock1812SerialPort({ boardAscii: '1971021CD', masterCode: 7 });
   const serSession = await openWebSerialSession(serBoard.handle.port, { baudRate: 19200, flowControl: 'none', softCloseDelayMs: 0 });
   try {
     const info = await handshake1812(await serSession.connect(), { masterCode: '0007', mode: 'serial', timing: FAST });
-    assert.deepEqual(info, { boardId: 1974, fwRev: 21, compatSuffix: 'CD' });
+    assert.deepEqual(info, { boardId: 1971, fwRev: 21, compatSuffix: 'CD' });
   } finally {
     await serSession.closeSession();
   }
@@ -621,7 +621,7 @@ test('runWebSerialPull and runWebSerialSend dispatch on begin.systemFamily === s
     assert.equal(pullBoard.handle.openCalls[0].flowControl, 'none');
     const pullComplete = calls.find((c) => c.url.endsWith('/lease-residents/complete'))!;
     assert.equal(base64ToBytes(String(pullComplete.body.imageB64)).length, DATA1812_SIZE);
-    assert.deepEqual(pullComplete.body.boardInfo, { boardId: 1974, fwRev: 15, compatSuffix: 'AA' });
+    assert.deepEqual(pullComplete.body.boardInfo, { boardId: 1971, fwRev: 15, compatSuffix: 'AA' });
 
     const sendBoard = createMock1812SerialPort({ masterCode: 1234 });
     const sendReply = await runWebSerialSend('5551234567', {
@@ -635,7 +635,7 @@ test('runWebSerialPull and runWebSerialSend dispatch on begin.systemFamily === s
     const sendComplete = calls.find((c) => c.url.endsWith('/lease-send/complete'))!;
     assert.equal(sendComplete.body.sendOutcome, 'sent');
     assert.equal(base64ToBytes(String(sendComplete.body.verifiedImageB64)).length, DATA1812_SIZE);
-    assert.deepEqual(sendComplete.body.boardInfo, { boardId: 1974, fwRev: 15, compatSuffix: 'AA' });
+    assert.deepEqual(sendComplete.body.boardInfo, { boardId: 1971, fwRev: 15, compatSuffix: 'AA' });
     assert.equal(sendComplete.body.firmware, undefined);
 
     assert.equal(loadWebSerialPrefs('5550000000', 19200, 'series1812').flowControl, 'none');
@@ -677,7 +677,8 @@ test('runWebSerialLoginVerify pulls 6144-byte data1812.bin with flowControl none
     assert.equal(verifyCall.body.masterCode, '1234');
     assert.equal(verifyCall.body.serialBaud, 19200);
     assert.equal(base64ToBytes(String(verifyCall.body.verifiedImageB64)).length, DATA1812_SIZE);
-    assert.deepEqual(verifyCall.body.boardInfo, { boardId: 1974, fwRev: 15, compatSuffix: 'AA' });
+    assert.deepEqual(verifyCall.body.boardInfo, { boardId: 1971, fwRev: 15, compatSuffix: 'AA' });
+
   } finally {
     globalThis.fetch = origFetch;
   }

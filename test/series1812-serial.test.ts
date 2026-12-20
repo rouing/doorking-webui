@@ -383,11 +383,11 @@ test('encodeClock1812 produces exact 8-byte vectors for hour=0, hour=12, and PM 
 });
 
 test('handshake1812 over mock SerialPort uses flowControl none (rtscts false), 64 B serial / 72 B network auth blocks, and wire seq >= 2', async () => {
-  const serBoard = createMock1812SerialPort({ boardAscii: '1971021CD', masterCode: 7 });
+  const serBoard = createMock1812SerialPort({ boardAscii: '1974021AA', masterCode: 7 });
   const serSession = await openWebSerialSession(serBoard.handle.port, { baudRate: 19200, flowControl: 'none', softCloseDelayMs: 0 });
   try {
     const info = await handshake1812(await serSession.connect(), { masterCode: '0007', mode: 'serial', timing: FAST });
-    assert.deepEqual(info, { boardId: 1971, fwRev: 21, compatSuffix: 'CD' });
+    assert.deepEqual(info, { boardId: 1974, fwRev: 21, compatSuffix: 'AA' });
   } finally {
     await serSession.closeSession();
   }
@@ -399,11 +399,11 @@ test('handshake1812 over mock SerialPort uses flowControl none (rtscts false), 6
   );
   assert.deepEqual(serBoard.commands.map((c) => c.seq), [2, 3, 4, 5, 6, 7]);
 
-  const netBoard = createMock1812SerialPort({ boardAscii: '1971012AB', masterCode: 4321 });
+  const netBoard = createMock1812SerialPort({ boardAscii: '1971012AA', masterCode: 4321 });
   const netSession = await openWebSerialSession(netBoard.handle.port, { baudRate: 19200, flowControl: 'none', softCloseDelayMs: 0 });
   try {
     const info = await handshake1812(await netSession.connect(), { masterCode: '4321', mode: 'network', timing: FAST });
-    assert.deepEqual(info, { boardId: 1971, fwRev: 12, compatSuffix: 'AB' });
+    assert.deepEqual(info, { boardId: 1971, fwRev: 12, compatSuffix: 'AA' });
   } finally {
     await netSession.closeSession();
   }

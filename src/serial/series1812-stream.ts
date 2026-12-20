@@ -63,6 +63,9 @@ const ACK_REPLY_LEN = 3;
 const CHECKSUM_REPLY_LEN = 5;
 const ADDR_REPLY_LEN = 5;
 const HANDSHAKE_REPLY_LEN = 12;
+// System ID seen on 1812 Access Plus boards (1970-010); other IDs only log a warning. The compatibility code must be `AA`.
+const KNOWN_SYSTEM_ID_1812 = 1971;
+const COMPAT_SUFFIX_1812 = 'AA';
 const CLOCK_REPLY_LEN = 3;
 const TAIL_REPLY_LEN = HEADER_LEN + TROUBLESHOOTING_SIZE;
 
@@ -225,15 +228,19 @@ export function parseHandshake1812(reply: Uint8Array): BoardInfo {
   }
   const ascii = new TextDecoder('latin1').decode(reply.subarray(HEADER_LEN, HANDSHAKE_REPLY_LEN));
   const boardId = Number(ascii.slice(0, 4));
-  if (boardId !== 1971) {
-    throw new Series1812Error(`Unsupported 1812 board ID "${ascii.slice(0, 4)}" (expected 1971)`, false);
+  if (!/^\d{4}$/.test(ascii.slice(0, 4))) {
+    throw new Series1812Error(`Invalid 1812 system ID "${ascii.slice(0, 4)}"`, false);
   }
   const fwText = ascii.slice(4, 7);
   const fwRev = Number(fwText);
   if (!/^\d{3}$/.test(fwText) || !Number.isInteger(fwRev)) {
     throw new Series1812Error(`Invalid 1812 firmware revision "${fwText}"`, false);
   }
-  return { boardId, fwRev, compatSuffix: ascii.slice(7, 9) };
+  const compatSuffix = ascii.slice(7, 9);
+  if (compatSuffix !== COMPAT_SUFFIX_1812) {
+    throw new Series1812Error(`Board reports compatibility code "${compatSuffix}" (expected "${COMPAT_SUFFIX_1812}")`, false);
+  }
+  return { boardId, fwRev, compatSuffix };
 }
 
 // Byte ranges overwritten by the board's live `0x19` diagnostic tail, excluded during post-send verification.
@@ -505,6 +512,7 @@ async function authenticateSession(frame: FrameSession, options: Series1812Optio
   }
   if (!info) throw lastHandshakeError;
   log(`Board ${info.boardId} fw ${String(info.fwRev).padStart(3, '0')}${info.compatSuffix}`);
+  if (info.boardId !== KNOWN_SYSTEM_ID_1812) log(`Warning: system ID ${info.boardId} is not the known ${KNOWN_SYSTEM_ID_1812}; continuing as DoorKing's own software does`);
 
   let lastAuthError: Error = new Series1812Error('Master code authentication failed');
   for (let attempt = 0; attempt < AUTH_RETRIES; attempt++) {

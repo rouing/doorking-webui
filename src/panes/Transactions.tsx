@@ -114,10 +114,12 @@ export function TransactionCard({
             <Typography sx={{ fontSize: '0.875rem', lineHeight: 1.4, fontWeight: 600 }}>
               {person && transaction.name && transaction.directoryCode && onOpenResident ? (
                 <Link
-                  href="#"
-                  onClick={(event) => { event.preventDefault(); onOpenResident(person); }}
+                  component="button"
+                  type="button"
+                  onClick={() => onOpenResident(person)}
                   underline="hover"
                   color="inherit"
+                  sx={{ verticalAlign: 'baseline', textAlign: 'left' }}
                 >
                   {headline}
                 </Link>
@@ -230,9 +232,11 @@ function TransactionRowView({
   const tone = txTone(transaction);
   const residentLink = (label: string, resident: ResidentRow) => (
     <Link
-      href="#"
+      component="button"
+      type="button"
       title={`Open ${resident.name || `directory code ${resident.directoryCode}`} (code ${resident.directoryCode})`}
-      onClick={(event) => { event.preventDefault(); onOpenResident(resident); }}
+      onClick={() => onOpenResident(resident)}
+      sx={{ verticalAlign: 'baseline', textAlign: 'left' }}
     >
       {label}
     </Link>

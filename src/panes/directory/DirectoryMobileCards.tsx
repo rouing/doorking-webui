@@ -1,6 +1,7 @@
-import type { PointerEvent as ReactPointerEvent, RefObject } from 'react';
-import { Box, Button, Chip, Divider, IconButton, Paper, Stack, Typography } from '@mui/material';
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
+import { Box, Button, ButtonBase, Chip, Divider, IconButton, Paper, Stack, Typography } from '@mui/material';
 import { alpha } from '@mui/material/styles';
+import CheckIcon from '@mui/icons-material/Check';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import ContentCopyOutlinedIcon from '@mui/icons-material/ContentCopyOutlined';
 import CreditCardOutlinedIcon from '@mui/icons-material/CreditCardOutlined';
@@ -33,6 +34,7 @@ interface DirectoryMobileCardsProps {
   readOnly: boolean;
   vendor: boolean;
   is1812: boolean;
+  selectionMode: boolean;
   selected: Set<string>;
   open: string | null;
   setOpen: (code: string | null) => void;
@@ -67,6 +69,7 @@ export function DirectoryMobileCards({
   readOnly,
   vendor,
   is1812,
+  selectionMode,
   selected,
   open,
   setOpen,
@@ -89,12 +92,40 @@ export function DirectoryMobileCards({
   onReload,
   onError,
 }: DirectoryMobileCardsProps) {
+  const [copiedCard, setCopiedCard] = useState<string | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    };
+  }, []);
+
+  const handleCopyCard = (cardNum: string) => {
+    if (!navigator.clipboard?.writeText) return;
+    void navigator.clipboard.writeText(cardNum).then(() => {
+      if (!mountedRef.current) return;
+      setCopiedCard(cardNum);
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = window.setTimeout(() => {
+        copyTimerRef.current = null;
+        setCopiedCard((cur) => (cur === cardNum ? null : cur));
+      }, 2000);
+    }, () => {});
+  };
+
   return (
     <Stack spacing={1.25}>
+      <Box component="span" role="status" aria-live="polite" sx={{ position: 'absolute', width: 1, height: 1, p: 0, m: -1, overflow: 'hidden', clip: 'rect(0, 0, 0, 0)', whiteSpace: 'nowrap', border: 0 }}>
+        {copiedCard ? `Copied card ${copiedCard}` : ''}
+      </Box>
       {visibleRows.map((resident) => {
-        const selectionMode = !readOnly && selected.size > 0;
+        const isSelecting = !readOnly && (selectionMode || selected.size > 0);
         const isSelected = !readOnly && selected.has(resident.directoryCode);
-        const isOpen = !selectionMode && open === resident.directoryCode;
+        const isOpen = !isSelecting && open === resident.directoryCode;
         const phoneText = !vendor ? phoneFull(resident) : '';
         const hasDup = dupCell(resident, 'directoryCode') || dupCell(resident, 'entryCode') || dupCell(resident, 'cards') || dupCell(resident, 'deviceNumber');
         return (
@@ -118,8 +149,14 @@ export function DirectoryMobileCards({
             }}
           >
             <Stack spacing={1}>
-              <Box
-                onPointerDown={(event) => handleCardPointerDown(event, resident.directoryCode)}
+              <ButtonBase
+                type="button"
+                aria-expanded={isSelecting ? undefined : isOpen}
+                aria-pressed={isSelecting ? isSelected : undefined}
+                onPointerDown={(event) => {
+                  longPressRef.current.triggered = false;
+                  handleCardPointerDown(event, resident.directoryCode);
+                }}
                 onPointerMove={handleCardPointerMove}
                 onPointerUp={clearLongPress}
                 onPointerCancel={clearLongPress}
@@ -130,13 +167,17 @@ export function DirectoryMobileCards({
                     longPressRef.current.triggered = false;
                     return;
                   }
-                  if (selectionMode) {
+                  if (isSelecting) {
                     toggleSelected(resident.directoryCode);
                     return;
                   }
                   setOpen(isOpen ? null : resident.directoryCode);
                 }}
                 sx={{
+                  display: 'block',
+                  width: '100%',
+                  textAlign: 'left',
+                  borderRadius: '8px',
                   cursor: 'pointer',
                   userSelect: !readOnly ? 'none' : undefined,
                   WebkitUserSelect: !readOnly ? 'none' : undefined,
@@ -145,7 +186,7 @@ export function DirectoryMobileCards({
               >
                 <Stack spacing={1}>
                   <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-                    {selectionMode && (
+                    {isSelecting && (
                       isSelected ? (
                         <CheckCircleIcon sx={{ fontSize: 22, color: 'primary.main', flexShrink: 0 }} />
                       ) : (
@@ -172,7 +213,7 @@ export function DirectoryMobileCards({
                       label={vendor ? `#${resident.directoryCode}` : `Unit ${resident.directoryCode}`}
                       sx={{ height: 26, fontSize: '0.75rem', fontWeight: 500 }}
                     />
-                    {!selectionMode && (
+                    {!isSelecting && (
                       isOpen ? (
                         <ExpandLessIcon sx={{ fontSize: 22, color: 'text.secondary', flexShrink: 0 }} />
                       ) : (
@@ -227,7 +268,7 @@ export function DirectoryMobileCards({
                     )}
                   </Stack>
                 </Stack>
-              </Box>
+              </ButtonBase>
 
               {isOpen && (
                 <Stack spacing={1.25} sx={{ pt: 0.5 }}>
@@ -277,11 +318,15 @@ export function DirectoryMobileCards({
                                   </Box>
                                   <IconButton
                                     size="small"
-                                    aria-label={`Copy card ${cardNum}`}
-                                    onClick={() => { void navigator.clipboard?.writeText(cardNum); }}
+                                    aria-label={copiedCard === cardNum ? `Copied card ${cardNum}` : `Copy card ${cardNum}`}
+                                    onClick={() => handleCopyCard(cardNum)}
                                     sx={{ color: 'text.secondary' }}
                                   >
-                                    <ContentCopyOutlinedIcon sx={{ fontSize: 16 }} />
+                                    {copiedCard === cardNum ? (
+                                      <CheckIcon color="success" sx={{ fontSize: 16 }} />
+                                    ) : (
+                                      <ContentCopyOutlinedIcon sx={{ fontSize: 16 }} />
+                                    )}
                                   </IconButton>
                                 </Stack>
                               </Paper>

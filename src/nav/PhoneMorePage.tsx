@@ -116,7 +116,7 @@ export function PhoneMorePage({
               <Divider component="li" />
               <MoreRow
                 title="Board Settings"
-                subtitle={is1812 ? 'Relays, Time Zones, Hold Open, Call Forward, Holidays, Display & Security' : 'Relays, Facility codes, Holidays, Security, Hold open, Display, APB, Device Assoc.'}
+                subtitle={is1812 ? 'Relays, Time Zones, Call Forward & Gate Settings' : 'Relays, Facility codes, Holidays, Security, Hold open, Display, APB, Device Assoc.'}
                 icon={<TuneOutlinedIcon />}
                 onClick={() => onGo('relaySettings')}
               />

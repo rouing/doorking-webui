@@ -491,7 +491,14 @@ export function Audit({ gapi, residents, transactions, onOpenResident, onOpenSna
                             <TableRow key={entry.directoryCode}>
                               <TableCell>{entry.directoryCode}</TableCell>
                               <TableCell>
-                                <Link href="#" onClick={(event) => { event.preventDefault(); openByCode(entry.directoryCode); }}>{entry.name}</Link>
+                                <Link
+                                  component="button"
+                                  type="button"
+                                  onClick={() => openByCode(entry.directoryCode)}
+                                  sx={{ verticalAlign: 'baseline', textAlign: 'left' }}
+                                >
+                                  {entry.name}
+                                </Link>
                               </TableCell>
                               <TableCell>{entry.type}</TableCell>
                               <TableCell>{entry.entryCode || '—'}</TableCell>
@@ -534,7 +541,12 @@ export function Audit({ gapi, residents, transactions, onOpenResident, onOpenSna
                               <TableCell><Typography variant="body2" sx={{ fontWeight: 500 }}>{entry.cardNumber}</Typography></TableCell>
                               <TableCell>
                                 {entry.directoryCode ? (
-                                  <Link href="#" onClick={(event) => { event.preventDefault(); openByCode(entry.directoryCode); }}>
+                                  <Link
+                                    component="button"
+                                    type="button"
+                                    onClick={() => openByCode(entry.directoryCode)}
+                                    sx={{ verticalAlign: 'baseline', textAlign: 'left' }}
+                                  >
                                     {entry.name || entry.directoryCode} ({entry.directoryCode})
                                   </Link>
                                 ) : <Typography variant="body2" color="text.secondary">Unassigned</Typography>}
@@ -578,7 +590,12 @@ export function Audit({ gapi, residents, transactions, onOpenResident, onOpenSna
                               <TableCell><Typography variant="body2" sx={{ fontWeight: 500 }}>{entry.entryCode}</Typography></TableCell>
                               <TableCell>
                                 {entry.directoryCode ? (
-                                  <Link href="#" onClick={(event) => { event.preventDefault(); openByCode(entry.directoryCode); }}>
+                                  <Link
+                                    component="button"
+                                    type="button"
+                                    onClick={() => openByCode(entry.directoryCode)}
+                                    sx={{ verticalAlign: 'baseline', textAlign: 'left' }}
+                                  >
                                     {entry.name || entry.directoryCode} ({entry.directoryCode})
                                   </Link>
                                 ) : <Typography variant="body2" color="text.secondary">Unassigned</Typography>}
@@ -669,7 +686,12 @@ export function Audit({ gapi, residents, transactions, onOpenResident, onOpenSna
                               <TableCell>
                                 {entry.directoryCode
                                   ? (
-                                    <Link href="#" onClick={(event) => { event.preventDefault(); openByCode(entry.directoryCode); }}>
+                                    <Link
+                                      component="button"
+                                      type="button"
+                                      onClick={() => openByCode(entry.directoryCode)}
+                                      sx={{ verticalAlign: 'baseline', textAlign: 'left' }}
+                                    >
                                       {entry.name || entry.directoryCode} ({entry.directoryCode})
                                     </Link>
                                   )

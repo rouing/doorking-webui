@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Alert, Button, Snackbar } from '@mui/material';
 import { useRegisterSW } from 'virtual:pwa-register/react';
+import { usePhone } from './phone.ts';
 
 const CHECK_MS = 60000;
 
@@ -11,7 +12,9 @@ const CHECK_MS = 60000;
  *
  * @returns Rendered React element.
  */
-export function UpdateNotice() {
+export function UpdateNotice({ hasBottomNav = false }: { hasBottomNav?: boolean }) {
+  const phone = usePhone();
+  const liftAboveNav = phone || hasBottomNav;
   const [registration, setRegistration] = useState<ServiceWorkerRegistration | null>(null);
   const { needRefresh: [needRefresh, setNeedRefresh], updateServiceWorker } = useRegisterSW({
     onRegisteredSW(_url, reg) {
@@ -37,7 +40,11 @@ export function UpdateNotice() {
     };
   }, [registration]);
   return (
-    <Snackbar open={needRefresh} anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}>
+    <Snackbar
+      open={needRefresh}
+      anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+      sx={liftAboveNav ? { '&.MuiSnackbar-anchorOriginBottomCenter': { bottom: 'calc(env(safe-area-inset-bottom) + 88px)' } } : undefined}
+    >
       <Alert
         severity="info"
         variant="filled"

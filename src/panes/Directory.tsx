@@ -94,6 +94,11 @@ export function Directory({ kind, systemFamily, entryCodeDigits, gatePhone, admi
   const [importing, setImporting] = useState(false);
   const [welcomeResident, setWelcomeResident] = useState<ResidentRow | null>(null);
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
+  const [selectionMode, setSelectionMode] = useState(false);
+  const exitSelectionMode = () => {
+    setSelectionMode(false);
+    setSelected(new Set());
+  };
   const grantAccessDigit = list?.grantAccessDigit || '9';
   const [bulkLevel, setBulkLevel] = useState('1');
   const [bulkBusy, setBulkBusy] = useState(false);
@@ -110,6 +115,10 @@ export function Directory({ kind, systemFamily, entryCodeDigits, gatePhone, admi
   useBackLayer(editing || Boolean(editingTarget), () => { setEditing(false); setEditingTarget(null); }, leaveForm);
   const readOnly = useReadOnly();
   const phone = usePhone(); // phones: no Export CSV
+  useBackLayer(!readOnly && phone && selectionMode, exitSelectionMode);
+  useEffect(() => {
+    if (!phone || readOnly) exitSelectionMode();
+  }, [phone, readOnly]);
   const longPressRef = useRef<{
     timer: number | null;
     startX: number;
@@ -134,6 +143,7 @@ export function Directory({ kind, systemFamily, entryCodeDigits, gatePhone, admi
         longPressRef.current.timer = null;
         longPressRef.current.triggered = true;
         setOpen(null);
+        setSelectionMode(true);
         setSelected((cur) => {
           const next = new Set(cur);
           if (cur.size === 0) next.add(code);
@@ -179,19 +189,6 @@ export function Directory({ kind, systemFamily, entryCodeDigits, gatePhone, admi
     [populated1812],
   );
 
-  useEffect(() => {
-    const valid = new Set(
-      (list?.rows ?? [])
-        .filter((resident) => (is1812 ? !isEmptySlot1812Row(resident) : (resident.type === 'Vendor') === (kind === 'vendors') && !isEmptySlot(resident)))
-        .map((resident) => resident.directoryCode),
-    );
-    setSelected((cur) => {
-      if (cur.size === 0) return cur;
-      const next = new Set([...cur].filter((code) => valid.has(code)));
-      return next.size === cur.size ? cur : next;
-    });
-  }, [list, kind, is1812]);
-
   const rows = useMemo(() => {
     let out = is1812
       ? populated1812.filter((resident) => {
@@ -205,6 +202,15 @@ export function Directory({ kind, systemFamily, entryCodeDigits, gatePhone, admi
     if (query) out = out.filter((resident) => residentSearchText(resident).includes(query));
     return sortRows(out, sort, (col) => (resident: ResidentRow) => (is1812 ? dirCell1812(resident, col) : dirCell(resident, col)));
   }, [list, kind, filter, sort, is1812, populated1812, deviceFilter]);
+
+  useEffect(() => {
+    const valid = new Set(rows.map((resident) => resident.directoryCode));
+    setSelected((cur) => {
+      if (cur.size === 0) return cur;
+      const next = new Set([...cur].filter((code) => valid.has(code)));
+      return next.size === cur.size ? cur : next;
+    });
+  }, [rows]);
   /**
    * Values held by more than one entry (all kinds, so a clash between a resident and a vendor shows on both pages).
    */
@@ -266,7 +272,7 @@ export function Directory({ kind, systemFamily, entryCodeDigits, gatePhone, admi
     setBulkError('');
     try {
       await gapi('POST', '/residents/bulk', { action, codes, ...(action === 'setSecurityLevel' ? { securityLevel: Number(bulkLevel) } : {}) });
-      setSelected(new Set());
+      exitSelectionMode();
       await onReload();
     } catch (err) { setBulkError(errorText(err)); }
     setBulkBusy(false);
@@ -365,11 +371,16 @@ export function Directory({ kind, systemFamily, entryCodeDigits, gatePhone, admi
         deviceOnlyCount1812={deviceOnlyCount1812}
         rowsCount={rows.length}
         limit={limit}
+        selectionMode={phone && selectionMode}
+        onToggleSelectionMode={() => {
+          if (selectionMode) exitSelectionMode();
+          else { setOpen(null); setSelectionMode(true); }
+        }}
         onToggleAdd={() => { setFormWarning(''); setAdding(!adding); }}
         onOpenImport={() => setImporting(true)}
         onExportCsv={csv}
       />
-      {!readOnly && selected.size > 0 && (
+      {!readOnly && (selected.size > 0 || (phone && selectionMode)) && (
         <DirectoryBulkToolbar
           phone={phone}
           is1812={is1812}
@@ -378,7 +389,7 @@ export function Directory({ kind, systemFamily, entryCodeDigits, gatePhone, admi
           setBulkLevel={setBulkLevel}
           bulkBusy={bulkBusy}
           onRunBulk={runBulk}
-          onClear={() => setSelected(new Set())}
+          onClear={exitSelectionMode}
         />
       )}
       {bulkError && <Alert severity="error" onClose={() => setBulkError('')}>{bulkError}</Alert>}
@@ -390,6 +401,7 @@ export function Directory({ kind, systemFamily, entryCodeDigits, gatePhone, admi
             readOnly={readOnly}
             vendor={vendor}
             is1812={is1812}
+            selectionMode={phone && selectionMode}
             selected={selected}
             open={open}
             setOpen={setOpen}
@@ -414,7 +426,7 @@ export function Directory({ kind, systemFamily, entryCodeDigits, gatePhone, admi
           />
 
           {/* Material 3 Extended FAB matching Android "+ Add resident" / "+ Add vendor" (primaryContainer) */}
-          {!readOnly && list && selected.size === 0 && (
+          {!readOnly && list && selected.size === 0 && !selectionMode && (
             <Fab
               variant="extended"
               onClick={() => { setFormWarning(''); setEditingTarget(null); setAdding(true); }}

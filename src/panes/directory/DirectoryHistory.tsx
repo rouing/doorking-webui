@@ -68,10 +68,12 @@ export function LastEdit({ resident, gapi, version }: LastEditProps) {
   return (
     <>
       <Link
-        href="#"
+        component="button"
+        type="button"
         variant="body2"
         title="See every recorded change to this entry"
-        onClick={(event) => { event.preventDefault(); event.stopPropagation(); setOpen(true); }}
+        onClick={(event) => { event.stopPropagation(); setOpen(true); }}
+        sx={{ verticalAlign: 'baseline', textAlign: 'left' }}
       >
         Last edited by {last.user} · {fmtTime(last.time)}{changes.length > 1 ? ` (${changes.length} changes)` : ''}
       </Link>

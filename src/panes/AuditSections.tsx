@@ -241,7 +241,12 @@ export function SuspiciousReportsSection({
                     <TableCell>{fmtTime(rep.createdAt)}</TableCell>
                     <TableCell>
                       {onOpenByCode ? (
-                        <Link href="#" onClick={(event) => { event.preventDefault(); onOpenByCode(rep.directoryCode); }}>
+                        <Link
+                          component="button"
+                          type="button"
+                          onClick={() => onOpenByCode(rep.directoryCode)}
+                          sx={{ verticalAlign: 'baseline', textAlign: 'left' }}
+                        >
                           {rep.directoryCode}{rep.residentName ? ` · ${rep.residentName}` : ''}
                         </Link>
                       ) : (
@@ -390,7 +395,12 @@ export function ResidentRequestsSection({
                     <TableCell>{fmtTime(req.createdAt)}</TableCell>
                     <TableCell>
                       {onOpenByCode ? (
-                        <Link href="#" onClick={(event) => { event.preventDefault(); onOpenByCode(req.directoryCode); }}>
+                        <Link
+                          component="button"
+                          type="button"
+                          onClick={() => onOpenByCode(req.directoryCode)}
+                          sx={{ verticalAlign: 'baseline', textAlign: 'left' }}
+                        >
                           {req.directoryCode}{req.residentName ? ` · ${req.residentName}` : ''}
                         </Link>
                       ) : (

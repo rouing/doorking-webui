@@ -93,6 +93,7 @@ export function MobileFilterChip({ label, selected, onClick, showCheck = false }
         color: selected ? 'var(--md-on-secondary-container)' : 'text.secondary',
         border: selected ? '1px solid transparent' : '1px solid var(--md-outline)',
         transition: 'background-color 140ms ease, border-color 140ms ease, color 140ms ease',
+        '@media (pointer: coarse)': { minHeight: 44, height: 'auto', py: 0.75 },
       }}
     >
       {selected && showCheck && <CheckIcon sx={{ fontSize: 16 }} />}

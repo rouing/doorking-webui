@@ -410,7 +410,13 @@ export function Login({
                 </Stack>
               )}
               {emailEnabled && !ssoState.hidePassword && (
-                <Link href="#" variant="body2" onClick={(event) => { event.preventDefault(); setForgot(true); }}>
+                <Link
+                  component="button"
+                  type="button"
+                  variant="body2"
+                  onClick={() => setForgot(true)}
+                  sx={{ verticalAlign: 'baseline', textAlign: 'left', alignSelf: 'flex-start' }}
+                >
                   Forgot your password?
                 </Link>
               )}

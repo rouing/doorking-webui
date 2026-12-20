@@ -845,7 +845,7 @@ export function LiveRelaysSheet({
                           sx={{
                             borderRadius: '999px',
                             px: 2,
-                            minHeight: 38,
+                            minHeight: 44,
                             flexShrink: 0,
                             boxShadow: 'none',
                             textTransform: 'none',

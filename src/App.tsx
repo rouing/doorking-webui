@@ -328,7 +328,16 @@ function MainApp() {
       )}
       {renderPage()}
       {session && session.loggedIn && <StepUpDialog />}
-      <UpdateNotice />
+      <UpdateNotice
+        hasBottomNav={Boolean(
+          !link
+          && session?.loggedIn
+          && !session.mustChangePassword
+          && !isBridgeApprovePath(window.location.pathname)
+          && session.gate
+          && (session.gate.role === 'resident' || portalMode),
+        )}
+      />
       </ThemeProvider>
     </StyledEngineProvider>
   );

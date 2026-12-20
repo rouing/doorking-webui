@@ -29,9 +29,14 @@ html, body { margin: 0; }
 .snap-tile { position: relative; display: inline-flex; align-items: center; line-height: 0; }
 .snap-thumb { height: 36px; width: auto; border-radius: 4px; cursor: pointer; display: block; border: 0; }
 .snap-missing {
-  display: inline-flex; align-items: center; justify-content: center; height: 36px; padding: 0 8px;
+  display: inline-flex; align-items: center; justify-content: center; padding: 0 8px;
   border-radius: 4px; border: 1px dashed var(--mui-palette-divider);
   font-size: 0.75rem; color: var(--mui-palette-text-secondary); cursor: pointer; background: transparent;
+}
+.snap-tile .snap-missing { height: 36px; }
+@media (pointer: coarse) {
+  .snap-tile { min-width: 44px; min-height: 44px; justify-content: center; }
+  .snap-tile .snap-thumb, .snap-tile .snap-missing { height: 44px; }
 }
 .snap-play {
   position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
@@ -105,6 +110,9 @@ html, body { margin: 0; }
     display: inline-flex; align-items: center; justify-content: center; text-align: center; min-height: 40px; width: auto; white-space: nowrap; flex-shrink: 0;
     padding: 4px 12px; border: 0;
     border-radius: 999px; font-size: 0.75rem; background: var(--md-surface-highest, var(--mui-palette-background-paper));
+  }
+  @media (pointer: coarse) {
+    .MuiTableHead-root.sort-head > tr > th { min-height: 44px; padding: 10px 12px; }
   }
   .MuiTableHead-root.sort-head > tr > th .MuiTableSortLabel-root { justify-content: center; }
   .MuiTableHead-root.sort-head > tr > th .MuiTableSortLabel-root:not(.Mui-active) .MuiTableSortLabel-icon { display: none; }

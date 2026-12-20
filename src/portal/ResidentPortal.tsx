@@ -317,8 +317,8 @@ export function ResidentPortal({
   return (
     <Box sx={{ minHeight: '100dvh', pb: 'calc(76px + env(safe-area-inset-bottom))', bgcolor: 'background.default' }}>
       {dialog}
-      <AppBar position="sticky" color="default" elevation={0} sx={{ borderBottom: 1, borderColor: 'divider' }}>
-        <Toolbar sx={{ gap: 1, justifyContent: 'space-between' }}>
+      <AppBar position="sticky" color="default" elevation={0} sx={{ borderBottom: 1, borderColor: 'divider', pt: 'env(safe-area-inset-top)' }}>
+        <Toolbar sx={{ gap: 1, justifyContent: 'space-between', pl: 'calc(env(safe-area-inset-left) + 16px)', pr: 'calc(env(safe-area-inset-right) + 16px)' }}>
           <Box sx={{ minWidth: 0, flex: 1 }}>
             <GateBrandHeader
               siteName={brand.siteName}
@@ -349,7 +349,7 @@ export function ResidentPortal({
         </Toolbar>
       </AppBar>
 
-      <Container maxWidth="sm" sx={{ py: 2 }}>
+      <Container maxWidth="sm" sx={{ py: 2, pl: 'max(16px, env(safe-area-inset-left))', pr: 'max(16px, env(safe-area-inset-right))' }}>
         <Stack spacing={2}>
           {session.hasHiddenStaffGates && tab !== 'account' && (
             <HiddenStaffGatesBanner onSignOut={signOut} />
@@ -436,6 +436,8 @@ export function ResidentPortal({
           right: 0,
           zIndex: 1100,
           pb: 'env(safe-area-inset-bottom)',
+          pl: 'env(safe-area-inset-left)',
+          pr: 'env(safe-area-inset-right)',
           borderTop: 1,
           borderColor: 'divider',
         }}

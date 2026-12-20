@@ -112,16 +112,18 @@ export function PortalGateTab({
         const disabled = offline || isGateOffline || isBusy || isCooldown || buzzingRelay !== null;
         const label = isBuzzing
           ? (is1812 ? `Opening ${name} (auto-release in ${me.portal.pulseSeconds}s)…` : `Opening ${name}…`)
-          : isGateOffline
-            ? `${name} · Gate offline`
-            : isBusy
-              ? (status?.percent != null ? `${name} · Busy ${status.percent}%` : `${name} · Busy`)
-              : isCooldown
-                ? `${name} · Wait ${cooldownSeconds}s`
-                : `Open ${name}`;
+          : offline
+            ? `${name} · Offline`
+            : isGateOffline
+              ? `${name} · Gate offline`
+              : isBusy
+                ? (status?.percent != null ? `${name} · Busy ${status.percent}%` : `${name} · Busy`)
+                : isCooldown
+                  ? `${name} · Wait ${cooldownSeconds}s`
+                  : `Open ${name}`;
         const icon = isBuzzing
           ? <CircularProgress size={18} color="inherit" />
-          : isGateOffline
+          : (offline || isGateOffline)
             ? <CloudOffIcon />
             : isBusy
               ? <HourglassTopIcon />
@@ -138,14 +140,15 @@ export function PortalGateTab({
             startIcon={icon}
             onClick={() => onBuzz(relay, name)}
             sx={(theme) => {
-              const bg = isBusy
+              const neutralDisabled = offline || isGateOffline || isCooldown;
+              const bg = isBusy && !offline && !isGateOffline
                 ? theme.palette.warning.main
-                : (isGateOffline || isCooldown)
+                : neutralDisabled
                   ? 'var(--md-surface-highest)'
                   : theme.palette.success.main;
-              const fg = isBusy
+              const fg = isBusy && !offline && !isGateOffline
                 ? theme.palette.warning.contrastText
-                : (isGateOffline || isCooldown)
+                : neutralDisabled
                   ? theme.palette.text.secondary
                   : theme.palette.success.contrastText;
               return {
@@ -156,7 +159,7 @@ export function PortalGateTab({
                 backgroundColor: bg,
                 color: fg,
                 '&:hover': { backgroundColor: bg, filter: 'brightness(1.06)' },
-                '&.Mui-disabled': { backgroundColor: bg, color: fg, opacity: (offline || isGateOffline) ? 0.6 : 1 },
+                '&.Mui-disabled': { backgroundColor: bg, color: fg, opacity: 1 },
               };
             }}
           >

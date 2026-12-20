@@ -284,7 +284,7 @@ export function SchemaSettingField({
                   aria-checked={days[idx]}
                   aria-label={`${setting.name} ${DAY_MASK_NAMES[idx]}`}
                   onClick={() => settings.edit(setting, toggleDayMask1812(value, idx))}
-                  sx={{ minWidth: 32, fontWeight: days[idx] ? 700 : 500 }}
+                  sx={{ minWidth: 32, fontWeight: days[idx] ? 700 : 500, '@media (pointer: coarse)': { minHeight: 44, minWidth: 44 } }}
                 />
               ))}
             </Stack>
@@ -316,7 +316,7 @@ export function SchemaSettingField({
                     aria-checked={active}
                     aria-label={`${setting.name} Relay ${relay}`}
                     onClick={() => settings.edit(setting, toggleRelayMask1812(value, relay, maxRelays))}
-                    sx={{ fontWeight: active ? 700 : 500 }}
+                    sx={{ fontWeight: active ? 700 : 500, '@media (pointer: coarse)': { minHeight: 44, minWidth: 44, px: 1 } }}
                   />
                 );
               })}

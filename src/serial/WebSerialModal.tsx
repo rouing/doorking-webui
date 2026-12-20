@@ -35,6 +35,7 @@ import RefreshIcon from '@mui/icons-material/Refresh';
 import UsbIcon from '@mui/icons-material/Usb';
 import type { GateInfo, GatePrefs, SendPreview } from '../types.ts';
 import { api, ApiError, errorText, type GateApi } from '../api.ts';
+import { useBackLayer } from '../back.ts';
 import { useConfirm } from '../Confirm.tsx';
 import { openableRelaysOf, relayLabel } from '../format.ts';
 import { FULL_IMAGE_SYNC_1812_NOTE, FULL_IMAGE_SYNC_NOTE, LOCAL_SERIAL_UNSUPPORTED_NOTE, SERIAL_BAUDS } from '../lib/shared.ts';
@@ -229,6 +230,10 @@ export function WebSerialModal({
     if (running) return;
     onClose();
   };
+  useBackLayer(open, () => {
+    if (running) return true;
+    onClose();
+  });
 
   const startTransfer = async () => {
     if (running || !supported) return;

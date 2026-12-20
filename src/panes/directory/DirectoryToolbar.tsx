@@ -22,6 +22,8 @@ interface DirectoryFilterBarProps {
   deviceOnlyCount1812: number;
   rowsCount: number;
   limit: number;
+  selectionMode: boolean;
+  onToggleSelectionMode: () => void;
   onToggleAdd: () => void;
   onOpenImport: () => void;
   onExportCsv: () => void;
@@ -44,6 +46,8 @@ export function DirectoryFilterBar({
   deviceOnlyCount1812,
   rowsCount,
   limit,
+  selectionMode,
+  onToggleSelectionMode,
   onToggleAdd,
   onOpenImport,
   onExportCsv,
@@ -67,6 +71,12 @@ export function DirectoryFilterBar({
                   onClick={() => setDeviceFilter('all')}
                 />
                 <MobileFilterChip
+                  label="Directory"
+                  selected={deviceFilter === 'directory'}
+                  showCheck
+                  onClick={() => setDeviceFilter('directory')}
+                />
+                <MobileFilterChip
                   label="Device-Only"
                   selected={deviceFilter === 'device'}
                   showCheck
@@ -86,6 +96,14 @@ export function DirectoryFilterBar({
                   />
                 );
               })
+            )}
+            {!readOnly && (rowsCount > 0 || selectionMode) && (
+              <MobileFilterChip
+                label={selectionMode ? 'Done' : 'Select'}
+                selected={selectionMode}
+                showCheck
+                onClick={onToggleSelectionMode}
+              />
             )}
           </Stack>
           {list && (
@@ -221,12 +239,12 @@ export function DirectoryBulkToolbar({
                   value={bulkLevel}
                   onChange={(event) => setBulkLevel(event.target.value)}
                 />
-                <Button size="small" variant="contained" disabled={bulkBusy} onClick={() => onRunBulk('setSecurityLevel')}>
+                <Button size="small" variant="contained" disabled={bulkBusy || selectedCount === 0} onClick={() => onRunBulk('setSecurityLevel')}>
                   Set level
                 </Button>
               </>
             )}
-            <Button size="small" variant="contained" color="error" disabled={bulkBusy} onClick={() => onRunBulk('delete')}>
+            <Button size="small" variant="contained" color="error" disabled={bulkBusy || selectedCount === 0} onClick={() => onRunBulk('delete')}>
               Delete
             </Button>
           </Stack>

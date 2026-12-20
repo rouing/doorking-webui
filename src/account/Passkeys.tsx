@@ -156,6 +156,11 @@ export function StepUpDialog() {
             ? 'Changes like this one need a quick confirmation with your passkey (fingerprint, face or device PIN). It covers your next changes for a few hours. No passkey on this device? In the browser\'s prompt, choose a phone or tablet and scan its QR code with the phone that has your passkey.'
             : 'Changes like this one need a passkey. Add one in User Settings, under Passkeys, then try again.'}
         </DialogContentText>
+        {ask?.hasPasskey && !browserSupportsWebAuthn() && (
+          <Alert severity="info" sx={{ mt: 2 }}>
+            Passkeys aren&apos;t supported in this browser or context. Open this site over HTTPS in a supported browser to confirm with your passkey.
+          </Alert>
+        )}
         {feedback && (
           <Alert severity={feedback.severity} role={feedback.severity === 'error' ? 'alert' : undefined} sx={{ mt: 2 }}>
             {feedback.text}

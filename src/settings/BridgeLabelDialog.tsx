@@ -6,7 +6,7 @@
  *
  * CRITICAL: Never prints or encodes the ephemeral RAM-only `claimCode`.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { Button, Dialog } from 'material/react';
 import QRCode from 'qrcode';
@@ -46,14 +46,14 @@ function BridgeLabelCard({
   return (
     <div
       style={{
-        padding: 16,
+        padding: '16px 20px',
         borderRadius: 12,
         backgroundColor: '#fff',
         color: '#111',
         border: '1px solid #666',
       }}
     >
-      <Inline gap={16} align="center">
+      <Inline gap={16} align="center" wrap>
         <div style={{ flexShrink: 0 }}>
           <canvas
             ref={onCanvas}
@@ -61,7 +61,7 @@ function BridgeLabelCard({
             style={{ display: 'block', borderRadius: 4, background: '#fff' }}
           />
         </div>
-        <Stack gap={6} style={{ minWidth: 0 }}>
+        <Stack gap={6} style={{ flex: '1 1 180px', minWidth: 0 }}>
           <Typography
             as="span"
             variant="titleMedium"
@@ -82,7 +82,7 @@ function BridgeLabelCard({
               size="sm"
               tone="neutral"
               label={formatBoardVariant(bridge.boardVariant)}
-              style={{ color: '#111', backgroundColor: '#fff', border: '1px solid #666' }}
+              style={{ color: '#111', backgroundColor: '#fff', border: '1px solid #666', padding: '3px 12px' }}
             />
           </div>
           {gatePhone && (
@@ -139,7 +139,9 @@ export function BridgeLabelDialog({ bridge, gatePhone, onClose }: BridgeLabelDia
       <OverlayHost open={open}>
         <Dialog
           open
-          size="small"
+          size="medium"
+          className="dk-dialog-wide"
+          style={{ '--dk-dialog-max-width': '520px' } as CSSProperties}
           divider
           headline="Bridge label"
           onClose={onClose}

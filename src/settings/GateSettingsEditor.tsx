@@ -667,24 +667,39 @@ export function GateSettingsEditor({ settings, view, displayMode = 'single', rel
       {view === 'display' ? wanted.map((group) => (
         <Stack key={group} gap={12}>
           <Typography variant="titleLarge" as="h3" style={{ fontWeight: 600, margin: 0 }}>{group}</Typography>
-          <TableContainer style={{ maxWidth: '100%' }}>
-            <DataTable>
-              <TableHead>
-                <TableRow>
-                  <TableCell header>Setting</TableCell>
-                  <TableCell header>Value</TableCell>
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {shown.filter((setting) => setting.group === group).map((setting) => (
-                  <TableRow key={setting.key}>
-                    <TableCell>{setting.name}</TableCell>
-                    <TableCell><SettingInput settings={settings} setting={setting} /></TableCell>
+          {phone ? (
+            <Stack gap={10}>
+              {shown.filter((setting) => setting.group === group).map((setting) => (
+                <Surface key={setting.key} level={1} radius="lg" pad={14}>
+                  <Stack gap={6} style={{ minWidth: 0 }}>
+                    <Typography variant="labelMedium" tone="muted" style={{ fontWeight: 600 }}>
+                      {setting.name}
+                    </Typography>
+                    <SettingInput settings={settings} setting={setting} />
+                  </Stack>
+                </Surface>
+              ))}
+            </Stack>
+          ) : (
+            <TableContainer style={{ maxWidth: '100%' }}>
+              <DataTable>
+                <TableHead>
+                  <TableRow>
+                    <TableCell header>Setting</TableCell>
+                    <TableCell header>Value</TableCell>
                   </TableRow>
-                ))}
-              </TableBody>
-            </DataTable>
-          </TableContainer>
+                </TableHead>
+                <TableBody>
+                  {shown.filter((setting) => setting.group === group).map((setting) => (
+                    <TableRow key={setting.key}>
+                      <TableCell>{setting.name}</TableCell>
+                      <TableCell><SettingInput settings={settings} setting={setting} /></TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </DataTable>
+            </TableContainer>
+          )}
         </Stack>
       )) : wanted.map((group) => (
         <Stack key={group} gap={12}>

@@ -59,17 +59,19 @@ export function SettingInput({ settings, setting, invalid }: SettingInputProps) 
   const phone = usePhone();
   const pageDisabled = usePageDisabled();
   const max = setting.maxLength;
-  const lcdWidth = max ? `min(100%, calc(${max}ch + ${Math.ceil(max * 0.6) + 52}px))` : undefined;
-  const width = lcdWidth
-    ?? (setting.editable
-      ? '9ch'
-      : `calc(${Math.max(9, settings.current(setting).length)}ch + 28px)`);
+  const lcdWidth = !phone && max ? `min(100%, calc(${max}ch + ${Math.ceil(max * 0.6) + 52}px))` : undefined;
+  const width = phone && max
+    ? '100%'
+    : lcdWidth
+      ?? (setting.editable
+        ? '9ch'
+        : `calc(${Math.max(9, settings.current(setting).length)}ch + 28px)`);
   const bg = invalid ? INVALID_BG : settingTone(settings, setting);
   const style = {
     width,
-    minWidth: lcdWidth ?? width,
+    minWidth: phone && max ? 0 : (lcdWidth ?? width),
     maxWidth: '100%',
-    flexShrink: 0,
+    flexShrink: phone && max ? 1 : 0,
     opacity: setting.editable ? undefined : 0.7,
     ...filledInputTintStyle(bg),
     ...(max ? {

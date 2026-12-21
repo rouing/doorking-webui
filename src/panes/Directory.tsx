@@ -384,15 +384,6 @@ export function Directory({ kind, systemFamily, entryCodeDigits, gatePhone, admi
         deviceOnlyCount1812={deviceOnlyCount1812}
         rowsCount={rows.length}
         limit={limit}
-        selectionMode={phone && selectionMode}
-        onToggleSelectionMode={() => {
-          if (selectionMode) {
-            exitSelectionMode();
-            return;
-          }
-          setOpen(null);
-          setSelectionMode(true);
-        }}
         onToggleAdd={() => { setFormWarning(''); setAdding(!adding); }}
         onOpenImport={() => setImporting(true)}
         onExportCsv={csv}

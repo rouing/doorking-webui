@@ -7,7 +7,7 @@
  *   unselected = transparent + 1px outline border).
  */
 import { Search } from 'material/react';
-import { ICON_SVG, Icon, InteractiveRow } from '../ui/index.ts';
+import { ICON_SVG, Icon } from '../ui/index.ts';
 
 interface MobileSearchBarProps {
   value: string;
@@ -40,30 +40,21 @@ interface MobileFilterChipProps {
 }
 
 export function MobileFilterChip({ label, selected, onClick, showCheck = false }: MobileFilterChipProps) {
+  const hasLeadingIcon = selected && showCheck;
+  const classes = [
+    'dk-filter-chip',
+    selected ? 'dk-filter-chip-selected' : '',
+    hasLeadingIcon ? 'dk-filter-chip-with-icon' : '',
+  ].filter(Boolean).join(' ');
   return (
-    <InteractiveRow
+    <button
+      type="button"
+      className={classes}
       onClick={onClick}
       aria-pressed={selected}
-      style={{
-        display: 'inline-flex',
-        justifyContent: 'center',
-        width: 'auto',
-        height: 32,
-        padding: selected && showCheck ? '0 10px' : '0 14px',
-        gap: 6,
-        borderRadius: 8,
-        fontSize: '0.875rem',
-        fontWeight: 500,
-        lineHeight: 1,
-        flexShrink: 0,
-        backgroundColor: selected ? 'var(--mtrl-sys-color-secondary-container)' : 'transparent',
-        color: selected ? 'var(--mtrl-sys-color-on-secondary-container)' : 'var(--mtrl-sys-color-on-surface-variant)',
-        border: selected ? '1px solid transparent' : '1px solid var(--mtrl-sys-color-outline)',
-        transition: 'background-color 140ms ease, border-color 140ms ease, color 140ms ease',
-      }}
     >
-      {selected && showCheck && <Icon name="check" size={16} />}
+      {hasLeadingIcon && <Icon name="check" size={18} />}
       <span>{label}</span>
-    </InteractiveRow>
+    </button>
   );
 }

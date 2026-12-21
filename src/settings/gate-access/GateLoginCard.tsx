@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { Button, Progress, TextField } from 'material/react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { Button, Progress, TextField, Tooltip } from 'material/react';
 import type { BridgeDeviceInfo, ConnType, GateLogin, TransportsInfo } from '../../types.ts';
 import { errorText, type GateApi } from '../../api.ts';
 import {
@@ -49,6 +49,7 @@ const loginForm = (login: GateLogin) => ({
 export function GateLoginCard({ phone, gapi, transports, onJobStarted, onConnTypeCheckStarted, onChange }: GateLoginCardProps) {
   const isPhone = usePhone();
   const pageDisabled = usePageDisabled();
+  const bridgeDotId = useId();
   const [login, setLogin] = useState<GateLogin | null>(null);
   const [form, setForm] = useState({ ...EMPTY_GATE_LINK_FORM, masterCode: '' });
   const [connType, setConnType] = useState<ConnType>(DEFAULT_CONN_TYPE);
@@ -475,17 +476,45 @@ export function GateLoginCard({ phone, gapi, transports, onJobStarted, onConnTyp
           <Surface level={2} radius="md" pad={16}>
             <Stack gap={12}>
               <Inline gap={8} align="center" wrap>
+                <span
+                  id={bridgeDotId}
+                  aria-label={
+                    !activeBridge.online
+                      ? 'Offline'
+                      : activeBridge.serialReady === false
+                        ? 'Online — no serial detected'
+                        : 'Online'
+                  }
+                  style={{
+                    width: 10,
+                    height: 10,
+                    borderRadius: '50%',
+                    flexShrink: 0,
+                    display: 'inline-block',
+                    backgroundColor: !activeBridge.online
+                      ? 'var(--mtrl-sys-color-outline)'
+                      : activeBridge.serialReady === false
+                        ? 'var(--mtrl-sys-color-warning)'
+                        : 'var(--mtrl-sys-color-success)',
+                  }}
+                />
+                <Tooltip
+                  for={bridgeDotId}
+                  text={
+                    !activeBridge.online
+                      ? 'Offline'
+                      : activeBridge.serialReady === false
+                        ? 'Online — no serial detected'
+                        : 'Online'
+                  }
+                  position="top"
+                />
                 <Typography variant="titleSmall" style={{ fontWeight: 600 }}>
                   {activeBridge.name}
                 </Typography>
                 <Typography as="span" variant="labelSmall" tone="muted">
                   {activeBridge.displayId}
                 </Typography>
-                <StatusChip
-                  size="sm"
-                  label={activeBridge.online ? 'Online' : 'Offline'}
-                  tone={activeBridge.online ? 'success' : 'neutral'}
-                />
                 {activeBridge.state === 'revoked' && (
                   <StatusChip size="sm" label="Revoked" tone="error" />
                 )}

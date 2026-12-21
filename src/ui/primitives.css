@@ -247,12 +247,21 @@
 .dk-accordion-header {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding-right: 12px;
+  width: 100%;
+  transition: background-color 150ms var(--dk-ease);
+}
+@media (hover: hover) {
+  .dk-accordion-header:has(.dk-accordion-trigger:hover) {
+    background-color: color-mix(in srgb, var(--mtrl-sys-color-on-surface) 6%, transparent);
+  }
+}
+.dk-accordion-header:has(.dk-accordion-trigger:active) {
+  background-color: color-mix(in srgb, var(--mtrl-sys-color-on-surface) 10%, transparent);
 }
 .dk-accordion-trigger {
   flex: 1;
   min-width: 0;
+  width: 100%;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -264,9 +273,6 @@
   font: inherit;
   text-align: left;
   cursor: pointer;
-}
-.dk-accordion-trigger:hover {
-  background-color: color-mix(in srgb, var(--mtrl-sys-color-on-surface) 6%, transparent);
 }
 .dk-accordion-trigger:focus-visible {
   outline: 2px solid var(--mtrl-sys-color-primary);
@@ -289,6 +295,7 @@
   display: inline-flex;
   align-items: center;
   flex-shrink: 0;
+  padding-right: 12px;
 }
 .dk-accordion-panel {
   display: grid;
@@ -302,7 +309,114 @@
   overflow: hidden;
 }
 .dk-accordion-body {
-  padding: 0 16px 16px;
+  padding: 8px 16px 16px;
+}
+
+/* Light-DOM M3 Primary Scrollable Tablist (supports hoverable disabled-reason tooltips) */
+.dk-tablist {
+  display: flex;
+  align-items: stretch;
+  overflow-x: auto;
+  scrollbar-width: none;
+  min-width: 0;
+}
+.dk-tablist::-webkit-scrollbar {
+  display: none;
+}
+.dk-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 44px;
+  padding: 0 16px;
+  border: 0;
+  background: transparent;
+  color: var(--mtrl-sys-color-on-surface-variant);
+  font-family: var(--mtrl-sys-typescale-title-small-font);
+  font-size: var(--mtrl-sys-typescale-title-small-font-size);
+  line-height: var(--mtrl-sys-typescale-title-small-line-height);
+  font-weight: 500;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: color 150ms var(--dk-ease), background-color 150ms var(--dk-ease);
+}
+.dk-tab:hover:not(.dk-tab-disabled-error) {
+  color: var(--mtrl-sys-color-on-surface);
+  background-color: color-mix(in srgb, var(--mtrl-sys-color-on-surface) 8%, transparent);
+}
+.dk-tab:focus-visible {
+  outline: 2px solid var(--mtrl-sys-color-primary);
+  outline-offset: -2px;
+  border-radius: 4px;
+}
+.dk-tab-active {
+  color: var(--mtrl-sys-color-primary);
+  font-weight: 600;
+}
+.dk-tab-active::after {
+  content: '';
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 0;
+  height: 3px;
+  border-radius: 3px 3px 0 0;
+  background-color: var(--mtrl-sys-color-primary);
+}
+.dk-tab-disabled-error {
+  color: var(--mtrl-sys-color-error);
+  opacity: 0.9;
+  cursor: not-allowed;
+}
+.dk-tab-disabled-error:hover {
+  background-color: color-mix(in srgb, var(--mtrl-sys-color-error) 8%, transparent);
+}
+
+/* Mobile FilterChip matching Android Material 3 FilterChip (32dp tall, 8dp radius, labelLarge) */
+.dk-filter-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid var(--mtrl-sys-color-outline);
+  background-color: transparent;
+  color: var(--mtrl-sys-color-on-surface-variant);
+  font-family: var(--mtrl-sys-typescale-label-large-font);
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.25rem;
+  letter-spacing: 0.007em;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+  box-sizing: border-box;
+  transition: background-color 140ms var(--dk-ease), border-color 140ms var(--dk-ease), color 140ms var(--dk-ease);
+}
+.dk-filter-chip-selected {
+  background-color: var(--mtrl-sys-color-secondary-container);
+  color: var(--mtrl-sys-color-on-secondary-container);
+  border-color: transparent;
+}
+.dk-filter-chip-with-icon {
+  padding: 0 12px 0 8px;
+}
+@media (hover: hover) {
+  .dk-filter-chip:hover {
+    background-color: color-mix(in srgb, var(--mtrl-sys-color-on-surface) 8%, transparent);
+  }
+  .dk-filter-chip-selected:hover {
+    background-color: color-mix(in srgb, var(--mtrl-sys-color-on-secondary-container) 8%, var(--mtrl-sys-color-secondary-container));
+  }
+}
+.dk-filter-chip:focus-visible {
+  outline: 2px solid var(--mtrl-sys-color-primary);
+  outline-offset: 2px;
 }
 
 /* Collapse */
@@ -772,6 +886,9 @@
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
+}
+.dk-dialog-no-actions::part(content) {
+  padding-bottom: 24px;
 }
 @media (max-width: 600px) {
   .dk-dialog-wide::part(dialog) {

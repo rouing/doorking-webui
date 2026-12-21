@@ -147,13 +147,13 @@ body {
     margin-right: 2px; flex-shrink: 0;
   }
   .dk-table-head.sort-head > tr > th {
-    display: inline-flex; align-items: center; justify-content: center; text-align: center; min-height: 40px; width: auto; white-space: nowrap; flex-shrink: 0;
-    padding: 4px 12px; border: 0;
-    border-radius: 999px; font-size: 0.75rem;
-    background: var(--mtrl-sys-color-surface-container-highest);
+    display: inline-flex; align-items: center; justify-content: center; text-align: center; height: 32px; min-height: 32px; width: auto; white-space: nowrap; flex-shrink: 0;
+    padding: 0 12px; border: 1px solid var(--mtrl-sys-color-outline);
+    border-radius: 8px; font-size: 0.875rem; font-weight: 500;
+    background: transparent;
   }
-  @media (pointer: coarse) {
-    .dk-table-head.sort-head > tr > th { min-height: 44px; padding: 10px 12px; }
+  .dk-table-head.sort-head > tr > th .dk-sort-btn {
+    min-height: 32px;
   }
   .dk-table-head.sort-head > tr > th .dk-sort-btn { justify-content: center; }
   .dk-table-head.sort-head > tr > th .dk-sort-btn:not(.dk-sort-btn-active) .dk-sort-icon { display: none; }
@@ -178,7 +178,7 @@ body {
   .dk-table-body > tr.detail-row { margin-top: -12px; border-top: 0; border-radius: 0 0 10px 10px; }
   .dk-table-body > tr.detail-row > td { padding: 12px 4px 8px; }
   .note-cell { max-width: none; white-space: normal; }
-  .lcd-input { min-width: 0 !important; max-width: 100% !important; }
+  .lcd-input { width: 100% !important; min-width: 0 !important; max-width: 100% !important; flex-shrink: 1 !important; }
   .snap-grid { grid-template-columns: 1fr; }
 }
 

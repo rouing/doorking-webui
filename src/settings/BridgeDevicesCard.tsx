@@ -114,20 +114,31 @@ function BridgeRow({
 
   const statusTone = isRevoked ? 'error' : isActive ? 'success' : 'neutral';
   const statusLabel = isRevoked ? 'Revoked' : isActive ? 'Active' : 'Standby';
+  const noSerialDetected = bridge.online && bridge.serialReady === false;
+  const statusDotColor = !bridge.online
+    ? 'var(--mtrl-sys-color-outline)'
+    : noSerialDetected
+      ? 'var(--mtrl-sys-color-warning)'
+      : 'var(--mtrl-sys-color-success)';
+  const statusDotLabel = !bridge.online
+    ? 'Offline'
+    : noSerialDetected
+      ? 'Online — no serial detected'
+      : 'Online';
 
   const summaryContent = (
     <Stack as="span" gap={4} style={{ minWidth: 0, width: '100%' }}>
       <Inline as="span" gap={8} align="center" wrap>
         <span
           id={statusDotId}
-          aria-label={bridge.online ? 'Online' : 'Offline'}
+          aria-label={statusDotLabel}
           style={{
             width: 10,
             height: 10,
             borderRadius: '50%',
             flexShrink: 0,
             display: 'inline-block',
-            backgroundColor: bridge.online ? 'var(--mtrl-sys-color-success)' : 'var(--mtrl-sys-color-outline)',
+            backgroundColor: statusDotColor,
           }}
         />
         {!isRenaming && (
@@ -211,7 +222,7 @@ function BridgeRow({
               )}
             </Stack>
           )}
-          <Tooltip for={statusDotId} text={bridge.online ? 'Online' : 'Offline'} position="top" />
+          <Tooltip for={statusDotId} text={statusDotLabel} position="top" />
 
           <Inline gap={8} align="center" wrap style={{ flexShrink: 0, maxWidth: '100%' }}>
             {phone && hasUpdate && ghVariant && (

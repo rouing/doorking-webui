@@ -1,7 +1,7 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useWindowVirtualizer } from '@tanstack/react-virtual';
 import { Button, Dialog, Progress, TextField } from 'material/react';
-import { MobileFilterChip, MobileSearchBar } from './MobilePrimitives.tsx';
+import { MobileSearchBar } from './MobilePrimitives.tsx';
 import { errorText } from '../api.ts';
 import { Choice } from './fields.tsx';
 import type { ResidentRow, SystemFamily, TransactionRow } from '../types.ts';
@@ -320,18 +320,19 @@ export function Transactions({ tx, apbEnabled = false, systemFamily, relayLabels
 
   useBackLayer(phone && exportDialogOpen, () => onExportDialogChange?.(false));
 
+  const effectiveDays = phone ? '0' : days;
   const who = useMemo(() => residentFinder(residents), [residents]);
   const baseRows = useMemo(() => hidePortalHoldNoise(tx ? tx.rows : []), [tx]);
   const pastDateWindow = useMemo(() => {
-    const count = Number(days);
+    const count = Number(effectiveDays);
     if (!count || !baseRows.length) return false;
     const since = baseRows[0].ts - count * 86400000;
     const oldest = baseRows.reduce((min, row) => Math.min(min, row.ts), baseRows[0].ts);
     return oldest <= since;
-  }, [baseRows, days]);
+  }, [baseRows, effectiveDays]);
   const rows = useMemo(() => {
     let out = baseRows;
-    const count = Number(days);
+    const count = Number(effectiveDays);
     if (count && out.length) {
       const since = out[0].ts - count * 86400000;
       out = out.filter((transaction) => transaction.ts >= since);
@@ -339,12 +340,12 @@ export function Transactions({ tx, apbEnabled = false, systemFamily, relayLabels
     const query = filter.trim().toLowerCase();
     if (query) out = out.filter((transaction) => txSearchText(transaction, relayLabels).includes(query));
     return sortRows(out, sort, txValue);
-  }, [baseRows, days, filter, sort, relayLabels]);
+  }, [baseRows, effectiveDays, filter, sort, relayLabels]);
 
   const PHONE_TX_STEP = 25;
-  const { limit, showMore } = useShownRows(phone ? rows.length : 0, `${filter}|${days}`, phone ? PHONE_TX_STEP : undefined);
+  const { limit, showMore } = useShownRows(phone ? rows.length : 0, `${filter}|${effectiveDays}`, phone ? PHONE_TX_STEP : undefined);
   useEffect(() => { if (olderLoaded && phone) showMore(); }, [olderLoaded, phone, showMore]);
-  const loadOlder = async () => {
+  const loadOlder = useCallback(async () => {
     setOlderLoading(true);
     setOlderError('');
     try {
@@ -356,7 +357,27 @@ export function Transactions({ tx, apbEnabled = false, systemFamily, relayLabels
     } finally {
       setOlderLoading(false);
     }
-  };
+  }, [onLoadOlder, pastDateWindow]);
+
+  const bottomSentinelRef = useRef<HTMLDivElement | null>(null);
+  const canAutoLoadMore = phone && (rows.length > limit || (Boolean(tx && tx.next != null) && !olderLoading && !olderError));
+  useEffect(() => {
+    if (!canAutoLoadMore) return;
+    const node = bottomSentinelRef.current;
+    if (!node || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver((entries) => {
+      if (!entries.some((entry) => entry.isIntersecting)) return;
+      if (rows.length > limit) {
+        showMore();
+        return;
+      }
+      if (tx && tx.next != null && !olderLoading && !olderError) {
+        void loadOlder();
+      }
+    }, { rootMargin: '200px 0px' });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [canAutoLoadMore, rows.length, limit, showMore, tx, olderLoading, olderError, loadOlder]);
   const csv = () => downloadCsv('transactions.csv', baseCols.map((column) => column[0]),
     rows.map((transaction) => baseCols.map(([, key]) => cell(fieldOf(transaction, key)))));
 
@@ -438,20 +459,6 @@ export function Transactions({ tx, apbEnabled = false, systemFamily, relayLabels
             onChange={setFilter}
             placeholder="Search activity"
           />
-          <Inline align="center" justify="space-between" gap={8}>
-            <Inline gap={6} align="center">
-              {([['1', '24h'], ['7', '7d'], ['30', '30d'], ['0', 'All']] as const).map(([val, label]) => (
-                <MobileFilterChip
-                  key={val}
-                  label={label}
-                  selected={days === val}
-                  showCheck
-                  onClick={() => setDays(val)}
-                />
-              ))}
-            </Inline>
-            <StatusChip size="sm" tone="neutral" label={`${rows.length} shown`} />
-          </Inline>
           {snaps.settings && snaps.running && (
             <Surface level={2} radius="md" pad={16}>
               <Inline gap={10} align="center">
@@ -549,18 +556,19 @@ export function Transactions({ tx, apbEnabled = false, systemFamily, relayLabels
               />
             ))}
           </Stack>
+          <div ref={bottomSentinelRef} aria-hidden="true" style={{ height: 1 }} />
           {rows.length > limit ? (
             <Stack gap={6} align="center" style={{ paddingTop: 4 }}>
               <Typography variant="bodySmall" tone="muted">
                 Showing {limit} of {rows.length} transactions
               </Typography>
               <Button variant="tonal" className="dk-btn-full" onClick={showMore}>
-                Load more
+                Show more
               </Button>
             </Stack>
           ) : tx && tx.next != null ? (
-            <Button variant="tonal" className="dk-btn-full" disabled={olderLoading} onClick={loadOlder}>
-              {olderLoading ? 'Loading…' : pastDateWindow ? 'Load older (All dates)' : 'Load more'}
+            <Button variant="tonal" className="dk-btn-full" disabled={olderLoading} onClick={() => { void loadOlder(); }}>
+              {olderLoading ? 'Loading…' : 'Show more'}
             </Button>
           ) : null}
         </Stack>

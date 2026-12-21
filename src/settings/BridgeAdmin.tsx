@@ -3,8 +3,8 @@
  *
  * Capability-aware Remote Administration panel for a Serial Bridge (`Wave 11`, `Section 7.5.1`).
  */
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { Button, IconButton, LoadingIndicator, Tab, Tabs, Tooltip } from 'material/react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { Button, IconButton, LoadingIndicator, Tooltip } from 'material/react';
 import type {
   BridgeAdminConfig,
   BridgeAdminConfigUpdate,
@@ -53,15 +53,19 @@ import { OtaTab } from './bridge-admin/OtaTab.tsx';
 import { AuditTab } from './bridge-admin/AuditTab.tsx';
 import { useBridgeAdminRadio } from './bridge-admin/useBridgeAdminRadio.ts';
 import { useBridgeAdminOta } from './bridge-admin/useBridgeAdminOta.ts';
-import { Alert, ICON_SVG, Icon, Inline, Stack, usePageDisabled } from '../ui/index.ts';
+import { Alert, ICON_SVG, Inline, Stack, usePageDisabled } from '../ui/index.ts';
 
 export type { AdminTab } from './bridge-admin/shared.ts';
 
-const ADMIN_TABS: readonly AdminTab[] = ['status', 'logs', 'network', 'device', 'radio', 'ota', 'audit'];
-
-function isAdminTab(value: string): value is AdminTab {
-  return ADMIN_TABS.includes(value as AdminTab);
-}
+const ADMIN_TAB_ITEMS: ReadonlyArray<{ value: AdminTab; label: string }> = [
+  { value: 'status', label: 'Status' },
+  { value: 'logs', label: 'Logs' },
+  { value: 'network', label: 'Network & server' },
+  { value: 'device', label: 'Device Settings' },
+  { value: 'radio', label: 'Radio & AT' },
+  { value: 'ota', label: 'Firmware OTA' },
+  { value: 'audit', label: 'Audit' },
+];
 
 interface BridgeAdminProps {
   phone: string;
@@ -665,40 +669,62 @@ export function BridgeAdmin({
           style={{ borderBottom: '1px solid var(--mtrl-sys-color-outline-variant)', minWidth: 0 }}
         >
           <div style={{ flex: 1, minWidth: 0 }}>
-            <Tabs
-              value={tab}
-              scrollable
+            <div
+              role="tablist"
               aria-label="Bridge administration sections"
-              onChange={(e) => {
-                const next = e.detail.value;
-                if (typeof next !== 'string' || !isAdminTab(next)) return;
-                if (next === 'radio' && !detectedRadio) return;
-                setTab(next);
+              className="dk-tablist"
+              onKeyDown={(event: KeyboardEvent<HTMLDivElement>) => {
+                const enabledTabs = ADMIN_TAB_ITEMS.filter((item) => item.value !== 'radio' || Boolean(detectedRadio));
+                const idx = enabledTabs.findIndex((item) => item.value === tab);
+                if (idx < 0) return;
+                if (event.key === 'ArrowRight') {
+                  event.preventDefault();
+                  setTab(enabledTabs[(idx + 1) % enabledTabs.length].value);
+                } else if (event.key === 'ArrowLeft') {
+                  event.preventDefault();
+                  setTab(enabledTabs[(idx - 1 + enabledTabs.length) % enabledTabs.length].value);
+                } else if (event.key === 'Home') {
+                  event.preventDefault();
+                  setTab(enabledTabs[0].value);
+                } else if (event.key === 'End') {
+                  event.preventDefault();
+                  setTab(enabledTabs[enabledTabs.length - 1].value);
+                }
               }}
             >
-              <Tab value="status" label="Status" />
-              <Tab value="logs" label="Logs" />
-              <Tab value="network" label="Network & server" />
-              <Tab value="device" label="Device Settings" />
-              <Tab value="radio" label="Radio & AT" disabled={!detectedRadio} />
-              <Tab value="ota" label="Firmware OTA" />
-              <Tab value="audit" label="Audit" />
-            </Tabs>
+              {ADMIN_TAB_ITEMS.map((item) => {
+                const isRadioDisabled = item.value === 'radio' && !detectedRadio;
+                const isSelected = tab === item.value && !isRadioDisabled;
+                const tabClasses = [
+                  'dk-tab',
+                  isSelected ? 'dk-tab-active' : '',
+                  isRadioDisabled ? 'dk-tab-disabled-error' : '',
+                ].filter(Boolean).join(' ');
+                return (
+                  <button
+                    key={item.value}
+                    id={isRadioDisabled ? radioTipId : undefined}
+                    type="button"
+                    role="tab"
+                    className={tabClasses}
+                    aria-selected={isSelected}
+                    aria-disabled={isRadioDisabled || undefined}
+                    tabIndex={isSelected ? 0 : -1}
+                    onClick={() => {
+                      if (isRadioDisabled) return;
+                      setTab(item.value);
+                    }}
+                  >
+                    {item.label}
+                  </button>
+                );
+              })}
+            </div>
+            {!detectedRadio && (
+              <Tooltip for={radioTipId} text="No detected USB DTU Transceiver" position="top" />
+            )}
           </div>
           <Inline gap={4} align="center" style={{ flexShrink: 0 }}>
-            {!detectedRadio && (
-              <>
-                <span
-                  id={radioTipId}
-                  tabIndex={0}
-                  aria-label="Radio tab disabled: no detected USB DTU Transceiver"
-                  style={{ display: 'inline-flex', alignItems: 'center', color: 'var(--mtrl-sys-color-error)', cursor: 'help' }}
-                >
-                  <Icon name="infoOutline" size={18} />
-                </span>
-                <Tooltip for={radioTipId} text="No detected USB DTU Transceiver" position="top" />
-              </>
-            )}
             {statusLoading && <LoadingIndicator size={16} aria-label="Refreshing bridge status" />}
             <span id={refreshTipId} style={{ display: 'inline-flex' }}>
               <IconButton

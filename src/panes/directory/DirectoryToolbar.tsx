@@ -1,18 +1,20 @@
 import { Button, TextField } from 'material/react';
 import { MobileFilterChip, MobileSearchBar } from '../MobilePrimitives.tsx';
+import { Choice } from '../fields.tsx';
 import type { ResidentsReply } from '../../types.ts';
-import { fmtTime } from '../../format.ts';
+import { fmtTime, securityText } from '../../format.ts';
 import { RESIDENT_SLOT_COUNT_1812 } from '../resident1812.ts';
 import { type Sort } from '../../table.tsx';
 import {
   Alert,
   Inline,
-  NativeField,
   Stack,
   StatusChip,
   Surface,
   Typography,
 } from '../../ui/index.ts';
+
+const SECURITY_LEVEL_OPTIONS = Array.from({ length: 31 }, (_, i) => [String(i), securityText(i)] as const);
 
 interface DirectoryFilterBarProps {
   phone: boolean;
@@ -31,8 +33,6 @@ interface DirectoryFilterBarProps {
   deviceOnlyCount1812: number;
   rowsCount: number;
   limit: number;
-  selectionMode: boolean;
-  onToggleSelectionMode: () => void;
   onToggleAdd: () => void;
   onOpenImport: () => void;
   onExportCsv: () => void;
@@ -55,8 +55,6 @@ export function DirectoryFilterBar({
   deviceOnlyCount1812,
   rowsCount,
   limit,
-  selectionMode,
-  onToggleSelectionMode,
   onToggleAdd,
   onOpenImport,
   onExportCsv,
@@ -105,14 +103,6 @@ export function DirectoryFilterBar({
                   />
                 );
               })
-            )}
-            {!readOnly && (rowsCount > 0 || selectionMode) && (
-              <MobileFilterChip
-                label={selectionMode ? 'Done' : 'Select'}
-                selected={selectionMode}
-                showCheck
-                onClick={onToggleSelectionMode}
-              />
             )}
           </Inline>
           {list && (
@@ -231,16 +221,15 @@ export function DirectoryBulkToolbar({
           <Inline gap={8} align="center" wrap>
             {!is1812 && (
               <>
-                <NativeField
-                  type="number"
-                  min={0}
-                  max={30}
-                  aria-label="Bulk security level"
-                  disabled={bulkBusy}
-                  value={bulkLevel}
-                  onChange={(event) => setBulkLevel(event.target.value)}
-                  wrapperStyle={{ width: '7.5ch' }}
-                />
+                <div style={{ flex: '1 1 140px', minWidth: 0 }}>
+                  <Choice
+                    value={bulkLevel}
+                    onChange={setBulkLevel}
+                    ariaLabel="Bulk security level"
+                    disabled={bulkBusy}
+                    options={SECURITY_LEVEL_OPTIONS}
+                  />
+                </div>
                 <Button
                   variant="filled"
                   size="xs"
@@ -273,16 +262,15 @@ export function DirectoryBulkToolbar({
         {!is1812 && (
           <Inline gap={8} align="center">
             <Typography variant="bodySmall" tone="muted" as="span">Security level:</Typography>
-            <NativeField
-              type="number"
-              min={0}
-              max={30}
-              aria-label="Bulk security level"
-              disabled={bulkBusy}
-              value={bulkLevel}
-              onChange={(event) => setBulkLevel(event.target.value)}
-              wrapperStyle={{ width: '8ch' }}
-            />
+            <div style={{ width: 150, minWidth: 0 }}>
+              <Choice
+                value={bulkLevel}
+                onChange={setBulkLevel}
+                ariaLabel="Bulk security level"
+                disabled={bulkBusy}
+                options={SECURITY_LEVEL_OPTIONS}
+              />
+            </div>
             <Button
               variant="tonal"
               size="xs"

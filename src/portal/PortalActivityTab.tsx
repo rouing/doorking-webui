@@ -233,7 +233,7 @@ export function PortalActivityTab({
       <Dialog
         open={snapRow !== null}
         size="medium"
-        className="dk-dialog-wide"
+        className="dk-dialog-wide dk-dialog-no-actions"
         style={{ '--dk-dialog-max-width': '820px' } as CSSProperties}
         onClose={() => setSnapRow(null)}
         headline={
@@ -248,7 +248,7 @@ export function PortalActivityTab({
           </Inline>
         }
       >
-        <Stack gap={12}>
+        <Stack gap={12} style={{ paddingBottom: 8 }}>
           <Typography variant="bodyMedium" tone="muted">
             Camera footage captured near this gate event.
           </Typography>

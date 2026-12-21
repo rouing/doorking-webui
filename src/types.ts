@@ -260,7 +260,7 @@ export interface GateConfig {
 
 export interface DeviceRange { name: string; from: string; to: string }
 export interface GateFeatures { floors: boolean; elevators: boolean }
-export interface GateTracker { enabled: boolean; tracker1: boolean; tracker2: boolean; prevTime1?: string; prevTime2?: string }
+export interface GateTracker { enabled: boolean; tracker1: boolean; tracker2: boolean }
 
 export interface ResidentPortalPrefs {
   enabled: boolean;
@@ -425,6 +425,7 @@ export interface GateSettingOption {
 export interface GateSettingRow {
   key: string; group: string; name: string; offset: number; size: number; value: string; gate: string;
   editable: boolean; secret: boolean; note: string | null; maxLength: number | null;
+  requires?: keyof GateCapabilities;
   kind?: GateSettingKind;
   min?: number;
   max?: number;
@@ -453,6 +454,7 @@ export interface SendPreview {
   changedBlocks: Record<string, number[]>;
   residentCounts: number[];
   changes?: SendChange[];
+  profileBlockers?: SendChange[];
   bridgeUnsafeSection?: 'header' | 'names' | 'phone' | 'cards' | null;
 }
 
@@ -486,6 +488,24 @@ export interface GateLogoReply {
 }
 
 export type SystemFamily = 'series30' | 'series4e' | 'series1812';
+
+export type BoardModel = '1833' | '1834' | '1835' | '1837' | '1838' | '1803PC' | '1815' | '1817' | '1818';
+export type BoardRevision = 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G' | 'H' | 'I' | 'J' | 'K' | 'L' | 'M' | 'N' | 'O' | 'P' | 'Q'
+  | 'R' | 'S' | 'T' | 'U' | 'V' | 'W' | 'X' | 'Y' | 'Z';
+export type MemPlus = 'Y' | 'N';
+export type AreaCodeMode = 10 | 255;
+export type LiveRelaysReason = 'connection' | 'family' | 'boardRevision';
+export type JobErrorCode = 'BOARD_CHANGED_OUT_OF_BAND';
+export interface ProfileCheck { state: 'ok' | 'mismatch' | 'unknown'; chip: number | null }
+export interface RelayHold {
+  phone: string;
+  relay: number;
+  releaseAt: string | null;
+  setBy: string;
+  createdAt: string;
+  attempts: number;
+  lastError: string | null;
+}
 
 export interface BoardInfo {
   boardId: number;
@@ -578,7 +598,7 @@ export interface BridgeAdminStatus {
   network: {
     link: BridgeLinkType;
     ethLinkUp: boolean;
-    ipv4Mode: 'dhcp' | 'static' | string;
+    ipv4Mode: 'dhcp' | 'static' | (string & {});
     ipv4: string;
     gateway: string;
     dns: string;
@@ -688,7 +708,7 @@ export interface BridgeCoredumpSummary {
 
 /** Auto-revert config trial status returned by `GET /api/gates/:phone/bridges/:id/config/trial`. */
 export interface BridgeConfigTrialStatus {
-  status: 'none' | 'pending' | 'committed' | 'reverted' | 'timed_out' | string;
+  status: 'none' | 'pending' | 'committed' | 'reverted' | 'timed_out' | (string & {});
   trialId?: string;
   trialSeconds?: number;
   remainingS?: number;
@@ -899,7 +919,7 @@ export interface BridgeConsoleAuthInfo {
   boardVariant: BridgeBoardVariant | null;
   linked: boolean;
   gatePhone: string | null;
-  status: 'pending' | 'approved' | 'denied' | 'expired' | string;
+  status: 'pending' | 'approved' | 'denied' | 'expired' | (string & {});
   expiresAt: string;
 }
 
@@ -945,6 +965,14 @@ export interface GateCapabilities {
   supportsResidentTimeZones: boolean;
   entryCodeDigits: number;
   allowedConnTypes: ConnType[];
+  areaCodeModes?: AreaCodeMode[];
+  supportsOutsideLineDigit?: boolean;
+  supportsDownloadStamps?: boolean;
+  supportsMemPlus?: boolean;
+  supportsRelay0?: boolean;
+  serialBauds?: number[];
+  localRelays?: boolean;
+  liveRelaysReason?: LiveRelaysReason;
 }
 
 export interface GateInfo {
@@ -961,6 +989,9 @@ export interface GateInfo {
   customDomain?: string | null;
   systemFamily: SystemFamily;
   boardInfo?: BoardInfo | null;
+  boardModel?: BoardModel | null;
+  boardRevision?: BoardRevision | null;
+  memPlus?: MemPlus | null;
   connType?: ConnType;
   capabilities?: GateCapabilities;
   openableRelays?: number[];
@@ -993,6 +1024,8 @@ export interface ApiKeyInfo {
 
 export interface GateLogin {
   dksUser: string; dksPasswordSet: boolean; systemFamily: SystemFamily; boardInfo?: BoardInfo | null;
+  boardModel?: BoardModel | null; boardRevision?: BoardRevision | null; memPlus?: MemPlus | null;
+  profileCheck?: ProfileCheck; relayHolds?: RelayHold[]; firmwareRange?: [number, number] | null;
   connType?: ConnType; capabilities?: GateCapabilities;
   dksPhone?: string; netHost?: string; netPort?: number; serialDevice?: string; serialBaud?: number;
   bridge?: BridgeDeviceInfo;
@@ -1046,6 +1079,8 @@ export type SessionReply =
     transports?: TransportsInfo;
     gate: GateInfo | null;
     defaults: GateConfig;
+    boardModels?: { model: BoardModel; systemFamily: SystemFamily }[];
+    boardRevisions?: BoardRevision[];
     holidayList: { name: string; month: number; day: number }[];
   };
 
@@ -1058,6 +1093,7 @@ export interface Job {
   finishedAt?: string;
   log: string[];
   error?: string;
+  errorCode?: JobErrorCode;
   adding?: boolean;
   busyElsewhere?: boolean;
   localSync?: boolean;

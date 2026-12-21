@@ -5,6 +5,16 @@ import {
   getPendingBridgeStatus, mapSocialError, mapSsoError, onSignedOut, onStepUp, setBridgeE220Config,
   SOCIAL_GENERIC_ERROR, SSO_GENERIC_ERROR,
 } from '../src/api.ts';
+import {
+  formatProfileMismatchNotice,
+  normalizeGateLogin,
+  profileDiffPayload,
+  removeRelayHoldRecord,
+  shouldReloadLoginAfterError,
+  webSerialProfilePreSavePayload,
+  webSerialVerifyErrorOutcome,
+} from '../src/settings/gateLogin.ts';
+import type { GateLogin, RelayHold } from '../src/types.ts';
 
 function jsonResponse(status: number, body: Record<string, unknown>): Response {
   return new Response(JSON.stringify(body), {
@@ -18,10 +28,10 @@ function withMockFetch(
   fn: () => Promise<void>,
 ): Promise<void> {
   const originalFetch = globalThis.fetch;
-  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+  globalThis.fetch = async (input: string | URL | Request, init?: RequestInit) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
     return handler(url, init);
-  }) as typeof fetch;
+  };
   return fn().finally(() => {
     globalThis.fetch = originalFetch;
     onSignedOut(() => {});
@@ -128,7 +138,7 @@ test('api clears stepping promise on cancel, unmount cleanup, or rejection so la
     assert.ok(pendingResolve);
 
     // Simulate StepUpDialog unmount mid-prompt (cleanup resolves false and resets handler).
-    const unmountResolve = pendingResolve as (ok: boolean) => void;
+    const unmountResolve = pendingResolve;
     pendingResolve = null;
     unmountResolve(false);
 
@@ -446,4 +456,189 @@ test('getBridgeE220Config and setBridgeE220Config hit /admin/e220 with step-up r
     assert.equal(calls[2]?.method, 'PUT');
     assert.equal(putAttempts, 2);
   });
+});
+
+test('normalizeGateLogin defaults missing relayHolds to an empty array', () => {
+  const base: GateLogin = { dksUser: 'alice', dksPasswordSet: true, systemFamily: 'series30' };
+  assert.deepEqual(normalizeGateLogin(base).relayHolds, []);
+  const hold: RelayHold = {
+    phone: '5550100',
+    relay: 1,
+    releaseAt: null,
+    setBy: '(board)',
+    createdAt: '2026-12-01T00:00:00.000Z',
+    attempts: 0,
+    lastError: null,
+  };
+  assert.deepEqual(normalizeGateLogin({ ...base, relayHolds: [hold] }).relayHolds, [hold]);
+});
+
+test('profileDiffPayload emits only changed keys, clears revision when model cleared, and omits memPlus when unsupported', () => {
+  assert.deepEqual(
+    profileDiffPayload(
+      { boardModel: '1834', boardRevision: 'E', memPlus: null },
+      { boardModel: '1834', boardRevision: 'E', memPlus: 'Y' },
+      false,
+    ),
+    {},
+  );
+  assert.deepEqual(
+    profileDiffPayload(
+      { boardModel: '1834', boardRevision: 'E', memPlus: null },
+      { boardModel: null, boardRevision: 'E', memPlus: null },
+      false,
+    ),
+    { boardModel: null, boardRevision: null },
+  );
+  assert.deepEqual(
+    profileDiffPayload(
+      { boardModel: '1803PC', boardRevision: 'A', memPlus: 'N' },
+      { boardModel: '1803PC', boardRevision: 'A', memPlus: 'Y' },
+      true,
+    ),
+    { memPlus: 'Y' },
+  );
+  assert.deepEqual(
+    profileDiffPayload(
+      { boardModel: '1803PC', boardRevision: 'A', memPlus: 'N' },
+      { boardModel: '1803PC', boardRevision: 'A', memPlus: null },
+      false,
+    ),
+    {},
+  );
+});
+
+test('webSerialProfilePreSavePayload sends profile-only fields and includes serialBaud only when stored local_serial baud changed', () => {
+  assert.equal(
+    webSerialProfilePreSavePayload(
+      { boardModel: '1834', boardRevision: 'E', memPlus: null, connType: 'local_serial', serialBaud: 19200 },
+      { boardModel: '1834', boardRevision: 'E', memPlus: null, serialBaud: 9600 },
+      false,
+    ),
+    null,
+  );
+  assert.deepEqual(
+    webSerialProfilePreSavePayload(
+      { boardModel: '1834', boardRevision: 'E', memPlus: null, connType: 'local_serial', serialBaud: 19200 },
+      { boardModel: '1835', boardRevision: 'E', memPlus: null, serialBaud: 9600 },
+      false,
+    ),
+    { boardModel: '1835', serialBaud: 9600 },
+  );
+  assert.deepEqual(
+    webSerialProfilePreSavePayload(
+      { boardModel: '1834', boardRevision: 'E', memPlus: null, connType: 'dks_cellular', serialBaud: 19200 },
+      { boardModel: '1835', boardRevision: 'E', memPlus: null, serialBaud: 9600 },
+      false,
+    ),
+    { boardModel: '1835' },
+  );
+  const payload = webSerialProfilePreSavePayload(
+    { boardModel: '1803PC', boardRevision: null, memPlus: 'N', connType: 'local_serial', serialBaud: 9600 },
+    { boardModel: '1803PC', boardRevision: 'B', memPlus: 'Y', serialBaud: 9600 },
+    true,
+  );
+  assert.deepEqual(payload, { boardRevision: 'B', memPlus: 'Y' });
+  assert.equal('masterCode' in payload, false);
+  assert.equal('connType' in payload, false);
+});
+
+test('removeRelayHoldRecord calls DELETE /relays/{relay}/hold-record and returns updated holds', async () => {
+  const calls: { method: string; path: string }[] = [];
+  const remaining: RelayHold[] = [{
+    phone: '5550100',
+    relay: 2,
+    releaseAt: '2026-12-01T01:00:00.000Z',
+    setBy: 'alice',
+    createdAt: '2026-12-01T00:00:00.000Z',
+    attempts: 0,
+    lastError: null,
+  }];
+  const fakeGapi = async <T = unknown>(method: string, path: string): Promise<T> => {
+    calls.push({ method, path });
+    return { relayHolds: remaining } as T;
+  };
+  const result = await removeRelayHoldRecord(fakeGapi, 1);
+  assert.deepEqual(calls, [{ method: 'DELETE', path: '/relays/1/hold-record' }]);
+  assert.deepEqual(result, remaining);
+
+  const empty = await removeRelayHoldRecord(async <T = unknown>() => ({} as T), 0);
+  assert.deepEqual(empty, []);
+});
+
+test('shouldReloadLoginAfterError reloads on 409 for save and 404 for removeHold', () => {
+  assert.equal(shouldReloadLoginAfterError(new ApiError('Conflict', 409, {}), 'save'), true);
+  assert.equal(shouldReloadLoginAfterError(new ApiError('Not found', 404, {}), 'save'), false);
+  assert.equal(shouldReloadLoginAfterError(new ApiError('Not found', 404, {}), 'removeHold'), true);
+  assert.equal(shouldReloadLoginAfterError(new ApiError('Busy', 409, {}), 'removeHold'), false);
+  assert.equal(shouldReloadLoginAfterError(new Error('network'), 'save'), false);
+});
+
+test('formatProfileMismatchNotice describes last pull report for series30 model and series4e MemPLUS without decoding chip', () => {
+  assert.equal(formatProfileMismatchNotice('series30', { state: 'ok', chip: 1 }), null);
+  assert.equal(formatProfileMismatchNotice('series30', { state: 'unknown', chip: null }), null);
+
+  const notice30 = formatProfileMismatchNotice('series30', { state: 'mismatch', chip: 0x05 });
+  assert.ok(notice30?.toLowerCase().includes('the last pull reports'));
+  assert.ok(notice30?.includes('board model'));
+  assert.equal(notice30?.toLowerCase().includes('the board has'), false);
+  assert.equal(notice30?.includes('5'), false);
+
+  const notice4e = formatProfileMismatchNotice('series4e', { state: 'mismatch', chip: 0x09 });
+  assert.ok(notice4e?.toLowerCase().includes('the last pull reports'));
+  assert.ok(notice4e?.includes('MemPLUS'));
+  assert.equal(notice4e?.toLowerCase().includes('the board has'), false);
+  assert.equal(notice4e?.includes('9'), false);
+});
+
+test('webSerialVerifyErrorOutcome reports saved profile and reloads login + session on verify failure', () => {
+  assert.deepEqual(
+    webSerialVerifyErrorOutcome(new Error('serial timeout'), true, false),
+    {
+      message: 'Board profile saved; master code not verified: serial timeout',
+      reloadLogin: true,
+      notifyChange: true,
+    },
+  );
+  assert.deepEqual(
+    webSerialVerifyErrorOutcome(new Error('aborted'), true, true),
+    {
+      message: 'Board profile saved; verification cancelled.',
+      reloadLogin: true,
+      notifyChange: true,
+    },
+  );
+  const notFoundErr = Object.assign(new Error('No port selected'), { name: 'NotFoundError' });
+  assert.deepEqual(
+    webSerialVerifyErrorOutcome(notFoundErr, true, false),
+    {
+      message: 'Board profile saved; verification cancelled.',
+      reloadLogin: true,
+      notifyChange: true,
+    },
+  );
+  assert.deepEqual(
+    webSerialVerifyErrorOutcome(new Error('serial timeout'), false, false),
+    {
+      message: 'Not saved: serial timeout',
+      reloadLogin: false,
+      notifyChange: false,
+    },
+  );
+  assert.deepEqual(
+    webSerialVerifyErrorOutcome(new ApiError('Conflict', 409, {}), false, false),
+    {
+      message: 'Not saved: Conflict',
+      reloadLogin: true,
+      notifyChange: false,
+    },
+  );
+  assert.deepEqual(
+    webSerialVerifyErrorOutcome(new Error('aborted'), false, true),
+    {
+      message: 'Verification cancelled.',
+      reloadLogin: false,
+      notifyChange: false,
+    },
+  );
 });

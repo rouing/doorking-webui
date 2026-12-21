@@ -1,4 +1,3 @@
-/// <reference path="./web-serial.d.ts" />
 /**
  * @module web/ui/serial/local-sync
  *
@@ -14,7 +13,7 @@
  */
 import { api, ApiError, errorText, gateUrl, lsGet, lsSet } from '../api.ts';
 import { base64ToBytes, bytesToBase64 } from '../lib/shared.ts';
-import type { BoardInfo, GateLogin, SystemFamily } from '../types.ts';
+import type { BoardInfo, BoardModel, BoardRevision, GateLogin, MemPlus, SystemFamily } from '../types.ts';
 import {
   pullResidents1812,
   pullTransactions1812,
@@ -26,6 +25,7 @@ import {
   pullResidentsImage,
   pullTransactionsImage,
   sendResidentsImage,
+  Series30Error,
   setRelayCodes,
   type Series30Timing,
 } from './series30-stream.ts';
@@ -47,6 +47,12 @@ export interface WebSerialPrefs {
   flowControl: SerialFlowControl;
 }
 
+export function isSendVerificationMismatch(err: unknown): boolean {
+  return typeof err === 'object' && err !== null
+    && 'verificationMismatch' in err
+    && err.verificationMismatch === true;
+}
+
 export interface LocalSyncBeginReply {
   leaseId: string;
   what: 'residents' | 'transactions' | 'send' | 'relays';
@@ -58,6 +64,8 @@ export interface LocalSyncBeginReply {
   sendImageB64?: string;
   changedBlocks?: ChangedBlocksSummary;
   residentCounts?: number[];
+  expectedStamps?: { stamp1: number; stamp2: number } | null;
+  firmwareRange?: [number, number];
 }
 
 export interface LocalSyncCompleteReply {
@@ -82,6 +90,7 @@ export interface LocalSyncOptions {
 
 export interface WebSerialSendOptions extends LocalSyncOptions {
   expectedChangedBlocks?: ChangedBlocksSummary;
+  forceOverwrite?: boolean;
 }
 
 const prefsKey = (phone: string) => `dk.webSerial.${phone}`;
@@ -108,7 +117,7 @@ interface ActiveLeaseHandle {
   pushLog: (line: string) => void;
   getLogs: () => string[];
   sendHeartbeatNow: (logLine?: string) => Promise<void>;
-  release: (reason?: { error?: string }) => Promise<void>;
+  release: (reason?: { error?: string; errorCode?: string }) => Promise<void>;
   markCompleted: () => void;
 }
 
@@ -221,12 +230,13 @@ function attachLeaseLifecycle(
     cleanup();
   };
 
-  const release = async (reason?: { error?: string }) => {
+  const release = async (reason?: { error?: string; errorCode?: string }) => {
     if (!active) return;
     active = false;
     cleanup();
     const body: Record<string, unknown> = { log: logs.slice(-MAX_CLIENT_LOG_LINES) };
     if (reason?.error) body.error = reason.error;
+    if (reason?.errorCode) body.errorCode = reason.errorCode;
     await api('DELETE', leaseFullUrl, body).catch(() => {});
   };
 
@@ -290,6 +300,7 @@ export async function runWebSerialPull(
           masterCode,
           signal: opts.signal,
           timing: opts.timing,
+          firmwareRange: begin.firmwareRange,
           onStatus: (line: string) => lease.pushLog(line),
           onProgress: (pct: number) => opts.onProgress?.(pct),
         };
@@ -329,7 +340,8 @@ export async function runWebSerialSend(
   opts.onPhase?.('connecting');
   opts.onProgress?.(null);
   opts.onLog?.('Preparing working copy and requesting local sync lease…');
-  const begin = await api<LocalSyncBeginReply>('POST', gateUrl(phone, '/local-sync/begin'), { what: 'send' });
+  const beginBody = opts.forceOverwrite ? { what: 'send', forceOverwrite: true } : { what: 'send' };
+  const begin = await api<LocalSyncBeginReply>('POST', gateUrl(phone, '/local-sync/begin'), beginBody);
   if (!begin.sendImageB64) {
     await api('DELETE', gateUrl(phone, `/local-sync/${encodeURIComponent(begin.leaseId)}`), { error: 'Server did not return send image.' }).catch(() => {});
     throw new Error('Server did not return a board image to send.');
@@ -403,6 +415,8 @@ export async function runWebSerialSend(
           masterCode,
           signal: opts.signal,
           timing: opts.timing,
+          firmwareRange: begin.firmwareRange,
+          expectedStamps: begin.expectedStamps,
           onStatus: (line) => lease.pushLog(line),
           onProgress: (pct) => opts.onProgress?.(Math.round(pct * 0.7)),
         });
@@ -416,6 +430,7 @@ export async function runWebSerialSend(
           masterCode,
           signal: opts.signal,
           timing: opts.timing,
+          firmwareRange: begin.firmwareRange,
           onStatus: (line) => lease.pushLog(line),
           onProgress: (pct) => opts.onProgress?.(70 + Math.round(pct * 0.3)),
         });
@@ -440,6 +455,9 @@ export async function runWebSerialSend(
       const status = err instanceof ApiError ? err.status : (err as { status?: number } | null)?.status;
       if (status === 409) {
         lease.markCompleted();
+        if (typeof err === 'object' && err !== null) {
+          Object.assign(err, { verificationMismatch: true });
+        }
         throw err;
       }
       throw new Error(
@@ -451,7 +469,10 @@ export async function runWebSerialSend(
     return reply;
   } catch (err) {
     const cancelledBeforeWrite = Boolean(opts.signal?.aborted) && !startedWriting;
-    await lease.release(cancelledBeforeWrite ? undefined : { error: errorText(err) });
+    const errorCode = err instanceof Series30Error && err.code === 'BOARD_CHANGED_OUT_OF_BAND'
+      ? err.code
+      : undefined;
+    await lease.release(cancelledBeforeWrite ? undefined : { error: errorText(err), ...(errorCode ? { errorCode } : {}) });
     throw err;
   }
 }
@@ -460,6 +481,10 @@ export interface WebSerialAddGateOptions extends LocalSyncOptions {
   phoneNumber?: string;
   masterCode: string;
   systemFamily?: SystemFamily;
+  boardModel?: BoardModel | null;
+  boardRevision?: BoardRevision | null;
+  memPlus?: MemPlus | null;
+  firmwareRange?: readonly [number, number] | null;
   gateConfig: Record<string, string>;
 }
 
@@ -503,6 +528,7 @@ export async function runWebSerialAddGate(
         masterCode,
         signal: opts.signal,
         timing: opts.timing,
+        firmwareRange: opts.firmwareRange ?? undefined,
         onStatus: opts.onLog,
         onProgress: opts.onProgress,
       });
@@ -521,6 +547,9 @@ export async function runWebSerialAddGate(
     initialImageB64: bytesToBase64(image),
   };
   if (opts.systemFamily) body.systemFamily = opts.systemFamily;
+  if (opts.boardModel) body.boardModel = opts.boardModel;
+  if (opts.boardRevision) body.boardRevision = opts.boardRevision;
+  if (opts.memPlus) body.memPlus = opts.memPlus;
   if (boardInfo) body.boardInfo = boardInfo;
   const reply = await api<{ ok: true; phoneNumber: string; added: true }>('POST', '/api/gates/local-serial', body);
   opts.onProgress?.(100);
@@ -530,6 +559,7 @@ export async function runWebSerialAddGate(
 export interface WebSerialLoginVerifyOptions extends LocalSyncOptions {
   masterCode: string;
   systemFamily?: SystemFamily;
+  firmwareRange?: readonly [number, number] | null;
 }
 
 /**
@@ -573,6 +603,7 @@ export async function runWebSerialLoginVerify(
         masterCode,
         signal: opts.signal,
         timing: opts.timing,
+        firmwareRange: opts.firmwareRange ?? undefined,
         onStatus: opts.onLog,
         onProgress: opts.onProgress,
       });
@@ -639,8 +670,8 @@ export async function runWebSerialRelaysSet(
   const begin = await api<LocalSyncBeginReply>('POST', gateUrl(phone, '/local-sync/begin'), { what: 'relays' });
   const leasePath = `/local-sync/${encodeURIComponent(begin.leaseId)}`;
 
-  let command = '';
-  let afterCodes = '';
+  let command: string;
+  let afterCodes: string;
   let toggled = false;
   try {
     opts.onLog?.(`Opening serial port (${opts.baudRate} baud, flow: ${opts.flowControl})…`);

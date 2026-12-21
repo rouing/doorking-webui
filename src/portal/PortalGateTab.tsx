@@ -9,7 +9,7 @@ import { useEffect, useState } from 'react';
 import { Button, Chip, Chips, Divider, IconButton, LoadingIndicator, Switch } from 'material/react';
 import type { PortalMeReply, PortalStatusReply } from '../types.ts';
 import { cardKind } from '../format.ts';
-import { buildWelcomeMessage, fmtPhone, isSeries1812, liveRelaysSupported, normalizeCapabilities } from '../lib/shared.ts';
+import { buildWelcomeMessage, fmtPhone, isSeries1812, liveRelaysSupported, normalizeCapabilities, residentBuzzUnavailableNote } from '../lib/shared.ts';
 import {
   Alert, FieldRow, ICON_SVG, Icon, Inline, InteractiveRow, Skeleton, Stack, StatusChip, Surface, Typography,
   type IconName,
@@ -159,7 +159,7 @@ export function PortalGateTab({
 
       {!buzzSupported && (
         <Typography variant="bodyMedium" tone="muted">
-          Remote Buzz Me In is not available for this gate&apos;s connection type. Use your entry code or card at the gate.
+          {`${residentBuzzUnavailableNote(me.gate.capabilities)} Use your entry code or card at the gate.`}
         </Typography>
       )}
       {buzzSupported && me.portal.buzzEnabled && (me.portal.buzzRelayLabels || []).map(({ relay, name }) => {

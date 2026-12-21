@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Button } from 'material/react';
 import { Alert, Inline, Stack, Typography } from '../ui/index.ts';
 import type { ConflictView, ResidentsReply, SendPreview, SystemFamily } from '../types.ts';
@@ -86,58 +86,26 @@ export function workingCopyState(cache: ResidentsReply['cache'] | null): Working
   return { edited, conflicts, label, color };
 }
 
-export interface WorkingCopyActionsOptions {
-  gapi: GateApi;
-  onReload: () => Promise<void> | void; // after a reset
-  onJobStarted: () => void; // after a send started
-  notify: (text: string) => void; // progress and success
-  onError: (text: string) => void;
-  sendLines?: string[]; // more lines for the send confirmation
-  systemFamily?: SystemFamily;
-}
-
 /**
- * Reset to gate (drops the unsent changes) and Send to gate (then a residents pull checks the gate holds it), each
- * after a confirmation. Render `dialog` once.
- *
- * @param options - Options object.
- * @param options.gapi - Gate-scoped API fetch helper.
- * @param options.onReload - Callback to reload the gate data.
- * @param options.onJobStarted - On job started.
- * @param options.notify - Notify.
- * @param options.onError - On error.
- * @param [options.sendLines] - Send lines.
- * @returns Operation result.
+ * Shared confirmation body warning about overriding out-of-band gate changes.
  */
-export function useWorkingCopyActions({ gapi, onReload, onJobStarted, notify, onError, sendLines = [], systemFamily }: WorkingCopyActionsOptions) {
-  const [dialog, confirm] = useConfirm();
-  async function reset() {
-    if (!await confirm({
-      title: 'Reset to Gate?', action: 'Reset', color: 'red',
-      body: 'Throw away every change not sent to the gate (on every page), so the working copy matches what the gate holds (as of the last pull)?',
-    })) return;
-    notify('Resetting…');
-    try {
-      await gapi('DELETE', '/working-copy');
-      await onReload();
-      notify('Working copy reset to the gate.');
-    } catch (err) { onError(errorText(err)); }
-  }
-  async function send() {
-    let preview: SendPreview;
-    try { preview = await gapi<SendPreview>('GET', '/send'); } catch (err) { onError(errorText(err)); return; }
-    if (!await confirm({
-      title: 'Send the working copy to the gate?', action: 'Send to gate', maxWidth: '680px',
-      actionDisabled: Boolean(preview.bridgeUnsafeSection),
-      body: <SendSummary preview={preview} lines={sendLines} systemFamily={systemFamily} />,
-    })) return;
-    try {
-      await gapi('POST', '/send', { confirm: true });
-      notify('Sending to the gate; see the progress window.');
-      onJobStarted();
-    } catch (err) { onError(errorText(err)); }
-  }
-  return { dialog, reset, send };
+export function OverwriteConfirmBody() {
+  return (
+    <Stack gap={8}>
+      <Typography variant="bodyMedium">
+        This system was programmed from another PC since the last pull.
+      </Typography>
+      <Typography variant="bodyMedium">
+        Overwriting sends this app&apos;s copy over what is on the board.
+      </Typography>
+      <Typography variant="bodyMedium">
+        This override is recorded in History.
+      </Typography>
+      <Typography variant="bodyMedium" tone="muted">
+        Use Pull instead if you want to keep the changes made from the other PC.
+      </Typography>
+    </Stack>
+  );
 }
 
 export interface GateActionsOptions {
@@ -154,6 +122,15 @@ export interface GateActionsOptions {
 
 const SEND_NOTE = 'Only changes saved to the working copy are sent; unsaved edits on a page stay there.';
 
+export interface GateActions {
+  dialog: ReactNode;
+  reset: () => Promise<void>;
+  send: () => Promise<void>;
+  overwrite: () => Promise<void>;
+  canSend: boolean;
+  canReset: boolean;
+}
+
 /**
  * Send to gate and Reset to gate for the sidebar's gate connection and the phone's Gate sheet: the actions, and when
  * each is available (`canSend`, `canReset`).
@@ -169,20 +146,59 @@ const SEND_NOTE = 'Only changes saved to the working copy are sent; unsaved edit
  * @param [options.fullImageSync] - Whether sends move the whole board image (adds a note to the send confirmation).
  * @returns Operation result.
  */
-export function useGateActions({ gapi, workingCopy, hasWorkingCopy, running, onReset, onJobStarted, onNotify, fullImageSync = false, systemFamily }: GateActionsOptions) {
+export function useGateActions({ gapi, workingCopy, hasWorkingCopy, running, onReset, onJobStarted, onNotify, fullImageSync = false, systemFamily }: GateActionsOptions): GateActions {
+  const [dialog, confirm] = useConfirm();
   const imageSyncNote = systemFamily === 'series1812' ? FULL_IMAGE_SYNC_1812_NOTE : FULL_IMAGE_SYNC_NOTE;
-  const actions = useWorkingCopyActions({
-    gapi,
-    onReload: onReset,
-    onJobStarted,
-    notify: onNotify,
-    onError: onNotify,
-    systemFamily,
-    sendLines: fullImageSync ? [SEND_NOTE, imageSyncNote] : [SEND_NOTE],
-  });
+  const sendLines = fullImageSync ? [SEND_NOTE, imageSyncNote] : [SEND_NOTE];
+
+  async function reset() {
+    if (!await confirm({
+      title: 'Reset to Gate?', action: 'Reset', color: 'red',
+      body: 'Throw away every change not sent to the gate (on every page), so the working copy matches what the gate holds (as of the last pull)?',
+    })) return;
+    onNotify('Resetting…');
+    try {
+      await gapi('DELETE', '/working-copy');
+      await onReset();
+      onNotify('Working copy reset to the gate.');
+    } catch (err) { onNotify(errorText(err)); }
+  }
+
+  async function send() {
+    let preview: SendPreview;
+    try { preview = await gapi<SendPreview>('GET', '/send'); } catch (err) { onNotify(errorText(err)); return; }
+    if (!await confirm({
+      title: 'Send the working copy to the gate?', action: 'Send to gate', maxWidth: '680px',
+      actionDisabled: Boolean(preview.bridgeUnsafeSection || preview.profileBlockers?.length),
+      body: <SendSummary preview={preview} lines={sendLines} systemFamily={systemFamily} />,
+    })) return;
+    try {
+      await gapi('POST', '/send', { confirm: true });
+      onNotify('Sending to the gate; see the progress window.');
+      onJobStarted();
+    } catch (err) { onNotify(errorText(err)); }
+  }
+
+  async function overwrite() {
+    if (!await confirm({
+      title: 'Overwrite changes on the gate?',
+      action: 'Overwrite anyway',
+      color: 'red',
+      body: <OverwriteConfirmBody />,
+    })) return;
+    try {
+      await gapi('POST', '/send', { confirm: true, forceOverwrite: true });
+      onNotify('Sending to the gate; see the progress window.');
+      onJobStarted();
+    } catch (err) { onNotify(errorText(err)); }
+  }
+
   const conflicts = workingCopy.conflicts.length > 0;
   return {
-    ...actions,
+    dialog,
+    reset,
+    send,
+    overwrite,
     canSend: !running && workingCopy.edited && !conflicts,
     canReset: !running && hasWorkingCopy && (workingCopy.edited || conflicts),
   };
@@ -207,6 +223,16 @@ function SendSummary({ preview, lines, systemFamily }: SendSummaryProps) {
       {preview.bridgeUnsafeSection && (
         <Alert severity="error">
           This directory contains a byte sequence that switches the gate&apos;s radio link into command mode (in the {preview.bridgeUnsafeSection} section), so it cannot be sent over the bridge. Change the entry that contains it, or send on site over Web Serial.
+        </Alert>
+      )}
+      {preview.profileBlockers && preview.profileBlockers.length > 0 && (
+        <Alert severity="error">
+          <Stack gap={6}>
+            <Typography variant="bodyMedium">
+              <strong>Sending is blocked by this gate&apos;s board profile.</strong> There is no override; undo the blocked changes below or fix the board profile in System Settings.
+            </Typography>
+            <ChangesDiffTable changes={preview.profileBlockers} fromLabel="Gate" toLabel="New" maxHeight={200} />
+          </Stack>
         </Alert>
       )}
       <Typography variant="bodyLarge">This changes the physical gate.</Typography>

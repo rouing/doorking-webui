@@ -27,6 +27,7 @@ import type {
   BridgeRadioInfo,
   BridgeRadioSettings,
   BridgeRtcInfo,
+  GateCapabilities,
   GateRole,
   GithubBridgeOtaImportResult,
   GithubBridgeOtaLatest,
@@ -51,7 +52,7 @@ let signedOut = () => {};
  */
 export function onSignedOut(fn: () => void) { signedOut = fn; }
 
-let stepUp: (reply: Record<string, unknown>) => Promise<boolean> = async () => false;
+let stepUp: (reply: Record<string, unknown>) => Promise<boolean> = () => Promise.resolve(false);
 let stepping: Promise<boolean> | null = null;
 /**
  * Called when a sensitive action comes back 403 { stepUp: true } (a passkey confirmation is needed); resolves true
@@ -377,7 +378,7 @@ export async function fetchGithubMergedBridgeFirmware(
 /** Downloads an app-only `.bin` firmware image from GitHub Releases for a gate's bridge OTA/USB update. */
 export async function fetchGithubBridgeAppBinary(
   gatePhone: string,
-  variant: BridgeBoardVariant | string,
+  variant: BridgeBoardVariant | (string & {}),
   version?: string,
 ): Promise<GithubBridgeAppBinary> {
   const params = new URLSearchParams({ variant: String(variant) });
@@ -445,6 +446,11 @@ export const errorText = (err: unknown) => (err instanceof Error ? err.message :
 export const GateRoleContext = createContext<GateRole>('readonly');
 /** True when the signed-in user is a gate admin (may send to gate, control live relays, manage users/login/webhooks). */
 export const useIsAdmin = () => useContext(GateRoleContext) === 'admin';
+
+/** Active gate capabilities provided by GateApp (null outside a gate view). */
+export const GateCapabilitiesContext = createContext<GateCapabilities | null>(null);
+/** Reads the active gate's capabilities from context, or null if not inside a gate view. */
+export const useGateCapabilities = (): GateCapabilities | null => useContext(GateCapabilitiesContext);
 
 /**
  * True on a gate the signed-in user may only view (role readonly): edit controls are hidden or disabled. The server
@@ -613,7 +619,7 @@ export function mapSocialError(raw: string): string {
 }
 
 export function formatSocialLinkedNotice(raw: string): string {
-  let decoded = raw;
+  let decoded: string;
   try { decoded = decodeURIComponent(raw); } catch { return 'Social sign-in was linked to your account.'; }
   const key = decoded.trim().toLowerCase();
   const label = SOCIAL_PROVIDER_LABELS[key];

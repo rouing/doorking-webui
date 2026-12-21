@@ -53,7 +53,13 @@ export function doorKingCsv(account: string, rows: ResidentRow[], unassignedCard
   const lines = ordered.map((resident) => {
     const vendor = resident.type === 'Vendor';
     const own = /^0+$/.test(resident.directoryCode) ? [...resident.cards, ...unassignedCards] : resident.cards;
-    const cards = [...new Set(own.map((card) => Number(card)))].filter((card) => card > 0).sort((x, y) => x - y).slice(0, 25).map((card) => String(card).padStart(5, '0'));
+    const cards = [...new Set(
+      own
+        .map((card) => card.trim())
+        .filter((card) => /^\d+$/.test(card))
+        .map(Number)
+        .filter((card) => card >= 0 && card <= 65405),
+    )].sort((x, y) => x - y).slice(0, 25).map((card) => String(card).padStart(5, '0'));
     const dev = (i: number) => plain(cards[i] || '');
     return [quoted(account), quoted(resident.name), resident.hidden && !vendor ? 'Y' : 'N', plain(resident.areaCode), plain(resident.phone), plain(resident.directoryCode), plain(resident.entryCode),
       plain(resident.securityLevel), dev(0), plain(resident.floor), plain(resident.elevatorRef), quoted(''), vendor ? 'Y' : 'N',

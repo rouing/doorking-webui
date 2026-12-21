@@ -75,17 +75,20 @@ interface JobDockProps {
   job: Job | null;
   state: DockState;
   onState: (state: DockState) => void;
+  onPull?: () => void;
+  onOverwrite?: () => void;
 }
 
 /**
  * Gate connection progress dock with log-parsed progress bar and expandable raw log view.
  */
-export function JobDock({ job, state, onState }: JobDockProps) {
+export function JobDock({ job, state, onState, onPull, onOverwrite }: JobDockProps) {
   const log = useRef<HTMLPreElement>(null);
   const [showRawLog, setShowRawLog] = useState(false);
   useEffect(() => { if (showRawLog && log.current) log.current.scrollTop = log.current.scrollHeight; }, [job, state, showRawLog]);
   if (state === 'closed' || !job) return null;
   const isLinkOffline = job.state === 'idle' && Boolean(job.linkOffline);
+  const isOobFailure = job.state === 'failed' && job.errorCode === 'BOARD_CHANGED_OUT_OF_BAND';
   const prog = parseJobProgress(job);
   const title = isLinkOffline ? 'Gate offline' : formatJobTitle(job.what, prog.complete);
   return (
@@ -147,6 +150,31 @@ export function JobDock({ job, state, onState }: JobDockProps) {
       {isLinkOffline && (
         <Alert severity="warning" style={{ marginTop: 8 }}>
           Bridge device is offline. Pulls, sends, and live relays are unavailable until it reconnects.
+        </Alert>
+      )}
+      {isOobFailure && (
+        <Alert severity="error" role="alert" style={{ marginTop: 8 }}>
+          <Stack gap={8}>
+            {job.error && <Typography variant="bodySmall">{job.error}</Typography>}
+            {job.localSync ? (
+              <Typography variant="bodySmall" tone="muted">
+                Use the Local RS-232 dialog to pull or overwrite.
+              </Typography>
+            ) : (
+              <Inline gap={8} wrap>
+                {onPull && (
+                  <Button size="xs" variant="tonal" onClick={onPull}>
+                    Pull
+                  </Button>
+                )}
+                {onOverwrite && (
+                  <Button size="xs" variant="filled" className="dk-tone-error" onClick={onOverwrite}>
+                    Overwrite
+                  </Button>
+                )}
+              </Inline>
+            )}
+          </Stack>
         </Alert>
       )}
       {state === 'open' && (

@@ -1,13 +1,13 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { IconButton, Tab, Tabs } from 'material/react';
 import type { GateInfo, ResidentRow, TransactionRow } from './types.ts';
-import { api, DraftActionsContext, errorText, gateApi, GateRoleContext, ReadOnlyContext, WorkingCopySavedContext, type DraftActions, type SocialHashNotice } from './api.ts';
+import { api, DraftActionsContext, errorText, gateApi, GateCapabilitiesContext, GateRoleContext, ReadOnlyContext, WorkingCopySavedContext, type DraftActions, type SocialHashNotice } from './api.ts';
 import { useGateData, useGateJob } from './gateData.ts';
 import { useBackLayer } from './back.ts';
 import { usePhone } from './phone.ts';
 import { UserSettings } from './account/UserSettings.tsx';
 import { featuresOf, openableRelaysOf } from './format.ts';
-import { DEFAULT_DEVICE_ASSOCIATION, fullImageSync, isSeries1812, liveRelaysSupported, LOCAL_SERIAL_UNSUPPORTED_NOTE, normalizeCapabilities, serverInitiated } from './lib/shared.ts';
+import { DEFAULT_DEVICE_ASSOCIATION, fullImageSync, liveRelaysSupported, LOCAL_SERIAL_UNSUPPORTED_NOTE, normalizeCapabilities, serverInitiated } from './lib/shared.ts';
 import { isWebSerialSupported } from './serial/web-serial-stream.ts';
 import { WebSerialModal, type WebSerialMode } from './serial/WebSerialModal.tsx';
 import { LiveView } from './camera/LiveView.tsx';
@@ -18,7 +18,7 @@ import { Alert, DisabledFieldset, ICON_SVG, Inline } from './ui/index.ts';
 import { gateLabel } from './Gates.tsx';
 import { JobDock, type DockState } from './JobDock.tsx';
 import { Directory } from './panes/Directory.tsx';
-import { workingCopyState } from './panes/WorkingCopyBar.tsx';
+import { useGateActions, workingCopyState } from './panes/WorkingCopyBar.tsx';
 import { BOARD_SETTING_TABS, isBoardSettingPage, PAGE_TITLES, pageShown, type NavKey } from './nav/pages.ts';
 import { GateSheet, PhoneTabBar, PhoneTopBar, TAB_PAGES } from './nav/PhoneNav.tsx';
 import { PhoneMorePage } from './nav/PhoneMorePage.tsx';
@@ -155,7 +155,7 @@ export function GateApp({
   };
   const liveRelaysAction = liveRelays
     ? () => setLiveRelaysSheet(true)
-    : (!isServer && isAdmin && webSerial && !isSeries1812(caps) ? () => openWebSerial('relays', false) : undefined);
+    : (!isServer && isAdmin && webSerial && caps.localRelays !== false ? () => openWebSerial('relays', false) : undefined);
 
   async function pull(what: 'residents' | 'transactions') {
     setMoreHub(false);
@@ -258,7 +258,7 @@ export function GateApp({
     setHighlight(resident.directoryCode);
   };
   const running = job?.state === 'running';
-  const relays = openableRelaysOf(prefs, caps.systemFamily, gate.openableRelays);
+  const relays = openableRelaysOf(prefs, caps.systemFamily, gate.openableRelays, caps);
 
   const directory = (kind: 'residents' | 'vendors') => (
     <Directory key={kind} kind={kind} systemFamily={caps.systemFamily} entryCodeDigits={caps.entryCodeDigits} gatePhone={gate.phoneNumber} adminPhone={prefs.adminPhone || ''} account={gate.siteName} list={residents} tx={data?.transactions?.rows ?? null} highlight={highlight}
@@ -281,7 +281,8 @@ export function GateApp({
       cameras={cameras} user={session.user} emailEnabled={session.emailEnabled} socialConfigured={Boolean(session.social?.length)}
       hubOrigin={session.hubOrigin}
       verifiedGateCount={session.verifiedGateCount} onReload={loadData} onSessionChange={onChange} onJobStarted={jobStarted}
-      jobRunning={job?.state === 'running'} onConnTypeCheckStarted={connTypeCheckStarted} transports={session.transports} />,
+      jobRunning={job?.state === 'running'} onConnTypeCheckStarted={connTypeCheckStarted} transports={session.transports}
+      boardModels={session.boardModels} boardRevisions={session.boardRevisions} />,
     user: () => (
       <UserSettings
         session={session}
@@ -299,6 +300,7 @@ export function GateApp({
         connType={gate.connType}
         systemFamily={caps.systemFamily}
         capabilities={caps}
+        boardRevision={gate.boardRevision}
         openableRelays={gate.openableRelays}
         onOpenWebSerialRelays={() => openWebSerial('relays', false)}
         onReload={loadData}
@@ -333,6 +335,17 @@ export function GateApp({
    */
   const workingCopy = workingCopyState(residents ? residents.cache : null);
   const afterReset = async () => { await loadData(); setPageKey((key) => key + 1); };
+  const actions = useGateActions({
+    gapi,
+    workingCopy,
+    hasWorkingCopy: Boolean(residents),
+    running,
+    onReset: afterReset,
+    onJobStarted: jobStarted,
+    onNotify: setActionInfo,
+    fullImageSync: fullImageSync(gate),
+    systemFamily: caps.systemFamily,
+  });
   const openGateSheet = () => { setGateSheet(true); };
   const boardTabs = useMemo(
     () => BOARD_SETTING_TABS.filter((t) => pageShown(t.key, features.elevators, caps)),
@@ -347,6 +360,7 @@ export function GateApp({
   return (
     <div className="app">
       {dialog}
+      {actions.dialog}
       {phone && (
         <PhoneTopBar
           gateName={gateLabel(gate)}
@@ -405,11 +419,10 @@ export function GateApp({
             capabilities={caps}
             job={job}
             progressShown={dock !== 'closed'}
-            gapi={gapi}
+            actions={actions}
             readOnly={readOnly}
             isAdmin={isAdmin}
             workingCopy={workingCopy}
-            hasWorkingCopy={Boolean(residents)}
             draft={draft}
             onGo={go}
             onOpenSearch={() => { setMoreHub(false); setQuickJump(true); }}
@@ -417,8 +430,6 @@ export function GateApp({
             onAllGates={allGates}
             onPull={pull}
             onShowProgress={() => setDock('open')}
-            onReset={afterReset}
-            onJobStarted={jobStarted}
             onNotify={setActionInfo}
             onOpenPortal={hasPortalUnit ? onOpenPortal : undefined}
             onOpenWebSerial={openWebSerial}
@@ -472,17 +483,19 @@ export function GateApp({
             onOpenPortal={hasPortalUnit ? onOpenPortal : undefined}
           />
         ) : (
-          <GateRoleContext.Provider value={gate.role}>
-            <ReadOnlyContext.Provider value={readOnly}>
-              <WorkingCopySavedContext.Provider value={loadData}>
-                <DraftActionsContext.Provider value={setDraft}>
-                  <DisabledFieldset disabled={(readOnly && EDIT_PAGES.includes(effectiveNav)) || (!isAdmin && ADMIN_ONLY_PAGES.includes(effectiveNav))}>
-                    {page}
-                  </DisabledFieldset>
-                </DraftActionsContext.Provider>
-              </WorkingCopySavedContext.Provider>
-            </ReadOnlyContext.Provider>
-          </GateRoleContext.Provider>
+          <GateCapabilitiesContext.Provider value={caps}>
+            <GateRoleContext.Provider value={gate.role}>
+              <ReadOnlyContext.Provider value={readOnly}>
+                <WorkingCopySavedContext.Provider value={loadData}>
+                  <DraftActionsContext.Provider value={setDraft}>
+                    <DisabledFieldset disabled={(readOnly && EDIT_PAGES.includes(effectiveNav)) || (!isAdmin && ADMIN_ONLY_PAGES.includes(effectiveNav))}>
+                      {page}
+                    </DisabledFieldset>
+                  </DraftActionsContext.Provider>
+                </WorkingCopySavedContext.Provider>
+              </ReadOnlyContext.Provider>
+            </GateRoleContext.Provider>
+          </GateCapabilitiesContext.Provider>
         )}
       </main>
       {phone && (
@@ -498,11 +511,11 @@ export function GateApp({
             onOpenGate={openGateSheet}
             onOpenMore={openMoreHub}
           />
-          <GateSheet open={gateSheet} onOpenChange={setGateSheet} gapi={gapi} job={job} readOnly={readOnly} isAdmin={isAdmin} workingCopy={workingCopy}
-            hasWorkingCopy={Boolean(residents)} draft={draft} onPull={pull} onShowProgress={() => setDock('open')}
+          <GateSheet open={gateSheet} onOpenChange={setGateSheet} actions={actions} job={job} readOnly={readOnly} isAdmin={isAdmin} workingCopy={workingCopy}
+            draft={draft} onPull={pull} onShowProgress={() => setDock('open')}
             onLiveRelays={liveRelaysAction}
-            onReset={afterReset} onJobStarted={jobStarted} onNotify={setActionInfo} fullImageSync={fullImageSync(gate)}
-            serverInitiated={isServer} connType={gate.connType} systemFamily={caps.systemFamily} writesEnabled={caps.writesEnabled}
+            onNotify={setActionInfo}
+            serverInitiated={isServer} connType={gate.connType} systemFamily={caps.systemFamily} capabilities={caps} boardRevision={gate.boardRevision} writesEnabled={caps.writesEnabled}
             onOpenWebSerial={(mode) => openWebSerial(mode, false)} />
           {liveRelays && (
             <LiveRelaysSheet
@@ -527,6 +540,7 @@ export function GateApp({
         gate={gate}
         gapi={gapi}
         prefs={prefs}
+        capabilities={caps}
         canSend={workingCopy.edited && workingCopy.conflicts.length === 0}
         isAdmin={isAdmin}
         readOnly={readOnly}
@@ -538,7 +552,13 @@ export function GateApp({
           transactions={data?.transactions?.rows ?? []} elevators={features.elevators} capabilities={caps} onGoPage={go}
           onOpenResident={openResident} onOpenTransaction={(tx) => { go('transactions'); if (cameras && tx.camera) setViewing(tx); }} />
       )}
-      <JobDock job={job} state={dock} onState={setDock} />
+      <JobDock
+        job={job}
+        state={dock}
+        onState={setDock}
+        onPull={() => { void pull('residents'); }}
+        onOverwrite={isAdmin ? () => { void actions.overwrite(); } : undefined}
+      />
       <SnapViewer transaction={viewing} snaps={snaps} onClose={() => setViewing(null)} />
       {cameras && <LiveView phone={gate.phoneNumber} settings={cameras} hideFloatingToggle={phone} openSignal={liveCamSignal} />}
     </div>

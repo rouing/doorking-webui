@@ -27,6 +27,7 @@ import { SchemaSettingField } from './SchemaSettingField.tsx';
 import { SettingInput, SettingsBar, settingTitle, settingTone } from './SettingsBar.tsx';
 import { firmwareBanners1812, SERIES1812_SETTING_GROUPS, toneClashes, validateSettingValue1812 } from './settingValue1812.ts';
 import { useGateSettings, type GateSettings } from './useGateSettings.ts';
+import { relayRangeErrorsFor } from './relayRanges.ts';
 
 /** Relay bitmask settings shown as a checkbox per relay (bit r = relay r). */
 const RELAY_BITS: [string, string][] = [['relayPostalSwitch', 'Postal switch'], ['relayRotaryDial9', 'Rotary dial 9']];
@@ -225,6 +226,7 @@ interface RelayTableProps {
   relays: number[];
   nameCell?: (relay: number) => ReactNode;
   clash: { keys: Set<string>; lines: string[] };
+  rangeErrors: Record<string, string>;
 }
 
 /**
@@ -243,7 +245,7 @@ interface RelayTableProps {
  * @param props.clash - Set of tone-open setting keys that share a duplicate digit.
  * @returns Rendered React element.
  */
-function RelayTable({ settings, fields, relayLabels, lockedRelays, relays, nameCell, clash }: RelayTableProps) {
+function RelayTable({ settings, fields, relayLabels, lockedRelays, relays, nameCell, clash, rangeErrors }: RelayTableProps) {
   const byKey = new Map(fields.map((setting) => [setting.key, setting]));
   const used = new Set<string>();
   const span = RELAY_COLS.length + RELAY_BITS.length;
@@ -277,12 +279,15 @@ function RelayTable({ settings, fields, relayLabels, lockedRelays, relays, nameC
               </TableCell>
             );
           }
+          const fieldInvalid = setting
+            ? (rangeErrors[setting.key] ?? (clash.keys.has(setting.key) ? 'Duplicate digit' : undefined))
+            : undefined;
           return (
             <TableCell key={suffix}>
               {setting
                 ? (suffix.startsWith('Tone')
-                  ? <RelayToneSelect settings={settings} setting={setting} invalid={clash.keys.has(setting.key) ? 'Duplicate digit' : undefined} />
-                  : <SettingInput settings={settings} setting={setting} invalid={clash.keys.has(setting.key) ? 'Duplicate digit' : undefined} />)
+                  ? <RelayToneSelect settings={settings} setting={setting} invalid={fieldInvalid} />
+                  : <SettingInput settings={settings} setting={setting} invalid={fieldInvalid} />)
                 : <Typography variant="bodyMedium" tone="muted">—</Typography>}
             </TableCell>
           );
@@ -372,7 +377,7 @@ function RelayTable({ settings, fields, relayLabels, lockedRelays, relays, nameC
  * BoardSettingsScreen → Relays layout with 1–9 tone dropdowns, inline renaming, strike time, entry code range,
  * postal switch and rotary dial 9 chips.
  */
-function RelayCards({ settings, fields, relayLabels, lockedRelays, relays, nameCell, clash }: RelayTableProps) {
+function RelayCards({ settings, fields, relayLabels, lockedRelays, relays, nameCell, clash, rangeErrors }: RelayTableProps) {
   const pageDisabled = usePageDisabled();
   const byKey = new Map(fields.map((setting) => [setting.key, setting]));
   const used = new Set<string>();
@@ -420,6 +425,8 @@ function RelayCards({ settings, fields, relayLabels, lockedRelays, relays, nameC
         const timeTone = timeField ? settingTone(settings, timeField) : undefined;
         const fromTone = rangeFromField ? settingTone(settings, rangeFromField) : undefined;
         const toTone = rangeToField ? settingTone(settings, rangeToField) : undefined;
+        const fromError = rangeFromField ? rangeErrors[rangeFromField.key] : undefined;
+        const toError = rangeToField ? rangeErrors[rangeToField.key] : undefined;
 
         return (
           <Surface key={relay} level={1} pad={16} radius="card">
@@ -511,7 +518,9 @@ function RelayCards({ settings, fields, relayLabels, lockedRelays, relays, nameC
                             label="From"
                             placeholder="0000"
                             value={settings.current(rangeFromField)}
-                            title={settingTitle(settings, rangeFromField)}
+                            error={Boolean(fromError)}
+                            supportingText={fromError}
+                            title={fromError ? `${fromError}\n${settingTitle(settings, rangeFromField)}` : settingTitle(settings, rangeFromField)}
                             inputmode="numeric"
                             maxlength={4}
                             readonly={!rangeFromField.editable || undefined}
@@ -519,7 +528,7 @@ function RelayCards({ settings, fields, relayLabels, lockedRelays, relays, nameC
                             ariaLabel={rangeFromField.name}
                             style={{
                               width: '100%',
-                              ...filledInputTintStyle(fromTone),
+                              ...filledInputTintStyle(fromError ? INVALID_BG : fromTone),
                             }}
                             onInput={(event) => settings.edit(rangeFromField, event.detail.value)}
                           />
@@ -530,7 +539,9 @@ function RelayCards({ settings, fields, relayLabels, lockedRelays, relays, nameC
                             label="To"
                             placeholder="0000"
                             value={settings.current(rangeToField)}
-                            title={settingTitle(settings, rangeToField)}
+                            error={Boolean(toError)}
+                            supportingText={toError}
+                            title={toError ? `${toError}\n${settingTitle(settings, rangeToField)}` : settingTitle(settings, rangeToField)}
                             inputmode="numeric"
                             maxlength={4}
                             readonly={!rangeToField.editable || undefined}
@@ -538,7 +549,7 @@ function RelayCards({ settings, fields, relayLabels, lockedRelays, relays, nameC
                             ariaLabel={rangeToField.name}
                             style={{
                               width: '100%',
-                              ...filledInputTintStyle(toTone),
+                              ...filledInputTintStyle(toError ? INVALID_BG : toTone),
                             }}
                             onInput={(event) => settings.edit(rangeToField, event.detail.value)}
                           />
@@ -634,6 +645,10 @@ export function GateSettingsEditor({ settings, view, displayMode = 'single', rel
     : orderedGroups.filter((group) => (view === 'display' ? group.startsWith('Display') && group !== hiddenDisplay
       : view === 'relays' ? group === 'Relays' : !group.startsWith('Display') && group !== 'Relays'));
   const clash = wanted.includes('Relays') ? toneClashes(settings, lockedRelays, is1812) : { keys: new Set<string>(), lines: [] };
+  const rangeErrors = !is1812 && wanted.includes('Relays')
+    ? relayRangeErrorsFor(settings)
+    : {};
+  const rangeErrorLines = [...new Set(Object.values(rangeErrors))];
   const schemaErrors = is1812
     ? Object.keys(settings.edits)
         .map((key) => {
@@ -646,9 +661,11 @@ export function GateSettingsEditor({ settings, view, displayMode = 'single', rel
     : [];
   const blocked = clash.lines.length
     ? 'Two or more tones use the same digit; change the red boxes first'
-    : schemaErrors.length
-      ? schemaErrors[0]
-      : undefined;
+    : rangeErrorLines.length
+      ? rangeErrorLines[0]
+      : schemaErrors.length
+        ? schemaErrors[0]
+        : undefined;
   const fwBanners = is1812 ? firmwareBanners1812(boardInfo) : [];
 
   return (
@@ -714,12 +731,20 @@ export function GateSettingsEditor({ settings, view, displayMode = 'single', rel
               </ul>
             </Alert>
           )}
+          {group === 'Relays' && !is1812 && rangeErrorLines.length > 0 && (
+            <Alert severity="error" role="alert">
+              <strong>Invalid entry code range.</strong> Change the red boxes before saving:
+              <ul style={{ margin: 0, paddingLeft: 20 }}>
+                {rangeErrorLines.map((line) => <li key={line}>{line}</li>)}
+              </ul>
+            </Alert>
+          )}
           {group === 'Relays' && !is1812
             ? (phone
               ? <RelayCards settings={settings} fields={shown.filter((setting) => setting.group === group)} relayLabels={relayLabels} lockedRelays={lockedRelays}
-                  relays={relays} nameCell={nameCell} clash={clash} />
+                  relays={relays} nameCell={nameCell} clash={clash} rangeErrors={rangeErrors} />
               : <RelayTable settings={settings} fields={shown.filter((setting) => setting.group === group)} relayLabels={relayLabels} lockedRelays={lockedRelays}
-                  relays={relays} nameCell={nameCell} clash={clash} />)
+                  relays={relays} nameCell={nameCell} clash={clash} rangeErrors={rangeErrors} />)
             : (
               <FieldRows
                 settings={settings}

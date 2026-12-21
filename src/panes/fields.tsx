@@ -5,6 +5,7 @@ import { formatPhoneDigits } from '../format.ts';
 import { deviceNameFor, MAX_CARDS_PER_ENTRY } from '../lib/shared.ts';
 import { HelpTip } from '../HelpTip.tsx';
 import { usePhone } from '../phone.ts';
+import { validateCardNumber } from './cardValidation.ts';
 import {
   Alert,
   Inline,
@@ -191,7 +192,7 @@ interface CardsEditorProps {
 }
 
 /**
- * Device (card) editor using light-DOM StatusChips (`00001-65407`, up to `MAX_CARDS_PER_ENTRY`).
+ * Device (card) editor using light-DOM StatusChips (`00000-65405`, up to `MAX_CARDS_PER_ENTRY`).
  *
  * @param props - Component props.
  * @returns Rendered React element.
@@ -202,12 +203,12 @@ export function CardsEditor({ cards, devices, onChange }: CardsEditorProps) {
   const [add, setAdd] = useState('');
   const [error, setError] = useState('');
   const addNow = () => {
-    const number = add.replace(/\D/g, '');
-    if (!number) return;
-    if (Number(number) < 1 || Number(number) > 65407) { setError('Device codes are 00001-65407'); return; }
-    if (cards.includes(String(Number(number)))) { setError(`Card ${Number(number)} is already added.`); setAdd(''); return; }
+    if (!add.trim()) return;
+    const result = validateCardNumber(add);
+    if (!result.ok) { setError(result.error); return; }
+    if (cards.some((existing) => Number(existing) === result.number)) { setError(`Card ${result.number} is already added.`); setAdd(''); return; }
     if (cards.length >= MAX_CARDS_PER_ENTRY) { setError(`At most ${MAX_CARDS_PER_ENTRY} cards per directory code`); return; }
-    onChange([...cards, String(Number(number))]);
+    onChange([...cards, String(result.number)]);
     setAdd('');
     setError('');
   };

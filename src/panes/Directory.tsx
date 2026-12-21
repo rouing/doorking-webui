@@ -17,7 +17,7 @@ import { ImportCsvDialog } from './ImportCsvDialog.tsx';
 import { ResidentForm } from './ResidentForm.tsx';
 import { WelcomeInstructionsDialog } from './WelcomeInstructionsDialog.tsx';
 import { WorkingCopyBar } from './WorkingCopyBar.tsx';
-import { errorText, useReadOnly, type GateApi } from '../api.ts';
+import { errorText, useGateCapabilities, useReadOnly, type GateApi } from '../api.ts';
 import { useBackLayer } from '../back.ts';
 import { usePhone } from '../phone.ts';
 import { useConfirm } from '../Confirm.tsx';
@@ -71,6 +71,7 @@ interface DirectoryProps {
  * @returns Rendered React element.
  */
 export function Directory({ kind, systemFamily, entryCodeDigits, gatePhone, adminPhone, account, list, tx, devices, features, snaps, onOpenSnap, highlight, exportSignal = 0, gapi, onReload }: DirectoryProps) {
+  const caps = useGateCapabilities();
   const is1812 = is1812ResidentsList(list, systemFamily);
   const codeDigits = entryCodeDigits ?? (is1812 ? DEFAULT_ENTRY_CODE_DIGITS_1812 : 4);
   const cols = is1812
@@ -392,6 +393,7 @@ export function Directory({ kind, systemFamily, entryCodeDigits, gatePhone, admi
         <DirectoryBulkToolbar
           phone={phone}
           is1812={is1812}
+          supportsSecurityLevels={caps?.supportsSecurityLevels !== false}
           selectedCount={selected.size}
           bulkLevel={bulkLevel}
           setBulkLevel={setBulkLevel}

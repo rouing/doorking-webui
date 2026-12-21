@@ -36,8 +36,8 @@ export const HELP: Record<string, string> = {
   multipleSystems: 'Yes when more than one entry system shares this resident list. Read from the gate; it can\'t be changed here.',
   systemMemory: 'How many residents the gate\'s memory holds, as the gate itself records it. "System memory" under Gate configuration must be the same.',
   memoryChips: 'The kind of memory chips the gate reports: Standard, MemPLUS, or Anti-pass back. Anti-pass back means "Anti-passback" under Gate configuration must be Y.',
-  downloadStamp1: 'When data was last sent to the gate by another program (for example DoorKing\'s own software), as that program recorded it. This app keeps it as it is.',
-  downloadStamp2: 'A second time written with the stamp above (a few seconds later). This app keeps it as it is.',
+  downloadStamp1: 'The first of two timestamps recorded on the last send to the gate (whoever made it). The app uses these stamps to detect if the board was programmed from another PC since your last pull. Read-only.',
+  downloadStamp2: 'The second of two timestamps recorded on the last send to the gate (written a few seconds after the first, whoever made it). Together with the first stamp, the app uses it to detect if the board was programmed from another PC since your last pull. Read-only.',
 
   /** Relays */
   liveRelays: 'These buttons switch the real relays right now, through DKS Cloud. Green = held open, red = released. A held-open gate stays open until you release it.',
@@ -56,7 +56,7 @@ export const HELP: Record<string, string> = {
   floor: 'The floor this resident lives on (1–64). Used for elevator control: their visitor can only go to this floor.',
   elevatorRef: 'Picks a row (1–8) on the Elevator Reference page: which elevators this resident\'s visitors may use, and for how long.',
   hidden: 'Set automatically when saved: a resident with a phone number is shown in the directory list on the entry panel\'s screen; without one they are hidden, as the panel has nothing to dial.',
-  cards: 'Card or remote numbers (00001–65407) that open the gate for this person, up to 25. Two entries can\'t share one.',
+  cards: 'Card or remote numbers (00000–65405) that open the gate for this person, up to 25. Two entries can\'t share one.',
   notes: 'Your own notes about this person. Kept on this computer for everyone who manages this gate here. Never sent to the gate.',
 
   /** Gate settings pages */
@@ -75,7 +75,7 @@ export const HELP: Record<string, string> = {
 
   /** System Settings */
   bridgeAdmin: 'Inspect live status, logs, network and server settings (with a 5-minute auto-revert trial), LoRa radio settings, and recovery controls for a registered Serial Bridge.',
-  deviceAssociation: 'Names for ranges of card numbers, for example "Residents 00001–00500". The name is shown as the Event Type of card visits on the Transactions page.',
+  deviceAssociation: 'Names for ranges of card numbers (00000–65405), for example "Residents 00000–00500". The name is shown as the Event Type of card visits on the Transactions page.',
   deleteGateData: 'Removes everything this app has stored about this gate, for everyone on this computer. The gate itself is not changed.',
 
   /** Cameras */

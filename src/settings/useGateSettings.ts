@@ -5,8 +5,8 @@
  * Save writes them into the working copy; settings saved but not yet on the gate are "pending".
  */
 import { useCallback, useContext, useEffect, useRef, useState } from 'react';
-import type { GateSettingRow, SettingsReply } from '../types.ts';
-import { errorText, WorkingCopySavedContext, type GateApi } from '../api.ts';
+import type { GateCapabilities, GateSettingRow, SettingsReply } from '../types.ts';
+import { errorText, useGateCapabilities, WorkingCopySavedContext, type GateApi } from '../api.ts';
 import { stripMaskedSecretEdits } from './settingValue1812.ts';
 
 /**
@@ -16,6 +16,15 @@ import { stripMaskedSecretEdits } from './settingValue1812.ts';
  * @returns Computed result.
  */
 export const gsShow = (value: string) => (value === '' ? '(empty)' : `"${value}"`);
+
+/** Filters setting rows whose `requires` capability flag is explicitly `false`. */
+export function filterSettingsByCapabilities(
+  fields: GateSettingRow[],
+  capabilities?: Partial<GateCapabilities> | null,
+): GateSettingRow[] {
+  if (!capabilities) return fields;
+  return fields.filter((row) => !(row.requires && capabilities[row.requires] === false));
+}
 
 export type GateSettings = ReturnType<typeof useGateSettings>;
 
@@ -27,6 +36,7 @@ export type GateSettings = ReturnType<typeof useGateSettings>;
  */
 export function useGateSettings(gapi: GateApi) {
   const saved = useContext(WorkingCopySavedContext);
+  const capabilities = useGateCapabilities();
   const [reply, setReply] = useState<SettingsReply | null>(null);
   const [error, setError] = useState('');
   const [edits, setEdits] = useState<Record<string, string>>({});
@@ -43,13 +53,14 @@ export function useGateSettings(gapi: GateApi) {
       if (reqId.current === id) { setReply(null); setError(errorText(err)); }
     }
   }, [gapi]);
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { void load(); }, [load]);
 
-  const fields = reply ? reply.fields : [];
+  const allFields = reply ? reply.fields : [];
+  const fields = filterSettingsByCapabilities(allFields, capabilities);
   const current = (setting: GateSettingRow) => (setting.key in edits ? edits[setting.key] : setting.value);
   const edit = (setting: GateSettingRow, value: string) => setEdits(({ [setting.key]: _, ...rest }) => (value === setting.value ? rest : { ...rest, [setting.key]: value }));
-  const field = (key: string) => fields.find((setting) => setting.key === key);
-  const pending = fields.filter((setting) => setting.value !== setting.gate);
+  const field = (key: string) => allFields.find((setting) => setting.key === key);
+  const pending = allFields.filter((setting) => setting.value !== setting.gate);
   const boardFile = reply ? reply.cache.files.find((file) => file.name === 'data1812.bin' || file.name === 'names.bin') : undefined;
 
   /**

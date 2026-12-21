@@ -17,7 +17,7 @@ import {
   Select,
   SelectOption,
 } from 'material/react';
-import type { GateInfo, GatePrefs, SendPreview } from '../types.ts';
+import type { GateCapabilities, GateInfo, GatePrefs, SendPreview } from '../types.ts';
 import {
   Alert,
   ICON_SVG,
@@ -29,13 +29,15 @@ import {
   Surface,
   Typography,
 } from '../ui/index.ts';
-import { api, ApiError, errorText, type GateApi } from '../api.ts';
+import { api, errorText, type GateApi } from '../api.ts';
 import { useBackLayer } from '../back.ts';
 import { useConfirm } from '../Confirm.tsx';
 import { openableRelaysOf, relayLabel } from '../format.ts';
-import { FULL_IMAGE_SYNC_1812_NOTE, FULL_IMAGE_SYNC_NOTE, LOCAL_SERIAL_UNSUPPORTED_NOTE, SERIAL_BAUDS } from '../lib/shared.ts';
+import { FULL_IMAGE_SYNC_1812_NOTE, FULL_IMAGE_SYNC_NOTE, LOCAL_SERIAL_UNSUPPORTED_NOTE, normalizeCapabilities, serialBaudChoices } from '../lib/shared.ts';
 import { ChangesDiffTable } from '../panes/ChangesDiffTable.tsx';
+import { OverwriteConfirmBody } from '../panes/WorkingCopyBar.tsx';
 import {
+  isSendVerificationMismatch,
   loadWebSerialPrefs,
   runWebSerialPull,
   runWebSerialRelaysRead,
@@ -44,6 +46,7 @@ import {
   saveWebSerialPrefs,
   type LocalSyncPhase,
 } from './local-sync.ts';
+import { Series30Error } from './series30-stream.ts';
 import {
   formatSerialPortLabel,
   getGrantedSerialPorts,
@@ -63,6 +66,7 @@ export interface WebSerialModalProps {
   gate: GateInfo;
   gapi: GateApi;
   prefs: GatePrefs;
+  capabilities?: GateCapabilities;
   canSend: boolean;
   isAdmin: boolean;
   readOnly: boolean;
@@ -94,6 +98,15 @@ const PHASE_LABELS: Record<LocalSyncPhase, string> = {
 /**
  * Dialog driving all browser-side Web Serial transfers and on-site live relay tests.
  */
+function pickBaud(
+  value: number,
+  offeredBauds: readonly SerialBaudRate[],
+  fallback: SerialBaudRate,
+): SerialBaudRate {
+  const match = offeredBauds.find((b) => b === value);
+  return match ?? fallback;
+}
+
 export function WebSerialModal({
   open,
   mode: initialMode,
@@ -101,6 +114,7 @@ export function WebSerialModal({
   gate,
   gapi,
   prefs,
+  capabilities,
   canSend,
   isAdmin,
   readOnly,
@@ -108,11 +122,17 @@ export function WebSerialModal({
   onSynced,
 }: WebSerialModalProps) {
   const supported = isWebSerialSupported();
-  const is1812 = gate.systemFamily === 'series1812';
-  const writesEnabled = gate.capabilities?.writesEnabled !== false;
-  const effectiveInitialMode: WebSerialMode = is1812 && initialMode === 'relays' ? 'residents' : initialMode;
+  const caps = normalizeCapabilities(capabilities ?? gate.capabilities, gate.systemFamily);
+  const is1812 = caps.systemFamily === 'series1812';
+  const localRelaysAllowed = caps.localRelays !== false;
+  const { bauds: offeredBauds, defaultBaud } = serialBaudChoices(caps);
+  const writesEnabled = caps.writesEnabled !== false;
+  const effectiveInitialMode: WebSerialMode = !localRelaysAllowed && initialMode === 'relays' ? 'residents' : initialMode;
   const [mode, setMode] = useState<WebSerialMode>(effectiveInitialMode);
-  const [baudRate, setBaudRate] = useState<SerialBaudRate>(() => loadWebSerialPrefs(gate.phoneNumber, gate.serialBaud, gate.systemFamily).baudRate);
+  const [baudRate, setBaudRate] = useState<SerialBaudRate>(() => {
+    const saved = loadWebSerialPrefs(gate.phoneNumber, gate.serialBaud, gate.systemFamily).baudRate;
+    return pickBaud(saved, offeredBauds, defaultBaud);
+  });
   const [flowControl, setFlowControl] = useState<SerialFlowControl>(() => loadWebSerialPrefs(gate.phoneNumber, gate.serialBaud, gate.systemFamily).flowControl);
   const [port, setPort] = useState<SerialPort | null>(null);
   const [running, setRunning] = useState(false);
@@ -120,6 +140,7 @@ export function WebSerialModal({
   const [progress, setProgress] = useState<number | null>(null);
   const [log, setLog] = useState<string[]>([]);
   const [error, setError] = useState('');
+  const [oobError, setOobError] = useState('');
   const [summary, setSummary] = useState('');
   const [sendPreview, setSendPreview] = useState<SendPreview | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
@@ -134,9 +155,10 @@ export function WebSerialModal({
     if (!open) return;
     setMode(effectiveInitialMode);
     const saved = loadWebSerialPrefs(gate.phoneNumber, gate.serialBaud, gate.systemFamily);
-    setBaudRate(saved.baudRate);
+    setBaudRate(pickBaud(saved.baudRate, offeredBauds, defaultBaud));
     setFlowControl(saved.flowControl);
     setError('');
+    setOobError('');
     setSummary('');
     setLog([]);
     setProgress(null);
@@ -234,31 +256,79 @@ export function WebSerialModal({
     onClose();
   });
 
+  const runWithPort = async (
+    chosen: SerialPort,
+    action: (commonOpts: {
+      port: SerialPort;
+      baudRate: SerialBaudRate;
+      flowControl: SerialFlowControl;
+      signal: AbortSignal;
+      onLog: (line: string) => void;
+      onPhase: (phase: LocalSyncPhase | null) => void;
+      onProgress: (percent: number | null) => void;
+    }) => Promise<void>,
+    isSend = false,
+  ) => {
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setRunning(true);
+    setError('');
+    setOobError('');
+    setSummary('');
+    setLog([]);
+    setProgress(null);
+
+    try {
+      await action({
+        port: chosen,
+        baudRate,
+        flowControl,
+        signal: controller.signal,
+        onLog: appendLog,
+        onPhase: setPhase,
+        onProgress: setProgress,
+      });
+    } catch (err) {
+      if (controller.signal.aborted) {
+        setError('Operation cancelled.');
+        return;
+      }
+      if (err instanceof Series30Error && err.code === 'BOARD_CHANGED_OUT_OF_BAND') {
+        setOobError(err.message);
+        return;
+      }
+      setError(errorText(err));
+      if (isSend && isSendVerificationMismatch(err)) {
+        // Server already ran applyResidentsPull on verification mismatch; sync UI state & preview.
+        try {
+          await onSynced?.('Send verification mismatch; refreshed working copy from gate.');
+        } catch { /* keep the 409 error visible */ }
+        void gapi<SendPreview>('GET', '/send').then(
+          (preview) => { setSendPreview(preview); },
+          () => { setSendPreview(null); },
+        );
+      }
+    } finally {
+      abortRef.current = null;
+      setRunning(false);
+      setPhase(null);
+    }
+  };
+
+  const refreshSendPreview = () => {
+    void gapi<SendPreview>('GET', '/send').then(
+      (preview) => { setSendPreview(preview); },
+      () => { setSendPreview(null); },
+    );
+  };
+
   const startTransfer = async () => {
     if (running || !supported) return;
     // CRITICAL: requestSerialPort() MUST run before any api() call to preserve transient user gesture.
     const chosen = await ensurePortInGesture();
     if (!chosen) return;
 
-    const controller = new AbortController();
-    abortRef.current = controller;
-    setRunning(true);
-    setError('');
-    setSummary('');
-    setLog([]);
-    setProgress(null);
-
-    const commonOpts = {
-      port: chosen,
-      baudRate,
-      flowControl,
-      signal: controller.signal,
-      onLog: appendLog,
-      onPhase: setPhase,
-      onProgress: setProgress,
-    };
-
-    try {
+    await runWithPort(chosen, async (commonOpts) => {
       if (mode === 'residents' || mode === 'transactions') {
         const reply = await runWebSerialPull(gate.phoneNumber, mode, commonOpts);
         setSummary(reply.summary || (mode === 'residents' ? 'Residents pulled.' : 'Activity pulled.'));
@@ -276,30 +346,42 @@ export function WebSerialModal({
       }
       const codes = await runWebSerialRelaysRead(commonOpts);
       setRelayCodes(codes);
-    } catch (err) {
-      if (controller.signal.aborted) {
-        setError('Operation cancelled.');
-        return;
-      }
-      setError(errorText(err));
-      const status = err instanceof ApiError
-        ? err.status
-        : (err as { status?: number } | null)?.status;
-      if (mode === 'send' && status === 409) {
-        // Server already ran applyResidentsPull on verification mismatch; sync UI state & preview.
-        try {
-          await onSynced?.('Send verification mismatch; refreshed working copy from gate.');
-        } catch { /* keep the 409 error visible */ }
-        void gapi<SendPreview>('GET', '/send').then(
-          (preview) => { setSendPreview(preview); },
-          () => { setSendPreview(null); },
-        );
-      }
-    } finally {
-      abortRef.current = null;
-      setRunning(false);
-      setPhase(null);
-    }
+    }, mode === 'send');
+  };
+
+  const handleOobPull = async () => {
+    if (running || !supported) return;
+    const chosen = await ensurePortInGesture();
+    if (!chosen) return;
+    await runWithPort(chosen, async (commonOpts) => {
+      const reply = await runWebSerialPull(gate.phoneNumber, 'residents', commonOpts);
+      setSummary(reply.summary || 'Residents pulled.');
+      await onSynced(reply.summary || 'Local RS-232 sync completed.');
+      if (mode === 'send') refreshSendPreview();
+    });
+  };
+
+  const handleOobOverwrite = async () => {
+    if (running || !supported || !isAdmin || readOnly) return;
+    // CRITICAL: Ensure port is selected before awaiting confirm() while inside the click gesture.
+    const chosen = await ensurePortInGesture();
+    if (!chosen) return;
+    const ok = await confirm({
+      title: 'Overwrite changes on the gate?',
+      action: 'Overwrite anyway',
+      color: 'red',
+      body: <OverwriteConfirmBody />,
+    });
+    if (!ok) return;
+    await runWithPort(chosen, async (commonOpts) => {
+      const reply = await runWebSerialSend(gate.phoneNumber, {
+        ...commonOpts,
+        expectedChangedBlocks: sendPreview?.changedBlocks,
+        forceOverwrite: true,
+      });
+      setSummary(reply.summary || 'Working copy sent and verified.');
+      await onSynced(reply.summary || 'Local RS-232 send verified.');
+    }, true);
   };
 
   const handleToggleRelay = async (relayNum: number) => {
@@ -344,11 +426,14 @@ export function WebSerialModal({
     }
   };
 
-  const openableRelays = openableRelaysOf(prefs, gate.systemFamily, gate.openableRelays);
+  const openableRelays = openableRelaysOf(prefs, caps.systemFamily, gate.openableRelays, caps);
   const visibleRelays = openableRelays.filter((r) => !hiddenRelays.includes(r));
   const displayedRelays = visibleRelays.length > 0 ? visibleRelays : openableRelays;
   const changedBlocks = sendPreview ? Object.entries(sendPreview.changedBlocks).filter(([, list]) => list.length > 0) : [];
-  const sendBlocked = mode === 'send' && (!isAdmin || readOnly || !canSend || !writesEnabled || previewLoading || !sendPreview);
+  const profileBlockers = sendPreview?.profileBlockers ?? [];
+  const sendBlocked = mode === 'send' && (
+    !isAdmin || readOnly || !canSend || !writesEnabled || previewLoading || !sendPreview || profileBlockers.length > 0
+  );
 
   const progressLabel = phase ? PHASE_LABELS[phase] : progress === 100 ? 'Complete' : 'Working…';
 
@@ -429,8 +514,10 @@ export function WebSerialModal({
                 onChange={(event) => {
                   const next = event.detail.value;
                   if (typeof next !== 'string' || !isWebSerialMode(next)) return;
+                  if (next === 'relays' && !localRelaysAllowed) return;
                   setMode(next);
                   setError('');
+                  setOobError('');
                   setSummary('');
                   setLog([]);
                   setProgress(null);
@@ -443,7 +530,7 @@ export function WebSerialModal({
                   label="Send"
                   disabled={!isAdmin || readOnly || !canSend || !writesEnabled}
                 />
-                {!is1812 && <ButtonGroupItem value="relays" label="Live relays" />}
+                {localRelaysAllowed && <ButtonGroupItem value="relays" label="Live relays" />}
               </ButtonGroup>
             )}
 
@@ -457,10 +544,10 @@ export function WebSerialModal({
                     disabled={running || !supported}
                     onChange={(event) => {
                       const next = Number(event.detail.value);
-                      if (SERIAL_BAUDS.includes(next as SerialBaudRate)) updateBaud(next as SerialBaudRate);
+                      if (offeredBauds.some((b) => b === next)) updateBaud(pickBaud(next, offeredBauds, baudRate));
                     }}
                   >
-                    {SERIAL_BAUDS.map((b) => (
+                    {offeredBauds.map((b) => (
                       <SelectOption key={b} value={String(b)} label={`${b} baud`} />
                     ))}
                   </Select>
@@ -517,6 +604,14 @@ export function WebSerialModal({
                     <Alert severity="warning">
                       <strong>This changes the physical gate.</strong> {is1812 ? FULL_IMAGE_SYNC_1812_NOTE : FULL_IMAGE_SYNC_NOTE} A check pull runs immediately afterward to verify.
                     </Alert>
+                    {profileBlockers.length > 0 && (
+                      <Alert severity="error">
+                        <Stack gap={4}>
+                          <strong>Send blocked by gate profile restrictions:</strong>
+                          <ChangesDiffTable changes={profileBlockers} fromLabel="Gate" toLabel="New" maxHeight={180} />
+                        </Stack>
+                      </Alert>
+                    )}
                     {sendPreview.changes && sendPreview.changes.length > 0 && (
                       <ChangesDiffTable changes={sendPreview.changes} fromLabel="Gate" toLabel="New" maxHeight={200} />
                     )}
@@ -637,7 +732,35 @@ export function WebSerialModal({
             )}
 
             {summary && <Alert severity="success">{summary}</Alert>}
-            {error && <Alert severity="error">{error}</Alert>}
+            {oobError && (
+              <Alert severity="error" role="alert">
+                <Stack gap={8}>
+                  <Typography variant="bodyMedium">{oobError}</Typography>
+                  <Inline gap={8} wrap>
+                    <Button
+                      size="s"
+                      variant="tonal"
+                      disabled={running || !supported}
+                      onClick={() => { void handleOobPull(); }}
+                    >
+                      Pull
+                    </Button>
+                    {isAdmin && !readOnly && (
+                      <Button
+                        size="s"
+                        variant="filled"
+                        className="dk-tone-error"
+                        disabled={running || !supported}
+                        onClick={() => { void handleOobOverwrite(); }}
+                      >
+                        Overwrite anyway
+                      </Button>
+                    )}
+                  </Inline>
+                </Stack>
+              </Alert>
+            )}
+            {error && !oobError && <Alert severity="error">{error}</Alert>}
           </Stack>
         </Dialog>
       </OverlayHost>

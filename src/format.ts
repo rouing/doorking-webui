@@ -3,7 +3,7 @@
  *
  * Display helpers shared by the tables.
  */
-import type { GateFeatures, GatePrefs, GateRole, GateTracker, Job, ResidentRow, SystemFamily, TransactionRow } from './types.ts';
+import type { GateCapabilities, GateFeatures, GatePrefs, GateRole, GateTracker, Job, ResidentRow, SystemFamily, TransactionRow } from './types.ts';
 import { fmtIntlPhone, fmtPhone, formatPhoneDigits } from './lib/shared.ts';
 export { fmtIntlPhone, formatPhoneDigits };
 import { NO_FOOTAGE_EVENTS } from './lib/shared.ts';
@@ -27,11 +27,16 @@ export const openableRelaysOf = (
   prefs: GatePrefs | undefined,
   systemFamily?: SystemFamily | null,
   serverOpenableRelays?: number[] | null,
+  capabilities?: Partial<GateCapabilities> | null,
 ): number[] => {
   if (Array.isArray(serverOpenableRelays)) return [...serverOpenableRelays];
-  if (systemFamily === 'series1812') return Array.from({ length: 8 }, (_, i) => i);
+  if (systemFamily === 'series1812') {
+    const max = capabilities?.maxRelays ?? 8;
+    const start = capabilities?.supportsRelay0 === false ? 1 : 0;
+    return Array.from({ length: Math.max(0, max - start) }, (_, i) => start + i);
+  }
   const tracker = trackerOf(prefs || {});
-  return trackerRelays(tracker).filter((relay) => !(relay === 2 && tracker.tracker2) && !(relay === 1 && tracker.tracker1));
+  return trackerRelays(tracker, capabilities).filter((relay) => !(relay === 2 && tracker.tracker2) && !(relay === 1 && tracker.tracker1));
 };
 
 /** Classifies a device range label into remote/transmitter, key/fob, or generic access card. */
@@ -106,13 +111,41 @@ export const trackerOf = (prefs: GatePrefs): GateTracker => {
 };
 
 /**
- * Relays 0-2, plus 3-10 with Tracker 2 and 11-18 with Tracker 1.
+ * Relays 0-2, plus 3-10 with Tracker 2 and 11-18 with Tracker 1, filtered by gate capabilities when supplied.
  *
  * @param tracker - `GateTracker` value.
+ * @param [capabilities] - Optional gate capabilities (`supportsRelay0`, `maxRelays`).
  * @returns `number[]` result.
  */
-export const trackerRelays = (tracker: GateTracker): number[] => [0, 1, 2,
-  ...(tracker.tracker2 ? Array.from({ length: 8 }, (_, i) => 3 + i) : []), ...(tracker.tracker1 ? Array.from({ length: 8 }, (_, i) => 11 + i) : [])];
+export const trackerRelays = (
+  tracker: GateTracker,
+  capabilities?: Partial<GateCapabilities> | null,
+): number[] => {
+  const relays = [0, 1, 2,
+    ...(tracker.tracker2 ? Array.from({ length: 8 }, (_, i) => 3 + i) : []),
+    ...(tracker.tracker1 ? Array.from({ length: 8 }, (_, i) => 11 + i) : [])];
+  if (!capabilities) return relays;
+  return relays.filter((relay) => {
+    if (relay === 0 && capabilities.supportsRelay0 === false) return false;
+    if (capabilities.maxRelays != null && relay >= capabilities.maxRelays) return false;
+    return true;
+  });
+};
+
+/** Builds a clean 3-key GateTracker toggle request body (never includes legacy saved strike-time fields). */
+export const trackerToggleBody = (
+  tracker: GateTracker,
+  which: 'tracker1' | 'tracker2',
+  on: boolean,
+): GateTracker => {
+  const tracker1 = which === 'tracker1' ? on : tracker.tracker1;
+  const tracker2 = which === 'tracker2' ? on : tracker.tracker2;
+  return {
+    enabled: tracker1 || tracker2,
+    tracker1,
+    tracker2,
+  };
+};
 
 /**
  * The gate's Floors/Elevators switches (System Settings > Gate configuration); shown unless turned off.

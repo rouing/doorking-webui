@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { Button, Switch, TextField } from 'material/react';
 import type { DeviceRange, GateFeatures, ResidentRow } from '../types.ts';
-import { errorText, type GateApi } from '../api.ts';
+import { errorText, useGateCapabilities, type GateApi } from '../api.ts';
 import { useConfirm } from '../Confirm.tsx';
 import { phoneFull, securityText } from '../format.ts';
 import { usePhone } from '../phone.ts';
@@ -10,6 +10,7 @@ import { HelpTip } from '../HelpTip.tsx';
 import { MobileFilterChip } from './MobilePrimitives.tsx';
 import { NOTE_MAX } from '../lib/shared.ts';
 import { WelcomeInstructionsDialog } from './WelcomeInstructionsDialog.tsx';
+import { stripUnsupportedResidentFields } from './residentPayload.ts';
 import {
   DEFAULT_ENTRY_CODE_DIGITS_1812,
   DEV_TYPE_LABELS_1812,
@@ -553,6 +554,10 @@ function ResidentFormSeries30({
   devices, features, gapi, onDone, onAdminPhoneSaved, onCancel,
 }: ResidentFormProps) {
   const phoneMode = usePhone();
+  const caps = useGateCapabilities();
+  const showCards = caps?.supportsCards !== false;
+  const showSecurityLevel = caps?.supportsSecurityLevels !== false;
+  const showElevators = caps?.supportsElevators !== false;
   const [code, setCode] = useState(resident ? resident.directoryCode : emptyCodes.find((emptyCode) => !reservedCode(emptyCode)) || '');
   const [name, setName] = useState(resident ? resident.name : '');
   const [phone, setPhone] = useState(resident ? phoneFull(resident) : '');
@@ -578,8 +583,13 @@ function ResidentFormSeries30({
    * @returns `Record<string, unknown> | null` result.
    */
   function payload(): Record<string, unknown> | null {
-    const out: Record<string, unknown> = { name, entryCode, cards, securityLevel: Number(securityLevel || 0) };
-    if (vendor) return out;
+    const out: Record<string, unknown> = {
+      name,
+      entryCode,
+      cards,
+      securityLevel: Number(securityLevel || 0),
+    };
+    if (vendor) return stripUnsupportedResidentFields(out, caps);
     const full = phone.replace(/\D/g, '');
     if (full && full.length !== 7 && full.length !== 10 && !(full.length === 11 && full[0] === '1')) {
       setInfo('');
@@ -587,13 +597,13 @@ function ResidentFormSeries30({
       return null;
     }
     const canShow = Boolean(name.trim() && full);
-    return {
+    return stripUnsupportedResidentFields({
       ...out,
       hidden: canShow ? hidden : true,
       areaCode: full.slice(0, -7), phone: full.slice(-7), floor, elevatorRef: Number(elevatorRef),
       email: nextEmail,
       portalEnabled: Boolean(nextEmail && portalEnabled),
-    };
+    }, caps);
   }
 
   function save() {
@@ -702,17 +712,19 @@ function ResidentFormSeries30({
             </Button>
           </Inline>
         </Field>
-        <Field label="Security level" help="securityLevel">
-          <Choice
-            value={securityLevel}
-            onChange={setSecurity}
-            ariaLabel="Security level"
-            options={Array.from({ length: 31 }, (_, i) => [String(i), securityText(i)] as const)}
-          />
-        </Field>
+        {showSecurityLevel && (
+          <Field label="Security level" help="securityLevel">
+            <Choice
+              value={securityLevel}
+              onChange={setSecurity}
+              ariaLabel="Security level"
+              options={Array.from({ length: 31 }, (_, i) => [String(i), securityText(i)] as const)}
+            />
+          </Field>
+        )}
         {!vendor && (
           <>
-            {features.floors && (
+            {showElevators && features.floors && (
               <Field label="Floor (blank = none)" help="floor">
                 <NativeField
                   fullWidth
@@ -725,7 +737,7 @@ function ResidentFormSeries30({
                 />
               </Field>
             )}
-            {features.elevators && (
+            {showElevators && features.elevators && (
               <Field label="Elevator reference" help="elevatorRef">
                 <Choice
                   value={elevatorRef}
@@ -756,7 +768,7 @@ function ResidentFormSeries30({
       {!vendor && (
         <PortalEmailSection form={form} resident={resident} phoneMode={phoneMode} />
       )}
-      <CardsEditor cards={cards} devices={devices} onChange={setCards} />
+      {showCards && <CardsEditor cards={cards} devices={devices} onChange={setCards} />}
       <ResidentNotesField value={note} onChange={setNote} />
       {error && <Alert severity="error">{error}</Alert>}
       <Inline gap={12} align="center" wrap>

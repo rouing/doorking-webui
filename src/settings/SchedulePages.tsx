@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Select, SelectOption, TextField } from 'material/react';
 import type { GatePrefs, GateSettingRow } from '../types.ts';
-import type { GateApi } from '../api.ts';
+import { useGateCapabilities, type GateApi } from '../api.ts';
 import { relayLabel, trackerOf, trackerRelays } from '../format.ts';
 import { MobileFilterChip } from '../panes/MobilePrimitives.tsx';
 import { usePhone } from '../phone.ts';
@@ -215,8 +215,9 @@ interface RelayElevatorPageProps {
  * @returns Rendered React element.
  */
 export function RelayElevatorPage({ gapi, prefs }: RelayElevatorPageProps) {
+  const capabilities = useGateCapabilities();
   const settings = useGateSettings(gapi);
-  const relays = trackerRelays(trackerOf(prefs));
+  const relays = trackerRelays(trackerOf(prefs), capabilities);
   return (
     <GroupPage settings={settings} group="Relay Elevator" title="Relay / Elevator" help="relayElevator"
       clearValue={(setting) => (relays.includes(Number(/^relay(\d+)Elevators$/.exec(setting.key)?.[1])) ? '00000000' : undefined)}

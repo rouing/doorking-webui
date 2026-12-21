@@ -6,7 +6,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button, ButtonGroup, ButtonGroupItem, LoadingIndicator, Switch } from 'material/react';
-import type { ConnType, GateCapabilities, GatePrefs, LoginAuditEntry, ResidentPortalPrefs, ResidentRequest, SuspiciousReport, SystemFamily } from '../types.ts';
+import type { BoardRevision, ConnType, GateCapabilities, GatePrefs, LoginAuditEntry, ResidentPortalPrefs, ResidentRequest, SuspiciousReport, SystemFamily } from '../types.ts';
 import { DEFAULT_RESIDENT_PORTAL_PREFS, liveRelaysUnavailableNote, normalizeCapabilities } from '../lib/shared.ts';
 import { errorText, useIsAdmin, useReadOnly, type GateApi } from '../api.ts';
 import { fmtTime, openableRelaysOf, relayLabel } from '../format.ts';
@@ -36,6 +36,7 @@ interface ResidentPortalSettingsCardProps {
   connType?: ConnType;
   systemFamily?: SystemFamily;
   capabilities?: Partial<GateCapabilities>;
+  boardRevision?: BoardRevision | null;
   openableRelays?: number[];
   onSaved: () => Promise<void>;
 }
@@ -49,6 +50,7 @@ export function ResidentPortalSettingsCard({
   connType,
   systemFamily,
   capabilities,
+  boardRevision,
   openableRelays: serverOpenableRelays,
   onSaved,
 }: ResidentPortalSettingsCardProps) {
@@ -64,7 +66,7 @@ export function ResidentPortalSettingsCard({
   const prevPortalJson = useRef(portalJson);
   const caps = normalizeCapabilities(capabilities, systemFamily);
   const is1812 = caps.systemFamily === 'series1812';
-  const openableRelays = openableRelaysOf(prefs, caps.systemFamily, serverOpenableRelays);
+  const openableRelays = openableRelaysOf(prefs, caps.systemFamily, serverOpenableRelays, caps);
 
   useEffect(() => {
     if (prevPortalJson.current === portalJson) return;
@@ -84,7 +86,7 @@ export function ResidentPortalSettingsCard({
     const next = checked
       ? [...new Set([...cfg.buzzRelays, relay])].sort((a, b) => a - b)
       : cfg.buzzRelays.filter((r) => r !== relay);
-    setCfg({ ...cfg, buzzRelays: next.length ? next : [0] });
+    setCfg({ ...cfg, buzzRelays: next.length ? next : openableRelays.slice(0, 1) });
   };
 
   const buildPayload = (base: ResidentPortalPrefs): ResidentPortalPrefs => ({
@@ -172,7 +174,7 @@ export function ResidentPortalSettingsCard({
             />
             {!liveRelays && (
               <Alert severity="info">
-                {`${liveRelaysUnavailableNote(connType, caps.systemFamily)} Residents see no Buzz Me In buttons.`}
+                {`${liveRelaysUnavailableNote(connType, caps.systemFamily, caps, boardRevision)} Residents see no Buzz Me In buttons.`}
               </Alert>
             )}
             {cfg.buzzEnabled && (

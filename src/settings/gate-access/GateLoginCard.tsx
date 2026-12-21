@@ -1,14 +1,25 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Button, Progress, TextField, Tooltip } from 'material/react';
-import type { BridgeDeviceInfo, ConnType, GateLogin, TransportsInfo } from '../../types.ts';
+import type { BoardModel, BoardRevision, BridgeDeviceInfo, ConnType, GateLogin, MemPlus, RelayHold, SystemFamily, TransportsInfo } from '../../types.ts';
 import { errorText, type GateApi } from '../../api.ts';
+import { fmtTime, relayLabel } from '../../format.ts';
 import {
   CONN_TYPE_HELP, CONN_TYPE_LABELS, connTypeOptions, DEFAULT_CONN_TYPE, defaultNetPortFor, DEFAULT_SERIAL_BAUD, EMPTY_GATE_LINK_FORM, formatBoardVariant,
-  formatKeySource, gateLoginPayload, isClientConnType, isDirectConnType, liveRelaysSupported, LOCAL_SERIAL_UNSUPPORTED_NOTE, SERIAL_BAUDS,
+  formatKeySource, gateLoginPayload, isClientConnType, isDirectConnType, liveRelaysSupported, LOCAL_SERIAL_UNSUPPORTED_NOTE, serialBaudChoices,
 } from '../../lib/shared.ts';
 import { loadWebSerialPrefs, runWebSerialLoginVerify, saveWebSerialPrefs } from '../../serial/local-sync.ts';
 import { isWebSerialSupported, requestSerialPort, type SerialBaudRate, type SerialFlowControl } from '../../serial/web-serial-stream.ts';
 import { Choice, Field } from '../../panes/fields.tsx';
+import { BoardProfileFields } from '../BoardProfileFields.tsx';
+import {
+  formatProfileMismatchNotice,
+  normalizeGateLogin,
+  profileDiffPayload,
+  removeRelayHoldRecord,
+  shouldReloadLoginAfterError,
+  webSerialProfilePreSavePayload,
+  webSerialVerifyErrorOutcome,
+} from '../gateLogin.ts';
 import { useConfirm } from '../../Confirm.tsx';
 import { usePhone } from '../../phone.ts';
 import {
@@ -25,10 +36,13 @@ import {
 interface GateLoginCardProps {
   gapi: GateApi;
   transports?: TransportsInfo;
+  boardModels?: { model: BoardModel; systemFamily: SystemFamily }[];
+  boardRevisions?: BoardRevision[];
   onJobStarted: () => void;
   onConnTypeCheckStarted?: () => void; // a connection type change started its checking pull (instead of onJobStarted)
   phone: string;
-  onChange?: () => void; // reloads gate session metadata after synchronous connType/baud updates
+  relayLabels?: Partial<Record<string, string>>;
+  onChange?: () => void; // reloads gate session metadata after synchronous connType/baud/profile updates
 }
 
 const loginForm = (login: GateLogin) => ({
@@ -46,15 +60,19 @@ const loginForm = (login: GateLogin) => ({
 /**
  * The gate's connection (admins): connection type, DKS Cloud login or direct-link target, and master code.
  */
-export function GateLoginCard({ phone, gapi, transports, onJobStarted, onConnTypeCheckStarted, onChange }: GateLoginCardProps) {
+export function GateLoginCard({ phone, relayLabels, gapi, transports, boardModels, boardRevisions, onJobStarted, onConnTypeCheckStarted, onChange }: GateLoginCardProps) {
   const isPhone = usePhone();
   const pageDisabled = usePageDisabled();
   const bridgeDotId = useId();
-  const [login, setLogin] = useState<GateLogin | null>(null);
+  const [login, setLogin] = useState<(GateLogin & { relayHolds: RelayHold[] }) | null>(null);
   const [form, setForm] = useState({ ...EMPTY_GATE_LINK_FORM, masterCode: '' });
+  const [boardModel, setBoardModel] = useState<BoardModel | null>(null);
+  const [boardRevision, setBoardRevision] = useState<BoardRevision | null>(null);
+  const [memPlus, setMemPlus] = useState<MemPlus | null>(null);
   const [connType, setConnType] = useState<ConnType>(DEFAULT_CONN_TYPE);
   const [flowControl, setFlowControl] = useState<SerialFlowControl>(() => loadWebSerialPrefs(phone).flowControl);
   const [busy, setBusy] = useState(false);
+  const [removingHold, setRemovingHold] = useState<number | null>(null);
   const [info, setInfo] = useState('');
   const [error, setError] = useState('');
   const [serialLog, setSerialLog] = useState<string[]>([]);
@@ -65,18 +83,28 @@ export function GateLoginCard({ phone, gapi, transports, onJobStarted, onConnTyp
   const [confirmDialog, confirm] = useConfirm();
   const abortRef = useRef<AbortController | null>(null);
   const reqId = useRef(0);
+  const fetchLogin = useCallback(async () => {
+    const reply = normalizeGateLogin(await gapi<GateLogin>('GET', '/login'));
+    const nextBridge = reply.connType === 'serial_bridge'
+      ? await gapi<{ bridge: BridgeDeviceInfo | null; serialBaudWarning?: string }>('GET', '/bridge')
+        .catch(() => ({ bridge: reply.bridge ?? null }))
+      : null;
+    return { reply, nextBridge };
+  }, [gapi]);
   const load = useCallback(async () => {
     const id = ++reqId.current;
     try {
-      const reply = await gapi<GateLogin>('GET', '/login');
-      let nextBridge: { bridge: BridgeDeviceInfo | null; serialBaudWarning?: string } | null = null;
-      if (reply.connType === 'serial_bridge') {
-        nextBridge = await gapi<{ bridge: BridgeDeviceInfo | null; serialBaudWarning?: string }>('GET', '/bridge')
-          .catch(() => ({ bridge: reply.bridge ?? null }));
-      }
+      const { reply, nextBridge } = await fetchLogin();
       if (reqId.current === id) {
+        const { bauds, defaultBaud } = serialBaudChoices(reply.capabilities);
+        const nextForm = loginForm(reply);
+        const parsedBaud = Number(nextForm.serialBaud);
+        if (!bauds.some((baud) => baud === parsedBaud)) nextForm.serialBaud = String(defaultBaud);
         setLogin(reply);
-        setForm(loginForm(reply));
+        setForm(nextForm);
+        setBoardModel(reply.boardModel ?? null);
+        setBoardRevision(reply.boardModel ? (reply.boardRevision ?? null) : null);
+        setMemPlus(reply.capabilities?.supportsMemPlus ? (reply.memPlus ?? null) : null);
         setConnType(reply.connType ?? DEFAULT_CONN_TYPE);
         setFlowControl(loadWebSerialPrefs(phone, reply.serialBaud, reply.systemFamily).flowControl);
         setBridgeStatus(nextBridge);
@@ -85,7 +113,19 @@ export function GateLoginCard({ phone, gapi, transports, onJobStarted, onConnTyp
     } catch (err) {
       if (reqId.current === id) setError(errorText(err));
     }
-  }, [gapi, phone]);
+  }, [fetchLogin, phone]);
+  const refreshLoginOnly = useCallback(async () => {
+    const id = ++reqId.current;
+    try {
+      const { reply, nextBridge } = await fetchLogin();
+      if (reqId.current === id) {
+        setLogin(reply);
+        setBridgeStatus(nextBridge);
+      }
+    } catch {
+      // Preserve the active error banner and unsaved form values if the background reload fails.
+    }
+  }, [fetchLogin]);
   useEffect(() => {
     void load();
     return () => { reqId.current++; };
@@ -127,7 +167,38 @@ export function GateLoginCard({ phone, gapi, transports, onJobStarted, onConnTyp
   const showWifiRssi = Boolean(activeBridge?.features?.includes('wifi')) && activeBridge?.wifiRssi != null;
   const canIdentifyLed = Boolean(activeBridge?.features?.includes('identify_led'));
   const liveRelays = liveRelaysSupported(login);
+  const supportsMemPlus = Boolean(login?.capabilities?.supportsMemPlus);
+  const { bauds: offeredBauds, defaultBaud } = serialBaudChoices(login?.capabilities);
+  const parsedFormBaud = Number(form.serialBaud);
+  const effectiveSerialBaud = offeredBauds.some((baud) => baud === parsedFormBaud) ? parsedFormBaud : defaultBaud;
+  const mismatchNotice = login ? formatProfileMismatchNotice(login.systemFamily, login.profileCheck) : null;
+  const relayHolds = login?.relayHolds ?? [];
   const set = (key: keyof typeof form, value: string) => setForm((prev) => ({ ...prev, [key]: value }));
+  const removeHold = async (hold: RelayHold) => {
+    if (removingHold !== null || busy) return;
+    const label = relayLabel(relayLabels ?? {}, hold.relay);
+    const ok = await confirm({
+      title: `Remove hold record for ${label}?`,
+      body: `This does not release the relay and sends nothing to the gate. It only removes the app's record that ${label} is held open. Use it after checking at the gate that the relay is not held.`
+        + (hold.releaseAt ? ' Its scheduled auto-release timer will also be dropped.' : ''),
+      action: 'Remove record',
+      color: 'red',
+    });
+    if (!ok) return;
+    setError('');
+    setInfo('');
+    setRemovingHold(hold.relay);
+    try {
+      const nextHolds = await removeRelayHoldRecord(gapi, hold.relay);
+      setLogin((prev) => (prev ? { ...prev, relayHolds: nextHolds } : prev));
+      setInfo(`Removed hold record for ${label}.`);
+    } catch (err) {
+      setError(`Not removed: ${errorText(err)}`);
+      if (shouldReloadLoginAfterError(err, 'removeHold')) void refreshLoginOnly();
+    } finally {
+      setRemovingHold(null);
+    }
+  };
   const identifyBridge = async () => {
     if (bridgeBusy || !activeBridge) return;
     setError('');
@@ -173,7 +244,25 @@ export function GateLoginCard({ phone, gapi, transports, onJobStarted, onConnTyp
   const save = async () => {
     if (busy) return;
     setError('');
-    const baudRate: SerialBaudRate = Number(form.serialBaud) === 9600 ? 9600 : 19200;
+    const baudRate: SerialBaudRate = effectiveSerialBaud === 9600 ? 9600 : 19200;
+    const profileForm = { boardModel, boardRevision, memPlus };
+    const profileDiff = login ? profileDiffPayload(login, profileForm, supportsMemPlus) : {};
+    const hasProfileChange = Object.keys(profileDiff).length > 0;
+    const hasConnectionChange = Boolean(
+      connTypeChanged
+      || form.masterCode.trim()
+      || (direct
+        ? (connType === 'network_tcp'
+          ? form.netHost.trim() !== (login?.netHost ?? '') || form.netPort.trim() !== String(login?.netPort ?? defaultNetPortFor(login?.systemFamily))
+          : connType === 'rs232'
+            ? form.serialDevice.trim() !== (login?.serialDevice ?? '') || baudRate !== (login?.serialBaud ?? defaultBaud)
+            : form.bridgeDevice !== (login?.bridge?.id ?? ''))
+        : (form.dksUser.trim() !== (login?.dksUser ?? '')
+          || Boolean(form.dksPassword)
+          || form.dksPhone.trim() !== (login?.dksPhone ?? ''))),
+    );
+    const onlyProfileChanged = hasProfileChange && !hasConnectionChange;
+    const saveForm = String(effectiveSerialBaud) === form.serialBaud ? form : { ...form, serialBaud: String(effectiveSerialBaud) };
 
     if (client) {
       const prevPrefs = loadWebSerialPrefs(phone, login?.serialBaud, login?.systemFamily);
@@ -202,14 +291,24 @@ export function GateLoginCard({ phone, gapi, transports, onJobStarted, onConnTyp
         setBusy(true);
         setSerialLog([]);
         setSerialProgress(null);
-        setInfo('Pulling from gate over Local RS-232 to verify master code…');
+        let profileSaved = false;
         try {
+          const preSave = login
+            ? webSerialProfilePreSavePayload(login, { ...profileForm, serialBaud: baudRate }, supportsMemPlus)
+            : null;
+          if (preSave) {
+            setInfo('Saving board profile…');
+            await gapi('PUT', '/login', preSave);
+            profileSaved = true;
+          }
+          setInfo('Pulling from gate over Local RS-232 to verify master code…');
           await runWebSerialLoginVerify(phone, {
             port,
             baudRate,
             flowControl,
             masterCode: newMasterCode,
             systemFamily: login?.systemFamily,
+            firmwareRange: login?.firmwareRange,
             signal: controller.signal,
             onLog: (line) => setSerialLog((prev) => [...prev.slice(-199), line]),
             onProgress: setSerialProgress,
@@ -220,7 +319,10 @@ export function GateLoginCard({ phone, gapi, transports, onJobStarted, onConnTyp
           onChange?.();
         } catch (err) {
           setInfo('');
-          setError(controller.signal.aborted ? 'Verification cancelled.' : `Not saved: ${errorText(err)}`);
+          const outcome = webSerialVerifyErrorOutcome(err, profileSaved, controller.signal.aborted);
+          setError(outcome.message);
+          if (outcome.reloadLogin) void refreshLoginOnly();
+          if (outcome.notifyChange) onChange?.();
         } finally {
           abortRef.current = null;
           setBusy(false);
@@ -231,14 +333,19 @@ export function GateLoginCard({ phone, gapi, transports, onJobStarted, onConnTyp
       setBusy(true);
       setInfo('Saving Local RS-232 settings…');
       try {
-        const reply = await gapi<{ changed?: boolean; checking?: boolean }>('PUT', '/login', gateLoginPayload(form, connType, savedConnType));
+        const reply = await gapi<{ changed?: boolean; checking?: boolean }>('PUT', '/login', gateLoginPayload(saveForm, connType, savedConnType, profileDiff));
         saveWebSerialPrefs(phone, { baudRate, flowControl });
-        setInfo(reply.changed || flowChanged ? 'Local RS-232 connection saved.' : 'Nothing changed.');
+        setInfo(
+          reply.changed || flowChanged
+            ? onlyProfileChanged && !flowChanged ? 'Board profile saved.' : 'Local RS-232 connection saved.'
+            : 'Nothing changed.',
+        );
         await load();
         onChange?.();
       } catch (err) {
         setInfo('');
         setError(`Not saved: ${errorText(err)}`);
+        if (shouldReloadLoginAfterError(err, 'save')) void refreshLoginOnly();
       } finally {
         setBusy(false);
       }
@@ -251,14 +358,18 @@ export function GateLoginCard({ phone, gapi, transports, onJobStarted, onConnTyp
     const changingConnType = connTypeChanged;
     const checked = [form.masterCode && 'master code', changingConnType && 'connection type'].filter(Boolean).join(' and ');
     try {
-      const reply = await gapi<{ changed?: boolean; checking?: boolean }>('PUT', '/login', gateLoginPayload(form, requested, savedConnType));
+      const reply = await gapi<{ changed?: boolean; checking?: boolean }>('PUT', '/login', gateLoginPayload(saveForm, requested, savedConnType, profileDiff));
       setInfo(
         reply.checking
           ? `Checking the new ${checked || 'settings'} with a residents pull. It is saved when the pull succeeds (see Gate connection).`
-          : reply.changed ? 'DKS login saved.' : 'Nothing changed.',
+          : reply.changed
+            ? onlyProfileChanged ? 'Board profile saved.' : 'DKS login saved.'
+            : 'Nothing changed.',
       );
       if (reply.checking) {
         (changingConnType && onConnTypeCheckStarted ? onConnTypeCheckStarted : onJobStarted)();
+        void refreshLoginOnly();
+        onChange?.();
         setForm((prev) => ({ ...prev, dksPassword: '', masterCode: '' }));
         return;
       }
@@ -267,6 +378,10 @@ export function GateLoginCard({ phone, gapi, transports, onJobStarted, onConnTyp
     } catch (err) {
       setInfo('');
       setError(`Not saved: ${errorText(err)}`);
+      if (shouldReloadLoginAfterError(err, 'save')) {
+        void refreshLoginOnly();
+        if (hasProfileChange) onChange?.();
+      }
     } finally {
       setBusy(false);
     }
@@ -284,6 +399,9 @@ export function GateLoginCard({ phone, gapi, transports, onJobStarted, onConnTyp
       {login && !login.dksPasswordSet && !direct && !client && (
         <Alert severity="warning">No DKS login saved yet: pulls and sends fail until you set one.</Alert>
       )}
+      {mismatchNotice && (
+        <Alert severity="warning">{mismatchNotice}</Alert>
+      )}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(200px, 100%), 1fr))', gap: 16 }}>
         <div style={{ gridColumn: '1 / -1' }}>
           <Field label="Connection type" help="connType">
@@ -291,7 +409,7 @@ export function GateLoginCard({ phone, gapi, transports, onJobStarted, onConnTyp
               value={connType}
               ariaLabel="Connection type"
               disabled={disabled || !login}
-              options={connTypeOptions(transports, savedConnType, true, login?.capabilities?.allowedConnTypes ?? login?.systemFamily).map((type) => [type, CONN_TYPE_LABELS[type]] as const)}
+              options={connTypeOptions(transports, savedConnType, true, login?.capabilities?.allowedConnTypes ?? null).map((type) => [type, CONN_TYPE_LABELS[type]] as const)}
               onChange={(next) => {
                 setConnType(next as ConnType);
                 setError('');
@@ -303,6 +421,25 @@ export function GateLoginCard({ phone, gapi, transports, onJobStarted, onConnTyp
             <Typography variant="labelSmall" tone="muted">{CONN_TYPE_HELP[connType]}</Typography>
           </Field>
         </div>
+        {login && (
+          <BoardProfileFields
+            systemFamily={login.systemFamily}
+            boardModel={boardModel}
+            boardRevision={boardRevision}
+            memPlus={memPlus}
+            boardModels={boardModels}
+            boardRevisions={boardRevisions}
+            supportsMemPlus={supportsMemPlus}
+            disabled={disabled}
+            onChange={(next) => {
+              setBoardModel(next.boardModel);
+              setBoardRevision(next.boardRevision);
+              setMemPlus(next.memPlus);
+              setError('');
+              setInfo('');
+            }}
+          />
+        )}
         {connType === 'network_tcp' && (
           <>
             <Field label="Host / IP">
@@ -347,10 +484,10 @@ export function GateLoginCard({ phone, gapi, transports, onJobStarted, onConnTyp
             </Field>
             <Field label="Baud rate">
               <Choice
-                value={form.serialBaud}
+                value={String(effectiveSerialBaud)}
                 ariaLabel="Baud rate"
                 disabled={disabled}
-                options={SERIAL_BAUDS.map((baud) => String(baud))}
+                options={offeredBauds.map((baud) => String(baud))}
                 onChange={(next) => set('serialBaud', next)}
               />
             </Field>
@@ -378,10 +515,10 @@ export function GateLoginCard({ phone, gapi, transports, onJobStarted, onConnTyp
           <>
             <Field label="Baud rate">
               <Choice
-                value={form.serialBaud}
+                value={String(effectiveSerialBaud)}
                 ariaLabel="Baud rate"
                 disabled={disabled}
-                options={SERIAL_BAUDS.map((baud) => [String(baud), `${baud} baud`] as const)}
+                options={offeredBauds.map((baud) => [String(baud), `${baud} baud`] as const)}
                 onChange={(next) => set('serialBaud', next)}
               />
             </Field>
@@ -603,6 +740,37 @@ export function GateLoginCard({ phone, gapi, transports, onJobStarted, onConnTyp
         <pre className="job-log">{serialLog.join('\n')}</pre>
       )}
       {error && <Alert severity="error">{error}</Alert>}
+      {relayHolds.length > 0 && (
+        <Surface level={2} radius="md" pad={16}>
+          <Stack gap={12}>
+            <Typography variant="titleSmall" style={{ fontWeight: 600 }}>Recorded relay holds</Typography>
+            <Stack gap={8}>
+              {relayHolds.map((hold) => (
+                <Inline key={hold.relay} gap={12} align="center" justify="space-between" wrap>
+                  <Stack gap={2} style={{ flex: '1 1 16rem', minWidth: 0 }}>
+                    <Typography variant="bodyMedium" style={{ fontWeight: 500 }}>
+                      {relayLabel(relayLabels ?? {}, hold.relay)} · {hold.setBy === '(board)' ? 'seen held at the gate' : hold.setBy}
+                    </Typography>
+                    <Typography variant="bodySmall" tone="muted">
+                      Recorded {fmtTime(hold.createdAt)}
+                      {hold.releaseAt ? ` · Auto-release ${fmtTime(hold.releaseAt)}` : ''}
+                    </Typography>
+                  </Stack>
+                  <Button
+                    size="s"
+                    variant="tonal"
+                    className="dk-tone-error"
+                    disabled={disabled || removingHold !== null}
+                    onClick={() => { void removeHold(hold); }}
+                  >
+                    Remove record
+                  </Button>
+                </Inline>
+              ))}
+            </Stack>
+          </Stack>
+        </Surface>
+      )}
       {confirmDialog}
     </Stack>
   );

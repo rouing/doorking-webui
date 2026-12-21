@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Button, Switch, TextField } from 'material/react';
-import type { GateConfig as Config, GateFeatures, GatePrefs, ResidentsReply, SystemFamily } from '../types.ts';
-import { errorText, type GateApi } from '../api.ts';
+import { Button, Select, SelectOption, Switch, TextField } from 'material/react';
+import type { BoardModel, GateCapabilities, GateConfig as Config, GateFeatures, GatePrefs, ResidentsReply, SystemFamily } from '../types.ts';
+import { errorText, useGateCapabilities, type GateApi } from '../api.ts';
 import { useConfirm } from '../Confirm.tsx';
 import { featuresOf, trackerOf } from '../format.ts';
 import { Choice, Field } from '../panes/fields.tsx';
@@ -9,6 +9,7 @@ import { HelpTip } from '../HelpTip.tsx';
 import { GATE_CONFIG_KEYS, isSeries1812, SERIES1812_GATE_CONFIG_KEYS } from '../lib/shared.ts';
 import { usePhone } from '../phone.ts';
 import { Alert, FieldRow, Inline, Stack, Surface, Typography, usePageDisabled } from '../ui/index.ts';
+import { areaCodeOptionsFor, sanitizeGateConfigForCapabilities } from './gateConfigHelpers.ts';
 
 export const CONFIG_OPTIONS: Partial<Record<keyof Config, string[]>> = {
   memorySize: ['1000', '2000', '3000'], areaCodes: ['10 Area Codes', '255 Area Codes'], modelNumber: ['1833/1835/1837/1838', '1834'],
@@ -23,8 +24,9 @@ interface ConfigFieldsProps {
   config: Record<string, string>;
   onChange: (cfg: Record<string, string>) => void;
   disabled?: boolean;
-  lock255AreaCodes?: boolean;
   systemFamily?: SystemFamily;
+  capabilities?: Partial<GateCapabilities> | null;
+  boardModel?: BoardModel | null;
 }
 
 /**
@@ -36,42 +38,65 @@ interface ConfigFieldsProps {
  * @param props.config - Validated server configuration.
  * @param props.onChange - Callback invoked when the value changes.
  * @param props.disabled - Whether the control is disabled.
- * @param [props.lock255AreaCodes] - Lock area codes to 255-area-code mode (required for Local RS-232).
+ * @param [props.systemFamily] - Gate system family.
+ * @param [props.capabilities] - Gate capabilities controlling area codes, anti-passback, and tracker options.
+ * @param [props.boardModel] - Resolved board model; hides the legacy model selector when known.
  * @returns Rendered React element.
  */
-export function ConfigFields({ config, onChange, disabled, lock255AreaCodes, systemFamily }: ConfigFieldsProps) {
+export function ConfigFields({ config, onChange, disabled, systemFamily, capabilities, boardModel }: ConfigFieldsProps) {
   const phone = usePhone();
   const pageDisabled = usePageDisabled();
   const is1812 = isSeries1812(systemFamily);
   const keys = is1812 ? SERIES1812_GATE_CONFIG_KEYS : GATE_CONFIG_KEYS;
+  const areaCodeField = areaCodeOptionsFor(capabilities, config.areaCodes);
+  const hideApb = capabilities?.supportsApb === false;
   return (
     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))', gap: 16 }}>
       {keys.map((key) => {
-        const areaCodesLocked = !is1812 && key === 'areaCodes' && Boolean(lock255AreaCodes);
+        if (!is1812 && key === 'areaCodes' && areaCodeField.hidden) return null;
+        if (!is1812 && key === 'antiPassBack' && hideApb) return null;
+        if (!is1812 && key === 'modelNumber' && boardModel != null) return null;
+        const isAreaCodes = !is1812 && key === 'areaCodes';
         const options = is1812 && key === 'modelNumber'
           ? undefined
-          : areaCodesLocked
-            ? ['255 Area Codes']
+          : isAreaCodes
+            ? areaCodeField.options
             : CONFIG_OPTIONS[key];
+        const selectValue = isAreaCodes && areaCodeField.locked
+          ? areaCodeField.options[0]
+          : (config[key] ?? '');
+        const unlistedStored = isAreaCodes ? areaCodeField.unlistedStoredValue : undefined;
         return (
           <Field key={key} label={CONFIG_LABELS[key]} help={key}>
             {options
-              ? (
-                <>
+              ? unlistedStored
+                ? (
+                  <Select
+                    variant="filled"
+                    density={phone ? 'default' : 'compact'}
+                    value={selectValue}
+                    disabled={disabled || pageDisabled}
+                    ariaLabel={CONFIG_LABELS[key]}
+                    onChange={(event) => {
+                      const next = event.detail.value ?? '';
+                      if (next && next !== unlistedStored) onChange({ ...config, [key]: next });
+                    }}
+                    style={{ minWidth: 0 }}
+                  >
+                    {options.map((opt) => (
+                      <SelectOption key={opt} value={opt} label={opt} disabled={opt === unlistedStored} />
+                    ))}
+                  </Select>
+                ) : (
                   <Choice
-                    value={areaCodesLocked ? '255 Area Codes' : config[key]}
+                    value={selectValue}
                     ariaLabel={CONFIG_LABELS[key]}
                     onChange={(value) => onChange({ ...config, [key]: value })}
                     options={options}
-                    disabled={disabled || areaCodesLocked}
+                    disabled={disabled || (isAreaCodes && areaCodeField.locked)}
                   />
-                  {areaCodesLocked && (
-                    <Typography variant="bodySmall" tone="muted">
-                      Local RS-232 requires 255-area-code mode.
-                    </Typography>
-                  )}
-                </>
-              ) : (
+                )
+              : (
                 <TextField
                   density={phone ? 'default' : 'compact'}
                   value={config[key] ?? ''}
@@ -95,7 +120,7 @@ interface GateConfigProps {
   defaults: Config;
   list: ResidentsReply | null;
   gapi: GateApi;
-  gate?: { memory?: string; chips?: string; systemFamily?: SystemFamily };
+  gate?: { memory?: string; chips?: string; systemFamily?: SystemFamily; boardModel?: BoardModel | null };
   systemFamily?: SystemFamily;
   onSaved: () => Promise<void>;
   flat?: boolean;
@@ -116,6 +141,9 @@ interface GateConfigProps {
  */
 export function GateConfig({ prefs, defaults, list, gapi, gate = {}, systemFamily, onSaved, flat = false }: GateConfigProps) {
   const pageDisabled = usePageDisabled();
+  const caps = useGateCapabilities();
+  const hideApb = caps?.supportsApb === false;
+  const hideTracker = caps?.supportsTracker === false;
   const effectiveFamily: SystemFamily = systemFamily ?? gate.systemFamily ?? 'series30';
   const is1812 = isSeries1812(effectiveFamily);
   const initialCfg = () => Object.fromEntries(
@@ -153,17 +181,26 @@ export function GateConfig({ prefs, defaults, list, gapi, gate = {}, systemFamil
   const mismatches = is1812 ? [] : [
     ...(gate.memory && /^\d+$/.test(gate.memory) && saved('memorySize') !== gate.memory
       ? [`The gate records a system memory of ${gate.memory}, but System memory here is ${saved('memorySize')}.`] : []),
-    ...(gate.chips === 'Anti-pass back' && saved('antiPassBack') !== 'Y'
+    ...(!hideApb && gate.chips === 'Anti-pass back' && saved('antiPassBack') !== 'Y'
       ? ['The gate reports anti-pass back memory chips, but Anti-passback here is N.'] : []),
-    ...(gate.chips && gate.chips !== 'Anti-pass back' && !gate.chips.startsWith('?') && saved('antiPassBack') === 'Y'
+    ...(!hideApb && gate.chips && gate.chips !== 'Anti-pass back' && !gate.chips.startsWith('?') && saved('antiPassBack') === 'Y'
       ? [`The gate reports ${gate.chips} memory chips (no anti-pass back), but Anti-passback here is Y.`] : []),
   ];
 
   async function save() {
     setError('');
     setInfo('Saving…');
-    const keys = is1812 ? SERIES1812_GATE_CONFIG_KEYS : GATE_CONFIG_KEYS;
-    const payload = Object.fromEntries(keys.map((key) => [key, cfg[key] ?? '']));
+    const areaCodeField = areaCodeOptionsFor(caps, cfg.areaCodes);
+    const payload = is1812
+      ? Object.fromEntries(SERIES1812_GATE_CONFIG_KEYS.map((key) => [key, cfg[key] ?? '']))
+      : sanitizeGateConfigForCapabilities({
+          siteName: cfg.siteName ?? '',
+          memorySize: cfg.memorySize ?? '',
+          areaCodes: areaCodeField.locked ? areaCodeField.options[0] : (cfg.areaCodes ?? ''),
+          modelNumber: cfg.modelNumber ?? '',
+          antiPassBack: cfg.antiPassBack === 'Y' ? 'Y' : 'N',
+          interface1816: cfg.interface1816 === 'Y' ? 'Y' : 'N',
+        }, caps);
     try {
       await gapi('PUT', '/prefs', { gateConfig: payload });
       setInfo('Saved. Pulls and sends will use these.');
@@ -203,7 +240,7 @@ export function GateConfig({ prefs, defaults, list, gapi, gate = {}, systemFamil
     try {
       await gapi('PUT', '/prefs', {
         tracker: on
-          ? { ...prefs.tracker, enabled: true }
+          ? { enabled: true, tracker1: Boolean(prefs.tracker?.tracker1), tracker2: Boolean(prefs.tracker?.tracker2) }
           : { enabled: false, tracker1: false, tracker2: false },
       });
       setTrackerInfo('Saved.');
@@ -243,7 +280,7 @@ export function GateConfig({ prefs, defaults, list, gapi, gate = {}, systemFamil
         These must match the gate&apos;s own settings; DKS Cloud uses them to connect. Stored locally and <strong>shared by every
         account that manages this gate</strong> (keyed by system phone number). Pulls and sends use them automatically.
       </Typography>
-      <ConfigFields config={cfg} onChange={setCfg} systemFamily={effectiveFamily} />
+      <ConfigFields config={cfg} onChange={setCfg} systemFamily={effectiveFamily} capabilities={caps} boardModel={gate.boardModel} />
       {mismatches.map((mismatch) => (
         <Alert key={mismatch} severity="error" role="alert">
           {mismatch} They must match, or pulls and sends fail.
@@ -257,27 +294,29 @@ export function GateConfig({ prefs, defaults, list, gapi, gate = {}, systemFamil
 
       {!is1812 && (
         <>
-          <Stack gap={4}>
-            <Inline gap={12} align="center" wrap>
-              <FieldRow
-                disabled={pageDisabled}
-                control={
-                  <Switch
-                    checked={tracker}
-                    disabled={pageDisabled}
-                    onChange={(event) => toggleTracker(event.detail.checked)}
-                  />
-                }
-                label="Tracker (Tracker expansion boards are connected; not for the 1834)"
-                help={<HelpTip of="tracker" />}
-              />
-              {trackerInfo && <Typography variant="bodyMedium" tone="muted">{trackerInfo}</Typography>}
-            </Inline>
-            <Typography variant="bodySmall" tone="muted">
-              Shows the &ldquo;Additional relays&rdquo; choices on the Relays page. Saved for this page only, not sent to the gate.
-            </Typography>
-            {trackerError && <Alert severity="error">{trackerError}</Alert>}
-          </Stack>
+          {!hideTracker && (
+            <Stack gap={4}>
+              <Inline gap={12} align="center" wrap>
+                <FieldRow
+                  disabled={pageDisabled}
+                  control={
+                    <Switch
+                      checked={tracker}
+                      disabled={pageDisabled}
+                      onChange={(event) => toggleTracker(event.detail.checked)}
+                    />
+                  }
+                  label="Tracker (Tracker expansion boards are connected; not for the 1834)"
+                  help={<HelpTip of="tracker" />}
+                />
+                {trackerInfo && <Typography variant="bodyMedium" tone="muted">{trackerInfo}</Typography>}
+              </Inline>
+              <Typography variant="bodySmall" tone="muted">
+                Shows the &ldquo;Additional relays&rdquo; choices on the Relays page. Saved for this page only, not sent to the gate.
+              </Typography>
+              {trackerError && <Alert severity="error">{trackerError}</Alert>}
+            </Stack>
+          )}
 
           <Stack gap={8}>
             <Typography variant="bodyMedium" as="div" style={{ fontWeight: 500, display: 'flex', alignItems: 'center' }}>

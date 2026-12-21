@@ -83,6 +83,7 @@ export function pageShown(
     return allowed && elevators;
   }
   if (key === 'apb') return capabilities?.supportsApb ?? true;
+  if (key === 'security' && capabilities?.supportsSecurityLevels === false) return false;
   if (SERIES30_ONLY_PAGES[key]) return capabilities ? !isSeries1812(capabilities) : true;
   return true;
 }

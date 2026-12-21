@@ -98,7 +98,7 @@ interface DeviceRow extends DeviceRange {
 }
 
 /**
- * Device Association: names for ranges of device codes (00001-65407), up to 10 rows. The server checks names,
+ * Device Association: names for ranges of device codes (00000-65405), up to 10 rows. The server checks names,
  * ranges and overlaps on save.
  *
  * @param props - Component props.
@@ -161,7 +161,7 @@ export function DeviceAssociation({ prefs, gapi, onSaved, flat = false }: Device
         </Typography>
       )}
       <Typography variant="bodyMedium" tone="muted">
-        Names (up to 12 characters) for ranges of device codes (00001–65407), like DoorKing32&apos;s <em>Dev Enable</em> window. Up to 10 rows; ranges may not
+        Names (up to 12 characters) for ranges of device codes (00000–65405), like DoorKing32&apos;s <em>Dev Enable</em> window. Up to 10 rows; ranges may not
         overlap. Stored locally and <strong>shared by every account that manages this gate</strong>. Not sent to the gate.
       </Typography>
       <Stack gap={8} style={{ width: '100%', maxWidth: 640 }}>

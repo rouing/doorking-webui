@@ -17,11 +17,11 @@ import {
   NavigationBar,
   NavigationBarItem,
 } from 'material/react';
-import type { ConnType, Job, LogoMode, SystemFamily } from '../types.ts';
-import type { DraftActions, GateApi } from '../api.ts';
+import type { BoardRevision, ConnType, GateCapabilities, Job, LogoMode, SystemFamily } from '../types.ts';
+import type { DraftActions } from '../api.ts';
 import { GateBrandHeader } from '../components/GateBrandHeader.tsx';
 import { JOB_TONES, jobLabel } from '../JobDock.tsx';
-import { useGateActions, type WorkingCopyState } from '../panes/WorkingCopyBar.tsx';
+import type { GateActions, WorkingCopyState } from '../panes/WorkingCopyBar.tsx';
 import { liveRelaysUnavailableNote, LOCAL_SERIAL_UNSUPPORTED_NOTE } from '../lib/shared.ts';
 import { isWebSerialSupported } from '../serial/web-serial-stream.ts';
 import type { WebSerialMode } from '../serial/WebSerialModal.tsx';
@@ -235,23 +235,21 @@ export function PhoneTabBar({ page, showVendors = true, menuOpen, gateOpen, runn
 interface GateSheetProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  gapi: GateApi;
+  actions: GateActions;
   job: Job | null;
   readOnly: boolean;
   isAdmin: boolean;
   workingCopy: WorkingCopyState;
-  hasWorkingCopy: boolean;
   draft: DraftActions | null;
   onPull: (what: 'residents' | 'transactions') => void;
   onShowProgress: () => void;
   onLiveRelays?: () => void; // absent when the connection type has no live relay control
-  onReset: () => Promise<void>;
-  onJobStarted: () => void;
   onNotify: (text: string) => void;
-  fullImageSync?: boolean;
   serverInitiated?: boolean;
   connType?: ConnType;
   systemFamily?: SystemFamily;
+  capabilities?: Partial<GateCapabilities>;
+  boardRevision?: BoardRevision | null;
   writesEnabled?: boolean;
   onOpenWebSerial?: (mode: WebSerialMode) => void;
 }
@@ -263,29 +261,26 @@ interface GateSheetProps {
 export function GateSheet({
   open,
   onOpenChange,
-  gapi,
+  actions,
   job,
   readOnly,
   isAdmin,
   workingCopy,
-  hasWorkingCopy,
   draft,
   onPull,
   onShowProgress,
   onLiveRelays,
-  onReset,
-  onJobStarted,
   onNotify,
-  fullImageSync,
   serverInitiated = true,
   connType,
   systemFamily,
+  capabilities,
+  boardRevision,
   writesEnabled = true,
   onOpenWebSerial,
 }: GateSheetProps) {
   const running = job?.state === 'running';
   const statusLabel = jobLabel(job);
-  const actions = useGateActions({ gapi, workingCopy, hasWorkingCopy, running, onReset, onJobStarted, onNotify, fullImageSync, systemFamily });
   const closeThen = (action: () => void) => () => { onOpenChange(false); onNotify(''); action(); };
   const webSerial = isWebSerialSupported();
   const localDisabledReason = !serverInitiated
@@ -294,9 +289,7 @@ export function GateSheet({
   const localBlocked = !serverInitiated && Boolean(localDisabledReason || !onOpenWebSerial);
 
   return (
-    <>
-      {actions.dialog}
-      <BottomSheet
+    <BottomSheet
         modal
         expanded={open}
         open={open}
@@ -444,7 +437,7 @@ export function GateSheet({
           </Button>
           {!onLiveRelays && (
             <Typography variant="bodySmall" tone="muted" style={{ textAlign: 'center' }}>
-              {liveRelaysUnavailableNote(connType, systemFamily)}
+              {liveRelaysUnavailableNote(connType, systemFamily, capabilities, boardRevision)}
             </Typography>
           )}
           {job && job.log.length > 0 && (
@@ -462,6 +455,5 @@ export function GateSheet({
           </Button>
         </Stack>
       </BottomSheet>
-    </>
   );
 }

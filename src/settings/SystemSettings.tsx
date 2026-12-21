@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Button, Divider, Switch } from 'material/react';
-import type { BoardInfo, CameraSettings, GateConfig as Config, GateDomainReply, GateInfo, GatePrefs, GateSsoListReply, GateSsoProvider, ResidentsReply, SystemFamily, TransportsInfo } from '../types.ts';
+import type { BoardInfo, BoardModel, BoardRevision, CameraSettings, GateConfig as Config, GateDomainReply, GateInfo, GatePrefs, GateSsoListReply, GateSsoProvider, ResidentsReply, SystemFamily, TransportsInfo } from '../types.ts';
 import { errorText, gateUrl, useIsAdmin, useReadOnly, type GateApi } from '../api.ts';
 import { useConfirm } from '../Confirm.tsx';
 import { HelpTip } from '../HelpTip.tsx';
@@ -236,6 +236,8 @@ interface SystemSettingsProps {
   jobRunning?: boolean;
   onConnTypeCheckStarted?: () => void;
   transports?: TransportsInfo;
+  boardModels?: { model: BoardModel; systemFamily: SystemFamily }[];
+  boardRevisions?: BoardRevision[];
 }
 
 /**
@@ -243,7 +245,7 @@ interface SystemSettingsProps {
  * files, device association, cameras and deleting the gate's stored data.
  */
 export function SystemSettings({ gate, phone, gapi, prefs, defaults, list, cameras, user, emailEnabled, socialConfigured, hubOrigin, verifiedGateCount, onReload, onSessionChange, onJobStarted,
-  jobRunning, onConnTypeCheckStarted, transports }: SystemSettingsProps) {
+  jobRunning, onConnTypeCheckStarted, transports, boardModels, boardRevisions }: SystemSettingsProps) {
   const settings = useGateSettings(gapi);
   const readOnly = useReadOnly();
   const isAdmin = useIsAdmin();
@@ -318,7 +320,7 @@ export function SystemSettings({ gate, phone, gapi, prefs, defaults, list, camer
     list,
     gapi,
     systemFamily: gate.systemFamily,
-    gate: { memory: settings.field('systemMemory')?.gate, chips: settings.field('memoryChips')?.gate, systemFamily: gate.systemFamily },
+    gate: { memory: settings.field('systemMemory')?.gate, chips: settings.field('memoryChips')?.gate, systemFamily: gate.systemFamily, boardModel: gate.boardModel },
     onSaved: async () => { onSessionChange(); await reloadAll(); },
   };
   if (readOnly) {
@@ -352,8 +354,11 @@ export function SystemSettings({ gate, phone, gapi, prefs, defaults, list, camer
       <SettingsSection title="Gate connection" help="gateConnection" defaultExpanded>
         <GateLoginCard
           phone={phone}
+          relayLabels={prefs.relayLabels}
           gapi={gapi}
           transports={transports}
+          boardModels={boardModels}
+          boardRevisions={boardRevisions}
           onJobStarted={onJobStarted}
           onConnTypeCheckStarted={onConnTypeCheckStarted}
           onChange={onSessionChange}
@@ -394,6 +399,7 @@ export function SystemSettings({ gate, phone, gapi, prefs, defaults, list, camer
           connType={gate.connType}
           systemFamily={gate.systemFamily}
           capabilities={gate.capabilities}
+          boardRevision={gate.boardRevision}
           openableRelays={gate.openableRelays}
           onSaved={async () => { await onReload(); onSessionChange(); }}
         />

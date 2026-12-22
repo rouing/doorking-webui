@@ -20,7 +20,7 @@ import { roleLabel } from './format.ts';
 import { usePhone } from './phone.ts';
 import {
   addGatePayload, CONN_TYPE_HELP, CONN_TYPE_LABELS, connTypeOptions, DEFAULT_CONN_TYPE, defaultNetPortFor, EMPTY_GATE_LINK_FORM, fmtPhone, formatClaimCode, GATE_CONFIG_KEYS, isClientConnType,
-  isDirectConnType, isSeries1812, LOCAL_SERIAL_UNSUPPORTED_NOTE, normalizeCapabilities, serialBaudChoices, SERIES1812_GATE_CONFIG_KEYS, SYSTEM_FAMILY_BADGES, SYSTEM_FAMILY_LABELS,
+  isDirectConnType, isSeries1812, LOCAL_SERIAL_UNSUPPORTED_NOTE, serialBaudChoices, SERIES1812_GATE_CONFIG_KEYS, SYSTEM_FAMILY_BADGES, SYSTEM_FAMILY_LABELS,
 } from './lib/shared.ts';
 import { HiddenStaffGatesBanner } from './account/SocialSignIn.tsx';
 import { UserSettings } from './account/UserSettings.tsx';
@@ -191,7 +191,7 @@ function AddGate({ session, hideHeading = false, onAdded }: AddGateProps) {
       .then((reply) => {
         if (capsReqId.current !== id) return;
         omitConnTypeRef.current = false;
-        const nextCaps = normalizeCapabilities(reply.capabilities, systemFamily);
+        const nextCaps = reply.capabilities;
         if (omitConnType) {
           const allowed = nextCaps.allowedConnTypes;
           const firstAllowed = allowed[0] ?? DEFAULT_CONN_TYPE;
@@ -252,12 +252,6 @@ function AddGate({ session, hideHeading = false, onAdded }: AddGateProps) {
     }));
     const isNext1812 = nextFamily === 'series1812';
     setFlowControl(isNext1812 ? 'none' : 'hardware');
-    setCfg((prev) => ({
-      ...prev,
-      modelNumber: isNext1812
-        ? (!prev.modelNumber || prev.modelNumber === session.defaults.modelNumber ? '1812' : prev.modelNumber)
-        : (!prev.modelNumber || prev.modelNumber === '1812' ? (session.defaults.modelNumber || '') : prev.modelNumber),
-    }));
     setError('');
     setSerialLog([]);
     setSerialProgress(null);
@@ -617,7 +611,7 @@ function AddGate({ session, hideHeading = false, onAdded }: AddGateProps) {
           </Alert>
         )}
         <Typography variant="titleSmall">Gate configuration (must match the gate)</Typography>
-        <ConfigFields config={cfg} onChange={setCfg} disabled={busy} systemFamily={systemFamily} capabilities={fetchedCaps} boardModel={boardModel} />
+        <ConfigFields config={cfg} onChange={setCfg} disabled={busy} systemFamily={systemFamily} capabilities={fetchedCaps} />
         <Inline gap={12} wrap align="center">
           <Button type="submit" variant="filled" loading={busy} disabled={busy || capsLoading || Boolean(capsError) || !fetchedCaps || (client && !webSerialSupported)}>
             {client ? 'Select Serial Port & Pull Gate' : 'Add gate'}

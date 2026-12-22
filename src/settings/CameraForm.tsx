@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button, IconButton, Switch, TextField } from 'material/react';
-import type { CameraSettings, GatePrefs, SystemFamily } from '../types.ts';
-import { errorText, gateUrl, useGateCapabilities, type GateApi } from '../api.ts';
+import type { CameraSettings, GatePrefs } from '../types.ts';
+import { errorText, gateUrl, type GateApi } from '../api.ts';
 import { useConfirm } from '../Confirm.tsx';
-import { openableRelaysOf, relayLabel } from '../format.ts';
+import { relayLabel } from '../format.ts';
 import { Choice, Field } from '../panes/fields.tsx';
 import { MobileFilterChip } from '../panes/MobilePrimitives.tsx';
 import { usePhone } from '../phone.ts';
@@ -33,7 +33,6 @@ interface CameraFormProps {
   prefs?: GatePrefs;
   phone: string;
   gapi: GateApi;
-  systemFamily?: SystemFamily;
   openableRelays?: number[];
   onSaved: () => Promise<void>;
 }
@@ -60,11 +59,10 @@ const formFromSettings = (saved: CameraSettings | null) => ({
 const channelsSignature = (list: { channel: string; name: string; relays: number[] }[]) =>
   JSON.stringify(list.map((c) => [c.channel, c.name, c.relays]));
 
-export function CameraForm({ settings, prefs, phone, gapi, systemFamily, openableRelays: serverOpenableRelays, onSaved }: CameraFormProps) {
+export function CameraForm({ settings, prefs, phone, gapi, openableRelays: serverOpenableRelays, onSaved }: CameraFormProps) {
   const isPhone = usePhone();
   const pageDisabled = usePageDisabled();
-  const capabilities = useGateCapabilities();
-  const openableRelays = openableRelaysOf(prefs, systemFamily, serverOpenableRelays, capabilities);
+  const openableRelays = serverOpenableRelays ?? [];
   const nextRowId = useRef((settings?.channels?.length || 0) + 1);
   const mapChannels = (saved: CameraSettings | null) => (saved?.channels || []).map((channel) => ({
     id: nextRowId.current++,

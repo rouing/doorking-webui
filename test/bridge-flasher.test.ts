@@ -4,7 +4,6 @@ import test from 'node:test';
 import { sha256Hex } from '../src/lib/shared.ts';
 import {
   APP_PARTITION_OFFSET,
-  bytesToBinaryString,
   isEsp32P4Chip,
   MAX_MERGED_IMAGE_BYTES,
   MIN_MERGED_IMAGE_BYTES,
@@ -38,29 +37,6 @@ test('validateMergedImage enforces non-empty, >= 64 KB, and <= 16 MB bounds', ()
 
   const tooLarge = validateMergedImage(new Uint8Array(MAX_MERGED_IMAGE_BYTES + 1));
   assert.equal(tooLarge.ok, false);
-});
-
-test('bytesToBinaryString converts empty, full byte range, and multi-MB buffers without stack overflow', () => {
-  assert.equal(bytesToBinaryString(new Uint8Array(0)), '');
-
-  const allBytes = new Uint8Array(256);
-  for (let i = 0; i < 256; i++) allBytes[i] = i;
-  const bin = bytesToBinaryString(allBytes);
-  assert.equal(bin.length, 256);
-  for (let i = 0; i < 256; i++) {
-    assert.equal(bin.charCodeAt(i), i);
-  }
-
-  // 200 KB spans multiple 32 KB chunks and would overflow spread-call stack if unchunked
-  const large = new Uint8Array(200_000);
-  large.fill(0xa5);
-  large[0] = 0x11;
-  large[large.length - 1] = 0x99;
-  const largeStr = bytesToBinaryString(large);
-  assert.equal(largeStr.length, 200_000);
-  assert.equal(largeStr.charCodeAt(0), 0x11);
-  assert.equal(largeStr.charCodeAt(100_000), 0xa5);
-  assert.equal(largeStr.charCodeAt(199_999), 0x99);
 });
 
 test('sha256Hex computes standard lowercase hex SHA-256 digests', async () => {

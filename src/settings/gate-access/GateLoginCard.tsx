@@ -13,7 +13,6 @@ import { Choice, Field } from '../../panes/fields.tsx';
 import { BoardProfileFields } from '../BoardProfileFields.tsx';
 import {
   formatProfileMismatchNotice,
-  normalizeGateLogin,
   profileDiffPayload,
   removeRelayHoldRecord,
   shouldReloadLoginAfterError,
@@ -84,9 +83,13 @@ export function GateLoginCard({ phone, relayLabels, gapi, transports, boardModel
   const abortRef = useRef<AbortController | null>(null);
   const reqId = useRef(0);
   const fetchLogin = useCallback(async () => {
-    const reply = normalizeGateLogin(await gapi<GateLogin>('GET', '/login'));
+    const reply = await gapi<GateLogin>('GET', '/login');
     const nextBridge = reply.connType === 'serial_bridge'
-      ? await gapi<{ bridge: BridgeDeviceInfo | null; serialBaudWarning?: string }>('GET', '/bridge')
+      ? await gapi<{ bridges: BridgeDeviceInfo[]; serialBaudWarning?: string }>('GET', '/bridges')
+        .then((res) => ({
+          bridge: res.bridges.find((b) => b.active) ?? null,
+          serialBaudWarning: res.serialBaudWarning,
+        }))
         .catch(() => ({ bridge: reply.bridge ?? null }))
       : null;
     return { reply, nextBridge };
@@ -409,7 +412,7 @@ export function GateLoginCard({ phone, relayLabels, gapi, transports, boardModel
               value={connType}
               ariaLabel="Connection type"
               disabled={disabled || !login}
-              options={connTypeOptions(transports, savedConnType, true, login?.capabilities?.allowedConnTypes ?? null).map((type) => [type, CONN_TYPE_LABELS[type]] as const)}
+              options={connTypeOptions(transports, savedConnType, true, login?.capabilities?.allowedConnTypes).map((type) => [type, CONN_TYPE_LABELS[type]] as const)}
               onChange={(next) => {
                 setConnType(next as ConnType);
                 setError('');

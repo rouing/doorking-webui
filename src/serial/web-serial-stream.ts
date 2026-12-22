@@ -1,4 +1,3 @@
-/// <reference path="./web-serial.d.ts" />
 /**
  * @module web/ui/serial/web-serial-stream
  *
@@ -10,7 +9,7 @@
  * recoverable framing/parity/overrun errors, and provides soft-close ByteStreams so retries and
  * multi-step relay sequences reuse the open OS port cleanly without `InvalidStateError`.
  */
-import type { ByteStream, StreamFactory } from './series30-stream.ts';
+import type { ByteStream, StreamFactory } from '@rouing/doorking-protocol/series30';
 
 export const MAX_BUFFER_BYTES = 256 * 1024;
 export const DEFAULT_WRITE_TIMEOUT_MS = 5000;
@@ -243,9 +242,13 @@ export async function openWebSerialSession(
     bufferedBytes = 0;
   }
 
-  async function read(count: number, timeoutMs: number): Promise<Uint8Array> {
+  function assertSessionOpen(): void {
     if (closed) throw new Error('Serial session is closed.');
     if (fatalError) throw fatalError;
+  }
+
+  async function read(count: number, timeoutMs: number): Promise<Uint8Array> {
+    assertSessionOpen();
     if (opts.signal?.aborted) throw abortedError();
     if (bufferedBytes > 0) return takeBytes(count);
     if (timeoutMs <= 0) return new Uint8Array(0);
@@ -267,15 +270,13 @@ export async function openWebSerialSession(
       };
     });
 
-    if (closed) throw new Error('Serial session is closed.');
-    if (fatalError) throw fatalError;
+    assertSessionOpen();
     if (opts.signal?.aborted) throw abortedError();
     return bufferedBytes > 0 ? takeBytes(count) : new Uint8Array(0);
   }
 
   async function drain(durationMs: number): Promise<void> {
-    if (closed) throw new Error('Serial session is closed.');
-    if (fatalError) throw fatalError;
+    assertSessionOpen();
     if (opts.signal?.aborted) throw abortedError();
 
     if (durationMs > 0) {
@@ -292,14 +293,12 @@ export async function openWebSerialSession(
       });
     }
 
-    if (closed) throw new Error('Serial session is closed.');
-    if (fatalError) throw fatalError;
+    assertSessionOpen();
     clearBuffer();
   }
 
   async function write(data: Uint8Array): Promise<void> {
-    if (closed) throw new Error('Serial session is closed.');
-    if (fatalError) throw fatalError;
+    assertSessionOpen();
     if (!writer) {
       if (!port.writable) throw new Error('Serial port is not writable.');
       writer = port.writable.getWriter();
@@ -349,12 +348,12 @@ export async function openWebSerialSession(
     });
   }
 
-  const connect: StreamFactory = async (): Promise<ByteStream> => {
-    if (closed) throw new Error('Serial session is closed.');
-    if (fatalError) throw fatalError;
-    if (opts.signal?.aborted) throw abortedError();
+  const connect: StreamFactory = (): Promise<ByteStream> => {
+    if (closed) return Promise.reject(new Error('Serial session is closed.'));
+    if (fatalError) return Promise.reject(fatalError);
+    if (opts.signal?.aborted) return Promise.reject(abortedError());
 
-    return {
+    return Promise.resolve({
       read,
       write,
       drain,
@@ -365,7 +364,7 @@ export async function openWebSerialSession(
           clearBuffer();
         }
       },
-    };
+    });
   };
 
   const withTimeout = (p: Promise<unknown>, ms: number): Promise<void> =>

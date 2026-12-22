@@ -7,9 +7,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button, ButtonGroup, ButtonGroupItem, LoadingIndicator, Switch } from 'material/react';
 import type { BoardRevision, ConnType, GateCapabilities, GatePrefs, LoginAuditEntry, ResidentPortalPrefs, ResidentRequest, SuspiciousReport, SystemFamily } from '../types.ts';
-import { DEFAULT_RESIDENT_PORTAL_PREFS, liveRelaysUnavailableNote, normalizeCapabilities } from '../lib/shared.ts';
+import { DEFAULT_RESIDENT_PORTAL_PREFS, liveRelaysUnavailableNote } from '../lib/shared.ts';
 import { errorText, useIsAdmin, useReadOnly, type GateApi } from '../api.ts';
-import { fmtTime, openableRelaysOf, relayLabel } from '../format.ts';
+import { fmtTime, relayLabel } from '../format.ts';
 import { usePhone } from '../phone.ts';
 import { Field } from '../panes/fields.tsx';
 import { ResidentRequestsSection, SuspiciousReportsSection } from '../panes/AuditSections.tsx';
@@ -35,9 +35,9 @@ interface ResidentPortalSettingsCardProps {
   serverInitiated?: boolean; // false for Local RS-232 gates (no unattended auto-send)
   connType?: ConnType;
   systemFamily?: SystemFamily;
-  capabilities?: Partial<GateCapabilities>;
+  capabilities: GateCapabilities;
   boardRevision?: BoardRevision | null;
-  openableRelays?: number[];
+  openableRelays: number[];
   onSaved: () => Promise<void>;
 }
 
@@ -64,9 +64,9 @@ export function ResidentPortalSettingsCard({
   const [info, setInfo] = useState('');
   const [error, setError] = useState('');
   const prevPortalJson = useRef(portalJson);
-  const caps = normalizeCapabilities(capabilities, systemFamily);
-  const is1812 = caps.systemFamily === 'series1812';
-  const openableRelays = openableRelaysOf(prefs, caps.systemFamily, serverOpenableRelays, caps);
+  const caps = capabilities;
+  const is1812 = (systemFamily ?? caps.systemFamily) === 'series1812';
+  const openableRelays = serverOpenableRelays;
 
   useEffect(() => {
     if (prevPortalJson.current === portalJson) return;

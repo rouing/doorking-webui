@@ -293,7 +293,7 @@ test('validateBridgeConfigDraft, buildBridgeConfigDiff (including G-3 DHCP->Stat
     mask: '',
     gw: '',
     dns: '',
-    serverUrl: 'wss://gate.example.com/api/bridge/v1',
+    serverHost: 'gate.example.com',
     configured: true,
   };
 
@@ -304,18 +304,20 @@ test('validateBridgeConfigDraft, buildBridgeConfigDiff (including G-3 DHCP->Stat
     netMode: 'static',
     ip: '999.0.0.1',
     mask: '',
-    serverUrl: 'http://insecure.example.com',
+    serverHost: 'https://insecure.example.com/path',
   });
   assert.ok(bad.hostname);
   assert.ok(bad.ip);
   assert.ok(bad.mask);
-  assert.ok(bad.serverUrl);
+  assert.ok(bad.serverHost);
+  assert.ok(validateBridgeConfigDraft({ ...base, serverHost: 'gate.example.com:8443' }).serverHost);
+  assert.deepEqual(validateBridgeConfigDraft({ ...base, serverHost: 'gate.example.com:443' }), {});
 
   const diff = buildBridgeConfigDiff(base, {
     ...base,
-    serverUrl: 'wss://new.example.com/api/bridge/v1',
+    serverHost: 'new.example.com',
   });
-  assert.deepEqual(diff, { serverUrl: 'wss://new.example.com/api/bridge/v1' });
+  assert.deepEqual(diff, { serverHost: 'new.example.com' });
 
   // G-3: switching from dhcp -> static must always include ip and mask (and non-empty gw/dns)
   // even when those values match previously saved NVS fields.
@@ -406,7 +408,7 @@ test('configDiffNeedsRestart, extended validateBridgeConfigDraft, and diffBridge
     mask: '',
     gw: '',
     dns: '',
-    serverUrl: 'wss://gate.example.com/api/bridge/v1',
+    serverHost: 'gate.example.com',
     mdnsEnabled: true,
     mdnsHostname: '',
     dnsPrimary: '',
@@ -480,6 +482,7 @@ test('configDiffNeedsRestart, extended validateBridgeConfigDraft, and diffBridge
     { ip: '192.0.2.20' },
     { mask: '255.255.255.0' },
     { gw: '192.0.2.1' },
+    { serverHost: 'other.example.com' },
     { serverUrl: 'wss://other.example.com/api/bridge/v1' },
     { wifiSsid: 'SiteWifi' },
     { wifiPass: 'secret' },

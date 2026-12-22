@@ -39,7 +39,7 @@ interface BridgeProvisionDialogProps {
   onClose: () => void;
   gatePhone?: string;
   gapi: GateApi;
-  bridgeUrl?: string | null;
+  bridgeHost?: string | null;
   onClaimed?: (bridge: BridgeDeviceInfo, assigned: boolean) => void;
 }
 
@@ -52,7 +52,7 @@ export function BridgeProvisionDialog({
   onClose,
   gatePhone,
   gapi,
-  bridgeUrl,
+  bridgeHost,
   onClaimed,
 }: BridgeProvisionDialogProps) {
   const openRef = useRef(open);
@@ -103,23 +103,18 @@ export function BridgeProvisionDialog({
     }
   };
 
-  const effectiveBridgeUrl = useMemo(() => {
-    if (typeof window !== 'undefined' && window.location.protocol === 'https:' && window.location.host) {
-      return `wss://${window.location.host}/api/bridge/v1`;
-    }
-    return bridgeUrl?.trim() || null;
-  }, [bridgeUrl]);
+  const effectiveBridgeHost = bridgeHost?.trim() || null;
 
   const lanHandoff = useMemo(() => {
     const host = lanHost.trim();
-    const url = effectiveBridgeUrl ?? '';
-    if (!host || !url) return { url: '', error: '' };
+    const target = effectiveBridgeHost ?? '';
+    if (!host || !target) return { url: '', error: '' };
     try {
-      return { url: buildLocalSetupHandoffUrl(host, url), error: '' };
+      return { url: buildLocalSetupHandoffUrl(host, target), error: '' };
     } catch (err) {
       return { url: '', error: errorText(err) };
     }
-  }, [lanHost, effectiveBridgeUrl]);
+  }, [lanHost, effectiveBridgeHost]);
 
   const submitClaim = async (deviceId: string, name: string, claimCode: string, assign: boolean) => {
     const reply = await gapi<{ bridge: BridgeDeviceInfo }>('POST', '/bridges', {
@@ -255,7 +250,7 @@ export function BridgeProvisionDialog({
 
           {tab === 'lan' && (
             <LanProvisionTab
-              effectiveBridgeUrl={effectiveBridgeUrl}
+              effectiveBridgeHost={effectiveBridgeHost}
               copiedLabel={copiedLabel}
               onCopy={(label, value) => { void copyText(label, value); }}
               lanHost={lanHost}
@@ -288,7 +283,7 @@ export function BridgeProvisionDialog({
             reconnectLabel="Reconnect USB-C"
             carrierLabel="USB-C"
             gatePhone={gatePhone}
-            bridgeUrl={effectiveBridgeUrl}
+            bridgeHost={effectiveBridgeHost}
             onFeedback={setFeedback}
             submitClaim={submitClaim}
             onClaimed={onClaimed}
@@ -317,7 +312,7 @@ export function BridgeProvisionDialog({
             reconnectLabel="Reconnect Bluetooth"
             carrierLabel="Bluetooth"
             gatePhone={gatePhone}
-            bridgeUrl={effectiveBridgeUrl}
+            bridgeHost={effectiveBridgeHost}
             onFeedback={setFeedback}
             submitClaim={submitClaim}
             onClaimed={onClaimed}
@@ -329,7 +324,7 @@ export function BridgeProvisionDialog({
             visible={tab === 'flash'}
             supported={serialSupported}
             gatePhone={gatePhone}
-            bridgeUrl={effectiveBridgeUrl}
+            bridgeHost={effectiveBridgeHost}
             onFeedback={setFeedback}
             onBusyChange={setFlashBusy}
             onSwitchToUsbProv={() => {

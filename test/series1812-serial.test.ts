@@ -30,7 +30,7 @@ import {
   sendResidents1812,
   series1812VerifyIgnore,
   type Series1812Timing,
-} from '../src/serial/series1812-stream.ts';
+} from '@rouing/doorking-protocol/series1812';
 import { openWebSerialSession } from '../src/serial/web-serial-stream.ts';
 
 const FAST: Partial<Series1812Timing> = {

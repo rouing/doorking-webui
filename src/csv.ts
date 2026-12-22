@@ -3,6 +3,7 @@
  *
  * Client-side CSV builders and browser file download helpers (DoorKing 62-column export + generic table CSV).
  */
+import { MAX_CARD_NUMBER } from '@rouing/doorking-protocol/board-1812';
 import Papa from 'papaparse';
 import type { ResidentRow } from './types.ts';
 import { parseNanpPhone } from './lib/shared.ts';
@@ -58,7 +59,7 @@ export function doorKingCsv(account: string, rows: ResidentRow[], unassignedCard
         .map((card) => card.trim())
         .filter((card) => /^\d+$/.test(card))
         .map(Number)
-        .filter((card) => card >= 0 && card <= 65405),
+        .filter((card) => card >= 0 && card <= MAX_CARD_NUMBER),
     )].sort((x, y) => x - y).slice(0, 25).map((card) => String(card).padStart(5, '0'));
     const dev = (i: number) => plain(cards[i] || '');
     return [quoted(account), quoted(resident.name), resident.hidden && !vendor ? 'Y' : 'N', plain(resident.areaCode), plain(resident.phone), plain(resident.directoryCode), plain(resident.entryCode),

@@ -147,22 +147,22 @@ test('validateSettingValue1812 checks min, max, maxLength, and enum options', ()
   assert.ok(validateSettingValue1812(en, '2'));
 });
 
-test('firmware banners and per-row notices for <=5, <12, and >20', () => {
-  const fw5 = firmwareBanners1812({ boardId: 1971, fwRev: 5, compatSuffix: '' });
-  assert.equal(fw5.length, 2);
-  assert.match(fw5[0].message, /25/);
-  assert.match(fw5[1].message, /12/);
-
-  const fw11 = firmwareBanners1812({ boardId: 1971, fwRev: 11, compatSuffix: '' });
-  assert.equal(fw11.length, 1);
-  assert.match(fw11[0].message, /12/);
-
+test('firmware banners render server-provided boardInfo.notices and per-row notices', () => {
+  const withNotices = firmwareBanners1812({
+    boardId: 1971,
+    fwRev: 5,
+    compatSuffix: '',
+    notices: [
+      { severity: 'warning', code: 'smtp_port_25', message: 'Firmware revision 5: SMTP port is limited to 25.' },
+      { severity: 'info', code: 'speaker', message: 'Speaker notice.' },
+    ],
+  });
+  assert.deepEqual(withNotices, [
+    { severity: 'warning', message: 'Firmware revision 5: SMTP port is limited to 25.' },
+    { severity: 'info', message: 'Speaker notice.' },
+  ]);
   assert.deepEqual(firmwareBanners1812({ boardId: 1971, fwRev: 15, compatSuffix: '' }), []);
-
-  const fw21 = firmwareBanners1812({ boardId: 1971, fwRev: 21, compatSuffix: '' });
-
-  assert.equal(fw21.length, 1);
-  assert.match(fw21[0].message, /above 20/);
+  assert.deepEqual(firmwareBanners1812(null), []);
 
   assert.match(
     settingFirmwareNotice({ minFwRev: 12 }, { boardId: 1971, fwRev: 8, compatSuffix: '' }) || '',

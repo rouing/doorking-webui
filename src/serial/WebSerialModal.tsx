@@ -32,8 +32,9 @@ import {
 import { api, errorText, type GateApi } from '../api.ts';
 import { useBackLayer } from '../back.ts';
 import { useConfirm } from '../Confirm.tsx';
-import { openableRelaysOf, relayLabel } from '../format.ts';
-import { FULL_IMAGE_SYNC_1812_NOTE, FULL_IMAGE_SYNC_NOTE, LOCAL_SERIAL_UNSUPPORTED_NOTE, normalizeCapabilities, serialBaudChoices } from '../lib/shared.ts';
+import { Series30Error } from '@rouing/doorking-protocol/series30';
+import { relayLabel } from '../format.ts';
+import { FULL_IMAGE_SYNC_1812_NOTE, FULL_IMAGE_SYNC_NOTE, LOCAL_SERIAL_UNSUPPORTED_NOTE, serialBaudChoices } from '../lib/shared.ts';
 import { ChangesDiffTable } from '../panes/ChangesDiffTable.tsx';
 import { OverwriteConfirmBody } from '../panes/WorkingCopyBar.tsx';
 import {
@@ -46,7 +47,6 @@ import {
   saveWebSerialPrefs,
   type LocalSyncPhase,
 } from './local-sync.ts';
-import { Series30Error } from './series30-stream.ts';
 import {
   formatSerialPortLabel,
   getGrantedSerialPorts,
@@ -122,7 +122,7 @@ export function WebSerialModal({
   onSynced,
 }: WebSerialModalProps) {
   const supported = isWebSerialSupported();
-  const caps = normalizeCapabilities(capabilities ?? gate.capabilities, gate.systemFamily);
+  const caps = capabilities ?? gate.capabilities;
   const is1812 = caps.systemFamily === 'series1812';
   const localRelaysAllowed = caps.localRelays !== false;
   const { bauds: offeredBauds, defaultBaud } = serialBaudChoices(caps);
@@ -426,7 +426,7 @@ export function WebSerialModal({
     }
   };
 
-  const openableRelays = openableRelaysOf(prefs, caps.systemFamily, gate.openableRelays, caps);
+  const openableRelays = gate.openableRelays;
   const visibleRelays = openableRelays.filter((r) => !hiddenRelays.includes(r));
   const displayedRelays = visibleRelays.length > 0 ? visibleRelays : openableRelays;
   const changedBlocks = sendPreview ? Object.entries(sendPreview.changedBlocks).filter(([, list]) => list.length > 0) : [];

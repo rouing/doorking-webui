@@ -6,8 +6,8 @@ import { useGateData, useGateJob } from './gateData.ts';
 import { useBackLayer } from './back.ts';
 import { usePhone } from './phone.ts';
 import { UserSettings } from './account/UserSettings.tsx';
-import { featuresOf, openableRelaysOf } from './format.ts';
-import { DEFAULT_DEVICE_ASSOCIATION, fullImageSync, liveRelaysSupported, LOCAL_SERIAL_UNSUPPORTED_NOTE, normalizeCapabilities, serverInitiated } from './lib/shared.ts';
+import { featuresOf } from './format.ts';
+import { DEFAULT_DEVICE_ASSOCIATION, fullImageSync, liveRelaysSupported, LOCAL_SERIAL_UNSUPPORTED_NOTE, serverInitiated } from './lib/shared.ts';
 import { isWebSerialSupported } from './serial/web-serial-stream.ts';
 import { WebSerialModal, type WebSerialMode } from './serial/WebSerialModal.tsx';
 import { LiveView } from './camera/LiveView.tsx';
@@ -141,7 +141,7 @@ export function GateApp({
 
   const jobStarted = () => { setDock('open'); started(); };
   const connTypeCheckStarted = () => { connTypeCheck.current = true; jobStarted(); };
-  const caps = useMemo(() => normalizeCapabilities(gate.capabilities, gate.systemFamily), [gate.capabilities, gate.systemFamily]);
+  const caps = gate.capabilities;
   const features = featuresOf(prefs);
   const showVendors = pageShown('vendors', features.elevators, caps);
   const effectiveNav: NavKey = pageShown(nav, features.elevators, caps) ? nav : 'residents';
@@ -258,7 +258,7 @@ export function GateApp({
     setHighlight(resident.directoryCode);
   };
   const running = job?.state === 'running';
-  const relays = openableRelaysOf(prefs, caps.systemFamily, gate.openableRelays, caps);
+  const relays = gate.openableRelays;
 
   const directory = (kind: 'residents' | 'vendors') => (
     <Directory key={kind} kind={kind} systemFamily={caps.systemFamily} entryCodeDigits={caps.entryCodeDigits} gatePhone={gate.phoneNumber} adminPhone={prefs.adminPhone || ''} account={gate.siteName} list={residents} tx={data?.transactions?.rows ?? null} highlight={highlight}
@@ -527,7 +527,6 @@ export function GateApp({
               systemFamily={caps.systemFamily}
               capabilities={caps}
               openableRelays={gate.openableRelays}
-              connType={gate.connType}
               onReload={loadData}
             />
           )}

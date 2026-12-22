@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { BottomSheet, Button, IconButton, Select, SelectOption, Switch, TextField } from 'material/react';
 import type { BoardRevision, ConnType, GateCapabilities, GatePrefs, Relay, RelayTimer, SystemFamily } from '../types.ts';
-import { errorText, useGateCapabilities, useIsAdmin, useReadOnly, type GateApi } from '../api.ts';
+import { errorText, useIsAdmin, useReadOnly, type GateApi } from '../api.ts';
 import { useBackLayer } from '../back.ts';
 import { detectWebSurface, startWebTrace } from '../firebase.ts';
 import { useConfirm } from '../Confirm.tsx';
-import { openableRelaysOf, trackerOf, trackerToggleBody } from '../format.ts';
-import { isClientConnType, isSeries1812, liveRelaysUnavailableNote, LOCAL_SERIAL_UNSUPPORTED_NOTE, normalizeCapabilities } from '../lib/shared.ts';
+import { trackerOf, trackerToggleBody } from '../format.ts';
+import { isClientConnType, isSeries1812, liveRelaysUnavailableNote, LOCAL_SERIAL_UNSUPPORTED_NOTE } from '../lib/shared.ts';
 import { isWebSerialSupported } from '../serial/web-serial-stream.ts';
 import { GateSettingsEditor } from './GateSettingsEditor.tsx';
 import { RelayNameBox } from './LocalPrefs.tsx';
@@ -478,7 +478,7 @@ interface RelaysPageProps extends Common {
   liveRelays?: boolean; // the gate's connection type supports live relay status and control
   connType?: ConnType;
   systemFamily?: SystemFamily;
-  capabilities?: Partial<GateCapabilities>;
+  capabilities: GateCapabilities;
   boardRevision?: BoardRevision | null;
   openableRelays?: number[];
   onOpenWebSerialRelays?: () => void;
@@ -498,13 +498,13 @@ interface RelaysPageProps extends Common {
 export function RelaysPage({ prefs, liveRelays = true, connType, systemFamily, capabilities, boardRevision, openableRelays, onOpenWebSerialRelays, ...common }: RelaysPageProps) {
   const isAdmin = useIsAdmin();
   const readOnly = useReadOnly();
-  const contextCaps = useGateCapabilities();
   const webSerial = isWebSerialSupported();
   const settings = useGateSettings(common.gapi);
-  const caps = normalizeCapabilities(capabilities ?? contextCaps, systemFamily ?? contextCaps?.systemFamily);
-  const is1812 = caps.systemFamily === 'series1812';
+  const caps = capabilities;
+  const effectiveFamily = systemFamily ?? caps.systemFamily;
+  const is1812 = effectiveFamily === 'series1812';
   const tracker = trackerOf(prefs);
-  const relays = openableRelaysOf(prefs, caps.systemFamily, openableRelays, caps);
+  const relays = openableRelays ?? [];
   const labels = Object.fromEntries(relays.map((i) => [i, (prefs.relayLabels && prefs.relayLabels[String(i)]) || `Relay ${i}`]));
   const lockedRelays = is1812
     ? {}
@@ -518,8 +518,8 @@ export function RelaysPage({ prefs, liveRelays = true, connType, systemFamily, c
           labels={labels}
           relays={relays}
           commandRelays={Object.keys(lockedRelays).map(Number)}
-          maxRelays={caps.maxRelays}
-          systemFamily={caps.systemFamily}
+          maxRelays={capabilities.maxRelays}
+          systemFamily={effectiveFamily}
           connType={connType}
           localRelays={caps.localRelays !== false}
           onOpenWebSerialRelays={onOpenWebSerialRelays}
@@ -527,8 +527,8 @@ export function RelaysPage({ prefs, liveRelays = true, connType, systemFamily, c
       ) : (
         <Alert severity="info">
           <Stack gap={10}>
-            <Typography variant="bodyMedium">{liveRelaysUnavailableNote(connType, caps.systemFamily, caps, boardRevision)}</Typography>
-            {caps.localRelays !== false && isClientConnType(connType) && (
+            <Typography variant="bodyMedium">{liveRelaysUnavailableNote(connType, effectiveFamily, caps, boardRevision)}</Typography>
+            {caps?.localRelays !== false && isClientConnType(connType) && (
               isAdmin && webSerial && onOpenWebSerialRelays ? (
                 <div>
                   <Button
@@ -549,11 +549,11 @@ export function RelaysPage({ prefs, liveRelays = true, connType, systemFamily, c
       )}
       <DisabledFieldset disabled={readOnly}>
         <Stack gap={24}>
-          {caps.supportsTracker && tracker.enabled && <TrackerRelays prefs={prefs} settings={settings} gapi={common.gapi} onReload={common.onReload} />}
+          {caps?.supportsTracker && tracker.enabled && <TrackerRelays prefs={prefs} settings={settings} gapi={common.gapi} onReload={common.onReload} />}
           <Stack gap={16}>
             <Typography variant="titleLarge" as="h2" style={{ fontWeight: 600, margin: 0 }}>Relay settings</Typography>
             <GateSettingsEditor settings={settings} view="relays" relayLabels={labels} lockedRelays={lockedRelays} relays={relays}
-              systemFamily={caps.systemFamily} capabilities={caps}
+              systemFamily={effectiveFamily} capabilities={caps ?? undefined}
               nameCell={is1812 ? undefined : (relay) => <RelayNameBox relay={relay} prefs={prefs} gapi={common.gapi} onSaved={common.onReload} />} {...common} />
           </Stack>
         </Stack>
@@ -568,12 +568,12 @@ export function RelaysPage({ prefs, liveRelays = true, connType, systemFamily, c
  */
 export function RelaySettingsPage({ prefs, systemFamily, capabilities, openableRelays, ...common }: RelaysPageProps) {
   const phone = usePhone();
-  const contextCaps = useGateCapabilities();
   const settings = useGateSettings(common.gapi);
-  const caps = normalizeCapabilities(capabilities ?? contextCaps, systemFamily ?? contextCaps?.systemFamily);
-  const is1812 = caps.systemFamily === 'series1812';
+  const caps = capabilities;
+  const effectiveFamily = systemFamily ?? caps.systemFamily;
+  const is1812 = effectiveFamily === 'series1812';
   const tracker = trackerOf(prefs);
-  const relays = openableRelaysOf(prefs, caps.systemFamily, openableRelays, caps);
+  const relays = openableRelays ?? [];
   const labels = Object.fromEntries(relays.map((i) => [i, (prefs.relayLabels && prefs.relayLabels[String(i)]) || `Relay ${i}`]));
   const lockedRelays = is1812
     ? {}
@@ -592,15 +592,15 @@ export function RelaySettingsPage({ prefs, systemFamily, capabilities, openableR
       >
         Relays
       </Typography>
-      {caps.supportsTracker && tracker.enabled && <TrackerRelays prefs={prefs} settings={settings} gapi={common.gapi} onReload={common.onReload} />}
+      {caps?.supportsTracker && tracker.enabled && <TrackerRelays prefs={prefs} settings={settings} gapi={common.gapi} onReload={common.onReload} />}
       <GateSettingsEditor
         settings={settings}
         view="relays"
         relayLabels={labels}
         lockedRelays={lockedRelays}
         relays={relays}
-        systemFamily={caps.systemFamily}
-        capabilities={caps}
+        systemFamily={effectiveFamily}
+        capabilities={caps ?? undefined}
         nameCell={is1812 ? undefined : (relay) => (
           <RelayNameBox
             relay={relay}
@@ -624,9 +624,8 @@ interface LiveRelaysSheetProps {
   prefs: GatePrefs;
   isAdmin: boolean;
   systemFamily?: SystemFamily;
-  capabilities?: Partial<GateCapabilities>;
+  capabilities: GateCapabilities;
   openableRelays?: number[];
-  connType?: ConnType;
   onReload: () => Promise<void>;
 }
 
@@ -645,20 +644,19 @@ export function LiveRelaysSheet({
   systemFamily,
   capabilities,
   openableRelays: serverOpenableRelays,
-  connType,
   onReload,
 }: LiveRelaysSheetProps) {
   useBackLayer(open, () => onOpenChange(false));
 
-  const contextCaps = useGateCapabilities();
-  const caps = normalizeCapabilities(capabilities ?? contextCaps, systemFamily ?? contextCaps?.systemFamily);
-  const is1812 = caps.systemFamily === 'series1812';
-  const manualOnly = is1812 && connType === 'network_tcp';
-  const openableRelays = openableRelaysOf(prefs, caps.systemFamily, serverOpenableRelays, caps);
+  const caps = capabilities;
+  const effectiveFamily = systemFamily ?? caps.systemFamily;
+  const is1812 = effectiveFamily === 'series1812';
+  const manualOnly = Boolean(caps.manualRelayRefreshOnly);
+  const openableRelays = serverOpenableRelays ?? [];
   const labels = Object.fromEntries(openableRelays.map((i) => [i, (prefs.relayLabels && prefs.relayLabels[String(i)]) || `Relay ${i}`]));
 
   const { state, timers, holdMinutes, setHoldMinutes, nowMs, busy, info, error, setError, dialog, refresh, toggle, cancelTimer } =
-    useLiveRelays(gapi, labels, open, caps.maxRelays, !manualOnly);
+    useLiveRelays(gapi, labels, open, capabilities.maxRelays, !manualOnly);
 
   const [editingRelay, setEditingRelay] = useState<number | null>(null);
   const [editingName, setEditingName] = useState('');
@@ -865,7 +863,7 @@ export function LiveRelaysSheet({
                           placeholder={`Relay ${i}`}
                           value={editingName}
                           disabled={savingName || undefined}
-                          maxlength={relayNameMaxLength(caps.systemFamily)}
+                          maxlength={relayNameMaxLength(effectiveFamily)}
                           ariaLabel={`Relay ${i} name`}
                           style={{ flex: 1, minWidth: 0 }}
                           onInput={(event) => setEditingName(event.detail.value)}

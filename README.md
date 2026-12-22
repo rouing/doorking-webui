@@ -148,6 +148,14 @@
 
 ## Installation & Development
 
+Before running `npm install`, add a GitHub personal access token (classic) with `read:packages` to `~/.npmrc` so npm can download `@rouing/doorking-protocol`:
+
+```ini
+//npm.pkg.github.com/:_authToken=<TOKEN>
+```
+
+Run `chmod 600 ~/.npmrc`. The repo-local `.npmrc` already sets `@rouing:registry=https://npm.pkg.github.com` and contains no token.
+
 Clone the repository and install dependencies:
 
 ```bash
@@ -222,10 +230,10 @@ hub.example.com {
 
 Prebuilt multi-arch (`linux/amd64` and `linux/arm64`) images are published to GitHub Container Registry at **`ghcr.io/rouing/doorking-webui`**. For a complete multi-container deployment with PostgreSQL 18, `doorking-api`, `doorking-mcp`, and Caddy On-Demand TLS for custom domains, see [**`rouing/doorking-docker`**](https://github.com/rouing/doorking-docker).
 
-To build and run the standalone container locally (multi-stage Node 24 build → Caddy 2 static server on port `8080`):
+To build and run the standalone container locally, pass `~/.npmrc` as a BuildKit secret so credentials stay out of image layers:
 
 ```bash
-docker build -t doorking-webui .
+DOCKER_BUILDKIT=1 docker build --secret id=npmrc,src="$HOME/.npmrc" -t doorking-webui .
 docker run -p 8080:8080 doorking-webui
 ```
 

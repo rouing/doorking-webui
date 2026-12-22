@@ -8,7 +8,7 @@ import {
   isSafeHttpsUrl,
   sha256Hex,
 } from '../src/lib/shared.ts';
-import { sleepAbortable } from '../src/serial/stream-utils.ts';
+import { sleepAbortable } from '@rouing/doorking-protocol/stream-utils';
 import { isNewerVersion } from '../src/settings/bridge-admin-helpers.ts';
 import type { TransactionRow } from '../src/types.ts';
 

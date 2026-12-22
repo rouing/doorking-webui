@@ -3,7 +3,7 @@
  *
  * Display helpers shared by the tables.
  */
-import type { GateCapabilities, GateFeatures, GatePrefs, GateRole, GateTracker, Job, ResidentRow, SystemFamily, TransactionRow } from './types.ts';
+import type { GateCapabilities, GateFeatures, GatePrefs, GateRole, GateTracker, Job, ResidentRow, TransactionRow } from './types.ts';
 import { fmtIntlPhone, fmtPhone, formatPhoneDigits } from './lib/shared.ts';
 export { fmtIntlPhone, formatPhoneDigits };
 import { NO_FOOTAGE_EVENTS } from './lib/shared.ts';
@@ -21,23 +21,6 @@ export const roleColor = (role: GateRole): 'primary' | 'warning' | 'success' | '
 /** Configured relay label with "Relay #" fallback. */
 export const relayLabel = (relayLabels: Partial<Record<string, string>> | undefined, relay: number): string =>
   relayLabels?.[String(relay)]?.trim() || `Relay ${relay}`;
-
-/** Openable gate relays: prefers server-computed `openableRelays`, else derives from Tracker prefs or 1812 max relays. */
-export const openableRelaysOf = (
-  prefs: GatePrefs | undefined,
-  systemFamily?: SystemFamily | null,
-  serverOpenableRelays?: number[] | null,
-  capabilities?: Partial<GateCapabilities> | null,
-): number[] => {
-  if (Array.isArray(serverOpenableRelays)) return [...serverOpenableRelays];
-  if (systemFamily === 'series1812') {
-    const max = capabilities?.maxRelays ?? 8;
-    const start = capabilities?.supportsRelay0 === false ? 1 : 0;
-    return Array.from({ length: Math.max(0, max - start) }, (_, i) => start + i);
-  }
-  const tracker = trackerOf(prefs || {});
-  return trackerRelays(tracker, capabilities).filter((relay) => !(relay === 2 && tracker.tracker2) && !(relay === 1 && tracker.tracker1));
-};
 
 /** Classifies a device range label into remote/transmitter, key/fob, or generic access card. */
 export const cardKind = (deviceLabel: string): 'remote' | 'fob' | 'card' =>

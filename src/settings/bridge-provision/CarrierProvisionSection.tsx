@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react';
+import { sleepAbortable } from '@rouing/doorking-protocol/stream-utils';
 import { Button, Checkbox, Divider, TextField } from 'material/react';
 import type { BridgeDeviceInfo } from '../../types.ts';
 import { errorText, fetchGithubBridgeAppBinary, getPendingBridgeStatus } from '../../api.ts';
@@ -6,7 +7,7 @@ import { formatClaimCode } from '../../lib/shared.ts';
 import { Field } from '../../panes/fields.tsx';
 import { usePhone } from '../../phone.ts';
 import { Alert, FieldRow, Inline, NativeField, Stack, Typography } from '../../ui/index.ts';
-import type { BridgeProvisionInfo } from '../../bridge/provisioning.ts';
+import { serverHostError, type BridgeProvisionInfo } from '../../bridge/provisioning.ts';
 import type { BleOtaProgress } from '../../bridge/web-bluetooth.ts';
 import { CarrierBleOtaPanel } from './CarrierBleOtaPanel.tsx';
 import {
@@ -17,7 +18,6 @@ import {
   isChooserCancelled,
   isSec2LockError,
   makeInitialDraft,
-  waitAbortable,
   type CarrierConnection,
   type ConfigDraft,
   type Feedback,
@@ -33,7 +33,7 @@ interface CarrierProvisionSectionProps {
   reconnectLabel: string;
   carrierLabel: string;
   gatePhone?: string;
-  bridgeUrl?: string | null;
+  bridgeHost?: string | null;
   onFeedback: (feedback: Feedback | null) => void;
   submitClaim: (deviceId: string, name: string, claimCode: string, assign: boolean) => Promise<BridgeDeviceInfo>;
   onClaimed?: (bridge: BridgeDeviceInfo, assigned: boolean) => void;
@@ -51,7 +51,7 @@ export function CarrierProvisionSection({
   reconnectLabel,
   carrierLabel,
   gatePhone,
-  bridgeUrl,
+  bridgeHost,
   onFeedback,
   submitClaim,
   onClaimed,
@@ -142,7 +142,7 @@ export function CarrierProvisionSection({
         connRef.current = conn;
         setConnected(true);
         setInfo(conn.info);
-        setDraft(makeInitialDraft(conn.info, bridgeUrl));
+        setDraft(makeInitialDraft(conn.info, bridgeHost));
         setLastSavedPayloadJson(null);
         setClaimName((prev) => prev || (gatePhone ? `Bridge ${gatePhone}` : 'Main Gate Bridge'));
         setClaimCode(conn.info.claimCode ? formatClaimCode(conn.info.claimCode) : '');
@@ -172,7 +172,7 @@ export function CarrierProvisionSection({
       if (!openRef.current || gen !== genRef.current) return;
       conn.info = nextInfo;
       setInfo(nextInfo);
-      setDraft(makeInitialDraft(nextInfo, bridgeUrl));
+      setDraft(makeInitialDraft(nextInfo, bridgeHost));
       setLastSavedPayloadJson(null);
       if (nextInfo.claimCode) {
         setClaimCode(formatClaimCode(nextInfo.claimCode));
@@ -236,17 +236,23 @@ export function CarrierProvisionSection({
     }
   };
 
+  const hostError = draft ? serverHostError(draft.serverHost) : undefined;
+
   const handleConfigure = async (event: FormEvent) => {
     event.preventDefault();
     const conn = connRef.current;
     if (!conn || !info || !draft) return;
+    if (hostError) {
+      onFeedback({ severity: 'error', text: hostError });
+      return;
+    }
     const gen = genRef.current;
     setBusy(true);
     onFeedback(null);
     setRestartMsg('');
     try {
       const hasWifi = info.features.includes('wifi');
-      const payload = buildPayloadFromDraft(draft, hasWifi);
+      const payload = buildPayloadFromDraft(draft, hasWifi, info.features);
       const reply = await conn.configure(payload, info);
       if (!openRef.current || gen !== genRef.current) return;
       setLastSavedPayloadJson(JSON.stringify(payload));
@@ -269,12 +275,13 @@ export function CarrierProvisionSection({
   const needsConfigure = useMemo(() => {
     if (!info || !draft) return false;
     const hasWifi = info.features.includes('wifi');
-    const payload = buildPayloadFromDraft(draft, hasWifi);
+    if (hostError) return hasConfigChanges(draft, info, hasWifi);
+    const payload = buildPayloadFromDraft(draft, hasWifi, info.features);
     if (lastSavedPayloadJson !== null && lastSavedPayloadJson === JSON.stringify(payload)) {
       return false;
     }
     return hasConfigChanges(draft, info, hasWifi);
-  }, [info, draft, lastSavedPayloadJson]);
+  }, [info, draft, hostError, lastSavedPayloadJson]);
 
   const pollUntilReady = async (
     phoneNum: string,
@@ -299,7 +306,7 @@ export function CarrierProvisionSection({
 
     while (Date.now() - startedAt < maxWaitMs) {
       try {
-        await waitAbortable(2000, signal);
+        await sleepAbortable(2000, signal, () => new DOMException('Operation aborted.', 'AbortError'));
       } catch {
         return 'aborted';
       }
@@ -336,11 +343,15 @@ export function CarrierProvisionSection({
       const shouldConfigure = needsConfigure;
 
       if (shouldConfigure) {
+        if (hostError) {
+          onFeedback({ severity: 'error', text: hostError });
+          return;
+        }
         if (!conn) {
           onFeedback({ severity: 'error', text: 'Not connected to the bridge.' });
           return;
         }
-        const payload = buildPayloadFromDraft(draft, hasWifi);
+        const payload = buildPayloadFromDraft(draft, hasWifi, info.features);
         await conn.configure(payload, info);
         if (isStale() || controller.signal.aborted) return;
         setLastSavedPayloadJson(JSON.stringify(payload));
@@ -564,7 +575,7 @@ export function CarrierProvisionSection({
                   <Stack gap={12}>
                     <ConfigFields draft={draft} setDraft={setDraft} hasWifi={info.features.includes('wifi')} busy={busy} />
                     <div>
-                      <Button type="submit" variant="filled" disabled={busy}>
+                      <Button type="submit" variant="filled" disabled={busy || Boolean(hostError)}>
                         Save bridge settings
                       </Button>
                     </div>
@@ -610,7 +621,7 @@ export function CarrierProvisionSection({
                         <Button
                           variant="filled"
                           loading={busy}
-                          disabled={busy || !claimName.trim() || !claimCode.trim()}
+                          disabled={busy || !claimName.trim() || !claimCode.trim() || (needsConfigure && Boolean(hostError))}
                           onClick={() => { void handleSaveAndClaim(); }}
                         >
                           {needsConfigure ? 'Save & Claim' : 'Claim bridge'}

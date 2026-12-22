@@ -227,14 +227,14 @@ export async function setBridgeBle(
   bridgeId: string,
   enabled: boolean,
 ): Promise<{ ok: boolean; bleActive: boolean }> {
-  const reply = await api<{ ble?: { enabled?: boolean }; bleActive?: boolean }>(
+  const reply = await api<{ ble: { enabled: boolean } }>(
     'POST',
     gateUrl(gatePhone, `/bridges/${encodeURIComponent(bridgeId)}/admin/ble`),
     { enabled },
   );
   return {
     ok: true,
-    bleActive: reply.ble?.enabled ?? reply.bleActive ?? enabled,
+    bleActive: reply.ble.enabled,
   };
 }
 
@@ -356,22 +356,9 @@ export async function fetchGithubMergedBridgeFirmware(
   const url = `/api/bridge/ota-releases/github-merged/${encodeURIComponent(variant)}${qs}`;
   const res = await fetchWithAuth('GET', url, undefined, false);
   const bytes = new Uint8Array(await res.arrayBuffer());
-  const version =
-    res.headers.get('x-bridge-version')
-    ?? res.headers.get('x-firmware-version')
-    ?? res.headers.get('x-version')
-    ?? tag?.trim()
-    ?? '';
-  const resolvedVariant =
-    res.headers.get('x-bridge-variant')
-    ?? res.headers.get('x-board-variant')
-    ?? res.headers.get('x-variant')
-    ?? variant;
-  const sha256 =
-    res.headers.get('x-bridge-sha256')
-    ?? res.headers.get('x-firmware-sha256')
-    ?? res.headers.get('x-sha256')
-    ?? '';
+  const version = res.headers.get('x-bridge-version') ?? tag?.trim() ?? '';
+  const resolvedVariant = res.headers.get('x-bridge-variant') ?? variant;
+  const sha256 = res.headers.get('x-bridge-sha256') ?? '';
   return { bytes, version, variant: resolvedVariant, sha256 };
 }
 
@@ -386,17 +373,8 @@ export async function fetchGithubBridgeAppBinary(
   const url = `${gateUrl(gatePhone, '/bridges/github-ota/app-bin')}?${params.toString()}`;
   const res = await fetchWithAuth('GET', url, undefined, false);
   const bytes = new Uint8Array(await res.arrayBuffer());
-  const resolvedVersion =
-    res.headers.get('x-bridge-version')
-    ?? res.headers.get('x-firmware-version')
-    ?? res.headers.get('x-version')
-    ?? version?.trim()
-    ?? '';
-  const sha256 =
-    res.headers.get('x-bridge-sha256')
-    ?? res.headers.get('x-firmware-sha256')
-    ?? res.headers.get('x-sha256')
-    ?? '';
+  const resolvedVersion = res.headers.get('x-bridge-version') ?? version?.trim() ?? '';
+  const sha256 = res.headers.get('x-bridge-sha256') ?? '';
   const disposition = res.headers.get('content-disposition') ?? '';
   const filenameMatch = /filename="?([^";\r\n]+)"?/i.exec(disposition);
   const filename = filenameMatch?.[1]?.trim() || `dks-bridge-${variant}.bin`;

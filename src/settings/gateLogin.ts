@@ -8,16 +8,6 @@ export interface GateProfileForm {
 }
 
 /**
- * Ensures `relayHolds` defaults to an empty array for older server replies.
- */
-export function normalizeGateLogin(login: GateLogin): GateLogin & { relayHolds: RelayHold[] } {
-  return {
-    ...login,
-    relayHolds: login.relayHolds ?? [],
-  };
-}
-
-/**
  * Computes only the changed board-profile keys for `PUT /login`.
  * Clearing `boardModel` also clears `boardRevision` when one is stored, and `memPlus` is omitted when unsupported.
  */

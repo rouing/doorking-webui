@@ -4,7 +4,6 @@ import assert from 'node:assert/strict';
 import {
   base64ToBytes,
   bytesToBase64,
-  CONN_TYPE_CAPABILITIES,
   CONN_TYPE_HELP,
   CONN_TYPE_LABELS,
   connTypeOptions,
@@ -30,7 +29,7 @@ import {
   Series30Error,
   setRelayCodes,
   type Series30Timing,
-} from '../src/serial/series30-stream.ts';
+} from '@rouing/doorking-protocol/series30';
 import { MAX_BUFFER_BYTES, openWebSerialSession } from '../src/serial/web-serial-stream.ts';
 
 const FAST_TIMING: Partial<Series30Timing> = {
@@ -319,7 +318,7 @@ test('bytesToBase64 / base64ToBytes round-trip on 131,072-byte image and edge si
   }
 });
 
-test('shared helpers: isClientConnType, serverInitiated, labels, capabilities, connTypeOptions', () => {
+test('shared helpers: isClientConnType, serverInitiated, labels, connTypeOptions', () => {
   assert.equal(isClientConnType('local_serial'), true);
   assert.equal(isClientConnType('rs232'), false);
   assert.equal(isClientConnType('dks_cellular'), false);
@@ -333,19 +332,13 @@ test('shared helpers: isClientConnType, serverInitiated, labels, capabilities, c
 
   assert.equal(CONN_TYPE_LABELS.local_serial, 'Local RS-232 (Web Serial)');
   assert.ok(CONN_TYPE_HELP.local_serial.length > 0);
-  assert.equal(CONN_TYPE_CAPABILITIES.local_serial.liveRelays, false);
-  assert.equal(CONN_TYPE_CAPABILITIES.local_serial.fullImageSync, true);
-  assert.equal(CONN_TYPE_CAPABILITIES.local_serial.incrementalTransactions, false);
-  assert.equal(CONN_TYPE_CAPABILITIES.local_serial.serverInitiated, false);
-  assert.equal(CONN_TYPE_CAPABILITIES.local_serial.systemFamily, 'series30');
-  assert.equal(CONN_TYPE_CAPABILITIES.dks_cellular.serverInitiated, true);
-  assert.equal(CONN_TYPE_CAPABILITIES.rs232.serverInitiated, true);
 
-  const optsSupported = connTypeOptions({ networkEnabled: false, serialEnabled: false, allowedPorts: [] }, undefined, true);
+  const allowed = ['dks_cellular', 'local_serial'] as const;
+  const optsSupported = connTypeOptions({ networkEnabled: false, serialEnabled: false, allowedPorts: [] }, undefined, true, allowed);
   assert.ok(optsSupported.includes('local_serial'));
-  const optsUnsupported = connTypeOptions({ networkEnabled: false, serialEnabled: false, allowedPorts: [] }, undefined, false);
+  const optsUnsupported = connTypeOptions({ networkEnabled: false, serialEnabled: false, allowedPorts: [] }, undefined, false, allowed);
   assert.ok(!optsUnsupported.includes('local_serial'));
-  const optsPreserved = connTypeOptions({ networkEnabled: false, serialEnabled: false, allowedPorts: [] }, 'local_serial', false);
+  const optsPreserved = connTypeOptions({ networkEnabled: false, serialEnabled: false, allowedPorts: [] }, 'local_serial', false, allowed);
   assert.ok(optsPreserved.includes('local_serial'));
 });
 
@@ -432,6 +425,21 @@ test('openWebSerialSession: AbortSignal interrupts pending read', async () => {
     const stream = await session.connect();
     setTimeout(() => controller.abort(), 15);
     await assert.rejects(() => stream.read(10, 500), /cancelled/i);
+  } finally {
+    await session.closeSession();
+  }
+});
+
+test('openWebSerialSession: disconnect rejects a pending drain and new connections', async () => {
+  const mock = createMockSerialPort();
+  const session = await openWebSerialSession(mock.port, { baudRate: 19200, flowControl: 'none' });
+  const disconnected = { name: 'Error', message: 'Serial adapter disconnected.' };
+  try {
+    const stream = await session.connect();
+    const draining = stream.drain(1);
+    mock.port.dispatchEvent(new Event('disconnect'));
+    await assert.rejects(draining, disconnected);
+    await assert.rejects(session.connect(), disconnected);
   } finally {
     await session.closeSession();
   }
@@ -908,6 +916,7 @@ test('expectedStamps matches send, refuses mismatch without retry or D, and skip
         () => sendResidentsImage(countingConnect, image, {
           masterCode: '1234',
           timing: FAST_TIMING,
+          now: () => new Date(2026, 0, 2, 10, 5),
           expectedStamps: { stamp1: 111, stamp2: 222 },
         }),
         (err: unknown) => err instanceof Series30Error
@@ -915,8 +924,7 @@ test('expectedStamps matches send, refuses mismatch without retry or D, and skip
           && !err.retryable,
       );
       assert.equal(connects, 1);
-      const flatTx = mock.written.flatMap((c) => [...c]);
-      assert.equal(flatTx.includes(S30.D), false);
+      assert.equal(mock.written.some((chunk) => chunk.length === 1 && chunk[0] === S30.D), false);
     } finally {
       await session.closeSession();
     }
@@ -1159,7 +1167,7 @@ test('runWebSerialSend tags only complete 409 as verification mismatch (never be
         return jsonResponse({ ok: true, expiresAt: new Date(Date.now() + 60_000).toISOString() });
       }
       if (url.endsWith('/complete')) {
-        return new Response(JSON.stringify({ error: 'Verification mismatch after send.' }), {
+        return new Response(JSON.stringify({ error: 'Verification mismatch after send.', code: 'VERIFICATION_MISMATCH' }), {
           status: 409,
           headers: { 'content-type': 'application/json' },
         });

@@ -151,16 +151,17 @@ export function NetworkTab({
               </Field>
             </div>
             <div style={{ flex: phone ? '1 1 100%' : '1 1 260px', minWidth: 0 }}>
-              <Field label="Server URL (wss://)">
+              <Field label="Server hostname">
                 <TextField
                   variant="filled"
                   density={fieldDensity}
-                  value={configDraft.serverUrl}
+                  value={configDraft.serverHost ?? ''}
+                  placeholder="gate.example.com"
                   disabled={effectiveWritesDisabled || configSaving}
-                  error={Boolean(configErrors.serverUrl)}
-                  supportingText={configErrors.serverUrl}
-                  aria-label="Server URL"
-                  onInput={(e) => setConfigDraft({ ...configDraft, serverUrl: e.detail.value })}
+                  error={Boolean(configErrors.serverHost)}
+                  supportingText={configErrors.serverHost}
+                  aria-label="Server hostname"
+                  onInput={(e) => setConfigDraft({ ...configDraft, serverHost: e.detail.value })}
                 />
               </Field>
             </div>

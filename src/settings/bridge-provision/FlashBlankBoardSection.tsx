@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { sleepAbortable } from '@rouing/doorking-protocol/stream-utils';
 import {
   Button,
   ButtonGroup,
@@ -18,6 +19,7 @@ import {
   fetchGithubMergedBridgeFirmware,
   getGithubLatestBridgeOta,
 } from '../../api.ts';
+import { BRIDGE_WS_PATH } from '../../bridge/provisioning.ts';
 import { openBridgeSerialProvisioner, requestBridgeSerialPort } from '../../bridge/web-serial-prov.ts';
 import { flashEsp32P4OverWebSerial, type BridgeFlashMode } from '../../bridge/web-flasher.ts';
 import { usePhone } from '../../phone.ts';
@@ -35,7 +37,6 @@ import { isBridgeBoardVariant } from '../bridge-admin/shared.ts';
 import {
   BOARD_VARIANT_OPTIONS,
   isChooserCancelled,
-  waitAbortable,
   type Feedback,
 } from './shared.tsx';
 
@@ -43,7 +44,7 @@ export function FlashBlankBoardSection({
   visible,
   supported,
   gatePhone,
-  bridgeUrl,
+  bridgeHost,
   onFeedback,
   onSwitchToUsbProv,
   onBusyChange,
@@ -51,7 +52,7 @@ export function FlashBlankBoardSection({
   visible: boolean;
   supported: boolean;
   gatePhone?: string;
-  bridgeUrl?: string | null;
+  bridgeHost?: string | null;
   onFeedback: (feedback: Feedback | null) => void;
   onSwitchToUsbProv: () => void;
   onBusyChange?: (busy: boolean) => void;
@@ -198,14 +199,14 @@ export function FlashBlankBoardSection({
 
         setFlashedResult(result);
 
-        if (flashMode === 'merged' && autoConfigureServer && bridgeUrl && !controller.signal.aborted) {
+        if (flashMode === 'merged' && autoConfigureServer && bridgeHost && !controller.signal.aborted) {
           setProgress(null);
           setStage('Waiting for board to boot...');
           appendLog('Waiting 4.5s for board to boot...');
-          await waitAbortable(4500, controller.signal);
+          await sleepAbortable(4500, controller.signal, () => new DOMException('Operation aborted.', 'AbortError'));
 
-          setStage('Configuring server URL over USB-C...');
-          appendLog(`Configuring server URL (${bridgeUrl}) over USB-C...`);
+          setStage('Configuring server host over USB-C...');
+          appendLog(`Configuring server host (${bridgeHost}) over USB-C...`);
 
           try {
             let configured = false;
@@ -216,21 +217,24 @@ export function FlashBlankBoardSection({
               try {
                 session = await openBridgeSerialProvisioner(port);
                 const info = await session.info();
-                await session.configure({ serverUrl: bridgeUrl }, info.features);
-                appendLog(`Configured serverUrl: ${bridgeUrl}`);
+                const cfgPayload = info.features.includes('serverHost')
+                  ? { serverHost: bridgeHost }
+                  : { serverUrl: `wss://${bridgeHost}${BRIDGE_WS_PATH}` };
+                await session.configure(cfgPayload, info.features);
+                appendLog(`Configured server host: ${bridgeHost}`);
                 appendLog(`Device ID: ${info.deviceId}`);
                 if (info.claimCode) appendLog(`Claim code: ${info.claimCode}`);
                 setStage('Done.');
                 onFeedback({
                   severity: 'success',
-                  text: `Flashed ${result.chip} and configured ${bridgeUrl}. Board is restarting to connect.`,
+                  text: `Flashed ${result.chip} and configured ${bridgeHost}. Board is restarting to connect.`,
                 });
                 configured = true;
               } catch (attemptErr) {
                 lastErr = attemptErr;
                 if (controller.signal.aborted || attempt >= 4) throw attemptErr;
                 appendLog(`Board still booting (attempt ${attempt}/4: ${errorText(attemptErr)}); retrying in 2.5s...`);
-                await waitAbortable(2500, controller.signal);
+                await sleepAbortable(2500, controller.signal, () => new DOMException('Operation aborted.', 'AbortError'));
               } finally {
                 if (session) await session.close().catch(() => {});
               }
@@ -242,7 +246,7 @@ export function FlashBlankBoardSection({
             appendLog(`WARNING: Post-flash auto-configure failed: ${cfgText}`);
             onFeedback({
               severity: 'warning',
-              text: `Flashed ${result.chip}${result.mac ? ` (${result.mac})` : ''} cleanly, but automatic server configuration failed (${cfgText}). Click "Provision over USB-C" to set the server URL.`,
+              text: `Flashed ${result.chip}${result.mac ? ` (${result.mac})` : ''} cleanly, but automatic server configuration failed (${cfgText}). Click "Provision over USB-C" to set the server host.`,
             });
           }
         } else if (flashMode === 'app') {
@@ -279,9 +283,9 @@ export function FlashBlankBoardSection({
     ? 'Latest GitHub Release (open from a gate to fetch app-bin)'
     : 'Latest GitHub Release';
   const localRadioLabel = flashMode === 'app' ? 'Local app .bin file' : 'Local *-merged.bin file';
-  const autoConfigLabel = bridgeUrl
-    ? `Configure this server URL (${bridgeUrl}) after flashing`
-    : 'Configure this server URL after flashing';
+  const autoConfigLabel = bridgeHost
+    ? `Configure this server host (${bridgeHost}) after flashing`
+    : 'Configure this server host after flashing';
 
   return (
     <Stack gap={16}>
@@ -448,12 +452,12 @@ export function FlashBlankBoardSection({
 
       {flashMode === 'merged' && (
         <FieldRow
-          disabled={flashing || !bridgeUrl}
+          disabled={flashing || !bridgeHost}
           control={
             <Checkbox
-              checked={Boolean(bridgeUrl) && autoConfigureServer}
-              disabled={flashing || !bridgeUrl}
-              aria-label="Configure server URL after flashing"
+              checked={Boolean(bridgeHost) && autoConfigureServer}
+              disabled={flashing || !bridgeHost}
+              aria-label="Configure server host after flashing"
               onChange={(e) => setAutoConfigureServer(e.detail.checked)}
             />
           }

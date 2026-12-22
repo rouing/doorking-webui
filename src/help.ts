@@ -21,7 +21,6 @@ export const HELP: Record<string, string> = {
   siteName: 'A name for this gate, shown in the gate list. DKS Cloud also receives it with each connection.',
   memorySize: "The gate's memory size: how many residents it can hold (1000, 2000 or 3000). Must match the gate, or pulls fail.",
   areaCodes: 'How many area codes the gate can store: 255 (the usual setting) or 10. Must match the gate. Changing it rearranges the stored phone numbers.',
-  modelNumber: 'The entry panel model. The 1834 is set separately from the 1833, 1835, 1837 and 1838. Must match the gate.',
   antiPassBack: 'Y if anti-pass back is turned on at the gate, otherwise N. If it is wrong, pulls fail with "Anti-Passback Mismatch".',
   interface1816: 'Y only if the gate is connected through a DoorKing 1816/1820 interface (ask your installer). DKS Cloud is told this each time it connects; it is not stored on the gate.',
   tracker: 'Tick only if DoorKing Tracker expansion boards are fitted (not available on the 1834). It adds relays 3–18 to the Relays page and other pages.',

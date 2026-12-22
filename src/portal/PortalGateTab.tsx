@@ -9,7 +9,7 @@ import { useEffect, useState } from 'react';
 import { Button, Chip, Chips, Divider, IconButton, LoadingIndicator, Switch } from 'material/react';
 import type { PortalMeReply, PortalStatusReply } from '../types.ts';
 import { cardKind } from '../format.ts';
-import { buildWelcomeMessage, fmtPhone, isSeries1812, liveRelaysSupported, normalizeCapabilities, residentBuzzUnavailableNote } from '../lib/shared.ts';
+import { buildWelcomeMessage, fmtPhone, isSeries1812, liveRelaysSupported, residentBuzzUnavailableNote } from '../lib/shared.ts';
 import {
   Alert, FieldRow, ICON_SVG, Icon, Inline, InteractiveRow, Skeleton, Stack, StatusChip, Surface, Typography,
   type IconName,
@@ -112,7 +112,7 @@ export function PortalGateTab({
   }
   if (!me) return null;
 
-  const caps = normalizeCapabilities(me.gate.capabilities, me.gate.systemFamily);
+  const caps = me.gate.capabilities;
   const is1812 = isSeries1812(me.gate);
   const buzzSupported = liveRelaysSupported(me.gate) && status?.liveRelaysSupported !== false;
   const isGateOffline = status?.busyReason === 'offline';

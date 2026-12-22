@@ -1,14 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { ResidentsReply } from '../src/types.ts';
 import {
   deviceDuplicateKey1812,
   exportCsv1812,
   formatDeviceNumber1812,
   hasDirCodeAnomaly1812,
   indexDuplicates,
-  is1812ResidentsList,
-  is1812SendPreview,
   isDeviceOnlySlot1812,
   isEmptySlot1812Row,
   parseImportCsv1812,
@@ -225,26 +222,6 @@ test('exportCsv1812 exports 1812 columns with CSV escaping and round-trips throu
   assert.equal(parsed[1].directoryCode, 'dev-51');
   assert.equal(parsed[1].devType, 'transmitter');
   assert.equal(parsed[1].note, 'Gate, "west"');
-});
-
-test('is1812ResidentsList and is1812SendPreview detect 1812 payloads', () => {
-  const reply1812: ResidentsReply = {
-    rows: [],
-    unassignedCards: [],
-    areaCodes: [],
-    emptyCodes: ['01', 'dev-51'],
-    dirDigits: 2,
-    cache: { exists: true, edited: false, conflicts: [] },
-    pulled: '',
-    saved: '',
-    duplicates: [],
-  };
-  assert.equal(is1812ResidentsList(reply1812), true);
-  assert.equal(is1812ResidentsList({ ...reply1812, emptyCodes: ['001', '002'] }), false);
-  assert.equal(is1812ResidentsList(null, 'series1812'), true);
-
-  assert.equal(is1812SendPreview({ changedBlocks: { 'data1812.bin': [0, 1] }, residentCounts: [2, 3] }), true);
-  assert.equal(is1812SendPreview({ changedBlocks: { 'names.bin': [0] }, residentCounts: [10] }), false);
 });
 
 test('indexDuplicates indexes 1812 kind=device entries by devType and normalized value', () => {

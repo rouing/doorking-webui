@@ -5,7 +5,12 @@ import { Field } from '../../panes/fields.tsx';
 import { usePhone } from '../../phone.ts';
 import { FieldRow, Inline, NativeField, Stack, StatusChip, Surface, Typography } from '../../ui/index.ts';
 import {
+  BRIDGE_WS_PATH,
   BridgeProvisioningError,
+  hostOf,
+  isValidBridgeHost,
+  SERVER_HOST_ERROR,
+  serverHostError,
   type BridgeConfigurePayload,
   type BridgeConfigureResponse,
   type BridgeProvisionInfo,
@@ -34,7 +39,7 @@ export function isChooserCancelled(err: unknown): boolean {
 }
 
 export interface ConfigDraft {
-  serverUrl: string;
+  serverHost: string;
   hostname: string;
   ethUseStatic: boolean;
   ethIp: string;
@@ -46,9 +51,9 @@ export interface ConfigDraft {
   wifiClear: boolean;
 }
 
-export function makeInitialDraft(info: BridgeProvisionInfo, defaultBridgeUrl?: string | null): ConfigDraft {
+export function makeInitialDraft(info: BridgeProvisionInfo, defaultBridgeHost?: string | null): ConfigDraft {
   return {
-    serverUrl: defaultBridgeUrl?.trim() || info.server.url || '',
+    serverHost: defaultBridgeHost?.trim() || info.server.host || hostOf(info.server.url ?? ''),
     hostname: info.network.hostname || '',
     ethUseStatic: info.network.ipv4Mode === 'static',
     ethIp: '',
@@ -61,9 +66,23 @@ export function makeInitialDraft(info: BridgeProvisionInfo, defaultBridgeUrl?: s
   };
 }
 
-export function buildPayloadFromDraft(draft: ConfigDraft, hasWifi: boolean): BridgeConfigurePayload {
+export function buildPayloadFromDraft(
+  draft: ConfigDraft,
+  hasWifi: boolean,
+  features: readonly string[] = [],
+): BridgeConfigurePayload {
   const payload: BridgeConfigurePayload = {};
-  if (draft.serverUrl.trim()) payload.serverUrl = draft.serverUrl.trim();
+  const nextHost = draft.serverHost.trim();
+  if (nextHost) {
+    if (!isValidBridgeHost(nextHost)) {
+      throw new BridgeProvisioningError('invalid_server_url', 'serverHost', SERVER_HOST_ERROR);
+    }
+    if (features.includes('serverHost')) {
+      payload.serverHost = nextHost;
+    } else {
+      payload.serverUrl = `wss://${nextHost}${BRIDGE_WS_PATH}`;
+    }
+  }
   if (draft.hostname.trim()) payload.hostname = draft.hostname.trim();
   payload.ethUseStatic = draft.ethUseStatic;
   if (draft.ethUseStatic) {
@@ -84,9 +103,9 @@ export function buildPayloadFromDraft(draft: ConfigDraft, hasWifi: boolean): Bri
 }
 
 export function hasConfigChanges(draft: ConfigDraft, info: BridgeProvisionInfo, hasWifi: boolean): boolean {
-  const currentServerUrl = (info.server.url || '').trim();
-  const nextServerUrl = draft.serverUrl.trim();
-  if (!currentServerUrl || nextServerUrl !== currentServerUrl) return true;
+  const currentServerHost = (info.server.host || hostOf(info.server.url ?? '')).trim();
+  const nextServerHost = draft.serverHost.trim();
+  if (!currentServerHost || nextServerHost !== currentServerHost) return true;
   if (draft.hostname.trim() !== (info.network.hostname || '').trim()) return true;
   if (draft.ethUseStatic !== (info.network.ipv4Mode === 'static')) return true;
   if (draft.ethUseStatic && (
@@ -101,23 +120,6 @@ export function hasConfigChanges(draft: ConfigDraft, info: BridgeProvisionInfo, 
     return true;
   }
   return false;
-}
-
-export function waitAbortable(ms: number, signal: AbortSignal): Promise<void> {
-  if (signal.aborted) {
-    return Promise.reject(new DOMException('Operation aborted.', 'AbortError'));
-  }
-  return new Promise<void>((resolve, reject) => {
-    const onAbort = () => {
-      clearTimeout(timer);
-      reject(new DOMException('Operation aborted.', 'AbortError'));
-    };
-    const timer = setTimeout(() => {
-      signal.removeEventListener('abort', onAbort);
-      resolve();
-    }, ms);
-    signal.addEventListener('abort', onAbort, { once: true });
-  });
 }
 
 export function BridgeInfoSummary({ info }: { info: BridgeProvisionInfo }) {
@@ -199,20 +201,23 @@ export function ConfigFields({
 }) {
   const phone = usePhone();
   const fieldDensity = phone ? 'default' : 'compact';
+  const hostError = serverHostError(draft.serverHost);
 
   return (
     <Stack gap={12}>
       <Inline gap={12} wrap align="flex-end">
         <div style={{ flex: phone ? '1 1 100%' : '1 1 280px', minWidth: 0 }}>
-          <Field label="Server WebSocket URL">
+          <Field label="Server hostname">
             <TextField
               variant="filled"
               density={fieldDensity}
-              value={draft.serverUrl}
+              value={draft.serverHost}
               disabled={busy}
-              placeholder="wss://example.com/bridge/ws"
-              aria-label="Server WebSocket URL"
-              onInput={(e) => setDraft({ ...draft, serverUrl: e.detail.value })}
+              error={Boolean(hostError)}
+              supportingText={hostError}
+              placeholder="gate.example.com"
+              aria-label="Server hostname"
+              onInput={(e) => setDraft({ ...draft, serverHost: e.detail.value })}
             />
           </Field>
         </div>

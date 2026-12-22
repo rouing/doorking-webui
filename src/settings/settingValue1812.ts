@@ -288,30 +288,9 @@ export interface FirmwareBanner {
   message: string;
 }
 
-// Build top-level firmware compatibility banners for an 1812 board.
+// Build top-level firmware compatibility banners from server-provided `boardInfo.notices`.
 export function firmwareBanners1812(boardInfo?: BoardInfo | null): FirmwareBanner[] {
-  if (!boardInfo) return [];
-  const { fwRev } = boardInfo;
-  const banners: FirmwareBanner[] = [];
-  if (fwRev <= 5) {
-    banners.push({
-      severity: 'warning',
-      message: `Firmware revision ${fwRev}: SMTP port is limited to 25.`,
-    });
-  }
-  if (fwRev < 12) {
-    banners.push({
-      severity: 'warning',
-      message: `Firmware revision ${fwRev}: speaker during dialing must stay on, and 192.168.* cellular email addresses require firmware 12 or newer.`,
-    });
-  }
-  if (fwRev > 20) {
-    banners.push({
-      severity: 'warning',
-      message: `Firmware revision ${fwRev} is above 20. Verify board compatibility before sending changes.`,
-    });
-  }
-  return banners;
+  return (boardInfo?.notices ?? []).map(({ severity, message }) => ({ severity, message }));
 }
 
 // Return a plain-English firmware note for an individual setting row, or undefined if compatible.

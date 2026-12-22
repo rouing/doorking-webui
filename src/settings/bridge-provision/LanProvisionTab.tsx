@@ -6,7 +6,7 @@ import { usePhone } from '../../phone.ts';
 import { Alert, FieldRow, ICON_SVG, Icon, Inline, Stack, Typography } from '../../ui/index.ts';
 
 interface LanProvisionTabProps {
-  effectiveBridgeUrl: string | null;
+  effectiveBridgeHost: string | null;
   copiedLabel: string;
   onCopy: (label: string, value: string) => void;
   lanHost: string;
@@ -25,7 +25,7 @@ interface LanProvisionTabProps {
 }
 
 export function LanProvisionTab({
-  effectiveBridgeUrl,
+  effectiveBridgeHost,
   copiedLabel,
   onCopy,
   lanHost,
@@ -53,31 +53,31 @@ export function LanProvisionTab({
         <code>http://</code> when the bridge is already linked.
       </Typography>
 
-      {effectiveBridgeUrl ? (
+      {effectiveBridgeHost ? (
         <Inline gap={8} align={phone ? 'stretch' : 'center'} wrap>
           <div style={{ flex: '1 1 260px', minWidth: 0 }}>
             <TextField
               variant="filled"
               density={fieldDensity}
-              label="Server Bridge URL"
-              value={effectiveBridgeUrl}
+              label="Server hostname"
+              value={effectiveBridgeHost}
               readonly
-              aria-label="Server Bridge URL"
+              aria-label="Server hostname"
             />
           </div>
           <Button
             size="s"
             variant="tonal"
             icon={ICON_SVG.contentCopy}
-            onClick={() => { onCopy('bridgeUrl', effectiveBridgeUrl); }}
+            onClick={() => { onCopy('bridgeHost', effectiveBridgeHost); }}
             style={{ flexShrink: 0 }}
           >
-            {copiedLabel === 'bridgeUrl' ? 'Copied' : 'Copy'}
+            {copiedLabel === 'bridgeHost' ? 'Copied' : 'Copy'}
           </Button>
         </Inline>
       ) : (
         <Alert severity="warning">
-          This server does not have a public Bridge WebSocket URL configured (<code>transports.bridgeUrl</code>).
+          This server does not have a public Bridge hostname configured (<code>transports.bridgeHost</code>).
         </Alert>
       )}
 

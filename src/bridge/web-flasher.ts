@@ -1,4 +1,3 @@
-/// <reference path="../serial/web-serial.d.ts" />
 /**
  * @module web/ui/bridge/web-flasher
  *
@@ -26,61 +25,23 @@ export function isEsp32P4Chip(chipName: string): boolean {
   return /esp32-?p4/i.test(chipName.trim());
 }
 
-/**
- * Validates that a buffer looks like a full merged flash image (`64 KB .. 16 MB`).
- */
+function validateImageSize(bytes: Uint8Array, tooSmallError: string): { ok: true } | { ok: false; error: string } {
+  if (!bytes || bytes.byteLength === 0) return { ok: false, error: 'Firmware image is empty.' };
+  if (bytes.byteLength < MIN_MERGED_IMAGE_BYTES) return { ok: false, error: tooSmallError };
+  if (bytes.byteLength > MAX_MERGED_IMAGE_BYTES) {
+    return { ok: false, error: 'Firmware image exceeds 16 MB maximum flash size.' };
+  }
+  return { ok: true };
+}
+
+/** Validates that a buffer looks like a full merged flash image (`64 KB .. 16 MB`). */
 export function validateMergedImage(bytes: Uint8Array): { ok: true } | { ok: false; error: string } {
-  if (!bytes || bytes.byteLength === 0) {
-    return { ok: false, error: 'Firmware image is empty.' };
-  }
-  if (bytes.byteLength < MIN_MERGED_IMAGE_BYTES) {
-    return {
-      ok: false,
-      error: 'Firmware image is smaller than 64 KB. Select a full *-merged.bin image, not an app-only binary.',
-    };
-  }
-  if (bytes.byteLength > MAX_MERGED_IMAGE_BYTES) {
-    return {
-      ok: false,
-      error: 'Firmware image exceeds 16 MB maximum flash size.',
-    };
-  }
-  return { ok: true };
+  return validateImageSize(bytes, 'Firmware image is smaller than 64 KB. Select a full *-merged.bin image, not an app-only binary.');
 }
 
-/**
- * Chunked `Uint8Array` -> binary string conversion safe for multi-MB buffers without call-stack overflow.
- */
-export function bytesToBinaryString(bytes: Uint8Array): string {
-  const CHUNK_SIZE = 0x8000;
-  const parts: string[] = [];
-  for (let i = 0; i < bytes.length; i += CHUNK_SIZE) {
-    const chunk = bytes.subarray(i, Math.min(i + CHUNK_SIZE, bytes.length));
-    parts.push(String.fromCharCode(...chunk));
-  }
-  return parts.join('');
-}
-
-/**
- * Validates that a buffer looks like an app-only `.bin` image (`64 KB .. 16 MB`).
- */
+/** Validates that a buffer looks like an app-only `.bin` image (`64 KB .. 16 MB`). */
 export function validateAppImage(bytes: Uint8Array): { ok: true } | { ok: false; error: string } {
-  if (!bytes || bytes.byteLength === 0) {
-    return { ok: false, error: 'Firmware image is empty.' };
-  }
-  if (bytes.byteLength < MIN_MERGED_IMAGE_BYTES) {
-    return {
-      ok: false,
-      error: 'Firmware image is smaller than 64 KB.',
-    };
-  }
-  if (bytes.byteLength > MAX_MERGED_IMAGE_BYTES) {
-    return {
-      ok: false,
-      error: 'Firmware image exceeds 16 MB maximum flash size.',
-    };
-  }
-  return { ok: true };
+  return validateImageSize(bytes, 'Firmware image is smaller than 64 KB.');
 }
 
 export interface FlashEsp32P4Options {

@@ -8,7 +8,7 @@ import {
   isWebFirebaseConfigured, logWebEvent, sanitizeWebEventParams, sanitizeWebTraceToken,
   sendWebTestDiagnostic, setWebDiagnosticsEnabled, startWebTrace,
 } from '../src/firebase.ts';
-import { fmtDate, fmtIntlPhone, formatPhoneDigits, hidePortalHoldNoise, isEmptySlot, jobLabel, openableRelaysOf, phoneFull, residentFinder, trackerRelays, trackerToggleBody } from '../src/format.ts';
+import { fmtDate, fmtIntlPhone, formatPhoneDigits, hidePortalHoldNoise, isEmptySlot, jobLabel, phoneFull, residentFinder, trackerRelays, trackerToggleBody } from '../src/format.ts';
 import { pageShown } from '../src/nav/pages.ts';
 import { filterSettingsByCapabilities } from '../src/settings/useGateSettings.ts';
 import { CARD_RANGE_ERROR, validateCardNumber } from '../src/panes/cardValidation.ts';
@@ -22,11 +22,11 @@ import { validateRelayEntryCodeRanges } from '../src/settings/relayRanges.ts';
 import { extractJobPayload, openVisibilitySse, parsePortalStatus } from '../src/gateData.ts';
 import { channelsForTransaction, snapFiles, transactionRelays } from '../src/camera/snapshots.ts';
 import {
-  addGatePayload, channelsForRelays, CLIENT_CONN_TYPES, CONN_TYPE_CAPABILITIES, CONN_TYPE_HELP, CONN_TYPE_LABELS, CONN_TYPES, connTypeOptions,
+  addGatePayload, channelsForRelays, CLIENT_CONN_TYPES, CONN_TYPE_HELP, CONN_TYPE_LABELS, CONN_TYPES, connTypeOptions,
   DEFAULT_CONN_TYPE, DEFAULT_DEVICE_ASSOCIATION, DEFAULT_NET_PORT, DEFAULT_NET_PORT_1812, defaultNetPortFor, detectUsbRadioKind, DIRECT_CONN_TYPES, EMPTY_GATE_LINK_FORM,
   fmtPhone, formatBoardVariant, formatClaimCode, formatKeySource, fullImageSync, FULL_IMAGE_SYNC_1812_NOTE, gateLoginPayload,
-  isDirectConnType, isSeries1812, liveRelaysSupported, liveRelaysUnavailableNote, normalizeCapabilities, parseNanpPhone, residentBuzzUnavailableNote, resolveAlertPrefs,
-  SERIAL_BAUDS, serialBaudChoices, SERIES1812_ALLOWED_CONN_TYPES, SOAP_CONN_TYPES, SYSTEM_FAMILY_BADGES, SYSTEM_FAMILY_LABELS,
+  isDirectConnType, isSeries1812, liveRelaysSupported, liveRelaysUnavailableNote, parseNanpPhone, residentBuzzUnavailableNote, resolveAlertPrefs,
+  serialBaudChoices, SOAP_CONN_TYPES, SYSTEM_FAMILY_BADGES, SYSTEM_FAMILY_LABELS,
 } from '../src/lib/shared.ts';
 import type { CameraChannel, CameraSettings, GateConfig, GateSettingRow, ResidentRow, SnapshotMinute, TransactionRow } from '../src/types.ts';
 
@@ -171,11 +171,11 @@ test('libphonenumber-js phone parsing & formatting covers NANP, local 7-digit, a
 
 test('jobLabel returns compact status labels without job type prefix', () => {
   assert.equal(jobLabel(null), '');
-  assert.equal(jobLabel({ state: 'idle', what: 'residents', log: [] }), '');
-  assert.equal(jobLabel({ state: 'running', what: 'transactions', log: [] }), 'Running');
-  assert.equal(jobLabel({ state: 'running', what: 'residents', log: [] }), 'Running');
-  assert.equal(jobLabel({ state: 'done', what: 'send', log: [] }), 'Done');
-  assert.equal(jobLabel({ state: 'failed', what: 'transactions', log: [] }), 'Failed');
+  assert.equal(jobLabel({ state: 'idle', what: 'residents', log: [], percent: null, phase: null }), '');
+  assert.equal(jobLabel({ state: 'running', what: 'transactions', log: [], percent: null, phase: null }), 'Running');
+  assert.equal(jobLabel({ state: 'running', what: 'residents', log: [], percent: null, phase: null }), 'Running');
+  assert.equal(jobLabel({ state: 'done', what: 'send', log: [], percent: null, phase: null }), 'Done');
+  assert.equal(jobLabel({ state: 'failed', what: 'transactions', log: [], percent: null, phase: null }), 'Failed');
 });
 
 test('createBackController clamps history.go to pushedDepth and never cascades history.back on empty stack', async () => {
@@ -960,55 +960,37 @@ test('parsePortalStatus keeps liveRelaysSupported only when it is a boolean', ()
   assert.ok(!('liveRelaysSupported' in (parsePortalStatus({ available: true }) ?? {})));
 });
 
-test('direct connection types: metadata, isDirectConnType and capabilities', () => {
+test('direct connection types: metadata and isDirectConnType', () => {
   assert.equal(CONN_TYPE_LABELS.network_tcp, 'Network (TCP)');
   assert.equal(CONN_TYPE_LABELS.rs232, 'RS-232 Direct');
   assert.equal(CONN_TYPE_LABELS.serial_bridge, 'Serial Bridge');
-  for (const type of DIRECT_CONN_TYPES) {
-    assert.equal(isDirectConnType(type), true);
-    assert.equal(CONN_TYPE_CAPABILITIES[type].liveRelays, true);
-    assert.equal(CONN_TYPE_CAPABILITIES[type].fullImageSync, true);
-    assert.equal(CONN_TYPE_CAPABILITIES[type].incrementalTransactions, false);
-    assert.equal(CONN_TYPE_CAPABILITIES[type].serverInitiated, true);
-    assert.equal(CONN_TYPE_CAPABILITIES[type].systemFamily, 'series30');
-    assert.equal(liveRelaysSupported({ capabilities: CONN_TYPE_CAPABILITIES[type] }), true);
-    assert.equal(fullImageSync({ capabilities: CONN_TYPE_CAPABILITIES[type] }), true);
-  }
+  for (const type of DIRECT_CONN_TYPES) assert.equal(isDirectConnType(type), true);
   for (const type of SOAP_CONN_TYPES) assert.equal(isDirectConnType(type), false);
   assert.equal(isDirectConnType(undefined), false);
   assert.equal(isDirectConnType(null), false);
-  assert.equal(liveRelaysSupported({ capabilities: CONN_TYPE_CAPABILITIES.im_server_modem }), false);
-  assert.equal(fullImageSync({ capabilities: CONN_TYPE_CAPABILITIES.dks_cellular }), false);
+  assert.equal(liveRelaysSupported({ capabilities: { liveRelays: false } }), false);
+  assert.equal(liveRelaysSupported({ capabilities: { liveRelays: true } }), true);
+  assert.equal(fullImageSync({ capabilities: { fullImageSync: false } }), false);
+  assert.equal(fullImageSync({ capabilities: { fullImageSync: true } }), true);
 });
 
-test('connTypeOptions offers server-enabled direct types, local_serial, and always the current type', () => {
-  assert.deepEqual(connTypeOptions(undefined), [...SOAP_CONN_TYPES, ...CLIENT_CONN_TYPES]);
-  assert.deepEqual(connTypeOptions({ networkEnabled: true, allowedPorts: [1040], serialEnabled: false }), [...SOAP_CONN_TYPES, 'network_tcp', ...CLIENT_CONN_TYPES]);
-  assert.deepEqual(connTypeOptions({ networkEnabled: false, allowedPorts: [], serialEnabled: true }), [...SOAP_CONN_TYPES, 'rs232', ...CLIENT_CONN_TYPES]);
-  assert.deepEqual(connTypeOptions({ networkEnabled: false, allowedPorts: [], serialEnabled: false, bridgeEnabled: true }), [...SOAP_CONN_TYPES, 'serial_bridge', ...CLIENT_CONN_TYPES]);
-  assert.deepEqual(connTypeOptions({ networkEnabled: true, allowedPorts: [], serialEnabled: true, bridgeEnabled: true }), [...CONN_TYPES]);
-  assert.deepEqual(connTypeOptions({ networkEnabled: false, allowedPorts: [], serialEnabled: false, bridgeEnabled: false }, 'serial_bridge'), [...SOAP_CONN_TYPES, 'serial_bridge', ...CLIENT_CONN_TYPES]);
-  assert.deepEqual(connTypeOptions({ networkEnabled: false, allowedPorts: [], serialEnabled: false }, 'rs232'), [...SOAP_CONN_TYPES, 'rs232', ...CLIENT_CONN_TYPES]);
-  assert.deepEqual(connTypeOptions(null, 'dks_voip'), [...SOAP_CONN_TYPES, ...CLIENT_CONN_TYPES]);
-  assert.deepEqual(
-    connTypeOptions({ networkEnabled: true, allowedPorts: [1500], serialEnabled: true, bridgeEnabled: true }, null, true, 'series1812'),
-    [...SERIES1812_ALLOWED_CONN_TYPES],
-  );
-  assert.deepEqual(
-    connTypeOptions({ networkEnabled: false, allowedPorts: [], serialEnabled: false }, null, true, 'series1812'),
-    ['dks_cellular', 'im_server_modem', 'local_serial'],
-  );
-  assert.deepEqual(
-    connTypeOptions({ networkEnabled: false, allowedPorts: [], serialEnabled: false }, 'dks_voip', false, 'series1812'),
-    ['dks_cellular', 'dks_voip', 'im_server_modem'],
-  );
+test('connTypeOptions consumes server-published allowedConnTypes, transports, and current type', () => {
+  assert.deepEqual(connTypeOptions(undefined, null, true, CONN_TYPES), [...SOAP_CONN_TYPES, ...CLIENT_CONN_TYPES]);
+  assert.deepEqual(connTypeOptions({ networkEnabled: true, allowedPorts: [1040], serialEnabled: false }, null, true, CONN_TYPES), [...SOAP_CONN_TYPES, 'network_tcp', ...CLIENT_CONN_TYPES]);
+  assert.deepEqual(connTypeOptions({ networkEnabled: false, allowedPorts: [], serialEnabled: true }, null, true, CONN_TYPES), [...SOAP_CONN_TYPES, 'rs232', ...CLIENT_CONN_TYPES]);
+  assert.deepEqual(connTypeOptions({ networkEnabled: false, allowedPorts: [], serialEnabled: false, bridgeEnabled: true }, null, true, CONN_TYPES), [...SOAP_CONN_TYPES, 'serial_bridge', ...CLIENT_CONN_TYPES]);
+  assert.deepEqual(connTypeOptions({ networkEnabled: true, allowedPorts: [], serialEnabled: true, bridgeEnabled: true }, null, true, CONN_TYPES), [...CONN_TYPES]);
+  assert.deepEqual(connTypeOptions({ networkEnabled: false, allowedPorts: [], serialEnabled: false, bridgeEnabled: false }, 'serial_bridge', true, CONN_TYPES), [...SOAP_CONN_TYPES, 'serial_bridge', ...CLIENT_CONN_TYPES]);
+  assert.deepEqual(connTypeOptions({ networkEnabled: false, allowedPorts: [], serialEnabled: false }, 'rs232', true, CONN_TYPES), [...SOAP_CONN_TYPES, 'rs232', ...CLIENT_CONN_TYPES]);
+  assert.deepEqual(connTypeOptions(null, 'dks_voip', true, CONN_TYPES), [...SOAP_CONN_TYPES, ...CLIENT_CONN_TYPES]);
   assert.deepEqual(
     connTypeOptions({ networkEnabled: true, allowedPorts: [1500], serialEnabled: false }, null, true, ['dks_cellular', 'network_tcp']),
     ['dks_cellular', 'network_tcp'],
   );
+  assert.deepEqual(connTypeOptions({ networkEnabled: true, allowedPorts: [1500], serialEnabled: true }, null, true), []);
 });
 
-test('1812 helpers: defaultNetPortFor, isSeries1812, normalizeCapabilities, and openableRelaysOf', () => {
+test('1812 helpers: defaultNetPortFor and isSeries1812', () => {
   assert.equal(defaultNetPortFor(undefined), DEFAULT_NET_PORT);
   assert.equal(defaultNetPortFor('series30'), 1040);
   assert.equal(defaultNetPortFor('series1812'), DEFAULT_NET_PORT_1812);
@@ -1021,45 +1003,6 @@ test('1812 helpers: defaultNetPortFor, isSeries1812, normalizeCapabilities, and 
   assert.equal(isSeries1812({ capabilities: { systemFamily: 'series1812' } }), true);
   assert.equal(isSeries1812({ systemFamily: 'series30' }), false);
   assert.equal(isSeries1812(undefined), false);
-
-  const s30 = normalizeCapabilities({ liveRelays: true });
-  assert.equal(s30.systemFamily, 'series30');
-  assert.equal(s30.maxRelays, 19);
-  assert.equal(s30.imageSizeBytes, 131072);
-  assert.equal(s30.entryCodeDigits, 4);
-  assert.equal(s30.writesEnabled, true);
-  assert.equal(s30.supportsTracker, true);
-  assert.equal(s30.supportsCards, true);
-  assert.equal(s30.supportsSecurityLevels, true);
-
-  const s1812 = normalizeCapabilities({ liveRelays: true, fullImageSync: true }, 'series1812');
-  assert.equal(s1812.systemFamily, 'series1812');
-  assert.equal(s1812.maxRelays, 8);
-  assert.equal(s1812.builtInRelays, 2);
-  assert.equal(s1812.maxDirectorySlots, 100);
-  assert.equal(s1812.imageSizeBytes, 6144);
-  assert.equal(s1812.entryCodeDigits, 5);
-  assert.equal(s1812.supportsTracker, false);
-  assert.equal(s1812.supportsHiddenDirectory, false);
-  assert.equal(s1812.supportsCards, false);
-  assert.equal(s1812.supportsSecurityLevels, false);
-  assert.deepEqual(s1812.allowedConnTypes, [...SERIES1812_ALLOWED_CONN_TYPES]);
-
-  assert.deepEqual(openableRelaysOf(undefined), [0, 1, 2]);
-  assert.deepEqual(openableRelaysOf({ tracker: { enabled: true, tracker1: true, tracker2: false } }), [0, 2, 11, 12, 13, 14, 15, 16, 17, 18]);
-  assert.deepEqual(
-    openableRelaysOf({ tracker: { enabled: true, tracker1: true, tracker2: true } }, 'series1812'),
-    [0, 1, 2, 3, 4, 5, 6, 7],
-  );
-  const s4e = normalizeCapabilities(undefined, 'series4e');
-  assert.equal(s4e.systemFamily, 'series4e');
-  assert.equal(s4e.supportsApb, false);
-  assert.equal(s4e.liveRelays, false);
-  assert.deepEqual(s4e.allowedConnTypes, ['im_server_modem', 'rs232', 'local_serial']);
-
-  assert.deepEqual(openableRelaysOf(undefined, 'series1812', [0, 1, 2, 3]), [0, 1, 2, 3]);
-  assert.deepEqual(openableRelaysOf(undefined, 'series1812', []), []);
-  assert.deepEqual(openableRelaysOf({ tracker: { enabled: true, tracker1: true, tracker2: false } }, 'series30', []), []);
 });
 
 test('isEmptySlot and residentFinder support unnamed 1812 transmitter/other devices', () => {
@@ -1105,21 +1048,20 @@ test('addGatePayload sends only the chosen connection type\'s link fields', () =
     netHost: ' 192.0.2.10 ', netPort: '1041', serialDevice: ' /dev/ttyUSB0 ', bridgeDevice: ' 0123456789abcdef ',
   };
   const cfg = { siteName: 'Front' };
-  assert.deepEqual(addGatePayload(form, 'network_tcp', cfg), { masterCode: '1234', connType: 'network_tcp', netHost: '192.0.2.10', netPort: 1041, gateConfig: cfg });
-  assert.deepEqual(addGatePayload({ ...form, netPort: '' }, 'network_tcp', cfg),
-    { masterCode: '1234', connType: 'network_tcp', netHost: '192.0.2.10', gateConfig: cfg });
-  assert.deepEqual(addGatePayload({ ...form, serialBaud: '9600' }, 'rs232', cfg),
-    { masterCode: '1234', connType: 'rs232', serialDevice: '/dev/ttyUSB0', serialBaud: 9600, gateConfig: cfg });
-  assert.deepEqual(addGatePayload(form, 'rs232', cfg).serialBaud, 19200);
-  assert.deepEqual(addGatePayload(form, 'serial_bridge', cfg),
-    { masterCode: '1234', connType: 'serial_bridge', bridgeDevice: '0123456789abcdef', gateConfig: cfg });
-  assert.deepEqual(addGatePayload({ ...form, bridgeClaimCode: ' ABCD-1234 ', bridgeName: ' Main Gate ' }, 'serial_bridge', cfg),
-    { masterCode: '1234', connType: 'serial_bridge', bridgeDevice: '0123456789abcdef', bridgeClaimCode: 'ABCD-1234', bridgeName: 'Main Gate', gateConfig: cfg });
-  assert.deepEqual(addGatePayload({ ...form, phoneNumber: ' 5550100 ' }, 'dks_cellular', cfg),
-    { phoneNumber: '5550100', masterCode: '1234', connType: 'dks_cellular', dksUser: 'user', dksPassword: 'secret', gateConfig: cfg });
-  assert.equal(addGatePayload({ ...form, dksPhone: ' 5550199 ' }, 'dks_data_ip', cfg).dksPhone, '5550199');
+  assert.deepEqual(addGatePayload(form, 'network_tcp', cfg, 'series30'), { masterCode: '1234', connType: 'network_tcp', systemFamily: 'series30', netHost: '192.0.2.10', netPort: 1041, gateConfig: cfg });
+  assert.deepEqual(addGatePayload({ ...form, netPort: '' }, 'network_tcp', cfg, 'series30'),
+    { masterCode: '1234', connType: 'network_tcp', systemFamily: 'series30', netHost: '192.0.2.10', gateConfig: cfg });
+  assert.deepEqual(addGatePayload({ ...form, serialBaud: '9600' }, 'rs232', cfg, 'series30'),
+    { masterCode: '1234', connType: 'rs232', systemFamily: 'series30', serialDevice: '/dev/ttyUSB0', serialBaud: 9600, gateConfig: cfg });
+  assert.deepEqual(addGatePayload(form, 'rs232', cfg, 'series30').serialBaud, 19200);
+  assert.deepEqual(addGatePayload(form, 'serial_bridge', cfg, 'series30'),
+    { masterCode: '1234', connType: 'serial_bridge', systemFamily: 'series30', bridgeDevice: '0123456789abcdef', gateConfig: cfg });
+  assert.deepEqual(addGatePayload({ ...form, bridgeClaimCode: ' ABCD-1234 ', bridgeName: ' Main Gate ' }, 'serial_bridge', cfg, 'series30'),
+    { masterCode: '1234', connType: 'serial_bridge', systemFamily: 'series30', bridgeDevice: '0123456789abcdef', bridgeClaimCode: 'ABCD-1234', bridgeName: 'Main Gate', gateConfig: cfg });
+  assert.deepEqual(addGatePayload({ ...form, phoneNumber: ' 5550100 ' }, 'dks_cellular', cfg, 'series30'),
+    { phoneNumber: '5550100', masterCode: '1234', connType: 'dks_cellular', systemFamily: 'series30', dksUser: 'user', dksPassword: 'secret', gateConfig: cfg });
+  assert.equal(addGatePayload({ ...form, dksPhone: ' 5550199 ' }, 'dks_data_ip', cfg, 'series30').dksPhone, '5550199');
   assert.equal(addGatePayload(form, 'network_tcp', cfg, 'series1812').systemFamily, 'series1812');
-  assert.equal('systemFamily' in addGatePayload(form, 'network_tcp', cfg), false);
 });
 
 test('addGatePayload places board profile fields at top level, gates memPlus, and forces antiPassBack N when unsupported', () => {
@@ -1244,45 +1186,6 @@ test('Wave 2 capability helpers: normalizeCapabilities, serialBaudChoices, connT
   assert.equal(SYSTEM_FAMILY_LABELS.series30, 'Series 30');
   assert.equal(SYSTEM_FAMILY_LABELS.series1812, 'Series 1812');
 
-  // Missing fields from older servers hide nothing except supportsMemPlus (false) and series4e liveRelays/localRelays (false).
-  const legacy30 = normalizeCapabilities(undefined, 'series30');
-  assert.equal(legacy30.supportsOutsideLineDigit, true);
-  assert.equal(legacy30.supportsDownloadStamps, true);
-  assert.equal(legacy30.supportsMemPlus, false);
-  assert.equal(legacy30.supportsRelay0, true);
-  assert.equal(legacy30.localRelays, true);
-  assert.deepEqual(legacy30.serialBauds, [...SERIAL_BAUDS]);
-  assert.equal(legacy30.areaCodeModes, undefined);
-  assert.equal(legacy30.liveRelaysReason, undefined);
-
-  const legacy4e = normalizeCapabilities(undefined, 'series4e');
-  assert.equal(legacy4e.liveRelays, false);
-  assert.equal(legacy4e.localRelays, false);
-  assert.equal(legacy4e.supportsMemPlus, false);
-  assert.equal(legacy4e.supportsOutsideLineDigit, true);
-  assert.equal(legacy4e.supportsDownloadStamps, true);
-  assert.equal(legacy4e.supportsRelay0, true);
-
-  const explicit = normalizeCapabilities({
-    systemFamily: 'series4e',
-    areaCodeModes: [255],
-    supportsOutsideLineDigit: false,
-    supportsDownloadStamps: false,
-    supportsMemPlus: true,
-    supportsRelay0: false,
-    serialBauds: [9600],
-    localRelays: true,
-    liveRelaysReason: 'boardRevision',
-  });
-  assert.deepEqual(explicit.areaCodeModes, [255]);
-  assert.equal(explicit.supportsOutsideLineDigit, false);
-  assert.equal(explicit.supportsDownloadStamps, false);
-  assert.equal(explicit.supportsMemPlus, true);
-  assert.equal(explicit.supportsRelay0, false);
-  assert.deepEqual(explicit.serialBauds, [9600]);
-  assert.equal(explicit.localRelays, true);
-  assert.equal(explicit.liveRelaysReason, 'boardRevision');
-
   assert.deepEqual(serialBaudChoices(undefined), { bauds: [9600, 19200], defaultBaud: 19200 });
   assert.deepEqual(serialBaudChoices({ serialBauds: [] }), { bauds: [9600, 19200], defaultBaud: 19200 });
   assert.deepEqual(serialBaudChoices({ serialBauds: [9600] }), { bauds: [9600], defaultBaud: 9600 });
@@ -1372,15 +1275,6 @@ test('Wave 2 relay, settings, and page helpers: trackerToggleBody, trackerRelays
   assert.deepEqual(
     trackerRelays({ enabled: true, tracker1: true, tracker2: false }, { supportsRelay0: false, maxRelays: 3 }),
     [1, 2],
-  );
-
-  assert.deepEqual(
-    openableRelaysOf({ tracker: { enabled: true, tracker1: false, tracker2: true } }, 'series30', undefined, { supportsRelay0: false, maxRelays: 5 }),
-    [1, 3, 4],
-  );
-  assert.deepEqual(
-    openableRelaysOf(undefined, 'series1812', undefined, { supportsRelay0: false, maxRelays: 4 }),
-    [1, 2, 3],
   );
 
   const row = (key: string, requires?: GateSettingRow['requires']): GateSettingRow => ({

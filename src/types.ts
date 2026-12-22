@@ -2,9 +2,74 @@
  * @module types
  *
  * REST API contract types for DoorKing Web UI.
- * Covers session, account, gate directory/settings, resident portal, camera, and webhook shapes.
- * Zero imports from `api/`.
+ * Re-exports canonical contracts from `@rouing/doorking-protocol` and defines UI-specific REST shapes.
  */
+import type {
+  ApiKeyScope,
+  AreaCodeMode,
+  BoardInfo,
+  BoardModel,
+  BoardNotice,
+  BoardRevision,
+  ClientConnType,
+  ConnType,
+  DirectConnType,
+  GateCapabilities,
+  GateInfo as ProtocolGateInfo,
+  GateRole,
+  GateSettingKind,
+  GateSettingOption,
+  Job,
+  JobErrorCode,
+  LiveRelaysReason,
+  LogoMode,
+  LogoSlot,
+  MemPlus,
+  SendChange,
+  SendDiffField,
+  SendDiffItem,
+  SoapConnType,
+  SystemFamily,
+} from '@rouing/doorking-protocol/contracts';
+
+export {
+  CLIENT_CONN_TYPES,
+  CONN_TYPES,
+  DIRECT_CONN_TYPES,
+  isClientConnType,
+  isDirectConnType,
+  isSoapConnType,
+  isSystemFamily,
+  SOAP_CONN_TYPES,
+  SYSTEM_FAMILIES,
+} from '@rouing/doorking-protocol/contracts';
+
+export type {
+  ApiKeyScope,
+  AreaCodeMode,
+  BoardInfo,
+  BoardModel,
+  BoardNotice,
+  BoardRevision,
+  ClientConnType,
+  ConnType,
+  DirectConnType,
+  GateCapabilities,
+  GateRole,
+  GateSettingKind,
+  GateSettingOption,
+  Job,
+  JobErrorCode,
+  LiveRelaysReason,
+  LogoMode,
+  LogoSlot,
+  MemPlus,
+  SendChange,
+  SendDiffField,
+  SendDiffItem,
+  SoapConnType,
+  SystemFamily,
+};
 
 export interface LoginAuditEntry {
   id: number;
@@ -406,22 +471,6 @@ export interface ResidentsReply {
   grantAccessDigit?: string;
 }
 
-export type GateSettingKind =
-  | 'text'
-  | 'number'
-  | 'bool'
-  | 'enum'
-  | 'timeRange'
-  | 'dayMask'
-  | 'relayMask'
-  | 'date'
-  | 'device';
-
-export interface GateSettingOption {
-  value: string;
-  label: string;
-}
-
 export interface GateSettingRow {
   key: string; group: string; name: string; offset: number; size: number; value: string; gate: string;
   editable: boolean; secret: boolean; note: string | null; maxLength: number | null;
@@ -443,13 +492,6 @@ export interface SettingsReply {
   boardInfo?: BoardInfo | null;
 }
 
-export interface SendChange {
-  key: string;
-  label: string;
-  change: 'added' | 'removed' | 'changed';
-  fields: { field: string; from: string; to: string }[];
-}
-
 export interface SendPreview {
   changedBlocks: Record<string, number[]>;
   residentCounts: number[];
@@ -457,9 +499,6 @@ export interface SendPreview {
   profileBlockers?: SendChange[];
   bridgeUnsafeSection?: 'header' | 'names' | 'phone' | 'cards' | null;
 }
-
-export type LogoMode = 'with_name' | 'replace_name';
-export type LogoSlot = 'icon' | 'icon_dark' | 'banner' | 'banner_dark';
 
 export interface GateBranding {
   siteName: string;
@@ -487,15 +526,10 @@ export interface GateLogoReply {
   logoSlug: string | null;
 }
 
-export type SystemFamily = 'series30' | 'series4e' | 'series1812';
+export interface GateInfo extends ProtocolGateInfo {
+  serialBaud?: number;
+}
 
-export type BoardModel = '1833' | '1834' | '1835' | '1837' | '1838' | '1803PC' | '1815' | '1817' | '1818';
-export type BoardRevision = 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G' | 'H' | 'I' | 'J' | 'K' | 'L' | 'M' | 'N' | 'O' | 'P' | 'Q'
-  | 'R' | 'S' | 'T' | 'U' | 'V' | 'W' | 'X' | 'Y' | 'Z';
-export type MemPlus = 'Y' | 'N';
-export type AreaCodeMode = 10 | 255;
-export type LiveRelaysReason = 'connection' | 'family' | 'boardRevision';
-export type JobErrorCode = 'BOARD_CHANGED_OUT_OF_BAND';
 export interface ProfileCheck { state: 'ok' | 'mismatch' | 'unknown'; chip: number | null }
 export interface RelayHold {
   phone: string;
@@ -506,22 +540,6 @@ export interface RelayHold {
   attempts: number;
   lastError: string | null;
 }
-
-export interface BoardInfo {
-  boardId: number;
-  fwRev: number;
-  compatSuffix: string;
-}
-
-export type GateRole = 'admin' | 'editor' | 'readonly' | 'resident';
-/** A connection type reached through DKS Cloud. */
-export type SoapConnType = 'dks_cellular' | 'dks_data_ip' | 'dks_voip' | 'im_server_modem';
-/** A connection type this server reaches directly (no DKS Cloud login). */
-export type DirectConnType = 'network_tcp' | 'rs232' | 'serial_bridge';
-/** A connection type bridged by the admin's desktop browser (Web Serial API). */
-export type ClientConnType = 'local_serial';
-/** How the gate is reached (labels and options: `CONN_TYPES` / `CONN_TYPE_LABELS` in lib/shared). */
-export type ConnType = SoapConnType | DirectConnType | ClientConnType;
 /** ESP32-P4 Serial Bridge hardware board variant (`DC-27`). */
 export type BridgeBoardVariant = 'p4-eth' | 'p4-wifi6' | 'p4-nano';
 /** Device P-256 identity key source (`DC-27`). */
@@ -606,7 +624,8 @@ export interface BridgeAdminStatus {
     wifiRssi?: number | null;
   };
   server: {
-    url: string;
+    host?: string;
+    url?: string;
     state: string;
   };
   serial: {
@@ -642,7 +661,8 @@ export interface BridgeAdminConfig {
   mask: string;
   gw: string;
   dns: string;
-  serverUrl: string;
+  serverHost?: string;
+  serverUrl?: string;
   configured?: boolean;
   wifiSsid?: string;
   wifiPassSet?: boolean;
@@ -670,6 +690,7 @@ export interface BridgeAdminConfigUpdate {
   mask?: string;
   gw?: string;
   dns?: string;
+  serverHost?: string;
   serverUrl?: string;
   wifiSsid?: string;
   wifiPass?: string;
@@ -934,68 +955,9 @@ export interface TransportsInfo {
   allowedPorts: number[];
   serialEnabled: boolean;
   bridgeEnabled?: boolean;
+  bridgeHost?: string | null;
   bridgeUrl?: string | null;
   radioUpdateEnabled?: boolean;
-}
-/** What the gate's family and connection type allow. */
-export interface GateCapabilities {
-  systemFamily: SystemFamily;
-  liveRelays: boolean;
-  fullImageSync: boolean;
-  incrementalTransactions: boolean;
-  serverInitiated: boolean;
-  maxRelays: number;
-  builtInRelays: number;
-  maxDirectorySlots: number;
-  imageSizeBytes: number;
-  writesEnabled: boolean;
-  supportsTracker: boolean;
-  supportsElevators: boolean;
-  supportsApb: boolean;
-  supportsAreaCodes: boolean;
-  supportsDirDigits: boolean;
-  supportsHiddenDirectory: boolean;
-  supportsCards: boolean;
-  supportsSecurityLevels: boolean;
-  supportsFlashCodes: boolean;
-  supportsCallForward: boolean;
-  supportsDnd: boolean;
-  supportsBoardEmail: boolean;
-  supportsDeviceTypes: boolean;
-  supportsResidentTimeZones: boolean;
-  entryCodeDigits: number;
-  allowedConnTypes: ConnType[];
-  areaCodeModes?: AreaCodeMode[];
-  supportsOutsideLineDigit?: boolean;
-  supportsDownloadStamps?: boolean;
-  supportsMemPlus?: boolean;
-  supportsRelay0?: boolean;
-  serialBauds?: number[];
-  localRelays?: boolean;
-  liveRelaysReason?: LiveRelaysReason;
-}
-
-export interface GateInfo {
-  phoneNumber: string;
-  siteName: string;
-  addedAt: string;
-  role: GateRole;
-  logoUrl?: string | null;
-  logoDarkUrl?: string | null;
-  bannerUrl?: string | null;
-  bannerDarkUrl?: string | null;
-  logoMode?: LogoMode;
-  logoSlug?: string | null;
-  customDomain?: string | null;
-  systemFamily: SystemFamily;
-  boardInfo?: BoardInfo | null;
-  boardModel?: BoardModel | null;
-  boardRevision?: BoardRevision | null;
-  memPlus?: MemPlus | null;
-  connType?: ConnType;
-  capabilities?: GateCapabilities;
-  openableRelays?: number[];
-  serialBaud?: number;
 }
 
 export interface GateUser {
@@ -1008,16 +970,6 @@ export interface GateUser {
   portalUnits?: string[];
 }
 
-export type ApiKeyScope =
-  | 'gate:read'
-  | 'directory:read' | 'directory:write'
-  | 'transactions:read' | 'insights:read' | 'history:read'
-  | 'settings:read' | 'settings:write'
-  | 'gate:pull' | 'gate:send'
-  | 'relays:read' | 'relays:trigger'
-  | 'schedules:read' | 'schedules:write'
-  | 'cameras:read' | 'cameras:write';
-
 export interface ApiKeyInfo {
   id: string; name: string; role: GateRole; scopes: ApiKeyScope[] | null; createdBy: string; createdAt: string; expiresAt: string | null; lastUsedAt: string | null;
 }
@@ -1025,7 +977,7 @@ export interface ApiKeyInfo {
 export interface GateLogin {
   dksUser: string; dksPasswordSet: boolean; systemFamily: SystemFamily; boardInfo?: BoardInfo | null;
   boardModel?: BoardModel | null; boardRevision?: BoardRevision | null; memPlus?: MemPlus | null;
-  profileCheck?: ProfileCheck; relayHolds?: RelayHold[]; firmwareRange?: [number, number] | null;
+  profileCheck?: ProfileCheck; relayHolds: RelayHold[]; firmwareRange?: [number, number] | null;
   connType?: ConnType; capabilities?: GateCapabilities;
   dksPhone?: string; netHost?: string; netPort?: number; serialDevice?: string; serialBaud?: number;
   bridge?: BridgeDeviceInfo;
@@ -1083,22 +1035,6 @@ export type SessionReply =
     boardRevisions?: BoardRevision[];
     holidayList: { name: string; month: number; day: number }[];
   };
-
-export interface Job {
-  state: 'idle' | 'running' | 'done' | 'failed';
-  what?: string;
-  phoneNumber?: string;
-  user?: string;
-  startedAt?: string;
-  finishedAt?: string;
-  log: string[];
-  error?: string;
-  errorCode?: JobErrorCode;
-  adding?: boolean;
-  busyElsewhere?: boolean;
-  localSync?: boolean;
-  linkOffline?: true;
-}
 
 export interface HistoryEvent {
   id: string;
@@ -1315,7 +1251,7 @@ export interface PortalMeReply {
     systemFamily: SystemFamily;
     boardInfo?: BoardInfo | null;
     connType?: ConnType;
-    capabilities?: GateCapabilities;
+    capabilities: GateCapabilities;
   };
   logoUrl?: string | null;
   logoDarkUrl?: string | null;

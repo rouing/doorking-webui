@@ -301,7 +301,7 @@ function BridgeRow({
 interface BridgeDevicesCardProps {
   phone?: string;
   gapi?: GateApi;
-  bridgeUrl?: string | null;
+  bridgeHost?: string | null;
   jobRunning?: boolean;
   onChanged?: () => void;
 }
@@ -316,7 +316,7 @@ interface BridgeDevicesCardProps {
  * @param [props.onChanged] - Optional callback invoked after a bridge is activated, claimed, renamed, revoked, or forgotten.
  * @returns Rendered React element.
  */
-export function BridgeDevicesCard({ phone, gapi, bridgeUrl, jobRunning = false, onChanged }: BridgeDevicesCardProps) {
+export function BridgeDevicesCard({ phone, gapi, bridgeHost, jobRunning = false, onChanged }: BridgeDevicesCardProps) {
   const isPhone = usePhone();
   const pageDisabled = usePageDisabled();
   const fieldDensity = isPhone ? 'default' : 'compact';
@@ -640,7 +640,7 @@ export function BridgeDevicesCard({ phone, gapi, bridgeUrl, jobRunning = false, 
         onClose={() => setProvisionOpen(false)}
         gatePhone={phone}
         gapi={gapi}
-        bridgeUrl={bridgeUrl}
+        bridgeHost={bridgeHost}
         onClaimed={(created, assigned) => {
           void Promise.all([loadBridges(), loadGateLogin()]);
           setBridgesFeedback({

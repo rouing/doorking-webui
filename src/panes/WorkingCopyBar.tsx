@@ -6,7 +6,6 @@ import { errorText, useReadOnly, type GateApi } from '../api.ts';
 import { useConfirm } from '../Confirm.tsx';
 import { ChangesDiffTable } from './ChangesDiffTable.tsx';
 import { FULL_IMAGE_SYNC_1812_NOTE, FULL_IMAGE_SYNC_NOTE } from '../lib/shared.ts';
-import { is1812SendPreview } from './resident1812.ts';
 
 interface ConflictListProps {
   conflicts: ConflictView[];
@@ -117,7 +116,7 @@ export interface GateActionsOptions {
   onJobStarted: () => void;
   onNotify: (text: string) => void; // progress, success and errors
   fullImageSync?: boolean; // the connection type sends the whole board image
-  systemFamily?: SystemFamily;
+  systemFamily: SystemFamily;
 }
 
 const SEND_NOTE = 'Only changes saved to the working copy are sent; unsaved edits on a page stay there.';
@@ -204,7 +203,7 @@ export function useGateActions({ gapi, workingCopy, hasWorkingCopy, running, onR
   };
 }
 
-interface SendSummaryProps { preview: SendPreview; lines: string[]; systemFamily?: SystemFamily }
+interface SendSummaryProps { preview: SendPreview; lines: string[]; systemFamily: SystemFamily }
 
 /**
  * What a send changes, for its confirmation dialog: human-readable From -> To changes plus changed block summary.
@@ -217,7 +216,7 @@ interface SendSummaryProps { preview: SendPreview; lines: string[]; systemFamily
 function SendSummary({ preview, lines, systemFamily }: SendSummaryProps) {
   const blocks = Object.entries(preview.changedBlocks).filter(([, changed]) => changed.length);
   const changes = preview.changes || [];
-  const is1812 = is1812SendPreview(preview, systemFamily);
+  const is1812 = systemFamily === 'series1812';
   return (
     <Stack gap={12}>
       {preview.bridgeUnsafeSection && (

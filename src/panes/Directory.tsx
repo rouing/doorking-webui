@@ -8,7 +8,6 @@ import {
   exportCsv1812,
   hasDirCodeAnomaly1812,
   indexDuplicates,
-  is1812ResidentsList,
   isEmptySlot1812Row,
 } from './resident1812.ts';
 import { sortRows, useShownRows, type Sort } from '../table.tsx';
@@ -35,7 +34,7 @@ import {
 
 interface DirectoryProps {
   kind: 'residents' | 'vendors';
-  systemFamily?: SystemFamily;
+  systemFamily: SystemFamily;
   entryCodeDigits?: number;
   gatePhone: string;
   adminPhone: string;
@@ -72,7 +71,7 @@ interface DirectoryProps {
  */
 export function Directory({ kind, systemFamily, entryCodeDigits, gatePhone, adminPhone, account, list, tx, devices, features, snaps, onOpenSnap, highlight, exportSignal = 0, gapi, onReload }: DirectoryProps) {
   const caps = useGateCapabilities();
-  const is1812 = is1812ResidentsList(list, systemFamily);
+  const is1812 = systemFamily === 'series1812';
   const codeDigits = entryCodeDigits ?? (is1812 ? DEFAULT_ENTRY_CODE_DIGITS_1812 : 4);
   const cols = is1812
     ? COLUMNS_1812

@@ -320,7 +320,7 @@ export function SystemSettings({ gate, phone, gapi, prefs, defaults, list, camer
     list,
     gapi,
     systemFamily: gate.systemFamily,
-    gate: { memory: settings.field('systemMemory')?.gate, chips: settings.field('memoryChips')?.gate, systemFamily: gate.systemFamily, boardModel: gate.boardModel },
+    gate: { memory: settings.field('systemMemory')?.gate, chips: settings.field('memoryChips')?.gate, systemFamily: gate.systemFamily },
     onSaved: async () => { onSessionChange(); await reloadAll(); },
   };
   if (readOnly) {
@@ -369,7 +369,7 @@ export function SystemSettings({ gate, phone, gapi, prefs, defaults, list, camer
           <BridgeDevicesCard
             phone={phone}
             gapi={gapi}
-            bridgeUrl={transports.bridgeUrl}
+            bridgeHost={transports.bridgeHost}
             jobRunning={jobRunning}
             onChanged={onSessionChange}
           />
@@ -465,7 +465,7 @@ export function SystemSettings({ gate, phone, gapi, prefs, defaults, list, camer
         )}
       </SettingsSection>
       <SettingsSection title="Cameras">
-        <CameraForm settings={cameras} prefs={prefs} phone={phone} gapi={gapi} systemFamily={gate.systemFamily} openableRelays={gate.openableRelays} onSaved={onReload} />
+        <CameraForm settings={cameras} prefs={prefs} phone={phone} gapi={gapi} openableRelays={gate.openableRelays} onSaved={onReload} />
       </SettingsSection>
       <SettingsSection title="Danger zone">
         <DeleteGateData phone={phone} gapi={gapi} onDeleted={onSessionChange} />

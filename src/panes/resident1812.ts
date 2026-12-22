@@ -1,6 +1,6 @@
 import Papa from 'papaparse';
 import { sanitizeCsvCell } from '../csv.ts';
-import type { ResidentRow, ResidentsReply, SendPreview, SystemFamily } from '../types.ts';
+import type { ResidentRow } from '../types.ts';
 
 export type DevType1812 = 'card' | 'transmitter' | 'access_code' | 'other';
 export type RelayMode1812 = 'momentary' | 'hold';
@@ -39,25 +39,6 @@ export interface ImportRow1812 {
   rawTimeZones?: string;
   rawDevType?: string;
   rawRelayMode?: string;
-}
-
-// Determines whether a residents API reply (or explicit gate family) represents a 1812 gate.
-export function is1812ResidentsList(
-  list: ResidentsReply | null | undefined,
-  systemFamily?: SystemFamily | null,
-): boolean {
-  if (systemFamily === 'series1812') return true;
-  if (systemFamily === 'series30' || systemFamily === 'series4e') return false;
-  if (!list) return false;
-  if ('systemFamily' in list && list.systemFamily === 'series1812') return true;
-  if (list.rows.some((r) => (
-    r.slotIndex !== undefined
-    || r.deviceOnly !== undefined
-    || r.dirCodeByte !== undefined
-    || r.type === 'Device'
-    || r.devType !== undefined
-  ))) return true;
-  return list.emptyCodes.some((code) => /^dev-\d+$/i.test(code));
 }
 
 // Formats a canonical 1812 slot key (`'01'..'50'` for `0..49`, `'dev-51'..'dev-100'` for `50..99`).
@@ -367,13 +348,6 @@ export function exportCsv1812(rows: readonly ResidentRow[]): string {
   ].map(sanitizeCsvCell));
 
   return `${Papa.unparse([header, ...data], { newline: '\r\n' })}\r\n`;
-}
-
-// True when a `SendPreview` belongs to a 1812 gate (`data1812.bin`) rather than Series-30 (`names.bin`).
-export function is1812SendPreview(preview: SendPreview, systemFamily?: SystemFamily | null): boolean {
-  if (systemFamily === 'series1812') return true;
-  if (systemFamily === 'series30' || systemFamily === 'series4e') return false;
-  return Object.keys(preview.changedBlocks || {}).some((file) => file.toLowerCase().includes('1812'));
 }
 
 export interface DuplicateEntry {

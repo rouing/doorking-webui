@@ -6,7 +6,7 @@
 import { Fragment, useState, type SyntheticEvent } from 'react';
 import { Button, Divider, Select, SelectOption, TextField } from 'material/react';
 import type { PortalMeReply, ResidentRequest } from '../types.ts';
-import { fmtPhone, normalizeCapabilities, parseNanpPhone } from '../lib/shared.ts';
+import { fmtPhone, parseNanpPhone } from '../lib/shared.ts';
 import { fmtTime } from '../format.ts';
 import { PHONE_MAX_LENGTH_1812, phoneAllowedForSlot1812, validatePhone1812 } from '../panes/resident1812.ts';
 import {
@@ -103,7 +103,7 @@ export function PortalRequestsTab({
   }
   if (!me) return null;
 
-  const caps = normalizeCapabilities(me.gate.capabilities, me.gate.systemFamily);
+  const caps = me.gate.capabilities;
   const is1812 = caps.systemFamily === 'series1812';
   const showHiddenOption = caps.supportsHiddenDirectory;
   const activeKind: RequestKind = reqKind === 'hidden' && !showHiddenOption ? 'phone' : reqKind;

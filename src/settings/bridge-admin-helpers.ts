@@ -5,7 +5,7 @@
  * for the Serial Bridge remote administration panel (`BridgeAdmin.tsx`).
  */
 import { ApiError } from '../api.ts';
-import { isValidIpv4, isValidWssUrl } from '../bridge/provisioning.ts';
+import { isValidBridgeHost, isValidIpv4 } from '../bridge/provisioning.ts';
 import { formatBoardVariant, formatKeySource } from '../lib/shared.ts';
 import type {
   BridgeAdminConfig,
@@ -395,8 +395,8 @@ export function validateBridgeConfigDraft(draft: BridgeAdminConfig): Record<stri
   if (!/^[a-z0-9-]{1,32}$/.test(hostname)) {
     errors.hostname = 'Use 1 to 32 characters: lowercase letters, digits and hyphens.';
   }
-  if (!isValidWssUrl(draft.serverUrl)) {
-    errors.serverUrl = 'Enter a valid wss:// server address.';
+  if (!isValidBridgeHost(draft.serverHost ?? '')) {
+    errors.serverHost = 'Enter a valid server hostname (no scheme, path, or non-443 port).';
   }
   if (draft.netMode === 'static') {
     if (!draft.ip.trim() || !draft.mask.trim()) {
@@ -482,8 +482,9 @@ export function buildBridgeConfigDiff(
     if (switchingToStatic ? nextGw !== '' : nextGw !== current.gw) diff.gw = nextGw;
     if (switchingToStatic ? nextDns !== '' : nextDns !== current.dns) diff.dns = nextDns;
   }
-  const nextServerUrl = draft.serverUrl.trim();
-  if (nextServerUrl !== current.serverUrl) diff.serverUrl = nextServerUrl;
+  const nextServerHost = (draft.serverHost ?? '').trim();
+  const curServerHost = (current.serverHost ?? '').trim();
+  if (nextServerHost !== curServerHost) diff.serverHost = nextServerHost;
 
   if (draft.mdnsEnabled !== undefined && draft.mdnsEnabled !== current.mdnsEnabled) {
     diff.mdnsEnabled = draft.mdnsEnabled;
@@ -550,6 +551,7 @@ const RESTART_CONFIG_KEYS = new Set([
   'ip',
   'mask',
   'gw',
+  'serverHost',
   'serverUrl',
   'wifiSsid',
   'wifiPass',

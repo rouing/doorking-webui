@@ -15,6 +15,8 @@ import {
   normalizeClaimCode,
   parseBridgeInfoResponse,
   parseConfigureResponse,
+  SERVER_HOST_ERROR,
+  serverHostError,
 } from '../src/bridge/provisioning.ts';
 import {
   BLE_OTA_WINDOW_BYTES,
@@ -237,30 +239,53 @@ test('normalizeClaimCode enforces Crockford Base32 XXXX-XXXX and excludes I, L, 
   assert.equal(normalizeClaimCode('A2B3-C4D'), null);
 });
 
-test('buildLocalSetupHandoffUrl validates IPv4 / .local / LAN hosts and wss:// bridgeUrl', () => {
+test('buildLocalSetupHandoffUrl validates IPv4 / .local / LAN hosts and DC-1 bridgeHost', () => {
+  const expectedServerUrl = encodeURIComponent('wss://gate.example.com/api/bridge/v1');
   assert.equal(
-    buildLocalSetupHandoffUrl('192.168.1.50', 'wss://gate.example.com/api/bridge/v1'),
-    'http://192.168.1.50/?serverUrl=wss%3A%2F%2Fgate.example.com%2Fapi%2Fbridge%2Fv1',
+    buildLocalSetupHandoffUrl('192.168.1.50', 'gate.example.com'),
+    `http://192.168.1.50/?serverHost=gate.example.com&serverUrl=${expectedServerUrl}`,
   );
   assert.equal(
-    buildLocalSetupHandoffUrl('DKS-Bridge-1234.local', 'wss://gate.example.com/api/bridge/v1'),
-    'http://dks-bridge-1234.local/?serverUrl=wss%3A%2F%2Fgate.example.com%2Fapi%2Fbridge%2Fv1',
+    buildLocalSetupHandoffUrl('DKS-Bridge-1234.local', 'GATE.example.com:443'),
+    `http://dks-bridge-1234.local/?serverHost=gate.example.com&serverUrl=${expectedServerUrl}`,
+  );
+  assert.equal(
+    buildLocalSetupHandoffUrl('192.168.1.50', 'gate.example.com.'),
+    `http://192.168.1.50/?serverHost=gate.example.com&serverUrl=${expectedServerUrl}`,
   );
 
   for (const badHost of ['', 'http://192.168.1.50', '192.168.1.999', '999.1.2.3', 'bad host', 'host/path', 'user@192.168.1.1']) {
     assert.throws(
-      () => buildLocalSetupHandoffUrl(badHost, 'wss://gate.example.com/api/bridge/v1'),
+      () => buildLocalSetupHandoffUrl(badHost, 'gate.example.com'),
       (err: unknown) => err instanceof BridgeProvisioningError,
       `Expected bad host "${badHost}" to be rejected`,
     );
   }
 
-  for (const badUrl of ['', 'ws://gate.example.com/api/bridge/v1', 'https://gate.example.com', 'not-a-url', 'wss://user:pass@gate.example.com/ws']) {
+  for (const badServerHost of ['', 'wss://gate.example.com/api/bridge/v1', 'https://gate.example.com', 'gate.example.com:8443', 'gate.example.com/path', 'user@gate.example.com', 'a'.repeat(128), `${'a'.repeat(127)}.:443`]) {
     assert.throws(
-      () => buildLocalSetupHandoffUrl('192.168.1.50', badUrl),
+      () => buildLocalSetupHandoffUrl('192.168.1.50', badServerHost),
       (err: unknown) => err instanceof BridgeProvisioningError && err.code === 'invalid_server_url',
-      `Expected bad bridgeUrl "${badUrl}" to be rejected`,
+      `Expected bad bridgeHost "${badServerHost}" to be rejected`,
     );
+  }
+});
+
+test('serverHostError rejects full URLs and invalid authorities while allowing empty or valid DC-1 hosts', () => {
+  assert.equal(serverHostError(''), undefined);
+  assert.equal(serverHostError('   '), undefined);
+  assert.equal(serverHostError('gate.example.com'), undefined);
+  assert.equal(serverHostError('gate.example.com:443'), undefined);
+  assert.equal(serverHostError('gate.example.com.'), undefined);
+
+  for (const invalid of [
+    'wss://gate.example.com/api/bridge/v1',
+    'https://gate.example.com',
+    'gate.example.com:8443',
+    'gate.example.com/path',
+    'user@gate.example.com',
+  ]) {
+    assert.equal(serverHostError(invalid), SERVER_HOST_ERROR, `Expected "${invalid}" to be rejected`);
   }
 });
 
@@ -615,10 +640,10 @@ test('BLE GATT OTA streams uint32_le offset packets, awaits 16KB window acks, an
   const controlChar: BluetoothRemoteGATTCharacteristic = {
     uuid: BRIDGE_BLE_CONTROL_CHAR_UUID,
     addEventListener(type: string, fn: EventListenerOrEventListenerObject) {
-      if (type === 'characteristicvaluechanged' && typeof fn === 'function') ctrlListeners.add(fn as (e: Event) => void);
+      if (type === 'characteristicvaluechanged' && typeof fn === 'function') ctrlListeners.add(fn);
     },
     removeEventListener(type: string, fn: EventListenerOrEventListenerObject) {
-      if (type === 'characteristicvaluechanged' && typeof fn === 'function') ctrlListeners.delete(fn as (e: Event) => void);
+      if (type === 'characteristicvaluechanged' && typeof fn === 'function') ctrlListeners.delete(fn);
     },
     dispatchEvent: () => true,
     async startNotifications() { return controlChar; },
@@ -652,10 +677,10 @@ test('BLE GATT OTA streams uint32_le offset packets, awaits 16KB window acks, an
   const otaChar: BluetoothRemoteGATTCharacteristic = {
     uuid: BRIDGE_BLE_OTA_CHAR_UUID,
     addEventListener(type: string, fn: EventListenerOrEventListenerObject) {
-      if (type === 'characteristicvaluechanged' && typeof fn === 'function') otaListeners.add(fn as (e: Event) => void);
+      if (type === 'characteristicvaluechanged' && typeof fn === 'function') otaListeners.add(fn);
     },
     removeEventListener(type: string, fn: EventListenerOrEventListenerObject) {
-      if (type === 'characteristicvaluechanged' && typeof fn === 'function') otaListeners.delete(fn as (e: Event) => void);
+      if (type === 'characteristicvaluechanged' && typeof fn === 'function') otaListeners.delete(fn);
     },
     dispatchEvent: () => true,
     async startNotifications() { otaNotificationsStarted = true; return otaChar; },
@@ -665,7 +690,7 @@ test('BLE GATT OTA streams uint32_le offset packets, awaits 16KB window acks, an
     async writeValueWithoutResponse(buf: BufferSource) {
       const u8 = buf instanceof ArrayBuffer ? new Uint8Array(buf) : new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
       otaPackets.push(new Uint8Array(u8));
-      const offset = (u8[0]! | (u8[1]! << 8) | (u8[2]! << 16) | (u8[3]! << 24)) >>> 0;
+      const offset = (u8[0] | (u8[1] << 8) | (u8[2] << 16) | (u8[3] << 24)) >>> 0;
       assert.equal(offset, receivedBytes);
       receivedBytes += u8.byteLength - 4;
       const nextWindow = Math.floor(receivedBytes / BLE_OTA_WINDOW_BYTES);

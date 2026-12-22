@@ -4,6 +4,7 @@ import type {
   BridgeLocalAuthGrant,
   BridgeLocalUserReveal,
 } from '../../types.ts';
+import { hostOf } from '../../bridge/provisioning.ts';
 import type { BridgeStatusDisplayModel } from '../bridge-admin-helpers.ts';
 import { usePhone } from '../../phone.ts';
 import {
@@ -98,7 +99,7 @@ export function StatusTab({
                 )}
                 <TableRow>
                   <TableCell style={{ fontWeight: 600 }}>Server</TableCell>
-                  <TableCell style={{ overflowWrap: 'anywhere' }}>{status.server.url || '—'} ({status.server.state || '—'})</TableCell>
+                  <TableCell style={{ overflowWrap: 'anywhere' }}>{status.server.host || hostOf(status.server.url ?? '') || '—'} ({status.server.state || '—'})</TableCell>
                 </TableRow>
                 <TableRow>
                   <TableCell style={{ fontWeight: 600 }}>USB Serial</TableCell>

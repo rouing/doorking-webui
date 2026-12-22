@@ -4,9 +4,10 @@
  * Pure DoorKing device (card) number validation for range `00000–65405` (`0x0000–0xFF7D`).
  */
 
-export const MIN_CARD_NUMBER = 0;
-export const MAX_CARD_NUMBER = 65405;
-export const CARD_RANGE_ERROR = 'Device codes are 00000-65405';
+import { MAX_CARD_NUMBER, MIN_CARD_NUMBER } from '@rouing/doorking-protocol/board-1812';
+
+export { MAX_CARD_NUMBER, MIN_CARD_NUMBER };
+export const CARD_RANGE_ERROR = `Device codes are 00000-${MAX_CARD_NUMBER}`;
 
 export type CardValidationResult =
   | { ok: true; value: string; number: number }

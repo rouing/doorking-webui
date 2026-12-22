@@ -19,7 +19,7 @@ import {
   pullTransactions1812,
   sendResidents1812,
   type Series1812Timing,
-} from './series1812-stream.ts';
+} from '@rouing/doorking-protocol/series1812';
 import {
   getRelayCodes,
   pullResidentsImage,
@@ -28,7 +28,7 @@ import {
   Series30Error,
   setRelayCodes,
   type Series30Timing,
-} from './series30-stream.ts';
+} from '@rouing/doorking-protocol/series30';
 import {
   openWebSerialSession,
   type SerialBaudRate,
@@ -48,9 +48,9 @@ export interface WebSerialPrefs {
 }
 
 export function isSendVerificationMismatch(err: unknown): boolean {
-  return typeof err === 'object' && err !== null
-    && 'verificationMismatch' in err
-    && err.verificationMismatch === true;
+  return err instanceof ApiError
+    && err.status === 409
+    && err.body.code === 'VERIFICATION_MISMATCH';
 }
 
 export interface LocalSyncBeginReply {
@@ -452,16 +452,13 @@ export async function runWebSerialSend(
     try {
       reply = await api<LocalSyncCompleteReply>('POST', gateUrl(phone, `${leasePath}/complete`), completePayload);
     } catch (err) {
-      const status = err instanceof ApiError ? err.status : (err as { status?: number } | null)?.status;
-      if (status === 409) {
+      if (err instanceof ApiError && err.status === 409) {
         lease.markCompleted();
-        if (typeof err === 'object' && err !== null) {
-          Object.assign(err, { verificationMismatch: true });
-        }
         throw err;
       }
       throw new Error(
-        'The gate image was written and verified on the board, but the server could not record completion (it may have restarted). Pull residents once the server is back to re-sync the working copy.',
+        `The gate image was written and verified on the board, but the server could not record completion: ${errorText(err)}. Pull residents once the server is back to re-sync the working copy.`,
+        { cause: err },
       );
     }
     lease.markCompleted();

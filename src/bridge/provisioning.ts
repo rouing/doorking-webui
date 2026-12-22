@@ -7,6 +7,9 @@
 import type { BridgeBoardVariant, BridgeKeySource } from '../types.ts';
 
 export const MAX_NDJSON_LINE_BYTES = 2048;
+export const BRIDGE_WS_PATH = '/api/bridge/v1';
+export const BRIDGE_URL_HOST_MAX = 128;
+export const BRIDGE_HOST_MAX_LEN = 131;
 
 export type ProvisioningCarrier = 'ble' | 'serial' | 'lan' | 'lan_sec2';
 
@@ -85,6 +88,7 @@ export class BridgeProvisioningError extends Error {
 }
 
 export interface BridgeConfigurePayload {
+  serverHost?: string;
   serverUrl?: string;
   wifiSsid?: string;
   wifiPass?: string;
@@ -100,6 +104,7 @@ export interface BridgeConfigurePayload {
 }
 
 const BASE_CONFIGURE_FIELDS = new Set<string>([
+  'serverHost',
   'serverUrl',
   'ethUseStatic',
   'ethIp',
@@ -115,24 +120,28 @@ const WIFI_CONFIGURE_FIELDS = new Set<string>([
   'wifiClear',
 ]);
 
+// Keep completion for known values without rejecting new firmware values.
+type OpenString<Known extends string> = Known | (string & Record<never, never>);
+
 export interface BridgeProvisionNetwork {
-  link: 'ethernet' | 'wifi' | 'none' | string;
-  ipv4Mode: 'dhcp' | 'static' | string;
+  link: OpenString<'ethernet' | 'wifi' | 'none'>;
+  ipv4Mode: OpenString<'dhcp' | 'static'>;
   hostname: string;
 }
 
 export interface BridgeProvisionServer {
-  url: string;
-  stage: 'no_network' | 'dns' | 'tls' | 'upgrade' | 'auth' | 'connected' | string;
-  state: 'pending' | 'unassigned' | 'assigned' | 'unknown' | string;
+  host?: string;
+  url?: string;
+  stage: OpenString<'no_network' | 'dns' | 'tls' | 'upgrade' | 'auth' | 'connected'>;
+  state: OpenString<'pending' | 'unassigned' | 'assigned' | 'unknown'>;
 }
 
 export interface BridgeProvisionInfo {
   deviceId: string;
   firmware: string;
-  boardVariant: BridgeBoardVariant | string;
+  boardVariant: OpenString<BridgeBoardVariant>;
   chipRev: string;
-  keySource: BridgeKeySource | string;
+  keySource: OpenString<BridgeKeySource>;
   features: string[];
   configured: boolean;
   linked: boolean;
@@ -272,6 +281,7 @@ export function parseBridgeInfoResponse(raw: unknown): BridgeProvisionInfo {
       hostname: typeof netObj.hostname === 'string' ? netObj.hostname : '',
     },
     server: {
+      ...(typeof srvObj.host === 'string' ? { host: srvObj.host } : {}),
       url: typeof srvObj.url === 'string' ? srvObj.url : '',
       stage: typeof srvObj.stage === 'string' ? srvObj.stage : 'no_network',
       state: typeof srvObj.state === 'string' ? srvObj.state : 'unknown',
@@ -397,28 +407,71 @@ export class NdjsonReassembler {
 
 const IPV4_RE = /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/;
 const LAN_HOSTNAME_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/;
+const BRIDGE_HOST_CHAR_RE = /^[a-zA-Z0-9.-]+$/;
 
 /** Validates a dotted-quad IPv4 address. */
 export function isValidIpv4(value: string): boolean {
   return IPV4_RE.test(String(value ?? '').trim());
 }
 
-/** Validates a `wss://` URL with a non-empty hostname and no embedded credentials. */
-export function isValidWssUrl(value: string): boolean {
+// Validates a bridge authority (`host` or `host:443`) per DC-1 and firmware `url_host.c`:
+// bare host < 128 bytes BEFORE stripping a single trailing FQDN dot; optional `:443` only (<= 131 total).
+function parseBridgeAuthority(authority: string): string | null {
+  if (!authority || authority.length > BRIDGE_HOST_MAX_LEN) return null;
+  for (let i = 0; i < authority.length; i++) {
+    const code = authority.charCodeAt(i);
+    if (code <= 0x20 || code === 0x7f) return null;
+  }
+  if (authority.includes('/') || authority.includes('?') || authority.includes('#') || authority.includes('@')) {
+    return null;
+  }
+  const colonIdx = authority.indexOf(':');
+  if (colonIdx !== -1 && authority.indexOf(':', colonIdx + 1) !== -1) return null;
+  const rawHost = colonIdx === -1 ? authority : authority.slice(0, colonIdx);
+  if (rawHost.length === 0 || rawHost.length >= BRIDGE_URL_HOST_MAX) return null;
+  const host = rawHost.length > 1 && rawHost.endsWith('.') ? rawHost.slice(0, -1) : rawHost;
+  if (host.startsWith('.') || host.startsWith('-') || host.endsWith('.') || host.endsWith('-')) return null;
+  if (!BRIDGE_HOST_CHAR_RE.test(host) || host.includes('..')) return null;
+  if (colonIdx !== -1 && authority.slice(colonIdx + 1) !== '443') return null;
+  return host.toLowerCase();
+}
+
+export const SERVER_HOST_ERROR = 'Enter a valid server hostname (no scheme, path, or non-443 port).';
+
+/** Validates a bare bridge server host (`host` or `host:443`) per `DC-1`. */
+export function isValidBridgeHost(value: unknown): value is string {
+  return typeof value === 'string' && parseBridgeAuthority(value) !== null;
+}
+
+/** Returns an inline validation error for a non-empty bridge server host draft value. */
+export function serverHostError(value: string): string | undefined {
+  const trimmed = value.trim();
+  if (!trimmed) return undefined;
+  return isValidBridgeHost(trimmed) ? undefined : SERVER_HOST_ERROR;
+}
+
+/** Extracts a lowercase bare hostname from a bridge host or URL (returns `''` if empty/invalid). */
+export function hostOf(value: string): string {
+  const trimmed = String(value ?? '').trim();
+  if (!trimmed) return '';
+  const direct = parseBridgeAuthority(trimmed);
+  if (direct !== null) return direct;
   try {
-    const parsed = new URL(String(value ?? '').trim());
-    return parsed.protocol === 'wss:' && Boolean(parsed.hostname) && !parsed.username && !parsed.password;
+    const parsed = new URL(trimmed);
+    if (!['wss:', 'ws:', 'https:', 'http:'].includes(parsed.protocol)) return '';
+    const host = parsed.hostname.toLowerCase().replace(/\.$/, '');
+    return parsed.port && parsed.port !== '443' ? `${host}:${parsed.port}` : host;
   } catch {
-    return false;
+    return '';
   }
 }
 
 /**
- * Validates `hostOrIp` (IPv4 literal or `<hostname>.local` / valid LAN hostname) and `bridgeUrl`
- * (`wss://...`) and builds the top-level Local Setup Page handoff URL (`PC-21`, `CP-9`):
- * `http://<hostOrIp>/?serverUrl=<encodeURIComponent(bridgeUrl)>`.
+ * Validates `hostOrIp` (IPv4 literal or `<hostname>.local` / valid LAN hostname) and `bridgeHost`
+ * (`DC-1` bare host or `host:443`) and builds the Local Setup Page handoff URL (`PC-21`, `CP-9`).
+ * Emits both `serverHost` and `serverUrl` until pre-5B bridge firmware retires in Wave 6.0b.
  */
-export function buildLocalSetupHandoffUrl(hostOrIp: string, bridgeUrl: string): string {
+export function buildLocalSetupHandoffUrl(hostOrIp: string, bridgeHost: string): string {
   const host = String(hostOrIp ?? '').trim().toLowerCase();
   if (!host || host.length > 253 || /[\s/:?#@[\]\\]/.test(host)) {
     throw new BridgeProvisioningError('invalid_hostname', undefined, 'Enter a valid bridge IPv4 address or .local hostname.');
@@ -432,10 +485,12 @@ export function buildLocalSetupHandoffUrl(hostOrIp: string, bridgeUrl: string): 
     throw new BridgeProvisioningError('invalid_hostname', undefined, 'Enter a valid bridge IPv4 address or .local hostname.');
   }
 
-  const trimmedUrl = String(bridgeUrl ?? '').trim();
-  if (!isValidWssUrl(trimmedUrl)) {
-    throw new BridgeProvisioningError('invalid_server_url');
+  const trimmedHost = String(bridgeHost ?? '').trim();
+  const normalizedHost = parseBridgeAuthority(trimmedHost);
+  if (normalizedHost === null) {
+    throw new BridgeProvisioningError('invalid_server_url', 'serverHost', SERVER_HOST_ERROR);
   }
 
-  return `http://${host}/?serverUrl=${encodeURIComponent(trimmedUrl)}`;
+  const serverUrl = `wss://${normalizedHost}${BRIDGE_WS_PATH}`;
+  return `http://${host}/?serverHost=${encodeURIComponent(normalizedHost)}&serverUrl=${encodeURIComponent(serverUrl)}`;
 }

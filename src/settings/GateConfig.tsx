@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Button, Select, SelectOption, Switch, TextField } from 'material/react';
-import type { BoardModel, GateCapabilities, GateConfig as Config, GateFeatures, GatePrefs, ResidentsReply, SystemFamily } from '../types.ts';
+import type { GateCapabilities, GateConfig as Config, GateFeatures, GatePrefs, ResidentsReply, SystemFamily } from '../types.ts';
 import { errorText, useGateCapabilities, type GateApi } from '../api.ts';
 import { useConfirm } from '../Confirm.tsx';
 import { featuresOf, trackerOf } from '../format.ts';
@@ -12,11 +12,11 @@ import { Alert, FieldRow, Inline, Stack, Surface, Typography, usePageDisabled } 
 import { areaCodeOptionsFor, sanitizeGateConfigForCapabilities } from './gateConfigHelpers.ts';
 
 export const CONFIG_OPTIONS: Partial<Record<keyof Config, string[]>> = {
-  memorySize: ['1000', '2000', '3000'], areaCodes: ['10 Area Codes', '255 Area Codes'], modelNumber: ['1833/1835/1837/1838', '1834'],
+  memorySize: ['1000', '2000', '3000'], areaCodes: ['10 Area Codes', '255 Area Codes'],
   antiPassBack: ['N', 'Y'], interface1816: ['N', 'Y'],
 };
-export const CONFIG_LABELS: Record<keyof Config, string> = {
-  siteName: 'Site name', memorySize: 'System memory', areaCodes: 'Area codes', modelNumber: 'Model',
+export const CONFIG_LABELS: Partial<Record<keyof Config, string>> = {
+  siteName: 'Site name', memorySize: 'System memory', areaCodes: 'Area codes',
   antiPassBack: 'Anti-passback', interface1816: 'Interface 1816/1820',
 };
 
@@ -26,7 +26,6 @@ interface ConfigFieldsProps {
   disabled?: boolean;
   systemFamily?: SystemFamily;
   capabilities?: Partial<GateCapabilities> | null;
-  boardModel?: BoardModel | null;
 }
 
 /**
@@ -40,10 +39,9 @@ interface ConfigFieldsProps {
  * @param props.disabled - Whether the control is disabled.
  * @param [props.systemFamily] - Gate system family.
  * @param [props.capabilities] - Gate capabilities controlling area codes, anti-passback, and tracker options.
- * @param [props.boardModel] - Resolved board model; hides the legacy model selector when known.
  * @returns Rendered React element.
  */
-export function ConfigFields({ config, onChange, disabled, systemFamily, capabilities, boardModel }: ConfigFieldsProps) {
+export function ConfigFields({ config, onChange, disabled, systemFamily, capabilities }: ConfigFieldsProps) {
   const phone = usePhone();
   const pageDisabled = usePageDisabled();
   const is1812 = isSeries1812(systemFamily);
@@ -55,19 +53,15 @@ export function ConfigFields({ config, onChange, disabled, systemFamily, capabil
       {keys.map((key) => {
         if (!is1812 && key === 'areaCodes' && areaCodeField.hidden) return null;
         if (!is1812 && key === 'antiPassBack' && hideApb) return null;
-        if (!is1812 && key === 'modelNumber' && boardModel != null) return null;
         const isAreaCodes = !is1812 && key === 'areaCodes';
-        const options = is1812 && key === 'modelNumber'
-          ? undefined
-          : isAreaCodes
-            ? areaCodeField.options
-            : CONFIG_OPTIONS[key];
+        const options = isAreaCodes ? areaCodeField.options : CONFIG_OPTIONS[key];
         const selectValue = isAreaCodes && areaCodeField.locked
           ? areaCodeField.options[0]
           : (config[key] ?? '');
         const unlistedStored = isAreaCodes ? areaCodeField.unlistedStoredValue : undefined;
+        const label = CONFIG_LABELS[key] ?? key;
         return (
-          <Field key={key} label={CONFIG_LABELS[key]} help={key}>
+          <Field key={key} label={label} help={key}>
             {options
               ? unlistedStored
                 ? (
@@ -76,7 +70,7 @@ export function ConfigFields({ config, onChange, disabled, systemFamily, capabil
                     density={phone ? 'default' : 'compact'}
                     value={selectValue}
                     disabled={disabled || pageDisabled}
-                    ariaLabel={CONFIG_LABELS[key]}
+                    ariaLabel={label}
                     onChange={(event) => {
                       const next = event.detail.value ?? '';
                       if (next && next !== unlistedStored) onChange({ ...config, [key]: next });
@@ -90,7 +84,7 @@ export function ConfigFields({ config, onChange, disabled, systemFamily, capabil
                 ) : (
                   <Choice
                     value={selectValue}
-                    ariaLabel={CONFIG_LABELS[key]}
+                    ariaLabel={label}
                     onChange={(value) => onChange({ ...config, [key]: value })}
                     options={options}
                     disabled={disabled || (isAreaCodes && areaCodeField.locked)}
@@ -100,9 +94,8 @@ export function ConfigFields({ config, onChange, disabled, systemFamily, capabil
                 <TextField
                   density={phone ? 'default' : 'compact'}
                   value={config[key] ?? ''}
-                  placeholder={is1812 && key === 'modelNumber' ? '1812' : undefined}
                   maxlength={40}
-                  ariaLabel={CONFIG_LABELS[key]}
+                  ariaLabel={label}
                   onInput={(event) => onChange({ ...config, [key]: event.detail.value })}
                   disabled={disabled || pageDisabled}
                   style={{ width: '100%' }}
@@ -120,8 +113,8 @@ interface GateConfigProps {
   defaults: Config;
   list: ResidentsReply | null;
   gapi: GateApi;
-  gate?: { memory?: string; chips?: string; systemFamily?: SystemFamily; boardModel?: BoardModel | null };
-  systemFamily?: SystemFamily;
+  gate?: { memory?: string; chips?: string; systemFamily?: SystemFamily };
+  systemFamily: SystemFamily;
   onSaved: () => Promise<void>;
   flat?: boolean;
 }
@@ -144,13 +137,10 @@ export function GateConfig({ prefs, defaults, list, gapi, gate = {}, systemFamil
   const caps = useGateCapabilities();
   const hideApb = caps?.supportsApb === false;
   const hideTracker = caps?.supportsTracker === false;
-  const effectiveFamily: SystemFamily = systemFamily ?? gate.systemFamily ?? 'series30';
+  const effectiveFamily: SystemFamily = systemFamily;
   const is1812 = isSeries1812(effectiveFamily);
   const initialCfg = () => Object.fromEntries(
-    GATE_CONFIG_KEYS.map((key) => [
-      key,
-      (prefs.gateConfig && prefs.gateConfig[key]) || (is1812 && key === 'modelNumber' ? '' : defaults[key] || ''),
-    ]),
+    GATE_CONFIG_KEYS.map((key) => [key, (prefs.gateConfig && prefs.gateConfig[key]) || defaults[key] || '']),
   );
   const [cfg, setCfg] = useState<Record<string, string>>(initialCfg);
   const [info, setInfo] = useState('');
@@ -197,7 +187,6 @@ export function GateConfig({ prefs, defaults, list, gapi, gate = {}, systemFamil
           siteName: cfg.siteName ?? '',
           memorySize: cfg.memorySize ?? '',
           areaCodes: areaCodeField.locked ? areaCodeField.options[0] : (cfg.areaCodes ?? ''),
-          modelNumber: cfg.modelNumber ?? '',
           antiPassBack: cfg.antiPassBack === 'Y' ? 'Y' : 'N',
           interface1816: cfg.interface1816 === 'Y' ? 'Y' : 'N',
         }, caps);
@@ -280,7 +269,7 @@ export function GateConfig({ prefs, defaults, list, gapi, gate = {}, systemFamil
         These must match the gate&apos;s own settings; DKS Cloud uses them to connect. Stored locally and <strong>shared by every
         account that manages this gate</strong> (keyed by system phone number). Pulls and sends use them automatically.
       </Typography>
-      <ConfigFields config={cfg} onChange={setCfg} systemFamily={effectiveFamily} capabilities={caps} boardModel={gate.boardModel} />
+      <ConfigFields config={cfg} onChange={setCfg} systemFamily={effectiveFamily} capabilities={caps} />
       {mismatches.map((mismatch) => (
         <Alert key={mismatch} severity="error" role="alert">
           {mismatch} They must match, or pulls and sends fail.

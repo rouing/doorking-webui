@@ -7,14 +7,13 @@ import {
 } from '../src/api.ts';
 import {
   formatProfileMismatchNotice,
-  normalizeGateLogin,
   profileDiffPayload,
   removeRelayHoldRecord,
   shouldReloadLoginAfterError,
   webSerialProfilePreSavePayload,
   webSerialVerifyErrorOutcome,
 } from '../src/settings/gateLogin.ts';
-import type { GateLogin, RelayHold } from '../src/types.ts';
+import type { RelayHold } from '../src/types.ts';
 
 function jsonResponse(status: number, body: Record<string, unknown>): Response {
   return new Response(JSON.stringify(body), {
@@ -456,21 +455,6 @@ test('getBridgeE220Config and setBridgeE220Config hit /admin/e220 with step-up r
     assert.equal(calls[2]?.method, 'PUT');
     assert.equal(putAttempts, 2);
   });
-});
-
-test('normalizeGateLogin defaults missing relayHolds to an empty array', () => {
-  const base: GateLogin = { dksUser: 'alice', dksPasswordSet: true, systemFamily: 'series30' };
-  assert.deepEqual(normalizeGateLogin(base).relayHolds, []);
-  const hold: RelayHold = {
-    phone: '5550100',
-    relay: 1,
-    releaseAt: null,
-    setBy: '(board)',
-    createdAt: '2026-12-01T00:00:00.000Z',
-    attempts: 0,
-    lastError: null,
-  };
-  assert.deepEqual(normalizeGateLogin({ ...base, relayHolds: [hold] }).relayHolds, [hold]);
 });
 
 test('profileDiffPayload emits only changed keys, clears revision when model cleared, and omits memPlus when unsupported', () => {

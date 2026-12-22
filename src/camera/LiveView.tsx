@@ -23,7 +23,7 @@ interface LiveViewProps {
  */
 export function LiveView({ phone, settings, hideFloatingToggle = false, openSignal = 0 }: LiveViewProps) {
   const [dock, setDock] = useState<'closed' | 'min' | 'open'>('closed');
-  useBackLayer(dock === 'open', () => setDock('closed'));
+  useBackLayer(dock === 'open', () => setDock('closed'), undefined, { escape: true });
   const [channel, setChannel] = useState(String(settings.channels[0]?.channel ?? 1));
   const [quality, setQuality] = useState('low');
   const [status, setStatus] = useState<Status>({ kind: 'connecting' });
@@ -52,15 +52,6 @@ export function LiveView({ phone, settings, hideFloatingToggle = false, openSign
   useEffect(() => {
     if (!settings.channels.some((saved) => String(saved.channel) === channel)) setChannel(String(settings.channels[0]?.channel ?? 1));
   }, [settings, channel]);
-
-  useEffect(() => {
-    if (dock === 'closed') return undefined;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setDock('closed');
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [dock]);
 
   // While connecting, watch for the first picture; while streaming, pause after PAUSE_MS or when backgrounded.
   useEffect(() => {
@@ -140,14 +131,6 @@ export function LiveView({ phone, settings, hideFloatingToggle = false, openSign
           pad={12}
           radius="lg"
           className="live-window"
-          style={{
-            top: 56,
-            right: 14,
-            width: 420,
-            maxWidth: 'calc(100vw - 28px)',
-            border: '1px solid var(--mtrl-sys-color-outline-variant)',
-            boxShadow: '0 8px 24px color-mix(in srgb, var(--mtrl-sys-color-shadow) 28%, transparent)',
-          }}
         >
           <Inline gap={8} wrap align="center" style={{ marginBottom: dock === 'open' ? 8 : 0 }}>
             <Typography variant="titleSmall" style={{ fontWeight: 700 }}>View Camera</Typography>

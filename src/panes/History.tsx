@@ -145,19 +145,19 @@ function EmailLogBody({ loading, emailEnabled, emails, phone }: EmailLogBodyProp
             const timestamp = fmtTime(entry.sentAt || entry.createdAt);
             return (
               <TableRow key={entry.id}>
-                <TableCell style={{ whiteSpace: 'nowrap' }}>
+                <TableCell label="Time" style={{ whiteSpace: 'nowrap' }}>
                   <Typography as="span" variant="bodySmall" tone="muted">{timestamp}</Typography>
                 </TableCell>
-                <TableCell style={{ wordBreak: 'break-all' }}>
+                <TableCell label="Recipient" style={{ wordBreak: 'break-all' }}>
                   <Typography as="span" variant="bodyMedium">{entry.to}</Typography>
                 </TableCell>
-                <TableCell>
+                <TableCell label="Category">
                   <StatusChip size="sm" label={emailCategoryLabel(entry)} />
                 </TableCell>
-                <TableCell>
+                <TableCell label="Subject">
                   <Typography as="span" variant="bodyMedium">{entry.subject}</Typography>
                 </TableCell>
-                <TableCell>
+                <TableCell label="Status">
                   <Stack gap={4} align="flex-start">
                     <StatusChip size="sm" tone={status.tone} label={status.label} />
                     {entry.error && (

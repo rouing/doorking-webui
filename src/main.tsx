@@ -5,11 +5,9 @@ import './ui/primitives.css';
 import './styles.css';
 import { registerMaterialIcons } from './ui/icons.tsx';
 import { App } from './App.tsx';
-import { stackTablesOnPhones } from './stackTables.ts';
 import { initWebFirebase } from './firebase.ts';
 
 registerMaterialIcons();
-stackTablesOnPhones();
 void initWebFirebase();
 // Best-effort portrait lock on touch devices where Screen Orientation API allows it (installed PWAs / Android).
 if (window.matchMedia('(pointer: coarse)').matches) {

@@ -89,6 +89,43 @@ const SYSTEM_FAMILY_OPTIONS = [
   ['series1812', SYSTEM_FAMILY_LABELS.series1812],
 ] as const;
 
+interface AddGateCapabilityInputs {
+  systemFamily: SystemFamily;
+  connType: ConnType;
+  boardModel: BoardModel | null;
+  boardRevision: BoardRevision | null;
+  memPlus: MemPlus | null;
+}
+
+interface AddGateCapabilityReply {
+  connType: ConnType;
+  capabilities: GateCapabilities;
+  firmwareRange: [number, number] | null;
+}
+
+const DEFAULT_CAPABILITY_INPUTS: AddGateCapabilityInputs = {
+  systemFamily: 'series30',
+  connType: DEFAULT_CONN_TYPE,
+  boardModel: null,
+  boardRevision: null,
+  memPlus: null,
+};
+
+type AddGateCapabilitySelection = AddGateCapabilityInputs & AddGateCapabilityReply;
+type AddGateCapabilityResult = { inputs: AddGateCapabilityInputs } & (
+  { selection: AddGateCapabilitySelection; error?: never } | { selection?: never; error: string }
+);
+
+export async function resolveAddGateCapabilities(inputs: AddGateCapabilityInputs): Promise<AddGateCapabilitySelection> {
+  const { systemFamily, connType, boardModel, boardRevision, memPlus } = inputs;
+  const params = new URLSearchParams({ systemFamily, connType, fallbackConnType: 'true' });
+  if (boardModel) params.set('boardModel', boardModel);
+  if (boardModel && boardRevision) params.set('boardRevision', boardRevision);
+  if (memPlus) params.set('memPlus', memPlus);
+  const reply = await api<AddGateCapabilityReply>('GET', `/api/gate-capabilities?${params}`);
+  return { ...inputs, ...reply, memPlus: reply.capabilities.supportsMemPlus ? memPlus : null };
+}
+
 /**
  * Adds a gate: its family, phone, master code, connection (DKS login, a direct network/serial target the server enables, or
  * Local RS-232 via Web Serial) and gate configuration. The gate is added (with this user as its admin) only when the
@@ -96,18 +133,16 @@ const SYSTEM_FAMILY_OPTIONS = [
  */
 function AddGate({ session, hideHeading = false, onAdded }: AddGateProps) {
   const [form, setForm] = useState(EMPTY_ADD_FORM);
-  const [systemFamily, setSystemFamily] = useState<SystemFamily>('series30');
-  const [boardModel, setBoardModel] = useState<BoardModel | null>(null);
-  const [boardRevision, setBoardRevision] = useState<BoardRevision | null>(null);
-  const [memPlus, setMemPlus] = useState<MemPlus | null>(null);
-  const [connType, setConnType] = useState<ConnType>(DEFAULT_CONN_TYPE);
+  const [capabilityInputs, setCapabilityInputs] = useState(DEFAULT_CAPABILITY_INPUTS);
+  const [capabilityResult, setCapabilityResult] = useState<AddGateCapabilityResult | null>(null);
+  // A server-selected fallback updates the form, not the inputs that trigger a request.
+  const currentResult = capabilityResult?.inputs === capabilityInputs ? capabilityResult : null;
+  const selection = currentResult?.selection;
+  const { systemFamily, connType, boardModel, boardRevision, memPlus } = selection ?? capabilityInputs;
+  const displayCaps = selection?.capabilities ?? (capabilityResult?.selection?.systemFamily === capabilityInputs.systemFamily ? capabilityResult.selection.capabilities : null);
+  const capsError = currentResult?.error;
   const [flowControl, setFlowControl] = useState<SerialFlowControl>('hardware');
   const [cfg, setCfg] = useState<Record<string, string>>(() => Object.fromEntries(GATE_CONFIG_KEYS.map((key) => [key, session.defaults[key] || ''])));
-  const [fetchedCaps, setFetchedCaps] = useState<GateCapabilities | null>(null);
-  const [fetchedFirmwareRange, setFetchedFirmwareRange] = useState<[number, number] | null>(null);
-  const [capsLoading, setCapsLoading] = useState(true);
-  const [capsError, setCapsError] = useState('');
-  const [capsRetryKey, setCapsRetryKey] = useState(0);
   const [job, setJob] = useState<Job | null>(null);
   const [serialLog, setSerialLog] = useState<string[]>([]);
   const [serialProgress, setSerialProgress] = useState<number | null>(null);
@@ -115,21 +150,13 @@ function AddGate({ session, hideHeading = false, onAdded }: AddGateProps) {
   const [busy, setBusy] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const serialAbortRef = useRef<AbortController | null>(null);
-  const capsReqId = useRef(0);
-  const omitConnTypeRef = useRef(false);
   const onAddedRef = useRef(onAdded);
   onAddedRef.current = onAdded;
   const set = (key: keyof typeof form, value: string) => setForm((prev) => ({ ...prev, [key]: value }));
   const resetForm = () => {
-    omitConnTypeRef.current = false;
     setForm(EMPTY_ADD_FORM);
-    setSystemFamily('series30');
-    setBoardModel(null);
-    setBoardRevision(null);
-    setMemPlus(null);
-    setConnType(DEFAULT_CONN_TYPE);
+    setCapabilityInputs({ ...DEFAULT_CAPABILITY_INPUTS });
     setFlowControl('hardware');
-    setCapsError('');
     setCfg(Object.fromEntries(GATE_CONFIG_KEYS.map((key) => [key, session.defaults[key] || ''])));
   };
 
@@ -173,79 +200,45 @@ function AddGate({ session, hideHeading = false, onAdded }: AddGateProps) {
   const direct = isDirectConnType(connType);
   const client = isClientConnType(connType);
   const webSerialSupported = isWebSerialSupported();
-  const availableConnTypes = connTypeOptions(transports, null, webSerialSupported, fetchedCaps?.allowedConnTypes ?? []);
-  const { bauds: offeredBauds, defaultBaud } = serialBaudChoices(fetchedCaps);
+  const availableConnTypes = connTypeOptions(transports, null, webSerialSupported, displayCaps?.allowedConnTypes ?? []);
+  const { bauds: offeredBauds, defaultBaud } = serialBaudChoices(displayCaps);
   const effectiveSerialBaud = offeredBauds.some((b) => b === Number(form.serialBaud)) ? Number(form.serialBaud) : defaultBaud;
 
   useEffect(() => {
-    const id = ++capsReqId.current;
-    const omitConnType = omitConnTypeRef.current;
-    const params = new URLSearchParams({ systemFamily });
-    if (!omitConnType && connType) params.set('connType', connType);
-    if (boardModel) params.set('boardModel', boardModel);
-    if (boardModel && boardRevision) params.set('boardRevision', boardRevision);
-    if (memPlus) params.set('memPlus', memPlus);
-    setCapsLoading(true);
-    setCapsError('');
-    api<{ capabilities: GateCapabilities; firmwareRange: [number, number] | null }>('GET', `/api/gate-capabilities?${params}`)
-      .then((reply) => {
-        if (capsReqId.current !== id) return;
-        omitConnTypeRef.current = false;
-        const nextCaps = reply.capabilities;
-        if (omitConnType) {
-          const allowed = nextCaps.allowedConnTypes;
-          const firstAllowed = allowed[0] ?? DEFAULT_CONN_TYPE;
-          if (allowed.includes(connType) && connType !== firstAllowed) {
-            setCapsRetryKey((n) => n + 1);
-            return;
-          }
-          if (!allowed.includes(connType)) {
-            const options = connTypeOptions(transports, null, webSerialSupported, allowed);
-            const fallback = options[0] ?? firstAllowed;
-            if (fallback !== connType) {
-              setConnType(fallback);
-              return;
-            }
-          }
-        }
-        setFetchedCaps(nextCaps);
-        setFetchedFirmwareRange(reply.firmwareRange ?? null);
+    let active = true;
+    void resolveAddGateCapabilities(capabilityInputs).then(
+      (nextSelection) => {
+        if (!active) return;
+        const nextCaps = nextSelection.capabilities;
         const { bauds, defaultBaud: nextDefaultBaud } = serialBaudChoices(nextCaps);
         setForm((prev) => (
           bauds.some((b) => b === Number(prev.serialBaud)) ? prev : { ...prev, serialBaud: String(nextDefaultBaud) }
         ));
-        if (nextCaps.areaCodeModes && nextCaps.areaCodeModes.length > 0) {
+        if (nextCaps.areaCodeModes.length > 0) {
           setCfg((prev) => {
             const normalizedAreaCodes = normalizeAreaCodeValue(prev.areaCodes ?? '', nextCaps);
             return normalizedAreaCodes === prev.areaCodes ? prev : { ...prev, areaCodes: normalizedAreaCodes };
           });
         }
-        if (!nextCaps.supportsMemPlus && memPlus !== null) setMemPlus(null);
-        setCapsLoading(false);
-      })
-      .catch((err) => {
-        if (capsReqId.current !== id) return;
-        setFetchedCaps(null);
-        setFetchedFirmwareRange(null);
-        setCapsError(errorText(err));
-        setCapsLoading(false);
-      });
-  }, [systemFamily, connType, boardModel, boardRevision, memPlus, capsRetryKey, transports, webSerialSupported]);
+        setCapabilityResult({ inputs: capabilityInputs, selection: nextSelection });
+      },
+      (err) => {
+        if (active) setCapabilityResult({ inputs: capabilityInputs, error: errorText(err) });
+      },
+    );
+    return () => { active = false; };
+  }, [capabilityInputs]);
 
-  const sanitizeCfg = (raw: Record<string, string>): Record<string, string> => {
+  const sanitizeCfg = (raw: Record<string, string>, caps: GateCapabilities): Record<string, string> => {
     if (is1812) return Object.fromEntries(SERIES1812_GATE_CONFIG_KEYS.map((key) => [key, raw[key] ?? '']));
-    return sanitizeGateConfigForCapabilities(raw, fetchedCaps);
+    return sanitizeGateConfigForCapabilities(raw, caps);
   };
 
   const changeSystemFamily = (nextFamily: SystemFamily) => {
     if (nextFamily === systemFamily) return;
     const prevDefaultPort = String(defaultNetPortFor(systemFamily));
     const nextDefaultPort = String(defaultNetPortFor(nextFamily));
-    omitConnTypeRef.current = true;
-    setSystemFamily(nextFamily);
-    setBoardModel(null);
-    setBoardRevision(null);
-    setMemPlus(null);
+    setCapabilityInputs({ ...DEFAULT_CAPABILITY_INPUTS, systemFamily: nextFamily, connType });
     setForm((prev) => ({
       ...prev,
       netPort: !prev.netPort.trim() || prev.netPort.trim() === prevDefaultPort ? nextDefaultPort : prev.netPort,
@@ -259,8 +252,8 @@ function AddGate({ session, hideHeading = false, onAdded }: AddGateProps) {
 
   async function add(event: FormEvent) {
     event.preventDefault();
-    if (busy || capsLoading || Boolean(capsError) || !fetchedCaps) return;
-    const submitCfg = sanitizeCfg(cfg);
+    if (busy || !selection) return;
+    const submitCfg = sanitizeCfg(cfg, selection.capabilities);
     if (client) {
       if (!webSerialSupported) {
         setError(LOCAL_SERIAL_UNSUPPORTED_NOTE);
@@ -297,8 +290,8 @@ function AddGate({ session, hideHeading = false, onAdded }: AddGateProps) {
           systemFamily,
           boardModel,
           boardRevision,
-          memPlus: fetchedCaps.supportsMemPlus ? memPlus : null,
-          firmwareRange: fetchedFirmwareRange,
+          memPlus,
+          firmwareRange: selection.firmwareRange,
           gateConfig: submitCfg,
           signal: controller.signal,
           onLog: (line) => setSerialLog((prev) => [...prev.slice(-199), line]),
@@ -326,8 +319,8 @@ function AddGate({ session, hideHeading = false, onAdded }: AddGateProps) {
           boardModel,
           boardRevision,
           memPlus,
-          supportsMemPlus: Boolean(fetchedCaps.supportsMemPlus),
-          supportsApb: fetchedCaps.supportsApb,
+          supportsMemPlus: selection.capabilities.supportsMemPlus,
+          supportsApb: selection.capabilities.supportsApb,
         }),
       );
       setJob(null);
@@ -370,12 +363,10 @@ function AddGate({ session, hideHeading = false, onAdded }: AddGateProps) {
             memPlus={memPlus}
             boardModels={session.boardModels}
             boardRevisions={session.boardRevisions}
-            supportsMemPlus={Boolean(fetchedCaps?.supportsMemPlus)}
+            supportsMemPlus={Boolean(displayCaps?.supportsMemPlus)}
             disabled={busy}
             onChange={(next) => {
-              setBoardModel(next.boardModel);
-              setBoardRevision(next.boardRevision);
-              setMemPlus(next.memPlus);
+              setCapabilityInputs({ ...next, systemFamily, connType });
               setError('');
             }}
           />
@@ -384,12 +375,11 @@ function AddGate({ session, hideHeading = false, onAdded }: AddGateProps) {
               <Choice
                 value={connType}
                 ariaLabel="Connection type"
-                disabled={busy}
+                disabled={busy || !displayCaps}
                 options={availableConnTypes.map((type) => [type, CONN_TYPE_LABELS[type]] as const)}
                 onChange={(next) => {
-                  const nextType = next as ConnType;
-                  omitConnTypeRef.current = false;
-                  setConnType(nextType);
+                  if (next === connType) return;
+                  setCapabilityInputs({ systemFamily, connType: next as ConnType, boardModel, boardRevision, memPlus });
                   setError('');
                   setSerialLog([]);
                   setSerialProgress(null);
@@ -604,16 +594,16 @@ function AddGate({ session, hideHeading = false, onAdded }: AddGateProps) {
           <Alert severity="error">
             <Inline gap={12} align="center" wrap>
               <span>{capsError}</span>
-              <Button size="s" variant="tonal" disabled={busy} onClick={() => setCapsRetryKey((n) => n + 1)}>
+              <Button size="s" variant="tonal" disabled={busy} onClick={() => setCapabilityInputs({ ...capabilityInputs })}>
                 Retry
               </Button>
             </Inline>
           </Alert>
         )}
         <Typography variant="titleSmall">Gate configuration (must match the gate)</Typography>
-        <ConfigFields config={cfg} onChange={setCfg} disabled={busy} systemFamily={systemFamily} capabilities={fetchedCaps} />
+        <ConfigFields config={cfg} onChange={setCfg} disabled={busy} systemFamily={systemFamily} capabilities={displayCaps} />
         <Inline gap={12} wrap align="center">
-          <Button type="submit" variant="filled" loading={busy} disabled={busy || capsLoading || Boolean(capsError) || !fetchedCaps || (client && !webSerialSupported)}>
+          <Button type="submit" variant="filled" loading={busy} disabled={busy || !selection || (client && !webSerialSupported)}>
             {client ? 'Select Serial Port & Pull Gate' : 'Add gate'}
           </Button>
           {client && busy && (

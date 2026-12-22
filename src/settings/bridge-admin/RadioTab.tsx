@@ -659,13 +659,13 @@ export function RadioTab({
                       {atResults.map((row, idx) => (
                         <TableRow key={`${row.command}-${idx}`}>
                           <TableCell
-                            data-label="Command"
+                            label="Command"
                             style={{ fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace' }}
                           >
                             {row.command}
                           </TableCell>
                           <TableCell
-                            data-label="Reply"
+                            label="Reply"
                             style={{
                               fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
                               overflowWrap: 'anywhere',
@@ -673,7 +673,7 @@ export function RadioTab({
                           >
                             {row.reply || '—'}
                           </TableCell>
-                          <TableCell data-label="OK">{row.ok ? 'Yes' : 'No'}</TableCell>
+                          <TableCell label="OK">{row.ok ? 'Yes' : 'No'}</TableCell>
                         </TableRow>
                       ))}
                     </TableBody>

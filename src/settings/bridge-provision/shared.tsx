@@ -1,3 +1,4 @@
+import { BRIDGE_WS_PATH, hostOf, isValidBridgeHost } from '@rouing/doorking-protocol/bridge-host';
 import { Checkbox, TextField } from 'material/react';
 import type { BridgeBoardVariant } from '../../types.ts';
 import { formatBoardVariant, formatKeySource } from '../../lib/shared.ts';
@@ -5,10 +6,7 @@ import { Field } from '../../panes/fields.tsx';
 import { usePhone } from '../../phone.ts';
 import { FieldRow, Inline, NativeField, Stack, StatusChip, Surface, Typography } from '../../ui/index.ts';
 import {
-  BRIDGE_WS_PATH,
   BridgeProvisioningError,
-  hostOf,
-  isValidBridgeHost,
   SERVER_HOST_ERROR,
   serverHostError,
   type BridgeConfigurePayload,

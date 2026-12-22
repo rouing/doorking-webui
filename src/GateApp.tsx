@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { IconButton, Tab, Tabs } from 'material/react';
-import type { GateInfo, ResidentRow, TransactionRow } from './types.ts';
+import type { GateInfo, ResidentRow } from './types.ts';
 import { api, DraftActionsContext, errorText, gateApi, GateCapabilitiesContext, GateRoleContext, ReadOnlyContext, WorkingCopySavedContext, type DraftActions, type SocialHashNotice } from './api.ts';
 import { useGateData, useGateJob } from './gateData.ts';
 import { useBackLayer } from './back.ts';
@@ -11,7 +11,7 @@ import { DEFAULT_DEVICE_ASSOCIATION, fullImageSync, liveRelaysSupported, LOCAL_S
 import { isWebSerialSupported } from './serial/web-serial-stream.ts';
 import { WebSerialModal, type WebSerialMode } from './serial/WebSerialModal.tsx';
 import { LiveView } from './camera/LiveView.tsx';
-import { SnapViewer } from './camera/SnapViews.tsx';
+import { SnapViewer, type CardSnapshotTarget, type SnapshotTarget } from './camera/SnapViews.tsx';
 import { useSnapshots } from './camera/snapshots.ts';
 import { useConfirm } from './Confirm.tsx';
 import { Alert, DisabledFieldset, ICON_SVG, Inline } from './ui/index.ts';
@@ -87,7 +87,7 @@ export function GateApp({
   const isAdmin = gate.role === 'admin';
   const [nav, setNav] = useState<NavKey>(initialNav ?? 'residents');
   const [highlight, setHighlight] = useState<string | null>(null);
-  const [viewing, setViewing] = useState<TransactionRow | null>(null);
+  const [viewing, setViewing] = useState<SnapshotTarget | null>(null);
   const loadSnaps = useRef<() => void>(() => {});
   const afterLoad = useCallback(() => loadSnaps.current(), []);
   const { data, residents, prefs, cameras, loadError, loadData, loadOlder } = useGateData(gapi, afterLoad);
@@ -259,6 +259,10 @@ export function GateApp({
   };
   const running = job?.state === 'running';
   const relays = gate.openableRelays;
+  const openCardSnapshot = (target: CardSnapshotTarget) => {
+    const tx = data?.transactions?.rows.find((row) => row.minute === target.minute && row.lookup === 'card' && row.number === target.cardNumber);
+    setViewing(tx ?? target);
+  };
 
   const directory = (kind: 'residents' | 'vendors') => (
     <Directory key={kind} kind={kind} systemFamily={caps.systemFamily} entryCodeDigits={caps.entryCodeDigits} gatePhone={gate.phoneNumber} adminPhone={prefs.adminPhone || ''} account={gate.siteName} list={residents} tx={data?.transactions?.rows ?? null} highlight={highlight}
@@ -273,8 +277,7 @@ export function GateApp({
       exportDialogOpen={txExportOpen} onExportDialogChange={setTxExportOpen}
       onLoadOlder={loadOlder} residents={residents?.rows ?? []}
       onOpenResident={openResident} snaps={snaps} onOpenSnap={setViewing} />,
-    audit: () => <Audit gapi={gapi} residents={residents?.rows ?? []} transactions={data?.transactions?.rows ?? []}
-      onOpenResident={openResident} onOpenSnap={setViewing} />,
+    audit: () => <Audit gapi={gapi} residents={residents?.rows ?? []} onOpenResident={openResident} onOpenSnap={openCardSnapshot} />,
     history: () => <History gapi={gapi} onReverted={loadData} />,
     schedules: () => <Schedules gapi={gapi} video={snaps.video} serverInitiated={isServer} systemFamily={caps.systemFamily} connType={gate.connType} capabilities={caps} />,
     prefs: () => <SystemSettings gate={gate} phone={gate.phoneNumber} gapi={gapi} prefs={prefs} defaults={session.defaults} list={residents}
@@ -298,7 +301,6 @@ export function GateApp({
         prefs={prefs}
         liveRelays={liveRelays}
         connType={gate.connType}
-        systemFamily={caps.systemFamily}
         capabilities={caps}
         boardRevision={gate.boardRevision}
         openableRelays={gate.openableRelays}
@@ -311,13 +313,12 @@ export function GateApp({
         gapi={gapi}
         prefs={prefs}
         connType={gate.connType}
-        systemFamily={caps.systemFamily}
         capabilities={caps}
         openableRelays={gate.openableRelays}
         onReload={loadData}
       />
     ),
-    display: () => <DisplayPage gapi={gapi} onReload={loadData} />,
+    display: () => <DisplayPage gapi={gapi} onReload={loadData} capabilities={caps} />,
     holdOpen: () => <HoldOpenPage gapi={gapi} relays={relays} relayLabels={prefs.relayLabels || {}} />,
     holidays: () => <HolidaysPage gapi={gapi} />,
     security: () => <SecurityPage gapi={gapi} floors={features.floors} relays={relays} relayLabels={prefs.relayLabels || {}} />,
@@ -326,7 +327,7 @@ export function GateApp({
     relayElevator: () => <RelayElevatorPage gapi={gapi} prefs={prefs} />,
     apb: () => <ApbPage gapi={gapi} relayLabels={prefs.relayLabels || {}} relays={relays} />,
     deviceAssociation: () => <DeviceAssociation prefs={prefs} gapi={gapi} onSaved={loadData} />,
-    gateSettings: () => <GateSettingsPage gapi={gapi} onReload={loadData} systemFamily={caps.systemFamily} capabilities={caps} />,
+    gateSettings: () => <GateSettingsPage gapi={gapi} onReload={loadData} capabilities={caps} />,
   };
   const page = <Fragment key={pageKey}>{pages[effectiveNav]()}</Fragment>;
   /**
@@ -558,7 +559,7 @@ export function GateApp({
         onPull={() => { void pull('residents'); }}
         onOverwrite={isAdmin ? () => { void actions.overwrite(); } : undefined}
       />
-      <SnapViewer transaction={viewing} snaps={snaps} onClose={() => setViewing(null)} />
+      <SnapViewer target={viewing} snaps={snaps} onClose={() => setViewing(null)} />
       {cameras && <LiveView phone={gate.phoneNumber} settings={cameras} hideFloatingToggle={phone} openSignal={liveCamSignal} />}
     </div>
   );

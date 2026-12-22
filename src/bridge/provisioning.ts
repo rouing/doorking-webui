@@ -4,12 +4,14 @@
  * Carrier-independent NDJSON provisioning protocol helpers (`PC-3`, `PC-5..PC-7`, `PC-15`, `CP-4..CP-7`, `DC-27`)
  * for ESP32-P4 Serial Bridge devices (`p4-eth`, `p4-wifi6`, and `p4-nano`).
  */
+import {
+  BRIDGE_WS_PATH,
+  isValidBridgeHost,
+  parseBridgeAuthority,
+} from '@rouing/doorking-protocol/bridge-host';
 import type { BridgeBoardVariant, BridgeKeySource } from '../types.ts';
 
 export const MAX_NDJSON_LINE_BYTES = 2048;
-export const BRIDGE_WS_PATH = '/api/bridge/v1';
-export const BRIDGE_URL_HOST_MAX = 128;
-export const BRIDGE_HOST_MAX_LEN = 131;
 
 export type ProvisioningCarrier = 'ble' | 'serial' | 'lan' | 'lan_sec2';
 
@@ -329,8 +331,6 @@ export function parseOkResponse(raw: unknown): { ok: true } {
 
 // eslint-disable-next-line no-control-regex
 const ANSI_ESCAPE_RE = /\x1b\[[0-9;?]*[ -/]*[@-~]/g;
-const PROMPT_PREFIX_RE = /^(?:dks>\s*)+/;
-
 /**
  * Extracts a JSON object line from a UART0 console line, returning `null` for
  * human console prompts (`dks> `), ESP-IDF log lines, boot banners, or blank lines.
@@ -339,7 +339,8 @@ export function extractNdjsonLine(line: string): string | null {
   const stripped = line.replace(ANSI_ESCAPE_RE, '').trim();
   if (!stripped) return null;
   if (stripped.startsWith('{')) return stripped;
-  const withoutPrompt = stripped.replace(PROMPT_PREFIX_RE, '').trim();
+  let withoutPrompt = stripped;
+  while (withoutPrompt.startsWith('dks>')) withoutPrompt = withoutPrompt.slice(4).trimStart();
   if (withoutPrompt.startsWith('{')) return withoutPrompt;
   return null;
 }
@@ -407,63 +408,19 @@ export class NdjsonReassembler {
 
 const IPV4_RE = /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/;
 const LAN_HOSTNAME_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/;
-const BRIDGE_HOST_CHAR_RE = /^[a-zA-Z0-9.-]+$/;
 
 /** Validates a dotted-quad IPv4 address. */
 export function isValidIpv4(value: string): boolean {
   return IPV4_RE.test(String(value ?? '').trim());
 }
 
-// Validates a bridge authority (`host` or `host:443`) per DC-1 and firmware `url_host.c`:
-// bare host < 128 bytes BEFORE stripping a single trailing FQDN dot; optional `:443` only (<= 131 total).
-function parseBridgeAuthority(authority: string): string | null {
-  if (!authority || authority.length > BRIDGE_HOST_MAX_LEN) return null;
-  for (let i = 0; i < authority.length; i++) {
-    const code = authority.charCodeAt(i);
-    if (code <= 0x20 || code === 0x7f) return null;
-  }
-  if (authority.includes('/') || authority.includes('?') || authority.includes('#') || authority.includes('@')) {
-    return null;
-  }
-  const colonIdx = authority.indexOf(':');
-  if (colonIdx !== -1 && authority.indexOf(':', colonIdx + 1) !== -1) return null;
-  const rawHost = colonIdx === -1 ? authority : authority.slice(0, colonIdx);
-  if (rawHost.length === 0 || rawHost.length >= BRIDGE_URL_HOST_MAX) return null;
-  const host = rawHost.length > 1 && rawHost.endsWith('.') ? rawHost.slice(0, -1) : rawHost;
-  if (host.startsWith('.') || host.startsWith('-') || host.endsWith('.') || host.endsWith('-')) return null;
-  if (!BRIDGE_HOST_CHAR_RE.test(host) || host.includes('..')) return null;
-  if (colonIdx !== -1 && authority.slice(colonIdx + 1) !== '443') return null;
-  return host.toLowerCase();
-}
-
 export const SERVER_HOST_ERROR = 'Enter a valid server hostname (no scheme, path, or non-443 port).';
-
-/** Validates a bare bridge server host (`host` or `host:443`) per `DC-1`. */
-export function isValidBridgeHost(value: unknown): value is string {
-  return typeof value === 'string' && parseBridgeAuthority(value) !== null;
-}
 
 /** Returns an inline validation error for a non-empty bridge server host draft value. */
 export function serverHostError(value: string): string | undefined {
   const trimmed = value.trim();
   if (!trimmed) return undefined;
   return isValidBridgeHost(trimmed) ? undefined : SERVER_HOST_ERROR;
-}
-
-/** Extracts a lowercase bare hostname from a bridge host or URL (returns `''` if empty/invalid). */
-export function hostOf(value: string): string {
-  const trimmed = String(value ?? '').trim();
-  if (!trimmed) return '';
-  const direct = parseBridgeAuthority(trimmed);
-  if (direct !== null) return direct;
-  try {
-    const parsed = new URL(trimmed);
-    if (!['wss:', 'ws:', 'https:', 'http:'].includes(parsed.protocol)) return '';
-    const host = parsed.hostname.toLowerCase().replace(/\.$/, '');
-    return parsed.port && parsed.port !== '443' ? `${host}:${parsed.port}` : host;
-  } catch {
-    return '';
-  }
 }
 
 /**

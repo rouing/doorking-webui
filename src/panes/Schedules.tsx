@@ -266,14 +266,14 @@ export function Schedules({ gapi, video, serverInitiated = true, systemFamily, c
                       color: schedule.enabled ? undefined : 'var(--mtrl-sys-color-on-surface-variant)',
                     }}
                   >
-                    <TableCell>{schedule.days.length === 7 ? 'Every day' : schedule.days.map((day) => DAYS[day]).join(', ')}</TableCell>
-                    <TableCell>{schedule.time}</TableCell>
-                    <TableCell>{schedule.actions.map((action) => NAMES[action]).join(', ')}</TableCell>
-                    <TableCell>{schedule.enabled ? 'Yes' : 'No'}</TableCell>
-                    <TableCell>{schedule.user}</TableCell>
-                    <TableCell>{fmtTime(schedule.nextRun)}</TableCell>
-                    <TableCell>{fmtTime(schedule.lastRun)}</TableCell>
-                    <TableCell>{result}</TableCell>
+                    <TableCell label="Days">{schedule.days.length === 7 ? 'Every day' : schedule.days.map((day) => DAYS[day]).join(', ')}</TableCell>
+                    <TableCell label="Time">{schedule.time}</TableCell>
+                    <TableCell label="Transfers">{schedule.actions.map((action) => NAMES[action]).join(', ')}</TableCell>
+                    <TableCell label="Enabled">{schedule.enabled ? 'Yes' : 'No'}</TableCell>
+                    <TableCell label="Saved by">{schedule.user}</TableCell>
+                    <TableCell label="Next run">{fmtTime(schedule.nextRun)}</TableCell>
+                    <TableCell label="Last run">{fmtTime(schedule.lastRun)}</TableCell>
+                    <TableCell label="Last result">{result}</TableCell>
                     <TableCell>
                       <Inline gap={8}>
                         <Button size="xs" variant="tonal" disabled={saving || pageDisabled} onClick={() => fill(schedule)}>Edit</Button>

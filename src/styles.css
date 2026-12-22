@@ -89,7 +89,13 @@ body {
 
 /* Live camera toggle & floating picture-in-picture window. */
 .live-toggle { position: fixed; top: calc(env(safe-area-inset-top) + 10px); right: calc(env(safe-area-inset-right) + 14px); z-index: 1150; }
-.live-window { position: fixed; z-index: 1200; }
+.live-window {
+  position: fixed; z-index: 1200;
+  top: var(--live-top, 56px); left: var(--live-left, auto); right: var(--live-right, 14px);
+  width: var(--live-width, 420px); max-width: calc(100vw - 28px);
+  border: 1px solid var(--mtrl-sys-color-outline-variant);
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--mtrl-sys-color-shadow) 28%, transparent);
+}
 .live-body { background: #000; border-radius: 6px; overflow: hidden; aspect-ratio: 16 / 9; display: flex; align-items: center; justify-content: center; color: #d1d5db; }
 .live-body img { width: 100%; height: 100%; object-fit: contain; display: block; }
 
@@ -128,11 +134,14 @@ body {
   .dock .job-log { max-height: 30vh; }
   .live-toggle { top: calc(env(safe-area-inset-top) + 6px); right: calc(env(safe-area-inset-right) + 8px); }
   .live-window {
-    left: calc(env(safe-area-inset-left) + 8px) !important; right: calc(env(safe-area-inset-right) + 8px) !important;
-    top: calc(env(safe-area-inset-top) + 56px) !important; width: auto !important; max-height: calc(100dvh - 130px); overflow: auto;
+    --live-left: calc(env(safe-area-inset-left) + 8px);
+    --live-right: calc(env(safe-area-inset-right) + 8px);
+    --live-top: calc(env(safe-area-inset-top) + 56px);
+    --live-width: auto;
+    max-height: calc(100dvh - 130px); overflow: auto;
   }
 
-  /* Every DataTable becomes stacked cards on phones (column labels copied by stackTables.ts). */
+  /* DataTable uses declarative data-label attributes for column labels in stacked phone cards. */
   .dk-table-container { overflow: visible; border: 0; background: transparent; box-shadow: none; }
   .dk-table, .dk-table-body, .dk-table-row, .dk-table-cell { display: block; width: 100%; box-sizing: border-box; }
   .dk-table-head { display: none; }
@@ -178,7 +187,6 @@ body {
   .dk-table-body > tr.detail-row { margin-top: -12px; border-top: 0; border-radius: 0 0 10px 10px; }
   .dk-table-body > tr.detail-row > td { padding: 12px 4px 8px; }
   .note-cell { max-width: none; white-space: normal; }
-  .lcd-input { width: 100% !important; min-width: 0 !important; max-width: 100% !important; flex-shrink: 1 !important; }
   .snap-grid { grid-template-columns: 1fr; }
 }
 

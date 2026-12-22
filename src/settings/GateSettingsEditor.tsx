@@ -1,9 +1,8 @@
 import { useId, type CSSProperties, type ReactNode } from 'react';
 import { Select, SelectOption, TextField, Tooltip } from 'material/react';
-import type { BoardInfo, GateCapabilities, GateSettingRow, SystemFamily } from '../types.ts';
+import type { BoardInfo, GateCapabilities, GateSettingRow } from '../types.ts';
 import type { GateApi } from '../api.ts';
 import { HelpTip } from '../HelpTip.tsx';
-import { isSeries1812 } from '../lib/shared.ts';
 import { usePhone } from '../phone.ts';
 import {
   Alert,
@@ -24,7 +23,7 @@ import {
 import { EMPTY_OPTION_VALUE } from '../panes/fields.tsx';
 import { Box, filledInputTintStyle, INVALID_BG, PENDING_BG, setBit, TogglePill, UNSAVED_BG } from './GroupPage.tsx';
 import { SchemaSettingField } from './SchemaSettingField.tsx';
-import { SettingInput, SettingsBar, settingTitle, settingTone } from './SettingsBar.tsx';
+import { SettingsBar, settingTitle, settingTone } from './SettingsBar.tsx';
 import { firmwareBanners1812, SERIES1812_SETTING_GROUPS, toneClashes, validateSettingValue1812 } from './settingValue1812.ts';
 import { useGateSettings, type GateSettings } from './useGateSettings.ts';
 import { relayRangeErrorsFor } from './relayRanges.ts';
@@ -149,9 +148,10 @@ const RELAY_COLS: [string, string][] = [
 interface FieldGridProps {
   settings: GateSettings;
   fields: GateSettingRow[];
+  maxRelays: number;
 }
 
-function FieldGrid({ settings, fields }: FieldGridProps) {
+function FieldGrid({ settings, fields, maxRelays }: FieldGridProps) {
   return (
     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 16 }}>
       {fields.map((setting) => (
@@ -160,7 +160,7 @@ function FieldGrid({ settings, fields }: FieldGridProps) {
             <span>{setting.name}</span>
             <HelpTip of={setting.key} />
           </Typography>
-          <SettingInput settings={settings} setting={setting} />
+          <SchemaSettingField settings={settings} setting={setting} maxRelays={maxRelays} />
           {setting.note && <Typography variant="labelMedium" tone="muted">{setting.note}</Typography>}
         </Stack>
       ))}
@@ -172,11 +172,11 @@ interface FieldRowsProps {
   settings: GateSettings;
   fields: GateSettingRow[];
   boardInfo?: BoardInfo | null;
-  maxRelays?: number;
+  maxRelays: number;
   clashKeys?: Set<string>;
 }
 
-// One row per setting: label and note on the left, schema-driven or legacy input on the right.
+// The setting name is a row header, so the value needs no repeated mobile label.
 function FieldRows({ settings, fields, boardInfo, maxRelays, clashKeys }: FieldRowsProps) {
   return (
     <TableContainer style={TABLE_CONTAINER_STYLE}>
@@ -198,16 +198,13 @@ function FieldRows({ settings, fields, boardInfo, maxRelays, clashKeys }: FieldR
                   )}
                 </TableCell>
                 <TableCell>
-                  {setting.kind
-                    ? (
-                      <SchemaSettingField
-                        settings={settings}
-                        setting={setting}
-                        boardInfo={boardInfo}
-                        maxRelays={maxRelays}
-                        clashInvalid={clashInvalid}
-                      />
-                    ) : <SettingInput settings={settings} setting={setting} invalid={clashInvalid} />}
+                  <SchemaSettingField
+                    settings={settings}
+                    setting={setting}
+                    boardInfo={boardInfo}
+                    maxRelays={maxRelays}
+                    fieldError={clashInvalid}
+                  />
                 </TableCell>
               </TableRow>
             );
@@ -227,6 +224,7 @@ interface RelayTableProps {
   nameCell?: (relay: number) => ReactNode;
   clash: { keys: Set<string>; lines: string[] };
   rangeErrors: Record<string, string>;
+  maxRelays: number;
 }
 
 /**
@@ -245,7 +243,7 @@ interface RelayTableProps {
  * @param props.clash - Set of tone-open setting keys that share a duplicate digit.
  * @returns Rendered React element.
  */
-function RelayTable({ settings, fields, relayLabels, lockedRelays, relays, nameCell, clash, rangeErrors }: RelayTableProps) {
+function RelayTable({ settings, fields, relayLabels, lockedRelays, relays, nameCell, clash, rangeErrors, maxRelays }: RelayTableProps) {
   const byKey = new Map(fields.map((setting) => [setting.key, setting]));
   const used = new Set<string>();
   const span = RELAY_COLS.length + RELAY_BITS.length;
@@ -255,7 +253,7 @@ function RelayTable({ settings, fields, relayLabels, lockedRelays, relays, nameC
       return (
         <TableRow key={relay}>
           <TableCell header scope="row">Relay {relay}</TableCell>
-          <TableCell>{nameCell ? nameCell(relay) : customLabel}</TableCell>
+          <TableCell label="Name">{nameCell ? nameCell(relay) : customLabel}</TableCell>
           <TableCell colSpan={span}>
             <Typography variant="labelMedium" tone="muted">
               Tracker relay ({relay <= 10 ? 'Tracker 2, commanded by relay 2' : 'Tracker 1, commanded by relay 1'}): times are set at the hardware
@@ -267,14 +265,16 @@ function RelayTable({ settings, fields, relayLabels, lockedRelays, relays, nameC
     return (
       <TableRow key={relay}>
         <TableCell header scope="row">Relay {relay}</TableCell>
-        <TableCell>{nameCell ? nameCell(relay) : customLabel}</TableCell>
-        {RELAY_COLS.map(([suffix]) => {
+        <TableCell label="Name">{nameCell ? nameCell(relay) : customLabel}</TableCell>
+        {RELAY_COLS.map(([suffix, heading]) => {
+          const label = suffix.startsWith('Tone') ? `Tone to open · ${heading}`
+            : suffix.startsWith('EntryCodeRange') ? `Entry code range · ${heading}` : heading;
           const setting = byKey.get(`relay${relay}${suffix}`);
           if (setting) used.add(setting.key);
           if (setting && lockedRelays[relay]) {
             const text = suffix === 'Time' ? '00' : settings.current(setting) || '—';
             return (
-              <TableCell key={suffix}>
+              <TableCell key={suffix} label={label}>
                 <LockedCell text={text} note={lockedRelays[relay]} />
               </TableCell>
             );
@@ -283,23 +283,33 @@ function RelayTable({ settings, fields, relayLabels, lockedRelays, relays, nameC
             ? (rangeErrors[setting.key] ?? (clash.keys.has(setting.key) ? 'Duplicate digit' : undefined))
             : undefined;
           return (
-            <TableCell key={suffix}>
+            <TableCell key={suffix} label={label}>
               {setting
                 ? (suffix.startsWith('Tone')
                   ? <RelayToneSelect settings={settings} setting={setting} invalid={fieldInvalid} />
-                  : <SettingInput settings={settings} setting={setting} invalid={fieldInvalid} />)
+                  : (
+                    <SchemaSettingField
+                      settings={settings}
+                      setting={setting}
+                      maxRelays={maxRelays}
+                      fieldError={fieldInvalid}
+                      compact
+                      placeholder={suffix.startsWith('EntryCodeRange') ? '0000' : undefined}
+                    />
+                  ))
                 : <Typography variant="bodyMedium" tone="muted">—</Typography>}
             </TableCell>
           );
         })}
         {RELAY_BITS.map(([key, bitLabel]) => {
+          const label = `Activated by · ${bitLabel}`;
           const setting = byKey.get(key);
-          if (!setting) return <TableCell key={key}><Typography variant="bodyMedium" tone="muted">—</Typography></TableCell>;
+          if (!setting) return <TableCell key={key} label={label}><Typography variant="bodyMedium" tone="muted">—</Typography></TableCell>;
           used.add(setting.key);
           const on = settings.current(setting)[relay] === '1';
           if (lockedRelays[relay]) {
             return (
-              <TableCell key={key}>
+              <TableCell key={key} label={label}>
                 <LockedCell text={on ? 'On' : 'Off'} note={lockedRelays[relay]} />
               </TableCell>
             );
@@ -307,7 +317,7 @@ function RelayTable({ settings, fields, relayLabels, lockedRelays, relays, nameC
           const background = settings.current(setting)[relay] !== setting.value[relay] ? UNSAVED_BG
             : setting.value[relay] !== setting.gate[relay] ? PENDING_BG : undefined;
           return (
-            <TableCell key={key} style={{ backgroundColor: background }}>
+            <TableCell key={key} label={label} style={{ backgroundColor: background }}>
               <Box
                 checked={on}
                 ariaLabel={`${bitLabel} for Relay ${relay}`}
@@ -367,7 +377,7 @@ function RelayTable({ settings, fields, relayLabels, lockedRelays, relays, nameC
       {Object.entries(lockedRelays).map(([relay, note]) => (
         <Typography key={relay} variant="labelMedium" tone="muted">Relay {relay}: {note}</Typography>
       ))}
-      {rest.length > 0 && <FieldGrid settings={settings} fields={rest} />}
+      {rest.length > 0 && <FieldGrid settings={settings} fields={rest} maxRelays={maxRelays} />}
     </Stack>
   );
 }
@@ -377,7 +387,7 @@ function RelayTable({ settings, fields, relayLabels, lockedRelays, relays, nameC
  * BoardSettingsScreen → Relays layout with 1–9 tone dropdowns, inline renaming, strike time, entry code range,
  * postal switch and rotary dial 9 chips.
  */
-function RelayCards({ settings, fields, relayLabels, lockedRelays, relays, nameCell, clash, rangeErrors }: RelayTableProps) {
+function RelayCards({ settings, fields, relayLabels, lockedRelays, relays, nameCell, clash, rangeErrors, maxRelays }: RelayTableProps) {
   const pageDisabled = usePageDisabled();
   const byKey = new Map(fields.map((setting) => [setting.key, setting]));
   const used = new Set<string>();
@@ -423,6 +433,7 @@ function RelayCards({ settings, fields, relayLabels, lockedRelays, relays, nameC
         const dirty = relayFields.some((f) => f.key in settings.edits) || bitEdited;
         const pending = !dirty && (relayFields.some((f) => f.value !== f.gate) || bitPending);
         const timeTone = timeField ? settingTone(settings, timeField) : undefined;
+        const timeError = timeField ? validateSettingValue1812(timeField, settings.current(timeField)) : undefined;
         const fromTone = rangeFromField ? settingTone(settings, rangeFromField) : undefined;
         const toTone = rangeToField ? settingTone(settings, rangeToField) : undefined;
         const fromError = rangeFromField ? rangeErrors[rangeFromField.key] : undefined;
@@ -470,15 +481,17 @@ function RelayCards({ settings, fields, relayLabels, lockedRelays, relays, nameC
                       variant="filled"
                       label="Strike time (seconds)"
                       value={settings.current(timeField)}
-                      title={settingTitle(settings, timeField)}
+                      title={timeError ? `${timeError}\n${settingTitle(settings, timeField)}` : settingTitle(settings, timeField)}
                       inputmode="numeric"
                       maxlength={3}
+                      error={Boolean(timeError)}
+                      supportingText={timeError}
                       readonly={!timeField.editable || undefined}
                       disabled={pageDisabled || undefined}
                       ariaLabel={timeField.name}
                       style={{
                         width: '100%',
-                        ...filledInputTintStyle(timeTone),
+                        ...filledInputTintStyle(timeError ? INVALID_BG : timeTone),
                       }}
                       onInput={(event) => settings.edit(timeField, event.detail.value)}
                     />
@@ -587,7 +600,7 @@ function RelayCards({ settings, fields, relayLabels, lockedRelays, relays, nameC
           </Surface>
         );
       })}
-      {rest.length > 0 && <FieldGrid settings={settings} fields={rest} />}
+      {rest.length > 0 && <FieldGrid settings={settings} fields={rest} maxRelays={maxRelays} />}
     </Stack>
   );
 }
@@ -602,8 +615,7 @@ interface GateSettingsEditorProps {
   nameCell?: (relay: number) => ReactNode;
   gapi: GateApi;
   onReload: () => Promise<void> | void;
-  systemFamily?: SystemFamily;
-  capabilities?: Partial<GateCapabilities> | null;
+  capabilities: GateCapabilities;
 }
 
 /**
@@ -624,11 +636,11 @@ interface GateSettingsEditorProps {
  * @returns Rendered React element.
  */
 export function GateSettingsEditor({ settings, view, displayMode = 'single', relayLabels = {}, lockedRelays = {}, relays = [0, 1, 2], nameCell,
-  gapi, onReload, systemFamily, capabilities }: GateSettingsEditorProps) {
+  gapi, onReload, capabilities }: GateSettingsEditorProps) {
   const phone = usePhone();
-  const is1812 = isSeries1812(capabilities ?? systemFamily) || settings.fields.some((setting) => Boolean(setting.kind));
+  const is1812 = capabilities.systemFamily === 'series1812';
   const boardInfo = settings.reply?.boardInfo ?? null;
-  const maxRelays = capabilities?.maxRelays ?? (is1812 ? 8 : 19);
+  const { maxRelays } = capabilities;
   const shown = is1812
     ? settings.fields
     : settings.fields.filter((setting) => !DEDICATED_GROUPS.has(setting.group));
@@ -649,16 +661,14 @@ export function GateSettingsEditor({ settings, view, displayMode = 'single', rel
     ? relayRangeErrorsFor(settings)
     : {};
   const rangeErrorLines = [...new Set(Object.values(rangeErrors))];
-  const schemaErrors = is1812
-    ? Object.keys(settings.edits)
-        .map((key) => {
-          const setting = settings.field(key);
-          if (!setting) return undefined;
-          const error = validateSettingValue1812(setting, settings.edits[key], maxRelays);
-          return error ? `${setting.name}: ${error}` : undefined;
-        })
-        .filter((msg): msg is string => Boolean(msg))
-    : [];
+  const schemaErrors = Object.keys(settings.edits)
+    .map((key) => {
+      const setting = settings.field(key);
+      if (!setting) return undefined;
+      const error = validateSettingValue1812(setting, settings.edits[key], maxRelays);
+      return error ? `${setting.name}: ${error}` : undefined;
+    })
+    .filter((msg): msg is string => Boolean(msg));
   const blocked = clash.lines.length
     ? 'Two or more tones use the same digit; change the red boxes first'
     : rangeErrorLines.length
@@ -670,7 +680,7 @@ export function GateSettingsEditor({ settings, view, displayMode = 'single', rel
 
   return (
     <Stack gap={phone ? 12 : 24}>
-      {is1812 && capabilities && capabilities.writesEnabled === false && (
+      {is1812 && !capabilities.writesEnabled && (
         <Alert severity="info">
           Sending changes to this 1812 board is currently disabled on the server. You can still edit and save the working copy.
         </Alert>
@@ -692,7 +702,7 @@ export function GateSettingsEditor({ settings, view, displayMode = 'single', rel
                     <Typography variant="labelMedium" tone="muted" style={{ fontWeight: 600 }}>
                       {setting.name}
                     </Typography>
-                    <SettingInput settings={settings} setting={setting} />
+                    <SchemaSettingField settings={settings} setting={setting} boardInfo={boardInfo} maxRelays={maxRelays} />
                   </Stack>
                 </Surface>
               ))}
@@ -709,8 +719,10 @@ export function GateSettingsEditor({ settings, view, displayMode = 'single', rel
                 <TableBody>
                   {shown.filter((setting) => setting.group === group).map((setting) => (
                     <TableRow key={setting.key}>
-                      <TableCell>{setting.name}</TableCell>
-                      <TableCell><SettingInput settings={settings} setting={setting} /></TableCell>
+                      <TableCell label="Setting">{setting.name}</TableCell>
+                      <TableCell label="Value">
+                        <SchemaSettingField settings={settings} setting={setting} boardInfo={boardInfo} maxRelays={maxRelays} />
+                      </TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
@@ -742,9 +754,9 @@ export function GateSettingsEditor({ settings, view, displayMode = 'single', rel
           {group === 'Relays' && !is1812
             ? (phone
               ? <RelayCards settings={settings} fields={shown.filter((setting) => setting.group === group)} relayLabels={relayLabels} lockedRelays={lockedRelays}
-                  relays={relays} nameCell={nameCell} clash={clash} rangeErrors={rangeErrors} />
+                  relays={relays} nameCell={nameCell} clash={clash} rangeErrors={rangeErrors} maxRelays={maxRelays} />
               : <RelayTable settings={settings} fields={shown.filter((setting) => setting.group === group)} relayLabels={relayLabels} lockedRelays={lockedRelays}
-                  relays={relays} nameCell={nameCell} clash={clash} rangeErrors={rangeErrors} />)
+                  relays={relays} nameCell={nameCell} clash={clash} rangeErrors={rangeErrors} maxRelays={maxRelays} />)
             : (
               <FieldRows
                 settings={settings}
@@ -763,12 +775,11 @@ export function GateSettingsEditor({ settings, view, displayMode = 'single', rel
 interface GateSettingsPageProps {
   gapi: GateApi;
   onReload: () => Promise<void>;
-  systemFamily?: SystemFamily;
-  capabilities?: Partial<GateCapabilities> | null;
+  capabilities: GateCapabilities;
 }
 
 // Gate Settings: board-level settings from the working copy (Series-30 names.bin or 1812 data1812.bin).
-export function GateSettingsPage({ gapi, onReload, systemFamily, capabilities }: GateSettingsPageProps) {
+export function GateSettingsPage({ gapi, onReload, capabilities }: GateSettingsPageProps) {
   const phone = usePhone();
   const settings = useGateSettings(gapi);
   return (
@@ -790,7 +801,6 @@ export function GateSettingsPage({ gapi, onReload, systemFamily, capabilities }:
         view="prefs"
         gapi={gapi}
         onReload={onReload}
-        systemFamily={systemFamily}
         capabilities={capabilities}
       />
     </Stack>

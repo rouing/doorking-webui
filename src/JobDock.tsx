@@ -24,38 +24,12 @@ export const JOB_TONES: Record<JobStatus, StatusChipTone> = {
   failed: 'error',
 };
 
-const LOG_PERCENT_RE = /(\d{1,3})\s*%/;
-const LOG_TS_PREFIX_RE = /^\s*\d{1,2}:\d{2}:\d{2}\s*(?:AM|PM)?\s+/i;
-
-function parseJobProgress(job: Job): { percent: number | null; statusLabel: string; complete: boolean } {
-  if (job.state === 'idle' && job.linkOffline) {
-    return { percent: null, statusLabel: 'Bridge device offline', complete: false };
-  }
-  const lines = job.log || [];
-  if (job.state === 'done' || lines.some((l) => /session complete:\s*success/i.test(l))) {
-    return { percent: 100, statusLabel: 'Session Complete: Success', complete: true };
-  }
-  let latestPercent: number | null = null;
-  let latestStage = '';
-  for (let i = lines.length - 1; i >= 0; i--) {
-    const match = LOG_PERCENT_RE.exec(lines[i]);
-    if (match) {
-      latestPercent = Math.min(100, Math.max(0, Number(match[1])));
-      const cleaned = lines[i].replace(LOG_TS_PREFIX_RE, '').trim();
-      latestStage = cleaned.split(':')[0].trim() || cleaned;
-      break;
-    }
-  }
-  if (job.state === 'failed') {
-    return { percent: latestPercent, statusLabel: 'Job failed', complete: false };
-  }
-  const lastLine = [...lines].reverse().find((l) => l.trim())?.replace(LOG_TS_PREFIX_RE, '').split('\n')[0].trim().slice(0, 60);
-  return {
-    percent: latestPercent,
-    statusLabel: latestStage || lastLine || 'Connecting to gate…',
-    complete: false,
-  };
-}
+const JOB_PHASE_FALLBACK: Record<JobStatus, string> = {
+  idle: 'Waiting for gate…',
+  running: 'Connecting to gate…',
+  done: 'Session Complete: Success',
+  failed: 'Job failed',
+};
 
 function formatJobTitle(what: string | undefined, complete: boolean): string {
   const w = (what || '').toLowerCase();
@@ -79,9 +53,7 @@ interface JobDockProps {
   onOverwrite?: () => void;
 }
 
-/**
- * Gate connection progress dock with log-parsed progress bar and expandable raw log view.
- */
+// Gate connection progress dock with an expandable raw log view.
 export function JobDock({ job, state, onState, onPull, onOverwrite }: JobDockProps) {
   const log = useRef<HTMLPreElement>(null);
   const [showRawLog, setShowRawLog] = useState(false);
@@ -89,8 +61,11 @@ export function JobDock({ job, state, onState, onPull, onOverwrite }: JobDockPro
   if (state === 'closed' || !job) return null;
   const isLinkOffline = job.state === 'idle' && Boolean(job.linkOffline);
   const isOobFailure = job.state === 'failed' && job.errorCode === 'BOARD_CHANGED_OUT_OF_BAND';
-  const prog = parseJobProgress(job);
-  const title = isLinkOffline ? 'Gate offline' : formatJobTitle(job.what, prog.complete);
+  const { phase } = job;
+  const complete = job.state === 'done';
+  const percent = complete ? 100 : job.percent;
+  const title = isLinkOffline ? 'Gate offline' : formatJobTitle(job.what, complete);
+  const statusLabel = phase ?? JOB_PHASE_FALLBACK[job.state];
   return (
     <Surface
       level={3}
@@ -121,27 +96,27 @@ export function JobDock({ job, state, onState, onPull, onOverwrite }: JobDockPro
       </Inline>
       <Stack gap={8} style={{ marginTop: 8 }}>
         <Inline gap={8} align="center" justify="space-between">
-          <Typography variant="bodySmall" tone="muted" noWrap>{prog.statusLabel}</Typography>
-          {prog.percent !== null && (
+          <Typography variant="bodySmall" tone="muted" noWrap>{statusLabel}</Typography>
+          {percent !== null && (
             <Typography
               variant="labelMedium"
-              tone={prog.complete ? 'success' : 'primary'}
+              tone={complete ? 'success' : 'primary'}
               tabularNums
               style={{ fontWeight: 700 }}
             >
-              {prog.percent}%
+              {percent}%
             </Typography>
           )}
         </Inline>
-        {prog.percent !== null ? (
+        {percent !== null ? (
           <Progress
-            key={prog.complete ? 'complete' : 'determinate'}
+            key="determinate"
             variant="linear"
-            value={prog.percent}
+            value={percent}
             max={100}
             indeterminate={false}
             ariaLabel="Gate connection progress"
-            className={prog.complete ? 'dk-tone-success' : undefined}
+            className={complete ? 'dk-tone-success' : undefined}
           />
         ) : job.state === 'running' ? (
           <Progress key="indeterminate" variant="linear" indeterminate ariaLabel="Gate connection progress" />

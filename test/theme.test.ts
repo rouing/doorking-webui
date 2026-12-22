@@ -149,23 +149,18 @@ test('all 14 paired on* / container / inverse roles achieve WCAG 2.1 AA >= 4.5:1
   }
 });
 
-test('tokens.css matches M3_LIGHT and M3_DARK hex values verbatim across light, dark fallback, and explicit dark', () => {
+test('tokens.css matches M3_LIGHT and M3_DARK hex values verbatim in both modes', () => {
   const lightBlock = extractSelectorBlock(
     TOKENS_CSS,
     /:root,\s*:root\[data-theme-mode="light"\]\s*\{([^}]+)\}/,
   );
-  const darkMediaBlock = extractSelectorBlock(
-    TOKENS_CSS,
-    /:root:not\(\[data-theme-mode="light"\]\)\s*\{([^}]+)\}/,
-  );
-  const darkExplicitBlock = extractSelectorBlock(
+  const darkBlock = extractSelectorBlock(
     TOKENS_CSS,
     /:root\[data-theme-mode="dark"\]\s*\{([^}]+)\}/,
   );
 
   const lightVars = extractCssVars(lightBlock);
-  const darkMediaVars = extractCssVars(darkMediaBlock);
-  const darkExplicitVars = extractCssVars(darkExplicitBlock);
+  const darkVars = extractCssVars(darkBlock);
 
   for (const [key, cssVar] of Object.entries(M3_CSS_TOKEN_MAP) as Array<[keyof M3ColorScheme, string]>) {
     assert.equal(
@@ -174,14 +169,9 @@ test('tokens.css matches M3_LIGHT and M3_DARK hex values verbatim across light, 
       `Light CSS token ${cssVar} must match M3_LIGHT.${key}`,
     );
     assert.equal(
-      darkMediaVars.get(cssVar)?.toUpperCase(),
+      darkVars.get(cssVar)?.toUpperCase(),
       M3_DARK[key].toUpperCase(),
-      `Dark media fallback CSS token ${cssVar} must match M3_DARK.${key}`,
-    );
-    assert.equal(
-      darkExplicitVars.get(cssVar)?.toUpperCase(),
-      M3_DARK[key].toUpperCase(),
-      `Explicit dark CSS token ${cssVar} must match M3_DARK.${key}`,
+      `Dark CSS token ${cssVar} must match M3_DARK.${key}`,
     );
   }
 });
@@ -195,18 +185,13 @@ test('tokens.css overrides 100% of --mtrl-sys-color-* tokens declared in materia
   const lightVars = extractCssVars(
     extractSelectorBlock(TOKENS_CSS, /:root,\s*:root\[data-theme-mode="light"\]\s*\{([^}]+)\}/),
   );
-  const darkMediaVars = extractCssVars(
-    extractSelectorBlock(TOKENS_CSS, /:root:not\(\[data-theme-mode="light"\]\)\s*\{([^}]+)\}/),
-  );
-  const darkExplicitVars = extractCssVars(
+  const darkVars = extractCssVars(
     extractSelectorBlock(TOKENS_CSS, /:root\[data-theme-mode="dark"\]\s*\{([^}]+)\}/),
   );
 
   const missingLight = baselineVars.filter((v) => !lightVars.has(v));
-  const missingDarkMedia = baselineVars.filter((v) => !darkMediaVars.has(v));
-  const missingDarkExplicit = baselineVars.filter((v) => !darkExplicitVars.has(v));
+  const missingDark = baselineVars.filter((v) => !darkVars.has(v));
 
   assert.deepEqual(missingLight, [], `Light mode missing baseline tokens: ${missingLight.join(', ')}`);
-  assert.deepEqual(missingDarkMedia, [], `Dark media mode missing baseline tokens: ${missingDarkMedia.join(', ')}`);
-  assert.deepEqual(missingDarkExplicit, [], `Explicit dark mode missing baseline tokens: ${missingDarkExplicit.join(', ')}`);
+  assert.deepEqual(missingDark, [], `Dark mode missing baseline tokens: ${missingDark.join(', ')}`);
 });

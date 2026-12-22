@@ -254,8 +254,8 @@ export function SuspiciousReportsSection({
           <TableBody>
             {reports.slice(0, 20).map((rep) => (
               <TableRow key={rep.id}>
-                <TableCell>{fmtTime(rep.createdAt)}</TableCell>
-                <TableCell>
+                <TableCell label="Reported">{fmtTime(rep.createdAt)}</TableCell>
+                <TableCell label="Unit">
                   {onOpenByCode ? (
                     <Link onClick={() => onOpenByCode(rep.directoryCode)}>
                       {rep.directoryCode}{rep.residentName ? ` · ${rep.residentName}` : ''}
@@ -264,9 +264,9 @@ export function SuspiciousReportsSection({
                     <>{rep.directoryCode}{rep.residentName ? ` · ${rep.residentName}` : ''}</>
                   )}
                 </TableCell>
-                <TableCell>{rep.txSummary}</TableCell>
-                <TableCell>{rep.note || '—'}</TableCell>
-                <TableCell>
+                <TableCell label="Transaction">{rep.txSummary}</TableCell>
+                <TableCell label="Note">{rep.note || '—'}</TableCell>
+                <TableCell label="Status">
                   <StatusChip size="sm" tone={rep.status === 'open' ? 'error' : 'success'} label={rep.status} />
                 </TableCell>
                 <TableCell>
@@ -400,8 +400,8 @@ export function ResidentRequestsSection({
           <TableBody>
             {requests.slice(0, 20).map((req) => (
               <TableRow key={req.id}>
-                <TableCell>{fmtTime(req.createdAt)}</TableCell>
-                <TableCell>
+                <TableCell label="Submitted">{fmtTime(req.createdAt)}</TableCell>
+                <TableCell label="Unit">
                   {onOpenByCode ? (
                     <Link onClick={() => onOpenByCode(req.directoryCode)}>
                       {req.directoryCode}{req.residentName ? ` · ${req.residentName}` : ''}
@@ -410,12 +410,12 @@ export function ResidentRequestsSection({
                     <>{req.directoryCode}{req.residentName ? ` · ${req.residentName}` : ''}</>
                   )}
                 </TableCell>
-                <TableCell><StatusChip size="sm" label={req.kind} /></TableCell>
-                <TableCell>
+                <TableCell label="Request"><StatusChip size="sm" label={req.kind} /></TableCell>
+                <TableCell label="Details">
                   {typeof req.payload?.phone === 'string' && req.payload.phone ? `Phone: ${req.payload.phone} ` : ''}
                   {req.note || '—'}
                 </TableCell>
-                <TableCell>
+                <TableCell label="Status">
                   <StatusChip size="sm" tone={REQUEST_STATUS_TONE[req.status]} label={req.status} />
                 </TableCell>
                 <TableCell>

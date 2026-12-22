@@ -33,6 +33,133 @@ interface AiClientInfo {
   relaySummary: Array<{ phone: string; siteName: string; relays: Array<{ relay: number; name: string }> }>;
 }
 
+interface ActiveSession {
+  id: string;
+  client: 'web' | 'native' | 'wear';
+  authClass: 'full' | 'social_resident';
+  createdAt: string;
+  lastSeen: string;
+  expiresAt: string;
+  gate: string | null;
+  current: boolean;
+}
+
+const SESSION_CLIENT_LABELS = { web: 'Web browser', native: 'Native app', wear: 'Wear OS' } as const;
+
+interface ActiveSessionRowProps {
+  session: ActiveSession;
+  busyId: string | null;
+  onRevoke: (session: ActiveSession) => void;
+}
+
+export function ActiveSessionRow({ session, busyId, onRevoke }: ActiveSessionRowProps) {
+  const label = SESSION_CLIENT_LABELS[session.client];
+  const createdAt = fmtTime(session.createdAt);
+  return (
+    <Surface level={2} pad={12} radius="md">
+      <Inline gap={12} align="center" justify="space-between" wrap>
+        <Stack gap={4} style={{ minWidth: 0, flex: '1 1 14rem' }}>
+          <Inline gap={6} align="center" wrap>
+            {session.client === 'wear'
+              ? <StatusChip size="md" tone="primary" label={label} />
+              : <Typography variant="titleSmall">{label}</Typography>}
+            {session.current && <StatusChip size="sm" tone="neutral" label="Current session" />}
+          </Inline>
+          <Typography variant="bodySmall" tone="muted">
+            Created {createdAt} · Last active {fmtTime(session.lastSeen)} · Expires {fmtTime(session.expiresAt)}
+          </Typography>
+        </Stack>
+        {!session.current && (
+          <Button
+            size="xs"
+            variant="tonal"
+            className="dk-tone-error"
+            icon={ICON_SVG.logout}
+            aria-label={`Revoke ${label} session created ${createdAt}`}
+            loading={busyId === session.id}
+            disabled={busyId !== null}
+            onClick={() => onRevoke(session)}
+            style={{ flexShrink: 0 }}
+          >
+            Revoke
+          </Button>
+        )}
+      </Inline>
+    </Surface>
+  );
+}
+
+function ActiveSessions() {
+  const [sessions, setSessions] = useState<ActiveSession[] | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<{ severity: 'success' | 'error'; text: string } | null>(null);
+  const [dialog, confirm] = useConfirm();
+
+  useEffect(() => {
+    let active = true;
+    void api<{ sessions: ActiveSession[] }>('GET', '/api/me/sessions').then(
+      (reply) => { if (active) setSessions(reply.sessions); },
+      (err) => { if (active) setFeedback({ severity: 'error', text: `Could not load active sessions: ${errorText(err)}` }); },
+    );
+    return () => { active = false; };
+  }, []);
+
+  const revoke = async (session: ActiveSession) => {
+    if (session.current || busyId !== null) return;
+    const label = SESSION_CLIENT_LABELS[session.client];
+    if (!await confirm({
+      title: `Revoke ${label} session?`,
+      action: 'Revoke',
+      color: 'red',
+      body: `This signs out the ${label} session created on ${fmtTime(session.createdAt)}. Your current session stays signed in.`,
+    })) return;
+    setBusyId(session.id);
+    setFeedback(null);
+    try {
+      const reply = await api<{ ok: true; sessions: ActiveSession[] }>('DELETE', `/api/me/sessions/${encodeURIComponent(session.id)}`);
+      setSessions(reply.sessions);
+      setFeedback({ severity: 'success', text: `${label} session revoked.` });
+    } catch (err) {
+      setFeedback({ severity: 'error', text: `Could not revoke session: ${errorText(err)}` });
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  return (
+    <Surface level={1} pad={20}>
+      {dialog}
+      <Stack gap={12}>
+        <Inline gap={8} align="center" justify="space-between">
+          <Typography variant="titleLarge" as="h2">Active Sessions</Typography>
+          {sessions && sessions.length > 0 && <StatusChip size="sm" tone="primary" label={`${sessions.length}`} />}
+        </Inline>
+        <Typography variant="bodyMedium" tone="muted">
+          Review where you’re signed in. Revoke a session to sign it out without affecting this session.
+        </Typography>
+        {feedback && (
+          <Alert severity={feedback.severity} role={feedback.severity === 'error' ? 'alert' : 'status'}>
+            {feedback.text}
+          </Alert>
+        )}
+        {!sessions && !feedback && (
+          <Typography variant="bodyMedium" tone="muted" role="status">Loading active sessions…</Typography>
+        )}
+        {sessions?.length === 0 && (
+          <Typography variant="bodyMedium" tone="muted">No active sessions.</Typography>
+        )}
+        {sessions && sessions.length > 0 && (
+          <Stack gap={8}>
+            {sessions.map((session) => (
+              <ActiveSessionRow key={session.id} session={session} busyId={busyId} onRevoke={(row) => { void revoke(row); }} />
+            ))}
+          </Stack>
+        )}
+      </Stack>
+    </Surface>
+  );
+}
+
 interface PortalRelayGroup {
   phone: string;
   siteName: string;
@@ -731,6 +858,8 @@ export function UserSettings({
           </Stack>
         </Surface>
       )}
+
+      {!hybridSocialSession && <ActiveSessions key={session.user} />}
 
       {webFirebaseConfigured && (
         <Surface level={1} pad={20}>

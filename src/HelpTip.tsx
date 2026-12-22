@@ -1,4 +1,4 @@
-import { useId, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent } from 'react';
+import { useId, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent } from 'react';
 import { Tooltip } from 'material/react';
 import { HELP } from './help.ts';
 import { Icon, Popover, Typography } from './ui/index.ts';
@@ -38,6 +38,7 @@ export function HelpTip({ of, text }: HelpTipProps) {
   const touch = useTouchPointer();
   const triggerId = useId();
   const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null);
+  const wasOpenOnPointerDownRef = useRef(false);
   const content = text ?? (of ? HELP[of] : undefined);
   if (!content) return null;
 
@@ -45,9 +46,19 @@ export function HelpTip({ of, text }: HelpTipProps) {
     setAnchorEl((current) => (current ? null : target));
   };
 
+  // popover="auto" light-dismisses on pointerdown before click fires, so remember prior open state.
+  const handlePointerDown = () => {
+    wasOpenOnPointerDownRef.current = Boolean(anchorEl);
+  };
+
   const handleClick = (event: MouseEvent<HTMLSpanElement>) => {
     event.preventDefault();
     event.stopPropagation();
+    if (wasOpenOnPointerDownRef.current) {
+      wasOpenOnPointerDownRef.current = false;
+      setAnchorEl(null);
+      return;
+    }
     togglePopover(event.currentTarget);
   };
 
@@ -67,6 +78,7 @@ export function HelpTip({ of, text }: HelpTipProps) {
         aria-label="More information"
         aria-expanded={Boolean(anchorEl)}
         className="dk-helptip-trigger"
+        onPointerDown={handlePointerDown}
         onClick={handleClick}
         onKeyDown={handleKeyDown}
       >

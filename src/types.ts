@@ -38,8 +38,6 @@ export {
   DIRECT_CONN_TYPES,
   isClientConnType,
   isDirectConnType,
-  isSoapConnType,
-  isSystemFamily,
   SOAP_CONN_TYPES,
   SYSTEM_FAMILIES,
 } from '@rouing/doorking-protocol/contracts';
@@ -475,7 +473,7 @@ export interface GateSettingRow {
   key: string; group: string; name: string; offset: number; size: number; value: string; gate: string;
   editable: boolean; secret: boolean; note: string | null; maxLength: number | null;
   requires?: keyof GateCapabilities;
-  kind?: GateSettingKind;
+  kind: GateSettingKind;
   min?: number;
   max?: number;
   options?: GateSettingOption[];

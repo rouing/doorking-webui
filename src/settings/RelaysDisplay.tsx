@@ -477,7 +477,6 @@ interface RelaysPageProps extends Common {
   prefs: GatePrefs;
   liveRelays?: boolean; // the gate's connection type supports live relay status and control
   connType?: ConnType;
-  systemFamily?: SystemFamily;
   capabilities: GateCapabilities;
   boardRevision?: BoardRevision | null;
   openableRelays?: number[];
@@ -495,13 +494,13 @@ interface RelaysPageProps extends Common {
  * @param props.common - Common.
  * @returns Rendered React element.
  */
-export function RelaysPage({ prefs, liveRelays = true, connType, systemFamily, capabilities, boardRevision, openableRelays, onOpenWebSerialRelays, ...common }: RelaysPageProps) {
+export function RelaysPage({ prefs, liveRelays = true, connType, capabilities, boardRevision, openableRelays, onOpenWebSerialRelays, ...common }: RelaysPageProps) {
   const isAdmin = useIsAdmin();
   const readOnly = useReadOnly();
   const webSerial = isWebSerialSupported();
   const settings = useGateSettings(common.gapi);
   const caps = capabilities;
-  const effectiveFamily = systemFamily ?? caps.systemFamily;
+  const effectiveFamily = caps.systemFamily;
   const is1812 = effectiveFamily === 'series1812';
   const tracker = trackerOf(prefs);
   const relays = openableRelays ?? [];
@@ -528,7 +527,7 @@ export function RelaysPage({ prefs, liveRelays = true, connType, systemFamily, c
         <Alert severity="info">
           <Stack gap={10}>
             <Typography variant="bodyMedium">{liveRelaysUnavailableNote(connType, effectiveFamily, caps, boardRevision)}</Typography>
-            {caps?.localRelays !== false && isClientConnType(connType) && (
+            {caps.localRelays !== false && isClientConnType(connType) && (
               isAdmin && webSerial && onOpenWebSerialRelays ? (
                 <div>
                   <Button
@@ -549,11 +548,11 @@ export function RelaysPage({ prefs, liveRelays = true, connType, systemFamily, c
       )}
       <DisabledFieldset disabled={readOnly}>
         <Stack gap={24}>
-          {caps?.supportsTracker && tracker.enabled && <TrackerRelays prefs={prefs} settings={settings} gapi={common.gapi} onReload={common.onReload} />}
+          {caps.supportsTracker && tracker.enabled && <TrackerRelays prefs={prefs} settings={settings} gapi={common.gapi} onReload={common.onReload} />}
           <Stack gap={16}>
             <Typography variant="titleLarge" as="h2" style={{ fontWeight: 600, margin: 0 }}>Relay settings</Typography>
             <GateSettingsEditor settings={settings} view="relays" relayLabels={labels} lockedRelays={lockedRelays} relays={relays}
-              systemFamily={effectiveFamily} capabilities={caps ?? undefined}
+              capabilities={caps}
               nameCell={is1812 ? undefined : (relay) => <RelayNameBox relay={relay} prefs={prefs} gapi={common.gapi} onSaved={common.onReload} />} {...common} />
           </Stack>
         </Stack>
@@ -566,11 +565,11 @@ export function RelaysPage({ prefs, liveRelays = true, connType, systemFamily, c
  * Mobile Board Settings → Relays tab: clean tonal cards per relay with inline renaming, strike time, 1–9 tone
  * dropdowns, entry code range, postal switch, and rotary dial 9 (matching Android's BoardSettingsScreen → Relays).
  */
-export function RelaySettingsPage({ prefs, systemFamily, capabilities, openableRelays, ...common }: RelaysPageProps) {
+export function RelaySettingsPage({ prefs, capabilities, openableRelays, ...common }: RelaysPageProps) {
   const phone = usePhone();
   const settings = useGateSettings(common.gapi);
   const caps = capabilities;
-  const effectiveFamily = systemFamily ?? caps.systemFamily;
+  const effectiveFamily = caps.systemFamily;
   const is1812 = effectiveFamily === 'series1812';
   const tracker = trackerOf(prefs);
   const relays = openableRelays ?? [];
@@ -592,15 +591,14 @@ export function RelaySettingsPage({ prefs, systemFamily, capabilities, openableR
       >
         Relays
       </Typography>
-      {caps?.supportsTracker && tracker.enabled && <TrackerRelays prefs={prefs} settings={settings} gapi={common.gapi} onReload={common.onReload} />}
+      {caps.supportsTracker && tracker.enabled && <TrackerRelays prefs={prefs} settings={settings} gapi={common.gapi} onReload={common.onReload} />}
       <GateSettingsEditor
         settings={settings}
         view="relays"
         relayLabels={labels}
         lockedRelays={lockedRelays}
         relays={relays}
-        systemFamily={effectiveFamily}
-        capabilities={caps ?? undefined}
+        capabilities={caps}
         nameCell={is1812 ? undefined : (relay) => (
           <RelayNameBox
             relay={relay}
@@ -957,7 +955,7 @@ function isCustomizedDisplayField(field: { key: string; value: string }): boolea
  * @param common - `Common` value.
  * @returns Rendered React element.
  */
-export function DisplayPage(common: Common) {
+export function DisplayPage(common: Common & { capabilities: GateCapabilities }) {
   const phone = usePhone();
   const readOnly = useReadOnly();
   const settings = useGateSettings(common.gapi);

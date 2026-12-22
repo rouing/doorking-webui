@@ -5,6 +5,9 @@ const ALL_BULLETS_RE = /^•+$/;
 const INT_RE = /^-?\d+$/;
 const TIME_RANGE_RE = /^(\d{2}):(\d{2})-(\d{2}):(\d{2})$/;
 const DATE_RE = /^(\d{2})-(\d{2})$/;
+const TIME_RE = /^(\d{1,2}):(\d{2})$/;
+const MONTH_DAY_RE = /^(\d{1,2})\/(\d{1,2})$/;
+const BIT_MASK_RE = /^[01]+$/;
 
 export const DAY_MASK_LETTERS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'] as const;
 export const DAY_MASK_NAMES = [
@@ -181,6 +184,53 @@ export function validateRelayMask1812(value: string, maxRelays = 8): string | un
   return undefined;
 }
 
+// Validate a 24-hour 'HH:MM' time string (or blank).
+export function validateTime(value: string): string | undefined {
+  const trimmed = value.trim();
+  if (!trimmed) return undefined;
+  const match = TIME_RE.exec(trimmed);
+  if (!match) return 'Use HH:MM format (00:00–23:59).';
+  const hour = Number(match[1]);
+  const minute = Number(match[2]);
+  if (hour > 23 || minute > 59) return 'Time must be between 00:00 and 23:59.';
+  return undefined;
+}
+
+// Validate a 'M/D' month/day string (or blank).
+export function validateMonthDay(value: string): string | undefined {
+  const trimmed = value.trim();
+  if (!trimmed) return undefined;
+  const match = MONTH_DAY_RE.exec(trimmed);
+  if (!match) return 'Use M/D format (for example, 7/4).';
+  const month = Number(match[1]);
+  const day = Number(match[2]);
+  if (month < 1 || month > 12 || day < 1 || day > 31) {
+    return 'Month must be between 1 and 12 and day must be between 1 and 31.';
+  }
+  return undefined;
+}
+
+// Validate a binary bit mask string of '0'/'1' characters (or blank).
+export function validateBitMask(value: string): string | undefined {
+  if (!value) return undefined;
+  if (!BIT_MASK_RE.test(value)) return 'Use only 0 and 1.';
+  return undefined;
+}
+
+// Validate a comma-separated list of floor numbers 1..64 (or blank).
+export function validateFloorMask(value: string): string | undefined {
+  const trimmed = value.trim();
+  if (!trimmed) return undefined;
+  for (const part of trimmed.split(',')) {
+    const token = part.trim();
+    if (!token) continue;
+    if (!INT_RE.test(token)) return 'Floors must be whole numbers from 1 to 64.';
+    const floor = Number(token);
+    if (floor < 1 || floor > 64) return 'Floors must be between 1 and 64.';
+  }
+  return undefined;
+}
+
 // Validate a recurring holiday/flash date string ('MM-DD' or blank).
 export function validateDate1812(value: string): string | undefined {
   const trimmed = value.trim();
@@ -238,7 +288,7 @@ export function validateSettingValue1812(
 ): string | undefined {
   if (!setting.editable) return undefined;
   if (setting.secret && isMaskedSecret(value)) return undefined;
-  if (!setting.kind) return undefined;
+  if (value === setting.value && value.startsWith('? (')) return undefined;
 
   switch (setting.kind) {
     case 'text': {
@@ -251,6 +301,7 @@ export function validateSettingValue1812(
       const trimmed = value.trim();
       if (!trimmed) return undefined;
       if (!INT_RE.test(trimmed)) return 'Enter a whole number.';
+      if (value === setting.value) return undefined;
       const num = Number(trimmed);
       if (setting.min !== undefined && num < setting.min) {
         return `Must be at least ${setting.min}.`;
@@ -280,6 +331,14 @@ export function validateSettingValue1812(
       return validateDate1812(value);
     case 'device':
       return validateDevice1812(value);
+    case 'time':
+      return validateTime(value);
+    case 'monthDay':
+      return validateMonthDay(value);
+    case 'bitMask':
+      return validateBitMask(value);
+    case 'floorMask':
+      return validateFloorMask(value);
   }
 }
 

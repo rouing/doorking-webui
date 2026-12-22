@@ -4,7 +4,7 @@
  * Capability-aware Remote Administration panel for a Serial Bridge (`Wave 11`, `Section 7.5.1`).
  */
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { hostOf } from '../bridge/provisioning.ts';
+import { hostOf } from '@rouing/doorking-protocol/bridge-host';
 import { Button, IconButton, LoadingIndicator, Tooltip } from 'material/react';
 import type {
   BridgeAdminConfig,

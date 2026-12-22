@@ -226,6 +226,32 @@ test('createBackController clamps history.go to pushedDepth and never cascades h
   assert.equal(calls.at(-1), 'replace:null');
 });
 
+test('createBackController sends Escape to the topmost layer that opts in', async () => {
+  const historyMoves: number[] = [];
+  const ctrl = createBackController({
+    state: null,
+    pushState() {},
+    replaceState() {},
+    go(delta) { historyMoves.push(delta); },
+    back() {},
+  });
+  const closed: string[] = [];
+  const closeCamera = ctrl.push({ escape: true, close: () => closed.push('camera') });
+  const closeNav = ctrl.push({ close: () => closed.push('nav') });
+
+  assert.equal(ctrl.onEscape(), true);
+  assert.deepEqual(closed, ['camera']);
+  closeCamera();
+  await Promise.resolve();
+  ctrl.onPopState();
+
+  assert.equal(ctrl.size, 1);
+  assert.equal(ctrl.onEscape(), false);
+  closeNav();
+  await Promise.resolve();
+  assert.deepEqual(historyMoves, [-1, -1]);
+});
+
 test('createBackController keeps a multi-step layer armed while close() returns true', () => {
   let state: unknown = null;
   const hist: BackHistory = {
@@ -1281,6 +1307,7 @@ test('Wave 2 relay, settings, and page helpers: trackerToggleBody, trackerRelays
     key,
     group: 'General',
     name: key,
+    kind: 'number',
     offset: 0,
     size: 1,
     value: '0',

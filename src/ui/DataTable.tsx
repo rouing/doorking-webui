@@ -1,8 +1,7 @@
 /**
  * @module web/ui/DataTable
  *
- * Semantic HTML table primitives compatible with `stackTables.ts` mobile card stacking
- * and `@tanstack/react-virtual` desktop virtualization.
+ * Semantic HTML table primitives with declarative mobile card labels.
  */
 import type { ComponentPropsWithRef, ReactNode } from 'react';
 import { Icon } from './icons.tsx';
@@ -54,17 +53,18 @@ export type TableCellAlign = 'left' | 'right' | 'center';
 
 export interface TableCellProps extends ComponentPropsWithRef<'td'> {
   header?: boolean;
+  label?: string;
   align?: TableCellAlign;
   scope?: ComponentPropsWithRef<'th'>['scope'];
 }
 
-export function TableCell({ header = false, align = 'left', scope, className, ...rest }: TableCellProps) {
+export function TableCell({ header = false, label, colSpan, align = 'left', scope, className, ...rest }: TableCellProps) {
   const alignClass = align === 'right' ? 'dk-table-cell-right' : align === 'center' ? 'dk-table-cell-center' : '';
   const classes = ['dk-table-cell', header ? 'dk-table-cell-head' : '', alignClass, className].filter(Boolean).join(' ');
   if (header) {
-    return <th scope={scope ?? 'col'} className={classes} {...rest} />;
+    return <th scope={scope ?? 'col'} colSpan={colSpan} className={classes} {...rest} />;
   }
-  return <td className={classes} {...rest} />;
+  return <td colSpan={colSpan} className={classes} {...rest} data-label={(colSpan ?? 1) === 1 ? label || undefined : undefined} />;
 }
 
 export interface TableSortButtonProps extends Omit<ComponentPropsWithRef<'button'>, 'children'> {

@@ -355,14 +355,14 @@ export function ApbPage({ gapi, relayLabels, relays: shown }: ApbPageProps) {
           const row = rowState(settings, fields, { pendingText: 'saved, not sent' });
           return (
             <TableRow key={label} style={{ backgroundColor: row.style.background }}>
-              <TableCell>
+              <TableCell label="Setting">
                 <span style={{ display: 'inline-flex', alignItems: 'center' }}>
                   <span>{label}</span>
                   {ROW_HELP[label] && <HelpTip of={ROW_HELP[label]} />}
                 </span>
               </TableCell>
-              <TableCell>{render(fields)}</TableCell>
-              <TableCell><Typography variant="labelMedium" tone="muted">{row.status}</Typography></TableCell>
+              <TableCell label="Value">{render(fields)}</TableCell>
+              <TableCell label="Status"><Typography variant="labelMedium" tone="muted">{row.status}</Typography></TableCell>
             </TableRow>
           );
         })}

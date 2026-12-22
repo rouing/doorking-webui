@@ -20,9 +20,13 @@ import {
   toggleDayMask1812,
   toggleRelayMask1812,
   toneClashes,
+  validateBitMask,
   validateDate1812,
   validateDevice1812,
+  validateFloorMask,
+  validateMonthDay,
   validateSettingValue1812,
+  validateTime,
   validateTimeRange1812,
 } from '../src/settings/settingValue1812.ts';
 
@@ -31,6 +35,7 @@ function row(overrides: Partial<GateSettingRow>): GateSettingRow {
     key: 'testKey',
     group: 'General',
     name: 'Test setting',
+    kind: 'text',
     offset: 0,
     size: 1,
     value: '',
@@ -206,4 +211,50 @@ test('toneClashes on 1812 checks only active relays and only when tone or expans
   // Active relay0 vs relay1 clash when tone is edited.
   const builtInClash = toneClashes(makeSettings({ relay1ToneMomentary: '1' }), {}, true);
   assert.deepEqual([...builtInClash.keys].sort(), ['relay0ToneMomentary', 'relay1ToneMomentary']);
+});
+
+test('time, monthDay, bitMask, and floorMask validation', () => {
+  assert.equal(validateTime(''), undefined);
+  assert.equal(validateTime('08:30'), undefined);
+  assert.equal(validateTime('9:05'), undefined);
+  assert.ok(validateTime('24:00'));
+  assert.ok(validateTime('12:60'));
+  assert.ok(validateTime('8:5'));
+  assert.equal(validateSettingValue1812(row({ kind: 'time' }), '23:59'), undefined);
+  assert.ok(validateSettingValue1812(row({ kind: 'time' }), '25:00'));
+
+  assert.equal(validateMonthDay(''), undefined);
+  assert.equal(validateMonthDay('7/4'), undefined);
+  assert.equal(validateMonthDay('12/31'), undefined);
+  assert.ok(validateMonthDay('0/10'));
+  assert.ok(validateMonthDay('13/1'));
+  assert.ok(validateMonthDay('1/32'));
+  assert.equal(validateSettingValue1812(row({ kind: 'monthDay' }), '1/1'), undefined);
+  assert.ok(validateSettingValue1812(row({ kind: 'monthDay' }), '01-01'));
+
+  assert.equal(validateBitMask(''), undefined);
+  assert.equal(validateBitMask('01011001'), undefined);
+  assert.ok(validateBitMask('0102'));
+  assert.ok(validateBitMask('yes'));
+  assert.equal(validateSettingValue1812(row({ kind: 'bitMask' }), '1010'), undefined);
+  assert.ok(validateSettingValue1812(row({ kind: 'bitMask' }), '10a0'));
+
+  assert.equal(validateFloorMask(''), undefined);
+  assert.equal(validateFloorMask('1, 2, 64'), undefined);
+  assert.equal(validateFloorMask('1,,3,'), undefined);
+  assert.ok(validateFloorMask('0'));
+  assert.ok(validateFloorMask('65'));
+  assert.ok(validateFloorMask('1,two'));
+  assert.equal(validateSettingValue1812(row({ kind: 'floorMask' }), '1,16,32'), undefined);
+  assert.ok(validateSettingValue1812(row({ kind: 'floorMask' }), '1,99'));
+});
+
+test('unedited raw board bytes and out-of-range stored numbers stay valid until edited', () => {
+  const rawNum = row({ kind: 'number', value: '? (0xab)', min: 0, max: 99 });
+  assert.equal(validateSettingValue1812(rawNum, '? (0xab)'), undefined);
+  assert.ok(validateSettingValue1812(rawNum, '? (0xac)'));
+
+  const storedHigh = row({ kind: 'number', value: '120', min: 0, max: 99 });
+  assert.equal(validateSettingValue1812(storedHigh, '120'), undefined);
+  assert.ok(validateSettingValue1812(storedHigh, '121'));
 });

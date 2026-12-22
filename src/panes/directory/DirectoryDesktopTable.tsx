@@ -160,7 +160,7 @@ export function DirectoryDesktopTable({
                     />
                   </TableCell>
                 )}
-                {cols.map(([, k]) => {
+                {cols.map(([label, k]) => {
                   const isAnomaly = is1812 && k === 'directoryCode' && hasDirCodeAnomaly1812(resident);
                   const isDup = dupCell(resident, k);
                   const cellStyle = isDup ? DUP_CELL_STYLE : isAnomaly ? ANOMALY_CELL_STYLE : undefined;
@@ -173,7 +173,7 @@ export function DirectoryDesktopTable({
                     ? (isAnomaly ? `${resident.directoryCode} (byte ${resident.dirCodeByte})` : dirCell1812(resident, k))
                     : dirCell(resident, k);
                   return (
-                    <TableCell key={k} data-col={k} style={cellStyle} title={cellTitle}>
+                    <TableCell key={k} label={label} data-col={k} style={cellStyle} title={cellTitle}>
                       {k === 'cards' ? <CardList cards={resident.cards} devices={devices} dups={dups.card} />
                         : k === 'note' ? <div className="note-cell" title={resident.note || undefined}>{resident.note}</div>
                           : k === 'directoryCode' ? (

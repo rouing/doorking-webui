@@ -47,15 +47,27 @@ function readInitialHashOnce(): InitialHashState {
   return consumedInitialHash;
 }
 
-function defaultDarkMode(): boolean {
+const SYSTEM_DARK_QUERY = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+  ? window.matchMedia('(prefers-color-scheme: dark)')
+  : null;
+
+function readThemePreference(): boolean | null {
   const saved = lsGet<boolean | null>('dk-theme', null);
-  if (typeof saved === 'boolean') return saved;
-  return typeof window !== 'undefined'
-    && typeof window.matchMedia === 'function'
-    && window.matchMedia('(prefers-color-scheme: dark)').matches;
+  return typeof saved === 'boolean' ? saved : null;
 }
 
-function useSyncThemeColor(dark: boolean) {
+function useThemeMode(preference: boolean | null): boolean {
+  const [systemDark, setSystemDark] = useState(() => SYSTEM_DARK_QUERY?.matches ?? false);
+  useLayoutEffect(() => {
+    if (preference !== null || !SYSTEM_DARK_QUERY) return;
+    const query = SYSTEM_DARK_QUERY;
+    const update = () => setSystemDark(query.matches);
+    query.addEventListener('change', update);
+    update();
+    return () => query.removeEventListener('change', update);
+  }, [preference]);
+
+  const dark = preference ?? systemDark;
   useLayoutEffect(() => {
     const mode = dark ? 'dark' : 'light';
     const surfaceColor = dark ? M3_DARK.surface : M3_LIGHT.surface;
@@ -68,14 +80,15 @@ function useSyncThemeColor(dark: boolean) {
       meta.setAttribute('content', surfaceColor);
     });
   }, [dark]);
+  return dark;
 }
 
 function OpenAppShell() {
-  const [dark, setDark] = useState(defaultDarkMode);
-  useSyncThemeColor(dark);
+  const [preference, setPreference] = useState(readThemePreference);
+  const dark = useThemeMode(preference);
   return (
     <ColorModeProvider dark={dark}>
-      <OpenAppPage onDarkChange={setDark} />
+      <OpenAppPage onDarkChange={setPreference} />
     </ColorModeProvider>
   );
 }
@@ -145,8 +158,7 @@ function MainApp() {
     return () => window.removeEventListener('online', handleOnline);
   }, [error, session, reload]);
 
-  const dark = session && session.loggedIn ? session.dark : defaultDarkMode();
-  useSyncThemeColor(dark);
+  const dark = useThemeMode(session?.loggedIn ? session.dark : readThemePreference());
 
   const linkDone = () => {
     window.history.replaceState(null, '', window.location.pathname + window.location.search);

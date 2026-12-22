@@ -240,8 +240,8 @@ function TransactionRowView({
       data-tone={tone || undefined}
       style={{ backgroundColor: tone ? TONE_BG[tone] : undefined }}
     >
-      {cols.map(([, key]) => (
-        <TableCell key={key} data-col={key}>
+      {cols.map(([label, key]) => (
+        <TableCell key={key} label={label} data-col={key}>
           {key === 'snap' ? <SnapCell transaction={transaction} snaps={snaps} onOpen={onOpenSnap} />
             : key === 'eventType' ? (
               <Inline gap={6} align="center" wrap>

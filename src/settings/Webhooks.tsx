@@ -199,14 +199,14 @@ export function WebhooksCard({ gapi }: WebhooksCardProps) {
             <TableBody>
               {webhooks.map((hook) => (
                 <TableRow key={hook.id}>
-                  <TableCell>{hook.name}</TableCell>
-                  <TableCell>
+                  <TableCell label="Name">{hook.name}</TableCell>
+                  <TableCell label="URL">
                     <Typography as="span" variant="labelSmall" style={{ wordBreak: 'break-all' }}>{hook.url}</Typography>
                   </TableCell>
-                  <TableCell>
+                  <TableCell label="Events">
                     <Typography as="span" variant="labelSmall">{hook.events.join(', ')}</Typography>
                   </TableCell>
-                  <TableCell>
+                  <TableCell label="Status">
                     <StatusChip size="sm" label={hook.enabled ? 'On' : 'Off'} tone={hook.enabled ? 'success' : 'neutral'} />
                   </TableCell>
                   <TableCell>
@@ -287,16 +287,16 @@ export function WebhooksCard({ gapi }: WebhooksCardProps) {
               <TableBody>
                 {deliveries.slice(0, 10).map((d) => (
                   <TableRow key={d.id}>
-                    <TableCell>{fmtTime(d.createdAt)}</TableCell>
-                    <TableCell>{d.event}</TableCell>
-                    <TableCell>
+                    <TableCell label="Time">{fmtTime(d.createdAt)}</TableCell>
+                    <TableCell label="Event">{d.event}</TableCell>
+                    <TableCell label="Status">
                       <StatusChip
                         size="sm"
                         tone={deliveryTone(d.status)}
                         label={`${d.status}${d.lastStatus ? ` (${d.lastStatus})` : ''}`}
                       />
                     </TableCell>
-                    <TableCell>
+                    <TableCell label="Details">
                       <Typography as="span" variant="labelSmall" tone="muted">
                         {d.lastError || `${d.attempts} try`}
                       </Typography>

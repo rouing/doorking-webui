@@ -5,7 +5,7 @@ import { errorText, gateUrl, useIsAdmin, useReadOnly, type GateApi } from '../ap
 import { useConfirm } from '../Confirm.tsx';
 import { HelpTip } from '../HelpTip.tsx';
 import { usePhone } from '../phone.ts';
-import { isSeries1812, liveRelaysSupported, serverInitiated } from '../lib/shared.ts';
+import { isSeries1812, liveRelaysSupported, serverInitiated, SYSTEM_FAMILY_BADGES, SYSTEM_FAMILY_LABELS } from '../lib/shared.ts';
 import {
   Accordion,
   Alert,
@@ -93,23 +93,25 @@ function DeleteGateData({ phone, gapi, onDeleted }: DeleteGateDataProps) {
   );
 }
 
-// Read-only hardware family and board/firmware summary shown on 1812 gates.
+// Read-only hardware family and board/firmware summary.
 function SystemFamilyCard({ systemFamily, boardInfo }: { systemFamily: SystemFamily; boardInfo?: BoardInfo | null }) {
   const notices = firmwareBanners1812(boardInfo);
   const boardSummary = boardInfo
     ? `Board ${boardInfo.boardId}${boardInfo.compatSuffix ? ` (${boardInfo.compatSuffix})` : ''} · Firmware rev ${boardInfo.fwRev}`
-    : 'Board and firmware revision appear after the first direct pull.';
+    : systemFamily === 'series1812'
+      ? 'Board and firmware revision appear after the first direct pull.'
+      : null;
   return (
     <Surface level={1} radius="lg" pad={20}>
       <Stack gap={12}>
         <Inline gap={8} align="center" wrap>
           <Typography variant="titleMedium" as="h2" style={{ fontWeight: 600 }}>System hardware</Typography>
-          <StatusChip size="sm" tone="primary" label={systemFamily === 'series1812' ? '1812' : 'Series 30'} />
+          <StatusChip size="sm" tone="primary" label={SYSTEM_FAMILY_BADGES[systemFamily]} />
         </Inline>
         <Typography variant="bodyMedium" tone="muted">
-          {systemFamily === 'series1812' ? 'DoorKing Series 1812 (read-only after creation).' : 'DoorKing Series 30 (read-only after creation).'}
+          DoorKing {SYSTEM_FAMILY_LABELS[systemFamily]} (read-only after creation).
         </Typography>
-        <Typography variant="bodyMedium">{boardSummary}</Typography>
+        {boardSummary && <Typography variant="bodyMedium">{boardSummary}</Typography>}
         {notices.map((notice) => (
           <Alert key={notice.message} severity={notice.severity}>{notice.message}</Alert>
         ))}
@@ -327,7 +329,7 @@ export function SystemSettings({ gate, phone, gapi, prefs, defaults, list, camer
     return (
       <Stack gap={24}>
         <Typography variant="headlineSmall" as="h1">System Settings</Typography>
-        {is1812 && <SystemFamilyCard systemFamily={gate.systemFamily} boardInfo={boardInfo} />}
+        <SystemFamilyCard systemFamily={gate.systemFamily} boardInfo={boardInfo} />
         <DisabledFieldset disabled>
           <Stack gap={24}>
             <GateConfig {...gateConfigProps} />
@@ -341,7 +343,7 @@ export function SystemSettings({ gate, phone, gapi, prefs, defaults, list, camer
     return (
       <Stack gap={24}>
         <Typography variant="headlineSmall" as="h1">System Settings</Typography>
-        {is1812 && <SystemFamilyCard systemFamily={gate.systemFamily} boardInfo={boardInfo} />}
+        <SystemFamilyCard systemFamily={gate.systemFamily} boardInfo={boardInfo} />
         <GateConfig {...gateConfigProps} />
         {!isPhone && !is1812 && <DeviceAssociation prefs={prefs} gapi={gapi} onSaved={onReload} />}
       </Stack>
@@ -350,7 +352,7 @@ export function SystemSettings({ gate, phone, gapi, prefs, defaults, list, camer
   return (
     <Stack gap={16}>
       <Typography variant="headlineSmall" as="h1" style={{ marginBottom: 4 }}>System Settings</Typography>
-      {is1812 && <SystemFamilyCard systemFamily={gate.systemFamily} boardInfo={boardInfo} />}
+      <SystemFamilyCard systemFamily={gate.systemFamily} boardInfo={boardInfo} />
       <SettingsSection title="Gate connection" help="gateConnection" defaultExpanded>
         <GateLoginCard
           phone={phone}

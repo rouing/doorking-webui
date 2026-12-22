@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type CSSProperties } from 'react';
 import { IconButton, Select, SelectOption, Switch, TextField } from 'material/react';
 import type { BoardInfo, GateSettingRow } from '../types.ts';
 import { usePhone } from '../phone.ts';
@@ -39,23 +39,41 @@ interface SchemaSettingFieldProps {
   settings: GateSettings;
   setting: GateSettingRow;
   boardInfo?: BoardInfo | null;
-  maxRelays?: number;
-  clashInvalid?: string;
+  maxRelays: number;
+  fieldError?: string;
+  compact?: boolean;
+  placeholder?: string;
 }
 
-// Generic schema-driven field editor for GateSettingRow entries that carry a `kind`.
+const LCD_FONT = 'ui-monospace, SFMono-Regular, Menlo, monospace';
+
+function lcdInputStyle(maxLength: number, phone: boolean): CSSProperties {
+  const width = phone ? '100%' : `min(100%, calc(${maxLength}ch + ${Math.ceil(maxLength * 0.6) + 52}px))`;
+  return {
+    width,
+    minWidth: phone ? 0 : width,
+    maxWidth: '100%',
+    fontSize: '1rem',
+    fontFamily: LCD_FONT,
+    '--mtrl-ref-typeface-plain': LCD_FONT,
+  } as CSSProperties;
+}
+
+// Field editor for all board settings using the server's kind and limits.
 export function SchemaSettingField({
   settings,
   setting,
   boardInfo,
-  maxRelays = 8,
-  clashInvalid,
+  maxRelays,
+  fieldError,
+  compact,
+  placeholder,
 }: SchemaSettingFieldProps) {
   const phone = usePhone();
   const pageDisabled = usePageDisabled();
   const [revealSecret, setRevealSecret] = useState(false);
   const value = settings.current(setting);
-  const invalid = validateSettingValue1812(setting, value, maxRelays) ?? clashInvalid;
+  const invalid = fieldError ?? validateSettingValue1812(setting, value, maxRelays);
   const fwNotice = settingFirmwareNotice(setting, boardInfo);
   const bg = invalid ? INVALID_BG : settingTone(settings, setting);
   const title = invalid ? `${invalid}\n${settingTitle(settings, setting)}` : settingTitle(settings, setting);
@@ -186,20 +204,22 @@ export function SchemaSettingField({
         );
       }
 
-      case 'number':
+      case 'number': {
+        const isRawByte = value.startsWith('? (');
         return (
           <NativeField
-            type="number"
-            min={setting.min}
-            max={setting.max}
-            step={1}
+            type={isRawByte ? 'text' : 'number'}
+            min={isRawByte ? undefined : setting.min}
+            max={isRawByte ? undefined : setting.max}
+            step={isRawByte ? undefined : 1}
             value={value}
+            placeholder={placeholder}
             error={Boolean(invalid)}
             supportingText={helper}
             title={title}
             aria-label={setting.name}
             disabled={pageDisabled || undefined}
-            wrapperStyle={{ width: 140 }}
+            wrapperStyle={compact ? { width: '9ch', minWidth: 0 } : { width: 140 }}
             style={{
               fontVariantNumeric: 'tabular-nums',
               ...(bg ? { backgroundColor: bg } : {}),
@@ -207,6 +227,54 @@ export function SchemaSettingField({
             onChange={(event) => settings.edit(setting, event.target.value)}
           />
         );
+      }
+
+      case 'time':
+        return (
+          <NativeField
+            type="time"
+            value={value}
+            error={Boolean(invalid)}
+            supportingText={helper}
+            title={title}
+            aria-label={setting.name}
+            disabled={pageDisabled || undefined}
+            wrapperStyle={compact ? { width: '12ch', minWidth: 0 } : { width: 136 }}
+            style={{
+              fontVariantNumeric: 'tabular-nums',
+              ...(bg ? { backgroundColor: bg } : {}),
+            }}
+            onChange={(event) => settings.edit(setting, event.target.value)}
+          />
+        );
+
+      case 'monthDay':
+      case 'bitMask':
+      case 'floorMask': {
+        const spec = setting.kind === 'monthDay'
+          ? { placeholder: 'M/D', width: 120, style: { fontVariantNumeric: 'tabular-nums' } }
+          : setting.kind === 'bitMask'
+            ? { placeholder: undefined, width: 180, style: { fontFamily: LCD_FONT } }
+            : { placeholder: '1,2,3', width: 200, style: { fontVariantNumeric: 'tabular-nums' } };
+        return (
+          <NativeField
+            type="text"
+            value={value}
+            placeholder={placeholder ?? spec.placeholder}
+            error={Boolean(invalid)}
+            supportingText={helper}
+            title={title}
+            aria-label={setting.name}
+            disabled={pageDisabled || undefined}
+            wrapperStyle={compact ? { width: '9ch', minWidth: 0 } : { width: spec.width }}
+            style={{
+              ...spec.style,
+              ...(bg ? { backgroundColor: bg } : {}),
+            }}
+            onChange={(event) => settings.edit(setting, event.target.value)}
+          />
+        );
+      }
 
       case 'timeRange': {
         const { start, end } = parseTimeRange1812(value);
@@ -408,23 +476,45 @@ export function SchemaSettingField({
         );
       }
 
-      case 'text':
-      default:
+      case 'text': {
+        if (compact) {
+          return (
+            <NativeField
+              type="text"
+              value={value}
+              placeholder={placeholder}
+              error={Boolean(invalid)}
+              supportingText={helper}
+              title={title}
+              maxLength={setting.maxLength ?? undefined}
+              aria-label={setting.name}
+              disabled={pageDisabled || undefined}
+              wrapperStyle={{ width: '9ch', minWidth: 0 }}
+              style={bg ? { backgroundColor: bg } : undefined}
+              onChange={(event) => settings.edit(setting, event.target.value)}
+            />
+          );
+        }
+        const inputStyle = setting.maxLength && setting.group.startsWith('Display')
+          ? lcdInputStyle(setting.maxLength, phone)
+          : { minWidth: 200, maxWidth: 360 };
         return (
           <TextField
             variant="filled"
             density={phone ? 'default' : 'compact'}
             value={value}
+            placeholder={placeholder}
             error={Boolean(invalid)}
             supportingText={helper}
             title={title}
             maxlength={setting.maxLength ?? undefined}
             ariaLabel={setting.name}
             disabled={pageDisabled || undefined}
-            style={{ minWidth: 200, maxWidth: 360, ...fillStyle }}
+            style={{ ...inputStyle, ...fillStyle }}
             onInput={(event) => settings.edit(setting, event.detail.value)}
           />
         );
+      }
     }
   };
 

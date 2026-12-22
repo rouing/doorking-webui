@@ -1,10 +1,11 @@
+import type { ReactNode } from 'react';
+import { hostOf } from '@rouing/doorking-protocol/bridge-host';
 import { Button, Divider, Select, SelectOption } from 'material/react';
 import type {
   BridgeAdminStatus,
   BridgeLocalAuthGrant,
   BridgeLocalUserReveal,
 } from '../../types.ts';
-import { hostOf } from '../../bridge/provisioning.ts';
 import type { BridgeStatusDisplayModel } from '../bridge-admin-helpers.ts';
 import { usePhone } from '../../phone.ts';
 import {
@@ -22,6 +23,15 @@ import {
   usePageDisabled,
 } from '../../ui/index.ts';
 import { formatBytes, formatUptime } from './shared.ts';
+
+function StatusRow({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <TableRow>
+      <TableCell header scope="row">{label}</TableCell>
+      <TableCell style={{ overflowWrap: 'anywhere' }}>{children}</TableCell>
+    </TableRow>
+  );
+}
 
 interface StatusTabProps {
   status: BridgeAdminStatus | null;
@@ -75,56 +85,31 @@ export function StatusTab({
           <TableContainer embedded>
             <DataTable>
               <TableBody>
-                <TableRow>
-                  <TableCell style={{ fontWeight: 600 }}>Firmware / IDF</TableCell>
-                  <TableCell style={{ overflowWrap: 'anywhere' }}>{status.firmware} · {status.idf}</TableCell>
-                </TableRow>
-                <TableRow>
-                  <TableCell style={{ fontWeight: 600 }}>Uptime / Reset reason</TableCell>
-                  <TableCell style={{ overflowWrap: 'anywhere' }}>{formatUptime(status.uptimeS)} · {status.resetReason}</TableCell>
-                </TableRow>
-                <TableRow>
-                  <TableCell style={{ fontWeight: 600 }}>Network</TableCell>
-                  <TableCell style={{ overflowWrap: 'anywhere' }}>
-                    Link: {status.network.link} · Ethernet: {status.network.ethLinkUp ? 'up' : 'down'} · IPv4 ({status.network.ipv4Mode}): {status.network.ipv4 || '—'} · GW: {status.network.gateway || '—'} · DNS: {status.network.dns || '—'}
-                  </TableCell>
-                </TableRow>
+                <StatusRow label="Firmware / IDF">{status.firmware} · {status.idf}</StatusRow>
+                <StatusRow label="Uptime / Reset reason">{formatUptime(status.uptimeS)} · {status.resetReason}</StatusRow>
+                <StatusRow label="Network">
+                  Link: {status.network.link} · Ethernet: {status.network.ethLinkUp ? 'up' : 'down'} · IPv4 ({status.network.ipv4Mode}): {status.network.ipv4 || '—'} · GW: {status.network.gateway || '—'} · DNS: {status.network.dns || '—'}
+                </StatusRow>
                 {statusDisplay.showWifi && (
-                  <TableRow>
-                    <TableCell style={{ fontWeight: 600 }}>Wi-Fi</TableCell>
-                    <TableCell style={{ overflowWrap: 'anywhere' }}>
-                      SSID: {statusDisplay.wifiSsid || '—'} · RSSI: {statusDisplay.wifiRssi !== null ? `${statusDisplay.wifiRssi} dBm` : '—'}
-                    </TableCell>
-                  </TableRow>
+                  <StatusRow label="Wi-Fi">
+                    SSID: {statusDisplay.wifiSsid || '—'} · RSSI: {statusDisplay.wifiRssi !== null ? `${statusDisplay.wifiRssi} dBm` : '—'}
+                  </StatusRow>
                 )}
-                <TableRow>
-                  <TableCell style={{ fontWeight: 600 }}>Server</TableCell>
-                  <TableCell style={{ overflowWrap: 'anywhere' }}>{status.server.host || hostOf(status.server.url ?? '') || '—'} ({status.server.state || '—'})</TableCell>
-                </TableRow>
-                <TableRow>
-                  <TableCell style={{ fontWeight: 600 }}>USB Serial</TableCell>
-                  <TableCell style={{ overflowWrap: 'anywhere' }}>
-                    {status.serial.ready ? 'Ready' : 'Not ready'} · {status.serial.baud} baud · USB {status.serial.usbVid ?? '—'}:{status.serial.usbPid ?? '—'} · RX {formatBytes(status.serial.rxBytes)} / TX {formatBytes(status.serial.txBytes)} / Dropped {status.serial.dropped}
-                  </TableCell>
-                </TableRow>
-                <TableRow>
-                  <TableCell style={{ fontWeight: 600 }}>Radio</TableCell>
-                  <TableCell style={{ overflowWrap: 'anywhere' }}>
-                    State: {status.radio.state} · Profile verified: {status.radio.profileVerified ? 'Yes' : 'No'} · Last result: {status.radio.lastResult || '—'}
-                  </TableCell>
-                </TableRow>
-                <TableRow>
-                  <TableCell style={{ fontWeight: 600 }}>Heap & Clock</TableCell>
-                  <TableCell style={{ overflowWrap: 'anywhere' }}>
-                    Internal free: {formatBytes(status.heap.internalFree)} (min {formatBytes(status.heap.internalMinFree)}) · PSRAM free: {formatBytes(status.heap.psramFree)} · Clock floor: {status.clock.floorSet ? 'Set' : 'Unset'}
-                  </TableCell>
-                </TableRow>
-                <TableRow>
-                  <TableCell style={{ fontWeight: 600 }}>Security & Config</TableCell>
-                  <TableCell style={{ overflowWrap: 'anywhere' }}>
-                    {statusDisplay.flashEncryptionLabel} · {statusDisplay.nvsEncryptionLabel} · Config: {status.config.lastChange}
-                  </TableCell>
-                </TableRow>
+                <StatusRow label="Server">
+                  {status.server.host || hostOf(status.server.url ?? '') || '—'} ({status.server.state || '—'})
+                </StatusRow>
+                <StatusRow label="USB Serial">
+                  {status.serial.ready ? 'Ready' : 'Not ready'} · {status.serial.baud} baud · USB {status.serial.usbVid ?? '—'}:{status.serial.usbPid ?? '—'} · RX {formatBytes(status.serial.rxBytes)} / TX {formatBytes(status.serial.txBytes)} / Dropped {status.serial.dropped}
+                </StatusRow>
+                <StatusRow label="Radio">
+                  State: {status.radio.state} · Profile verified: {status.radio.profileVerified ? 'Yes' : 'No'} · Last result: {status.radio.lastResult || '—'}
+                </StatusRow>
+                <StatusRow label="Heap & Clock">
+                  Internal free: {formatBytes(status.heap.internalFree)} (min {formatBytes(status.heap.internalMinFree)}) · PSRAM free: {formatBytes(status.heap.psramFree)} · Clock floor: {status.clock.floorSet ? 'Set' : 'Unset'}
+                </StatusRow>
+                <StatusRow label="Security & Config">
+                  {statusDisplay.flashEncryptionLabel} · {statusDisplay.nvsEncryptionLabel} · Config: {status.config.lastChange}
+                </StatusRow>
               </TableBody>
             </DataTable>
           </TableContainer>

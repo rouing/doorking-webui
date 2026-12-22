@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { sleepAbortable } from '@rouing/doorking-protocol/stream-utils';
+import { BRIDGE_WS_PATH } from '@rouing/doorking-protocol/bridge-host';
 import {
   Button,
   ButtonGroup,
@@ -19,7 +20,6 @@ import {
   fetchGithubMergedBridgeFirmware,
   getGithubLatestBridgeOta,
 } from '../../api.ts';
-import { BRIDGE_WS_PATH } from '../../bridge/provisioning.ts';
 import { openBridgeSerialProvisioner, requestBridgeSerialPort } from '../../bridge/web-serial-prov.ts';
 import { flashEsp32P4OverWebSerial, type BridgeFlashMode } from '../../bridge/web-flasher.ts';
 import { usePhone } from '../../phone.ts';

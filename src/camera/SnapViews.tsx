@@ -16,7 +16,7 @@ import {
 import { channelsForTransaction, fileChannel, frameCaption, isVideo, posterOf, shiftedTime, snapFiles, type Snaps } from './snapshots.ts';
 
 interface SnapTileProps {
-  transaction: TransactionRow;
+  minute: string;
   file: string;
   thumb: boolean;
   snaps: Snaps;
@@ -29,19 +29,19 @@ interface SnapTileProps {
  * Inside `SnapViewer` (`!thumb`), renders full-size media with a per-frame refresh button.
  *
  * @param props - Component props.
- * @param props.transaction - Transaction record or row.
+ * @param props.minute - Transaction minute key.
  * @param props.file - File path or filename.
  * @param props.thumb - The small Transactions-table version.
  * @param props.snaps - Gate snapshot state and actions hook.
  * @param props.onOpen - On open.
  * @returns Rendered React element.
  */
-function SnapTile({ transaction, file, thumb, snaps, onOpen }: SnapTileProps) {
-  const snapshot = snaps.snapshots[transaction.minute];
-  const key = `${transaction.minute}/${file}`;
+function SnapTile({ minute, file, thumb, snaps, onOpen }: SnapTileProps) {
+  const snapshot = snaps.snapshots[minute];
+  const key = `${minute}/${file}`;
   const video = isVideo(file);
   const saved = snapshot.files.includes(file);
-  const mediaSrc = saved ? snaps.src(transaction.minute, file) : '';
+  const mediaSrc = saved ? snaps.src(minute, file) : '';
   const imgRef = useRef<HTMLImageElement>(null);
   const mediaTraceRef = useRef<WebTraceHandle | null>(null);
 
@@ -81,7 +81,7 @@ function SnapTile({ transaction, file, thumb, snaps, onOpen }: SnapTileProps) {
   const shift = saved && snapshot.shifts ? snapshot.shifts[file] : 0;
   const title = `${label}${saved ? '' : ` · no ${video ? 'video' : 'picture'}${snapshot.error ? ` (${snapshot.error})` : ''}`}`
     + `${partial ? ` · partial video: ${partial} s of 2 minutes` : ''}`
-    + `${shift ? ` · taken at ${shiftedTime(transaction.minute, file, shift)} (${shift > 0 ? '+' : ''}${shift} s, no recording at the planned time)` : ''}`
+    + `${shift ? ` · taken at ${shiftedTime(minute, file, shift)} (${shift > 0 ? '+' : ''}${shift} s, no recording at the planned time)` : ''}`
     + `${thumb ? ` · click to see ${video ? 'the videos' : 'every frame'}` : ''}`;
 
   if (thumb) {
@@ -99,7 +99,7 @@ function SnapTile({ transaction, file, thumb, snaps, onOpen }: SnapTileProps) {
         ) : (
           <img
             className="snap-thumb"
-            src={snaps.src(transaction.minute, file, video ? posterOf(file) : file)}
+            src={snaps.src(minute, file, video ? posterOf(file) : file)}
             loading="lazy"
             alt={label}
           />
@@ -143,7 +143,7 @@ function SnapTile({ transaction, file, thumb, snaps, onOpen }: SnapTileProps) {
             controls
             preload="none"
             title={title}
-            poster={snaps.src(transaction.minute, file, posterOf(file))}
+            poster={snaps.src(minute, file, posterOf(file))}
             src={mediaSrc}
             onLoadStart={startClipTrace}
             onLoadedData={() => finishMediaTrace('success')}
@@ -173,7 +173,7 @@ function SnapTile({ transaction, file, thumb, snaps, onOpen }: SnapTileProps) {
           ariaLabel={refreshTitle}
           title={refreshTitle}
           icon={ICON_SVG.refresh}
-          onClick={(event) => { event.stopPropagation(); void snaps.refresh(transaction.minute, file); }}
+          onClick={(event) => { event.stopPropagation(); void snaps.refresh(minute, file); }}
         />
       </Inline>
       {failed && <Alert severity="error">Not refreshed: {failed}</Alert>}
@@ -286,35 +286,51 @@ export function SnapCell({ transaction, snaps, onOpen }: SnapCellProps) {
   return (
     <Inline gap={4} align="center">
       {[...firsts.values()].map((file) => (
-        <SnapTile key={file} transaction={transaction} file={file} thumb snaps={snaps} onOpen={() => onOpen(transaction)} />
+        <SnapTile key={file} minute={transaction.minute} file={file} thumb snaps={snaps} onOpen={() => onOpen(transaction)} />
       ))}
       {bar}
     </Inline>
   );
 }
 
+export interface CardSnapshotTarget {
+  minute: string;
+  cardNumber: string;
+}
+
+export type SnapshotTarget = Pick<TransactionRow, 'minute' | 'relay' | 'relays' | 'date' | 'time' | 'name' | 'eventType'> | CardSnapshotTarget;
+
 interface SnapViewerProps {
-  transaction: TransactionRow | null;
+  target: SnapshotTarget | null;
   snaps: Snaps;
   onClose: () => void;
+}
+
+function snapshotHeadline(target: SnapshotTarget): string {
+  if (!('cardNumber' in target)) return `${target.date} ${target.time} · ${target.name || target.eventType}`;
+  const { minute, cardNumber } = target;
+  const match = /^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})$/.exec(minute);
+  if (!match) return `${minute} · Card #${cardNumber}`;
+  return `${match[2]}/${match[3]}/${match[1].slice(2)} ${match[4]}:${match[5]} · Card #${cardNumber}`;
 }
 
 /**
  * Every frame (or video) of one transaction's minute, one row per channel.
  *
  * @param props - Component props.
- * @param props.transaction - Transaction record or row.
+ * @param props.target - Transaction details or a card's snapshot minute.
  * @param props.snaps - Gate snapshot state and actions hook.
  * @param props.onClose - Callback invoked when the layer closes.
  * @returns Rendered React element.
  */
-export function SnapViewer({ transaction, snaps, onClose }: SnapViewerProps) {
-  const snapshot = transaction && snaps.snapshots[transaction.minute];
+export function SnapViewer({ target, snaps, onClose }: SnapViewerProps) {
+  const snapshot = target && snaps.snapshots[target.minute];
+  const transaction = target && 'relay' in target ? target : undefined;
   const byChannel = new Map<number, string[]>();
   if (snapshot) for (const file of snapFiles(snaps.settings, snapshot, transaction)) byChannel.set(fileChannel(file), [...(byChannel.get(fileChannel(file)) || []), file]);
-  const isOpen = Boolean(transaction && snapshot);
+  const isOpen = Boolean(snapshot);
   useBackLayer(isOpen, onClose);
-  const headline = transaction ? `${transaction.date} ${transaction.time} · ${transaction.name || transaction.eventType || ''}` : '';
+  const headline = target ? snapshotHeadline(target) : '';
   return (
     <OverlayHost open={isOpen}>
       <Dialog
@@ -333,10 +349,10 @@ export function SnapViewer({ transaction, snaps, onClose }: SnapViewerProps) {
         }
       >
         <Stack gap={16}>
-          {transaction && [...byChannel].sort((a, b) => a[0] - b[0]).map(([ch, files]) => (
+          {target && [...byChannel].sort((a, b) => a[0] - b[0]).map(([ch, files]) => (
             <div key={ch} className={files.length === 1 ? 'snap-grid one' : 'snap-grid'}>
               {files.map((file) => (
-                <SnapTile key={file} transaction={transaction} file={file} thumb={false} snaps={snaps} />
+                <SnapTile key={file} minute={target.minute} file={file} thumb={false} snaps={snaps} />
               ))}
             </div>
           ))}

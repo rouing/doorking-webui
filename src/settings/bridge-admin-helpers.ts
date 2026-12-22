@@ -4,8 +4,9 @@
  * Pure state-evaluation, RC-9 AT command validation, radio-diff, config-validation, and capability-gating helpers
  * for the Serial Bridge remote administration panel (`BridgeAdmin.tsx`).
  */
+import { isValidBridgeHost } from '@rouing/doorking-protocol/bridge-host';
 import { ApiError } from '../api.ts';
-import { isValidBridgeHost, isValidIpv4 } from '../bridge/provisioning.ts';
+import { isValidIpv4 } from '../bridge/provisioning.ts';
 import { formatBoardVariant, formatKeySource } from '../lib/shared.ts';
 import type {
   BridgeAdminConfig,

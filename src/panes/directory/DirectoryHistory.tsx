@@ -114,11 +114,11 @@ export function LastEdit({ resident, gapi, version }: LastEditProps) {
                       <TableBody>
                         {change.fields.map((field, i) => (
                           <TableRow key={i}>
-                            <TableCell>{field.field}</TableCell>
-                            <TableCell>
+                            <TableCell label="What">{field.field}</TableCell>
+                            <TableCell label="Before">
                               <Typography variant="bodyMedium" tone="muted" as="span">{field.from || '—'}</Typography>
                             </TableCell>
-                            <TableCell>{field.to || '—'}</TableCell>
+                            <TableCell label="After">{field.to || '—'}</TableCell>
                           </TableRow>
                         ))}
                       </TableBody>
@@ -194,8 +194,8 @@ export function RecentTransactions({ resident, tx, snaps, onOpenSnap }: RecentTr
               key={`${transaction.raw}-${i}`}
               style={tone ? { backgroundColor: `color-mix(in srgb, ${RECENT_TONE_VAR[tone]} 12%, transparent)` } : undefined}
             >
-              {cols.map(([, key]) => (
-                <TableCell key={key}>
+              {cols.map(([label, key]) => (
+                <TableCell key={key} label={label}>
                   {key === 'snap' ? (
                     <SnapCell transaction={transaction} snaps={snaps} onOpen={onOpenSnap} />
                   ) : key === 'eventType' && transaction.source === 'portal' ? (

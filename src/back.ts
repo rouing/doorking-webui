@@ -8,7 +8,7 @@
  */
 import { useEffect, useRef } from 'react';
 
-interface Layer { close: () => unknown; leave?: () => Promise<boolean> }
+interface Layer { close: () => unknown; leave?: () => Promise<boolean>; escape?: boolean }
 
 export interface BackHistory {
   readonly state: unknown;
@@ -88,7 +88,22 @@ export function createBackController(hist: BackHistory) {
     }
     // A layer that asks first (a form with typing in it): keep it open until the user agrees.
     addEntry();
-    top.leave().then((ok) => { if (ok) top.close(); });
+    void top.leave().then((ok) => { if (ok) top.close(); });
+  }
+
+  function onEscape(): boolean {
+    for (let i = stack.length - 1; i >= 0; i--) {
+      const layer = stack[i];
+      if (!layer.escape) continue;
+      if (layer.leave) {
+        void layer.leave().then((ok) => { if (ok) layer.close(); });
+        return true;
+      }
+      // Like a Close button, this leaves history cleanup to the layer's unmount.
+      layer.close();
+      return true;
+    }
+    return false;
   }
 
   function push(entry: Layer): () => void {
@@ -105,6 +120,7 @@ export function createBackController(hist: BackHistory) {
   return {
     push,
     onPopState,
+    onEscape,
     get depth() { return pushedDepth; },
     get size() { return stack.length; },
   };
@@ -117,6 +133,12 @@ const controller = typeof window !== 'undefined' && typeof history !== 'undefine
       history.scrollRestoration = 'manual';
       const ctrl = createBackController(history);
       window.addEventListener('popstate', ctrl.onPopState);
+      window.addEventListener('keydown', (event) => {
+        if (event.key !== 'Escape' || event.defaultPrevented) return;
+        // Material's modal dialogs live in shadow roots; their open hosts are visible here.
+        if (document.querySelector(':modal, :popover-open, mtrl-dialog[open], mtrl-bottom-sheet[open], mtrl-menu[open]')) return;
+        if (ctrl.onEscape()) event.preventDefault();
+      });
       return ctrl;
     })()
   : null;
@@ -128,15 +150,21 @@ const controller = typeof window !== 'undefined' && typeof history !== 'undefine
  * @param open - Whether the layer/dialog is open.
  * @param close - Back handler; return `true` to keep this layer armed for subsequent Back presses.
  * @param [leave] - Asked first.
+ * @param [options] - Close on Escape when this is the topmost layer that opts in.
  */
-export function useBackLayer(open: boolean, close: () => unknown, leave?: () => Promise<boolean>): void {
+export function useBackLayer(
+  open: boolean,
+  close: () => unknown,
+  leave?: () => Promise<boolean>,
+  { escape = false }: { escape?: boolean } = {},
+): void {
   const layer = useRef<Layer>({ close, leave });
   layer.current.close = close;
   layer.current.leave = leave;
   const asks = leave !== undefined;
   useEffect(() => {
     if (!open || !controller) return undefined;
-    const entry: Layer = { close: () => layer.current.close(), leave: asks ? () => layer.current.leave!() : undefined };
+    const entry: Layer = { close: () => layer.current.close(), leave: asks ? () => layer.current.leave!() : undefined, escape };
     return controller.push(entry);
-  }, [open, asks]);
+  }, [open, asks, escape]);
 }

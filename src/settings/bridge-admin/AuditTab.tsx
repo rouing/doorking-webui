@@ -58,16 +58,16 @@ export function AuditTab({
               <TableBody>
                 {auditEvents.map((ev) => (
                   <TableRow key={ev.id}>
-                    <TableCell data-label="Time" style={{ whiteSpace: 'nowrap' }}>{ev.createdAt}</TableCell>
+                    <TableCell label="Time" style={{ whiteSpace: 'nowrap' }}>{ev.createdAt}</TableCell>
                     <TableCell
-                      data-label="Action"
+                      label="Action"
                       style={{ fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace' }}
                     >
                       {ev.action}
                     </TableCell>
-                    <TableCell data-label="Actor">{ev.actor || '—'}</TableCell>
+                    <TableCell label="Actor">{ev.actor || '—'}</TableCell>
                     <TableCell
-                      data-label="Detail"
+                      label="Detail"
                       style={{
                         fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
                         wordBreak: 'break-word',

@@ -170,7 +170,7 @@ export function ElevatorPage({ gapi }: ElevatorPageProps) {
             <TableRow key={reference} style={{ backgroundColor: row.style.background }}>
               <TableCell header scope="row">ER{reference}</TableCell>
               {Array.from({ length: 8 }, (_, elevator) => (
-                <TableCell key={elevator}>
+                <TableCell key={elevator} label={String(elevator + 1)}>
                   <Box
                     checked={settings.current(elevs)[elevator] === '1'}
                     ariaLabel={`ER${reference} elevator ${elevator + 1}`}
@@ -178,7 +178,7 @@ export function ElevatorPage({ gapi }: ElevatorPageProps) {
                   />
                 </TableCell>
               ))}
-              <TableCell>
+              <TableCell label="Floor button (s)">
                 <NativeField
                   type="number"
                   min={0}
@@ -191,7 +191,7 @@ export function ElevatorPage({ gapi }: ElevatorPageProps) {
                   onChange={(event) => settings.edit(time, event.target.value.trim())}
                 />
               </TableCell>
-              <TableCell><Typography variant="labelMedium" tone="muted">{row.status}</Typography></TableCell>
+              <TableCell label="Status"><Typography variant="labelMedium" tone="muted">{row.status}</Typography></TableCell>
             </TableRow>
           );
         })}
@@ -235,7 +235,7 @@ export function RelayElevatorPage({ gapi, prefs }: RelayElevatorPageProps) {
                 {`Relay ${relay}${relayName && relayName !== `Relay ${relay}` ? ` (${relayName})` : ''}`}
               </TableCell>
               {Array.from({ length: 8 }, (_, elevator) => (
-                <TableCell key={elevator}>
+                <TableCell key={elevator} label={String(elevator + 1)}>
                   <Box
                     checked={settings.current(elevs)[elevator] === '1'}
                     ariaLabel={`Relay ${relay} elevator ${elevator + 1}`}
@@ -243,7 +243,7 @@ export function RelayElevatorPage({ gapi, prefs }: RelayElevatorPageProps) {
                   />
                 </TableCell>
               ))}
-              <TableCell><Typography variant="labelMedium" tone="muted">{row.status}</Typography></TableCell>
+              <TableCell label="Status"><Typography variant="labelMedium" tone="muted">{row.status}</Typography></TableCell>
             </TableRow>
           );
         })}

@@ -6,8 +6,9 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Select, SelectOption, Tab, Tabs } from 'material/react';
-import type { AccessAuditReply, ResidentRow, TransactionRow, UnknownCardActivity } from '../types.ts';
+import type { AccessAuditReply, ResidentRow, UnknownCardActivity } from '../types.ts';
 import { errorText, type GateApi } from '../api.ts';
+import type { CardSnapshotTarget } from '../camera/SnapViews.tsx';
 import { fmtDate, fmtTime } from '../format.ts';
 import { usePhone } from '../phone.ts';
 import {
@@ -32,9 +33,8 @@ import { MobileFilterChip } from './MobilePrimitives.tsx';
 interface AuditProps {
   gapi: GateApi;
   residents: ResidentRow[];
-  transactions: TransactionRow[];
   onOpenResident: (resident: ResidentRow) => void;
-  onOpenSnap: (transaction: TransactionRow) => void;
+  onOpenSnap: (target: CardSnapshotTarget) => void;
 }
 
 type AuditTab = 'dormant' | 'dormantCards' | 'dormantCodes' | 'unknown' | 'codes' | 'traffic';
@@ -56,47 +56,17 @@ const PERIOD_OPTIONS: readonly (readonly [string, string])[] = [
 
 const MOBILE_PERIODS: readonly string[] = ['30', '90', '180', '365'];
 
-function buildFallbackSnapshotTx(card: UnknownCardActivity): TransactionRow {
-  const parsedTs = Date.parse(card.lastSeen);
-  const ts = Number.isFinite(parsedTs) ? parsedTs : 0;
-  const d = ts ? new Date(ts) : null;
-  const minuteMatch = /^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})$/.exec(card.lastMinute);
-  const date = d
-    ? `${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}/${String(d.getFullYear()).slice(-2)}`
-    : minuteMatch ? `${minuteMatch[2]}/${minuteMatch[3]}/${minuteMatch[1].slice(-2)}` : '';
-  const time = d
-    ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-    : minuteMatch ? `${minuteMatch[4]}:${minuteMatch[5]}` : '';
-  return {
-    ts,
-    minute: card.lastMinute,
-    date,
-    time,
-    eventType: `Card #${card.cardNumber}`,
-    number: card.cardNumber,
-    lookup: 'card',
-    name: '',
-    access: '',
-    relay: '',
-    apb: '',
-    directoryCode: '',
-    camera: true,
-    raw: '',
-  };
-}
-
 /**
  * Access Hygiene & Insights page (`GET /api/gates/:phone/audit`).
  *
  * @param props - Component props.
  * @param props.gapi - Gate-scoped API fetch helper.
  * @param props.residents - Loaded resident/vendor rows for one-click navigation.
- * @param props.transactions - Loaded transaction rows for opening unknown-card snapshots.
  * @param props.onOpenResident - Jumps to a resident/vendor entry.
  * @param props.onOpenSnap - Opens the snapshot viewer for a transaction minute.
  * @returns Rendered React element.
  */
-export function Audit({ gapi, residents, transactions, onOpenResident, onOpenSnap }: AuditProps) {
+export function Audit({ gapi, residents, onOpenResident, onOpenSnap }: AuditProps) {
   const [days, setDays] = useState('90');
   const [tab, setTab] = useState<AuditTab>('dormant');
   const [audit, setAudit] = useState<AccessAuditReply | null>(null);
@@ -124,15 +94,7 @@ export function Audit({ gapi, residents, transactions, onOpenResident, onOpenSna
 
   const byCode = useMemo(() => new Map(residents.map((res) => [res.directoryCode, res])), [residents]);
   const openByCode = (code: string) => { const found = byCode.get(code); if (found) onOpenResident(found); };
-  const openMinuteSnap = (card: UnknownCardActivity) => {
-    const match = transactions.find((tx) => tx.minute === card.lastMinute && tx.number === card.cardNumber)
-      || transactions.find((tx) => tx.minute === card.lastMinute);
-    if (match) {
-      onOpenSnap(match);
-      return;
-    }
-    onOpenSnap(buildFallbackSnapshotTx(card));
-  };
+  const openMinuteSnap = (card: UnknownCardActivity) => onOpenSnap({ minute: card.lastMinute, cardNumber: card.cardNumber });
 
   const dormantCards = audit?.dormantCards ?? [];
   const dormantCodes = audit?.dormantCodes ?? [];
@@ -506,16 +468,16 @@ export function Audit({ gapi, residents, transactions, onOpenResident, onOpenSna
                     <TableBody>
                       {audit.dormant.map((entry) => (
                         <TableRow key={entry.directoryCode}>
-                          <TableCell>{entry.directoryCode}</TableCell>
-                          <TableCell>
+                          <TableCell label="Code">{entry.directoryCode}</TableCell>
+                          <TableCell label="Name">
                             <Link onClick={() => openByCode(entry.directoryCode)}>
                               {entry.name}
                             </Link>
                           </TableCell>
-                          <TableCell>{entry.type}</TableCell>
-                          <TableCell>{entry.entryCode || '—'}</TableCell>
-                          <TableCell>{entry.cards.join(', ') || '—'}</TableCell>
-                          <TableCell>{entry.lastSeen ? fmtTime(entry.lastSeen) : 'Never'}</TableCell>
+                          <TableCell label="Type">{entry.type}</TableCell>
+                          <TableCell label="Entry code">{entry.entryCode || '—'}</TableCell>
+                          <TableCell label="Cards">{entry.cards.join(', ') || '—'}</TableCell>
+                          <TableCell label="Last seen">{entry.lastSeen ? fmtTime(entry.lastSeen) : 'Never'}</TableCell>
                         </TableRow>
                       ))}
                     </TableBody>
@@ -548,20 +510,20 @@ export function Audit({ gapi, residents, transactions, onOpenResident, onOpenSna
                     <TableBody>
                       {dormantCards.map((entry) => (
                         <TableRow key={`${entry.directoryCode}-${entry.cardNumber}`}>
-                          <TableCell>
+                          <TableCell label="Card">
                             <Typography as="span" variant="bodyMedium" style={{ fontWeight: 500 }}>
                               {entry.cardNumber}
                             </Typography>
                           </TableCell>
-                          <TableCell>
+                          <TableCell label="Owner">
                             {entry.directoryCode ? (
                               <Link onClick={() => openByCode(entry.directoryCode)}>
                                 {entry.name || entry.directoryCode} ({entry.directoryCode})
                               </Link>
                             ) : <Typography as="span" variant="bodyMedium" tone="muted">Unassigned</Typography>}
                           </TableCell>
-                          <TableCell>{entry.type || '—'}</TableCell>
-                          <TableCell>{entry.lastSeen ? fmtTime(entry.lastSeen) : 'Never'}</TableCell>
+                          <TableCell label="Type">{entry.type || '—'}</TableCell>
+                          <TableCell label="Last seen">{entry.lastSeen ? fmtTime(entry.lastSeen) : 'Never'}</TableCell>
                         </TableRow>
                       ))}
                     </TableBody>
@@ -594,20 +556,20 @@ export function Audit({ gapi, residents, transactions, onOpenResident, onOpenSna
                     <TableBody>
                       {dormantCodes.map((entry) => (
                         <TableRow key={`${entry.directoryCode}-${entry.entryCode}`}>
-                          <TableCell>
+                          <TableCell label="Entry code">
                             <Typography as="span" variant="bodyMedium" style={{ fontWeight: 500 }}>
                               {entry.entryCode}
                             </Typography>
                           </TableCell>
-                          <TableCell>
+                          <TableCell label="Owner">
                             {entry.directoryCode ? (
                               <Link onClick={() => openByCode(entry.directoryCode)}>
                                 {entry.name || entry.directoryCode} ({entry.directoryCode})
                               </Link>
                             ) : <Typography as="span" variant="bodyMedium" tone="muted">Unassigned</Typography>}
                           </TableCell>
-                          <TableCell>{entry.type || '—'}</TableCell>
-                          <TableCell>{entry.lastSeen ? fmtTime(entry.lastSeen) : 'Never'}</TableCell>
+                          <TableCell label="Type">{entry.type || '—'}</TableCell>
+                          <TableCell label="Last seen">{entry.lastSeen ? fmtTime(entry.lastSeen) : 'Never'}</TableCell>
                         </TableRow>
                       ))}
                     </TableBody>
@@ -641,15 +603,15 @@ export function Audit({ gapi, residents, transactions, onOpenResident, onOpenSna
                     <TableBody>
                       {audit.unknownCards.map((card) => (
                         <TableRow key={card.cardNumber}>
-                          <TableCell>
+                          <TableCell label="Card">
                             <Typography as="span" variant="bodyMedium" style={{ fontWeight: 500 }}>
                               {card.cardNumber}
                             </Typography>
                           </TableCell>
-                          <TableCell>{card.uses}</TableCell>
-                          <TableCell>{card.admits} / {card.denies}</TableCell>
-                          <TableCell>{fmtTime(card.lastSeen)}</TableCell>
-                          <TableCell>
+                          <TableCell label="Uses">{card.uses}</TableCell>
+                          <TableCell label="Admits / Denies">{card.admits} / {card.denies}</TableCell>
+                          <TableCell label="Last seen">{fmtTime(card.lastSeen)}</TableCell>
+                          <TableCell label="Camera">
                             {card.hasSnapshot
                               ? <Button size="s" variant="tonal" onClick={() => openMinuteSnap(card)}>View snapshot</Button>
                               : <Typography as="span" variant="bodySmall" tone="muted">—</Typography>}
@@ -688,22 +650,22 @@ export function Audit({ gapi, residents, transactions, onOpenResident, onOpenSna
                     <TableBody>
                       {audit.entryCodes.map((entry) => (
                         <TableRow key={entry.entryCode}>
-                          <TableCell>
+                          <TableCell label="Entry code">
                             <Typography as="span" variant="bodyMedium" style={{ fontWeight: 500 }}>
                               {entry.entryCode}
                             </Typography>
                           </TableCell>
-                          <TableCell>
+                          <TableCell label="Owner">
                             {entry.directoryCode ? (
                               <Link onClick={() => openByCode(entry.directoryCode)}>
                                 {entry.name || entry.directoryCode} ({entry.directoryCode})
                               </Link>
                             ) : <Typography as="span" variant="bodyMedium" tone="muted">Unassigned</Typography>}
                           </TableCell>
-                          <TableCell>{entry.uses}</TableCell>
-                          <TableCell>{entry.distinctDays}</TableCell>
-                          <TableCell>{entry.offHoursUses}</TableCell>
-                          <TableCell>
+                          <TableCell label="Uses">{entry.uses}</TableCell>
+                          <TableCell label="Active days">{entry.distinctDays}</TableCell>
+                          <TableCell label="Off-hours (11p–5a)">{entry.offHoursUses}</TableCell>
+                          <TableCell label="Status">
                             {entry.flagged
                               ? <StatusChip size="sm" tone="error" label="High usage" />
                               : <StatusChip size="sm" label="Normal" />}
@@ -737,9 +699,9 @@ export function Audit({ gapi, residents, transactions, onOpenResident, onOpenSna
                     <TableBody>
                       {[...audit.traffic.byDay].reverse().map((day) => (
                         <TableRow key={day.date}>
-                          <TableCell>{day.date}</TableCell>
-                          <TableCell>{day.admits}</TableCell>
-                          <TableCell>{day.denies}</TableCell>
+                          <TableCell label="Date">{day.date}</TableCell>
+                          <TableCell label="Admits">{day.admits}</TableCell>
+                          <TableCell label="Denies">{day.denies}</TableCell>
                         </TableRow>
                       ))}
                     </TableBody>

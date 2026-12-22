@@ -1535,7 +1535,6 @@ test('sanitizeGateConfigForCapabilities forces antiPassBack N when supportsApb i
     siteName: 'North Gate',
     memorySize: '2000',
     areaCodes: '10 Area Codes',
-    modelNumber: '1815',
     antiPassBack: 'Y',
     interface1816: 'N',
   };

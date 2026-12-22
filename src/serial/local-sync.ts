@@ -477,7 +477,7 @@ export async function runWebSerialSend(
 export interface WebSerialAddGateOptions extends LocalSyncOptions {
   phoneNumber?: string;
   masterCode: string;
-  systemFamily?: SystemFamily;
+  systemFamily: SystemFamily;
   boardModel?: BoardModel | null;
   boardRevision?: BoardRevision | null;
   memPlus?: MemPlus | null;
@@ -539,11 +539,11 @@ export async function runWebSerialAddGate(
   const body: Record<string, unknown> = {
     ...(phoneNumber ? { phoneNumber } : {}),
     masterCode,
+    systemFamily: opts.systemFamily,
     serialBaud: opts.baudRate,
     gateConfig: opts.gateConfig,
     initialImageB64: bytesToBase64(image),
   };
-  if (opts.systemFamily) body.systemFamily = opts.systemFamily;
   if (opts.boardModel) body.boardModel = opts.boardModel;
   if (opts.boardRevision) body.boardRevision = opts.boardRevision;
   if (opts.memPlus) body.memPlus = opts.memPlus;

@@ -22,7 +22,7 @@
     "@simplewebauthn/browser": "^14.0.0",
     "@tanstack/react-virtual": "^3.14.26",
     "esptool-js": "^0.7.1",
-    "firebase": "^13.4.0",
+    "firebase": "^13.5.1",
     "libphonenumber-js": "^1.13.17",
     "material": "^3.20.2",
     "papaparse": "^5.7.1",

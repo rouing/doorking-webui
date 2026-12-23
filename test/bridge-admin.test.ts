@@ -83,12 +83,12 @@ function makeStatus(overrides: Partial<BridgeAdminStatus> = {}): BridgeAdminStat
       wifiSsid: 'SiteWifi',
       wifiRssi: -55,
     },
-    server: { url: 'wss://gate.example.com/api/bridge/v1', state: 'connected' },
+    server: { host: 'gate.example.com', state: 'connected' },
     serial: {
       ready: true,
       baud: 19200,
-      usbVid: '1A86',
-      usbPid: '55D3',
+      usbVid: '1a86',
+      usbPid: '55d3',
       rxBytes: 10,
       txBytes: 20,
       dropped: 0,
@@ -319,6 +319,15 @@ test('validateBridgeConfigDraft, buildBridgeConfigDiff (including G-3 DHCP->Stat
   });
   assert.deepEqual(diff, { serverHost: 'new.example.com' });
 
+  assert.deepEqual(buildBridgeConfigDiff(
+    { ...base, serverHost: 'bridge.example.test' },
+    { ...base, serverHost: '  Bridge.Example.Test.:443  ' },
+  ), {});
+  assert.deepEqual(buildBridgeConfigDiff(
+    { ...base, serverHost: 'bridge.example.test' },
+    { ...base, serverHost: '  New.Example.Test.:443  ' },
+  ), { serverHost: 'new.example.test' });
+
   // G-3: switching from dhcp -> static must always include ip and mask (and non-empty gw/dns)
   // even when those values match previously saved NVS fields.
   const savedDhcpWithOldStatic: BridgeAdminConfig = {
@@ -483,7 +492,6 @@ test('configDiffNeedsRestart, extended validateBridgeConfigDraft, and diffBridge
     { mask: '255.255.255.0' },
     { gw: '192.0.2.1' },
     { serverHost: 'other.example.com' },
-    { serverUrl: 'wss://other.example.com/api/bridge/v1' },
     { wifiSsid: 'SiteWifi' },
     { wifiPass: 'secret' },
   ]) {

@@ -621,15 +621,14 @@ export interface BridgeAdminStatus {
     wifiRssi?: number | null;
   };
   server: {
-    host?: string;
-    url?: string;
+    host: string;
     state: string;
   };
   serial: {
     ready: boolean;
     baud: number;
-    usbVid?: string | number | null;
-    usbPid?: string | number | null;
+    usbVid?: string | null;
+    usbPid?: string | null;
     rxBytes: number;
     txBytes: number;
     dropped: number;
@@ -658,8 +657,7 @@ export interface BridgeAdminConfig {
   mask: string;
   gw: string;
   dns: string;
-  serverHost?: string;
-  serverUrl?: string;
+  serverHost: string;
   configured?: boolean;
   wifiSsid?: string;
   wifiPassSet?: boolean;
@@ -688,7 +686,6 @@ export interface BridgeAdminConfigUpdate {
   gw?: string;
   dns?: string;
   serverHost?: string;
-  serverUrl?: string;
   wifiSsid?: string;
   wifiPass?: string;
   mdnsEnabled?: boolean;
@@ -953,7 +950,6 @@ export interface TransportsInfo {
   serialEnabled: boolean;
   bridgeEnabled?: boolean;
   bridgeHost?: string | null;
-  bridgeUrl?: string | null;
   radioUpdateEnabled?: boolean;
 }
 

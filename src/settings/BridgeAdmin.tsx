@@ -4,7 +4,6 @@
  * Capability-aware Remote Administration panel for a Serial Bridge (`Wave 11`, `Section 7.5.1`).
  */
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { hostOf } from '@rouing/doorking-protocol/bridge-host';
 import { Button, IconButton, LoadingIndicator, Tooltip } from 'material/react';
 import type {
   BridgeAdminConfig,
@@ -278,9 +277,8 @@ export function BridgeAdmin({
     try {
       const reply = await client.getConfig();
       if (!mountedRef.current) return;
-      const normalized = { ...reply, serverHost: reply.serverHost ?? hostOf(reply.serverUrl ?? '') };
-      setConfig(normalized);
-      setConfigDraft(normalized);
+      setConfig(reply);
+      setConfigDraft(reply);
       setUseMdnsOverride(Boolean(reply.mdnsHostname));
     } catch (err) {
       if (!mountedRef.current) return;

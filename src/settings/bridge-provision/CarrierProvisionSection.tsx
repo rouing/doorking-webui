@@ -252,7 +252,7 @@ export function CarrierProvisionSection({
     setRestartMsg('');
     try {
       const hasWifi = info.features.includes('wifi');
-      const payload = buildPayloadFromDraft(draft, hasWifi, info.features);
+      const payload = buildPayloadFromDraft(draft, hasWifi);
       const reply = await conn.configure(payload, info);
       if (!openRef.current || gen !== genRef.current) return;
       setLastSavedPayloadJson(JSON.stringify(payload));
@@ -276,7 +276,7 @@ export function CarrierProvisionSection({
     if (!info || !draft) return false;
     const hasWifi = info.features.includes('wifi');
     if (hostError) return hasConfigChanges(draft, info, hasWifi);
-    const payload = buildPayloadFromDraft(draft, hasWifi, info.features);
+    const payload = buildPayloadFromDraft(draft, hasWifi);
     if (lastSavedPayloadJson !== null && lastSavedPayloadJson === JSON.stringify(payload)) {
       return false;
     }
@@ -351,7 +351,7 @@ export function CarrierProvisionSection({
           onFeedback({ severity: 'error', text: 'Not connected to the bridge.' });
           return;
         }
-        const payload = buildPayloadFromDraft(draft, hasWifi, info.features);
+        const payload = buildPayloadFromDraft(draft, hasWifi);
         await conn.configure(payload, info);
         if (isStale() || controller.signal.aborted) return;
         setLastSavedPayloadJson(JSON.stringify(payload));

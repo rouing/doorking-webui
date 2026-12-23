@@ -1,5 +1,4 @@
 import type { ReactNode } from 'react';
-import { hostOf } from '@rouing/doorking-protocol/bridge-host';
 import { Button, Divider, Select, SelectOption } from 'material/react';
 import type {
   BridgeAdminStatus,
@@ -96,7 +95,7 @@ export function StatusTab({
                   </StatusRow>
                 )}
                 <StatusRow label="Server">
-                  {status.server.host || hostOf(status.server.url ?? '') || '—'} ({status.server.state || '—'})
+                  {status.server.host || '—'} ({status.server.state || '—'})
                 </StatusRow>
                 <StatusRow label="USB Serial">
                   {status.serial.ready ? 'Ready' : 'Not ready'} · {status.serial.baud} baud · USB {status.serial.usbVid ?? '—'}:{status.serial.usbPid ?? '—'} · RX {formatBytes(status.serial.rxBytes)} / TX {formatBytes(status.serial.txBytes)} / Dropped {status.serial.dropped}

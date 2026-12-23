@@ -4,7 +4,7 @@
  * Pure state-evaluation, RC-9 AT command validation, radio-diff, config-validation, and capability-gating helpers
  * for the Serial Bridge remote administration panel (`BridgeAdmin.tsx`).
  */
-import { isValidBridgeHost } from '@rouing/doorking-protocol/bridge-host';
+import { isValidBridgeHost, parseBridgeAuthority } from '@rouing/doorking-protocol/bridge-host';
 import { ApiError } from '../api.ts';
 import { isValidIpv4 } from '../bridge/provisioning.ts';
 import { formatBoardVariant, formatKeySource } from '../lib/shared.ts';
@@ -396,7 +396,7 @@ export function validateBridgeConfigDraft(draft: BridgeAdminConfig): Record<stri
   if (!/^[a-z0-9-]{1,32}$/.test(hostname)) {
     errors.hostname = 'Use 1 to 32 characters: lowercase letters, digits and hyphens.';
   }
-  if (!isValidBridgeHost(draft.serverHost ?? '')) {
+  if (!isValidBridgeHost(draft.serverHost)) {
     errors.serverHost = 'Enter a valid server hostname (no scheme, path, or non-443 port).';
   }
   if (draft.netMode === 'static') {
@@ -483,8 +483,10 @@ export function buildBridgeConfigDiff(
     if (switchingToStatic ? nextGw !== '' : nextGw !== current.gw) diff.gw = nextGw;
     if (switchingToStatic ? nextDns !== '' : nextDns !== current.dns) diff.dns = nextDns;
   }
-  const nextServerHost = (draft.serverHost ?? '').trim();
-  const curServerHost = (current.serverHost ?? '').trim();
+  const nextTrimmed = draft.serverHost.trim();
+  const curTrimmed = current.serverHost.trim();
+  const nextServerHost = parseBridgeAuthority(nextTrimmed) ?? nextTrimmed;
+  const curServerHost = parseBridgeAuthority(curTrimmed) ?? curTrimmed;
   if (nextServerHost !== curServerHost) diff.serverHost = nextServerHost;
 
   if (draft.mdnsEnabled !== undefined && draft.mdnsEnabled !== current.mdnsEnabled) {
@@ -553,7 +555,6 @@ const RESTART_CONFIG_KEYS = new Set([
   'mask',
   'gw',
   'serverHost',
-  'serverUrl',
   'wifiSsid',
   'wifiPass',
 ]);

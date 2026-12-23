@@ -155,7 +155,7 @@ export function NetworkTab({
                 <TextField
                   variant="filled"
                   density={fieldDensity}
-                  value={configDraft.serverHost ?? ''}
+                  value={configDraft.serverHost}
                   placeholder="gate.example.com"
                   disabled={effectiveWritesDisabled || configSaving}
                   error={Boolean(configErrors.serverHost)}

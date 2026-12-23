@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createServer } from 'vite';
+import type * as ProvisionShared from '../src/settings/bridge-provision/shared.tsx';
 
 import {
   BRIDGE_ERROR_CODES,
@@ -57,7 +61,7 @@ function makeInfoSample(overrides: Record<string, unknown> = {}): Record<string,
       unknownNetField: 42,
     },
     server: {
-      url: '',
+      host: '',
       stage: 'no_network',
       state: 'unknown',
       unknownSrvField: 'extra',
@@ -77,11 +81,15 @@ test('NDJSON encoders, CP-5 carrier rules, baudRate refusal, and wifiClear suppo
     (err: unknown) => err instanceof BridgeProvisioningError && err.code === 'field_not_allowed',
   );
 
-  // Refuses baudRate on every carrier
+  // Refuses baudRate and removed serverUrl on every carrier
   for (const carrier of ['ble', 'serial', 'lan', 'lan_sec2'] as const) {
     assert.throws(
-      () => encodeConfigureRequest({ serverUrl: 'wss://gate.example.com/api/bridge/v1', baudRate: 19200 }, carrier, ['wifi']),
+      () => encodeConfigureRequest({ serverHost: 'gate.example.com', baudRate: 19200 }, carrier, ['wifi']),
       (err: unknown) => err instanceof BridgeProvisioningError && err.code === 'field_not_allowed' && err.field === 'baudRate',
+    );
+    assert.throws(
+      () => encodeConfigureRequest({ serverUrl: 'wss://gate.example.com/api/bridge/v1' } as Record<string, unknown>, carrier, ['wifi']),
+      (err: unknown) => err instanceof BridgeProvisioningError && err.code === 'field_not_allowed' && err.field === 'serverUrl',
     );
   }
 
@@ -108,13 +116,13 @@ test('NDJSON encoders, CP-5 carrier rules, baudRate refusal, and wifiClear suppo
   assert.equal(wifiClearBle, '{"op":"configure","wifiClear":true,"hostname":"gate-north"}\n');
 
   const wifiSerial = encodeConfigureRequest(
-    { serverUrl: 'wss://gate.example.com/api/bridge/v1', wifiSsid: 'SiteWifi', wifiPass: 'password123' },
+    { serverHost: 'gate.example.com', wifiSsid: 'SiteWifi', wifiPass: 'password123' },
     'serial',
     ['wifi'],
   );
   assert.equal(
     wifiSerial,
-    '{"op":"configure","serverUrl":"wss://gate.example.com/api/bridge/v1","wifiSsid":"SiteWifi","wifiPass":"password123"}\n',
+    '{"op":"configure","serverHost":"gate.example.com","wifiSsid":"SiteWifi","wifiPass":"password123"}\n',
   );
 });
 
@@ -138,7 +146,7 @@ test('PC-5 / DC-27 info parser handles p4-eth, p4-wifi6, linked vs unlinked clai
     claimCode: 'SHOULD-BE-IGNORED',
     features: ['wifi', 'ble', 'local_setup_page'],
     network: { link: 'wifi', ipv4Mode: 'static', hostname: 'gate-wifi' },
-    server: { url: 'wss://gate.example.com/api/bridge/v1', stage: 'connected', state: 'assigned' },
+    server: { host: 'gate.example.com', stage: 'connected', state: 'assigned' },
   }));
   assert.equal(wifiLinked.boardVariant, 'p4-wifi6');
   assert.equal(wifiLinked.keySource, 'nvs_sw');
@@ -159,7 +167,7 @@ test('Every PC-15 error code maps to its CP-7 human-readable text and BridgeProv
     invalid_json: 'The bridge could not read the request.',
     unknown_op: "The bridge's firmware does not support this.",
     field_not_allowed: 'That field cannot be set this way.',
-    invalid_server_url: 'The server address is not valid.',
+    invalid_server_host: 'The server address is not valid.',
     invalid_hostname: 'Use 1 to 32 characters: lowercase letters, digits and hyphens.',
     invalid_ipv4: 'Enter a valid IPv4 address.',
     invalid_wifi: 'Check the network name and password (8 to 63 characters, or 64 hex digits).',
@@ -240,18 +248,17 @@ test('normalizeClaimCode enforces Crockford Base32 XXXX-XXXX and excludes I, L, 
 });
 
 test('buildLocalSetupHandoffUrl validates IPv4 / .local / LAN hosts and DC-1 bridgeHost', () => {
-  const expectedServerUrl = encodeURIComponent('wss://gate.example.com/api/bridge/v1');
   assert.equal(
     buildLocalSetupHandoffUrl('192.168.1.50', 'gate.example.com'),
-    `http://192.168.1.50/?serverHost=gate.example.com&serverUrl=${expectedServerUrl}`,
+    'http://192.168.1.50/?serverHost=gate.example.com',
   );
   assert.equal(
     buildLocalSetupHandoffUrl('DKS-Bridge-1234.local', 'GATE.example.com:443'),
-    `http://dks-bridge-1234.local/?serverHost=gate.example.com&serverUrl=${expectedServerUrl}`,
+    'http://dks-bridge-1234.local/?serverHost=gate.example.com',
   );
   assert.equal(
     buildLocalSetupHandoffUrl('192.168.1.50', 'gate.example.com.'),
-    `http://192.168.1.50/?serverHost=gate.example.com&serverUrl=${expectedServerUrl}`,
+    'http://192.168.1.50/?serverHost=gate.example.com',
   );
 
   for (const badHost of ['', 'http://192.168.1.50', '192.168.1.999', '999.1.2.3', 'bad host', 'host/path', 'user@192.168.1.1']) {
@@ -265,7 +272,7 @@ test('buildLocalSetupHandoffUrl validates IPv4 / .local / LAN hosts and DC-1 bri
   for (const badServerHost of ['', 'wss://gate.example.com/api/bridge/v1', 'https://gate.example.com', 'gate.example.com:8443', 'gate.example.com/path', 'user@gate.example.com', 'a'.repeat(128), `${'a'.repeat(127)}.:443`]) {
     assert.throws(
       () => buildLocalSetupHandoffUrl('192.168.1.50', badServerHost),
-      (err: unknown) => err instanceof BridgeProvisioningError && err.code === 'invalid_server_url',
+      (err: unknown) => err instanceof BridgeProvisioningError && err.code === 'invalid_server_host',
       `Expected bad bridgeHost "${badServerHost}" to be rejected`,
     );
   }
@@ -438,7 +445,7 @@ test('chunkBlePlainWrite splits into <= 20-byte chunks with trailing newline and
   assert.equal(linkedSession.sec2Required, true);
   assert.equal(linkedSession.info.claimCode, undefined);
   await assert.rejects(
-    () => linkedSession.configure({ serverUrl: 'wss://gate.example.com/api/bridge/v1' }),
+    () => linkedSession.configure({ serverHost: 'gate.example.com' }),
     (err: unknown) => err instanceof BridgeProvisioningError && err.code === 'auth_required',
   );
   await linkedSession.close();
@@ -594,7 +601,7 @@ test('web-serial-prov opens 115200 8N1, de-asserts DTR/RTS before any read/write
   );
 
   // Valid configure & identify round-trip
-  const cfg = await prov.configure({ serverUrl: 'wss://gate.example.com/api/bridge/v1' }, info.features);
+  const cfg = await prov.configure({ serverHost: 'gate.example.com' }, info.features);
   assert.equal(cfg.configured, true);
   assert.equal(cfg.restart, true);
 
@@ -749,4 +756,60 @@ test('BLE GATT OTA streams uint32_le offset packets, awaits 16KB window acks, an
   await session.abortOta();
   assert.equal(controlOps[3]?.op, 'ota_abort');
   await session.close();
+});
+
+test('buildPayloadFromDraft and hasConfigChanges normalize equivalent DC-1 server hosts', async (t) => {
+  const root = fileURLToPath(new URL('..', import.meta.url));
+  const server = await createServer({
+    configFile: false,
+    root,
+    server: { middlewareMode: true, watch: null, ws: false },
+    ssr: { noExternal: ['material'] },
+    plugins: [{
+      name: 'test-viewport',
+      load(id) {
+        if (id === join(root, 'src/phone.ts')) {
+          return 'export const usePhone = () => false;';
+        }
+      },
+    }],
+  });
+  t.after(() => server.close());
+  const { buildPayloadFromDraft, hasConfigChanges } = await server.ssrLoadModule(
+    '/src/settings/bridge-provision/shared.tsx',
+  ) as typeof ProvisionShared;
+
+  const info: Parameters<typeof hasConfigChanges>[1] = {
+    deviceId: 'p4-test',
+    firmware: '1.18.1',
+    boardVariant: 'p4-eth',
+    chipRev: '3.0',
+    keySource: 'nvs_sw',
+    features: ['serverHost'],
+    configured: true,
+    linked: true,
+    sec2Required: false,
+    network: { link: 'ethernet', ipv4Mode: 'dhcp', hostname: 'gate-bridge' },
+    server: { host: 'bridge.example.test', stage: 'connected', state: 'assigned' },
+    serialReady: true,
+  };
+  const draft = {
+    serverHost: '  Bridge.Example.Test.:443  ',
+    hostname: 'gate-bridge',
+    ethUseStatic: false,
+    ethIp: '',
+    ethNetmask: '',
+    ethGateway: '',
+    ethDns: '',
+    wifiSsid: '',
+    wifiPass: '',
+    wifiClear: false,
+  };
+
+  assert.equal(hasConfigChanges(draft, info, false), false);
+  assert.equal(buildPayloadFromDraft(draft, false).serverHost, 'bridge.example.test');
+  assert.throws(
+    () => buildPayloadFromDraft({ ...draft, serverHost: 'https://bad.example.test' }, false),
+    (err: unknown) => err instanceof Error && err.name === 'BridgeProvisioningError' && 'code' in err && err.code === 'invalid_server_host',
+  );
 });

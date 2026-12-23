@@ -5,7 +5,6 @@
  * for ESP32-P4 Serial Bridge devices (`p4-eth`, `p4-wifi6`, and `p4-nano`).
  */
 import {
-  BRIDGE_WS_PATH,
   isValidBridgeHost,
   parseBridgeAuthority,
 } from '@rouing/doorking-protocol/bridge-host';
@@ -19,7 +18,7 @@ export const BRIDGE_ERROR_CODES = [
   'invalid_json',
   'unknown_op',
   'field_not_allowed',
-  'invalid_server_url',
+  'invalid_server_host',
   'invalid_hostname',
   'invalid_ipv4',
   'invalid_wifi',
@@ -45,7 +44,7 @@ const BRIDGE_ERROR_TEXTS: Record<BridgeErrorCode, string> = {
   invalid_json: 'The bridge could not read the request.',
   unknown_op: "The bridge's firmware does not support this.",
   field_not_allowed: 'That field cannot be set this way.',
-  invalid_server_url: 'The server address is not valid.',
+  invalid_server_host: 'The server address is not valid.',
   invalid_hostname: 'Use 1 to 32 characters: lowercase letters, digits and hyphens.',
   invalid_ipv4: 'Enter a valid IPv4 address.',
   invalid_wifi: 'Check the network name and password (8 to 63 characters, or 64 hex digits).',
@@ -91,7 +90,6 @@ export class BridgeProvisioningError extends Error {
 
 export interface BridgeConfigurePayload {
   serverHost?: string;
-  serverUrl?: string;
   wifiSsid?: string;
   wifiPass?: string;
   wifiClear?: boolean;
@@ -107,7 +105,6 @@ export interface BridgeConfigurePayload {
 
 const BASE_CONFIGURE_FIELDS = new Set<string>([
   'serverHost',
-  'serverUrl',
   'ethUseStatic',
   'ethIp',
   'ethNetmask',
@@ -133,7 +130,6 @@ export interface BridgeProvisionNetwork {
 
 export interface BridgeProvisionServer {
   host?: string;
-  url?: string;
   stage: OpenString<'no_network' | 'dns' | 'tls' | 'upgrade' | 'auth' | 'connected'>;
   state: OpenString<'pending' | 'unassigned' | 'assigned' | 'unknown'>;
 }
@@ -284,7 +280,6 @@ export function parseBridgeInfoResponse(raw: unknown): BridgeProvisionInfo {
     },
     server: {
       ...(typeof srvObj.host === 'string' ? { host: srvObj.host } : {}),
-      url: typeof srvObj.url === 'string' ? srvObj.url : '',
       stage: typeof srvObj.stage === 'string' ? srvObj.stage : 'no_network',
       state: typeof srvObj.state === 'string' ? srvObj.state : 'unknown',
     },
@@ -426,7 +421,6 @@ export function serverHostError(value: string): string | undefined {
 /**
  * Validates `hostOrIp` (IPv4 literal or `<hostname>.local` / valid LAN hostname) and `bridgeHost`
  * (`DC-1` bare host or `host:443`) and builds the Local Setup Page handoff URL (`PC-21`, `CP-9`).
- * Emits both `serverHost` and `serverUrl` until pre-5B bridge firmware retires in Wave 6.0b.
  */
 export function buildLocalSetupHandoffUrl(hostOrIp: string, bridgeHost: string): string {
   const host = String(hostOrIp ?? '').trim().toLowerCase();
@@ -445,9 +439,8 @@ export function buildLocalSetupHandoffUrl(hostOrIp: string, bridgeHost: string):
   const trimmedHost = String(bridgeHost ?? '').trim();
   const normalizedHost = parseBridgeAuthority(trimmedHost);
   if (normalizedHost === null) {
-    throw new BridgeProvisioningError('invalid_server_url', 'serverHost', SERVER_HOST_ERROR);
+    throw new BridgeProvisioningError('invalid_server_host', 'serverHost', SERVER_HOST_ERROR);
   }
 
-  const serverUrl = `wss://${normalizedHost}${BRIDGE_WS_PATH}`;
-  return `http://${host}/?serverHost=${encodeURIComponent(normalizedHost)}&serverUrl=${encodeURIComponent(serverUrl)}`;
+  return `http://${host}/?serverHost=${encodeURIComponent(normalizedHost)}`;
 }

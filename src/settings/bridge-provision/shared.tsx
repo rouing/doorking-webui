@@ -1,4 +1,4 @@
-import { BRIDGE_WS_PATH, hostOf, isValidBridgeHost } from '@rouing/doorking-protocol/bridge-host';
+import { parseBridgeAuthority } from '@rouing/doorking-protocol/bridge-host';
 import { Checkbox, TextField } from 'material/react';
 import type { BridgeBoardVariant } from '../../types.ts';
 import { formatBoardVariant, formatKeySource } from '../../lib/shared.ts';
@@ -51,7 +51,7 @@ export interface ConfigDraft {
 
 export function makeInitialDraft(info: BridgeProvisionInfo, defaultBridgeHost?: string | null): ConfigDraft {
   return {
-    serverHost: defaultBridgeHost?.trim() || info.server.host || hostOf(info.server.url ?? ''),
+    serverHost: defaultBridgeHost?.trim() || info.server.host || '',
     hostname: info.network.hostname || '',
     ethUseStatic: info.network.ipv4Mode === 'static',
     ethIp: '',
@@ -67,19 +67,15 @@ export function makeInitialDraft(info: BridgeProvisionInfo, defaultBridgeHost?: 
 export function buildPayloadFromDraft(
   draft: ConfigDraft,
   hasWifi: boolean,
-  features: readonly string[] = [],
 ): BridgeConfigurePayload {
   const payload: BridgeConfigurePayload = {};
   const nextHost = draft.serverHost.trim();
   if (nextHost) {
-    if (!isValidBridgeHost(nextHost)) {
-      throw new BridgeProvisioningError('invalid_server_url', 'serverHost', SERVER_HOST_ERROR);
+    const normalizedHost = parseBridgeAuthority(nextHost);
+    if (normalizedHost === null) {
+      throw new BridgeProvisioningError('invalid_server_host', 'serverHost', SERVER_HOST_ERROR);
     }
-    if (features.includes('serverHost')) {
-      payload.serverHost = nextHost;
-    } else {
-      payload.serverUrl = `wss://${nextHost}${BRIDGE_WS_PATH}`;
-    }
+    payload.serverHost = normalizedHost;
   }
   if (draft.hostname.trim()) payload.hostname = draft.hostname.trim();
   payload.ethUseStatic = draft.ethUseStatic;
@@ -101,8 +97,10 @@ export function buildPayloadFromDraft(
 }
 
 export function hasConfigChanges(draft: ConfigDraft, info: BridgeProvisionInfo, hasWifi: boolean): boolean {
-  const currentServerHost = (info.server.host || hostOf(info.server.url ?? '')).trim();
-  const nextServerHost = draft.serverHost.trim();
+  const currentTrimmed = (info.server.host ?? '').trim();
+  const nextTrimmed = draft.serverHost.trim();
+  const currentServerHost = parseBridgeAuthority(currentTrimmed) ?? currentTrimmed;
+  const nextServerHost = parseBridgeAuthority(nextTrimmed) ?? nextTrimmed;
   if (!currentServerHost || nextServerHost !== currentServerHost) return true;
   if (draft.hostname.trim() !== (info.network.hostname || '').trim()) return true;
   if (draft.ethUseStatic !== (info.network.ipv4Mode === 'static')) return true;

@@ -1171,7 +1171,6 @@ test('bridge formatters handle boardVariant, keySource, and Crockford claim code
 
 test('detectUsbRadioKind identifies SH-L1A and Waveshare USB DTU transceivers', () => {
   assert.equal(detectUsbRadioKind({ ready: true, usbVid: '10c4', usbPid: 'ea60' }), 'sh-l1a');
-  assert.equal(detectUsbRadioKind({ ready: true, usbVid: ' 0x10C4 ', usbPid: ' 0xEA60 ' }), 'sh-l1a');
   assert.equal(detectUsbRadioKind({ ready: true, usbVid: '1a86', usbPid: '55d3' }), 'waveshare');
   assert.equal(detectUsbRadioKind({ ready: false, usbVid: '10c4', usbPid: 'ea60' }), null);
   assert.equal(detectUsbRadioKind({ ready: true, usbVid: '0403', usbPid: '6001' }), null);

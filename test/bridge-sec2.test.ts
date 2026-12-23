@@ -123,7 +123,7 @@ function serverStep2(
   const hn = nodeSha512(bigIntToBytes(SRP_N_3072, SRP_BYTE_LEN));
   const hg = nodeSha512(bigIntToBytes(SRP_G_3072, SRP_BYTE_LEN));
   const hng = Buffer.alloc(64);
-  for (let i = 0; i < 64; i += 1) hng[i] = hn[i]! ^ hg[i]!;
+  for (let i = 0; i < 64; i += 1) hng[i] = hn[i] ^ hg[i];
   const expectedM1 = nodeSha512(
     hng,
     nodeSha512(srv.username),
@@ -320,7 +320,7 @@ test('BLE Security 2 framing and post-link Web Bluetooth session handshake + con
     sec2Required: true,
     features: ['wifi', 'ble', 'identify_led'],
     network: { link: 'wifi', ip: '192.168.1.44' },
-    server: { url: 'wss://gate.example.com/api/bridge/v1', state: 'connected' },
+    server: { host: 'gate.example.com', state: 'connected' },
   });
 
   const listeners = new Map<string, Set<(ev: Event) => void>>();

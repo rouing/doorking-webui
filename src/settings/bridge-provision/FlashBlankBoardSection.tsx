@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { sleepAbortable } from '@rouing/doorking-protocol/stream-utils';
-import { BRIDGE_WS_PATH } from '@rouing/doorking-protocol/bridge-host';
 import {
   Button,
   ButtonGroup,
@@ -217,10 +216,7 @@ export function FlashBlankBoardSection({
               try {
                 session = await openBridgeSerialProvisioner(port);
                 const info = await session.info();
-                const cfgPayload = info.features.includes('serverHost')
-                  ? { serverHost: bridgeHost }
-                  : { serverUrl: `wss://${bridgeHost}${BRIDGE_WS_PATH}` };
-                await session.configure(cfgPayload, info.features);
+                await session.configure({ serverHost: bridgeHost }, info.features);
                 appendLog(`Configured server host: ${bridgeHost}`);
                 appendLog(`Device ID: ${info.deviceId}`);
                 if (info.claimCode) appendLog(`Claim code: ${info.claimCode}`);
@@ -327,7 +323,7 @@ export function FlashBlankBoardSection({
           </ButtonGroup>
           <Typography variant="bodySmall" tone="muted">
             {flashMode === 'app'
-              ? 'Flashes only ota_0 at 0x30000 with eraseAll disabled — preserves NVS, deviceId, Wi-Fi credentials, server URL, and Security 2 keys.'
+              ? 'Flashes only ota_0 at 0x30000 with eraseAll disabled — preserves NVS, deviceId, Wi-Fi credentials, server host, and Security 2 keys.'
               : 'Flashes the full merged image (bootloader, partition table, and app) at 0x0 for blank or factory boards.'}
           </Typography>
         </Stack>

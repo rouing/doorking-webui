@@ -658,7 +658,7 @@ export function BridgeDevicesCard({ phone, gapi, bridgeHost, jobRunning = false,
         onClose={() => setLabelBridge(null)}
       />
       <Typography variant="bodyMedium" tone="muted">
-        Point a new bridge at this server via its local setup page, USB-C Web Serial, Bluetooth, or console (bridges built with a default server URL dial out immediately on PoE Ethernet), then register it to this gate with its 8-character claim code.
+        Point a new bridge at this server via its local setup page, USB-C Web Serial, Bluetooth, or console (bridges built with a default server host dial out immediately on PoE Ethernet), then register it to this gate with its 8-character claim code.
       </Typography>
       {bridgesError && <Alert severity="error" role="alert">{bridgesError}</Alert>}
       {bridgesFeedback && (

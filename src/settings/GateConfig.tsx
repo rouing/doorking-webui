@@ -281,75 +281,77 @@ export function GateConfig({ prefs, defaults, list, gapi, gate = {}, systemFamil
       </Inline>
       {error && <Alert severity="error">{error}</Alert>}
 
-      {!is1812 && (
-        <>
-          {!hideTracker && (
-            <Stack gap={4}>
-              <Inline gap={12} align="center" wrap>
-                <FieldRow
+      {!is1812 && !hideTracker && (
+        <Stack gap={4}>
+          <Inline gap={12} align="center" wrap>
+            <FieldRow
+              disabled={pageDisabled}
+              control={
+                <Switch
+                  checked={tracker}
                   disabled={pageDisabled}
-                  control={
-                    <Switch
-                      checked={tracker}
-                      disabled={pageDisabled}
-                      onChange={(event) => toggleTracker(event.detail.checked)}
-                    />
-                  }
-                  label="Tracker (Tracker expansion boards are connected; not for the 1834)"
-                  help={<HelpTip of="tracker" />}
+                  onChange={(event) => toggleTracker(event.detail.checked)}
                 />
-                {trackerInfo && <Typography variant="bodyMedium" tone="muted">{trackerInfo}</Typography>}
-              </Inline>
-              <Typography variant="bodySmall" tone="muted">
-                Shows the &ldquo;Additional relays&rdquo; choices on the Relays page. Saved for this page only, not sent to the gate.
-              </Typography>
-              {trackerError && <Alert severity="error">{trackerError}</Alert>}
-            </Stack>
-          )}
+              }
+              label="Tracker (Tracker expansion boards are connected; not for the 1834)"
+              help={<HelpTip of="tracker" />}
+            />
+            {trackerInfo && <Typography variant="bodyMedium" tone="muted">{trackerInfo}</Typography>}
+          </Inline>
+          <Typography variant="bodySmall" tone="muted">
+            Shows the &ldquo;Additional relays&rdquo; choices on the Relays page. Saved for this page only, not sent to the gate.
+          </Typography>
+          {trackerError && <Alert severity="error">{trackerError}</Alert>}
+        </Stack>
+      )}
 
-          <Stack gap={8}>
-            <Typography variant="bodyMedium" as="div" style={{ fontWeight: 500, display: 'flex', alignItems: 'center' }}>
-              Show on the page<HelpTip of="showOnPage" />
-            </Typography>
-            <Typography variant="bodyMedium" tone="muted">
-              Turn off what this gate doesn&apos;t use to hide it from the tables and forms. Nothing on the gate changes, and
-              the stored values are kept.
-            </Typography>
-            <Inline gap={20} align="center" wrap>
-              <FieldRow
-                disabled={pageDisabled}
-                control={
-                  <Switch
-                    checked={features.floors}
-                    disabled={pageDisabled}
-                    onChange={(event) => toggle('floors', event.detail.checked)}
-                  />
-                }
-                label="Floors (Residents Floor column and field, Security Levels Floors column)"
-              />
-              <FieldRow
-                disabled={pageDisabled}
-                control={
-                  <Switch
-                    checked={features.elevators}
-                    disabled={pageDisabled}
-                    onChange={(event) => toggle('elevators', event.detail.checked)}
-                  />
-                }
-                label="Elevators (Residents Elevator column and field, Elevator Reference and Relay / Elevator pages)"
-              />
-              {featuresInfo && <Typography variant="bodyMedium" tone="muted">{featuresInfo}</Typography>}
-            </Inline>
-            {featuresError && <Alert severity="error">{featuresError}</Alert>}
-          </Stack>
+      {caps?.supportsElevators !== false && (
+        <Stack gap={8}>
+          <Typography variant="bodyMedium" as="div" style={{ fontWeight: 500, display: 'flex', alignItems: 'center' }}>
+            Show on the page<HelpTip of="showOnPage" />
+          </Typography>
+          <Typography variant="bodyMedium" tone="muted">
+            Turn off what this gate doesn&apos;t use to hide it from the tables and forms. Nothing on the gate changes, and
+            the stored values are kept.
+          </Typography>
+          <Inline gap={20} align="center" wrap>
+            <FieldRow
+              disabled={pageDisabled}
+              control={
+                <Switch
+                  checked={features.floors}
+                  disabled={pageDisabled}
+                  onChange={(event) => toggle('floors', event.detail.checked)}
+                />
+              }
+              label="Floors (Residents Floor column and field, Security Levels Floors column)"
+            />
+            <FieldRow
+              disabled={pageDisabled}
+              control={
+                <Switch
+                  checked={features.elevators}
+                  disabled={pageDisabled}
+                  onChange={(event) => toggle('elevators', event.detail.checked)}
+                />
+              }
+              label="Elevators (Residents Elevator column and field, Elevator Reference and Relay / Elevator pages)"
+            />
+            {featuresInfo && <Typography variant="bodyMedium" tone="muted">{featuresInfo}</Typography>}
+          </Inline>
+          {featuresError && <Alert severity="error">{featuresError}</Alert>}
+        </Stack>
+      )}
 
-          {areaCodes.length > 0 && (
-            <Typography variant="bodyMedium" tone="muted">
-              Working copy has {areaCodes.length} area code{areaCodes.length === 1 ? '' : 's'}: {areaCodes.map((areaCode) => `${areaCode.code} (${areaCode.uses})`).join(', ')}.
-              4-digit codes (1 + area code) are dialed as long distance.
-            </Typography>
-          )}
+      {caps?.supportsAreaCodes !== false && areaCodes.length > 0 && (
+        <Typography variant="bodyMedium" tone="muted">
+          Working copy has {areaCodes.length} area code{areaCodes.length === 1 ? '' : 's'}: {areaCodes.map((areaCode) => `${areaCode.code} (${areaCode.uses})`).join(', ')}.
+          4-digit codes (1 + area code) are dialed as long distance.
+        </Typography>
+      )}
 
+      {caps?.supportsDirDigits !== false && (
+        <>
           <Inline gap={16} align="flex-end" wrap>
             <Field label="Num of digits in dir code" help="dirDigits">
               <Choice value={digits} ariaLabel="Number of digits in directory code" onChange={setDigits} options={['1', '2', '3', '4']} />

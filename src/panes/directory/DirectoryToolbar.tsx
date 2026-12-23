@@ -171,7 +171,6 @@ export function DirectoryFilterBar({
 
 interface DirectoryBulkToolbarProps {
   phone: boolean;
-  is1812: boolean;
   supportsSecurityLevels?: boolean;
   selectedCount: number;
   bulkLevel: string;
@@ -183,7 +182,6 @@ interface DirectoryBulkToolbarProps {
 
 export function DirectoryBulkToolbar({
   phone,
-  is1812,
   supportsSecurityLevels = true,
   selectedCount,
   bulkLevel,
@@ -192,7 +190,6 @@ export function DirectoryBulkToolbar({
   onRunBulk,
   onClear,
 }: DirectoryBulkToolbarProps) {
-  const showBulkLevel = !is1812 && supportsSecurityLevels;
   if (phone) {
     return (
       <Surface
@@ -222,7 +219,7 @@ export function DirectoryBulkToolbar({
             </Button>
           </Inline>
           <Inline gap={8} align="center" wrap>
-            {showBulkLevel && (
+            {supportsSecurityLevels && (
               <>
                 <div style={{ flex: '1 1 140px', minWidth: 0 }}>
                   <Choice
@@ -262,7 +259,7 @@ export function DirectoryBulkToolbar({
     <Alert severity="info">
       <Inline gap={12} align="center" wrap>
         <Typography variant="bodyMedium" as="span" style={{ fontWeight: 500 }}>{selectedCount} selected</Typography>
-        {showBulkLevel && (
+        {supportsSecurityLevels && (
           <Inline gap={8} align="center">
             <Typography variant="bodySmall" tone="muted" as="span">Security level:</Typography>
             <div style={{ width: 150, minWidth: 0 }}>

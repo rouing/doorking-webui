@@ -45,7 +45,7 @@ interface LiveRelaysProps {
   commandRelays: number[];
   maxRelays: number;
   systemFamily?: SystemFamily;
-  connType?: ConnType;
+  manualRelayRefreshOnly?: boolean;
   localRelays?: boolean;
   onOpenWebSerialRelays?: () => void;
 }
@@ -221,12 +221,12 @@ function useLiveRelays(
  * @param props.commandRelays - Relay numbers acting as Tracker command relays (disabled in live control).
  * @returns Rendered React element.
  */
-function LiveRelays({ gapi, labels, relays, commandRelays, maxRelays, systemFamily, connType, localRelays = true, onOpenWebSerialRelays }: LiveRelaysProps) {
+function LiveRelays({ gapi, labels, relays, commandRelays, maxRelays, systemFamily, manualRelayRefreshOnly, localRelays = true, onOpenWebSerialRelays }: LiveRelaysProps) {
   const isAdmin = useIsAdmin();
   const phone = usePhone();
   const webSerial = isWebSerialSupported();
   const is1812 = isSeries1812(systemFamily);
-  const manualOnly = is1812 && connType === 'network_tcp';
+  const manualOnly = Boolean(manualRelayRefreshOnly);
   const { state, timers, holdMinutes, setHoldMinutes, nowMs, busy, info, error, dialog, refresh, toggle, cancelTimer } =
     useLiveRelays(gapi, labels, true, maxRelays, !manualOnly);
 
@@ -505,7 +505,7 @@ export function RelaysPage({ prefs, liveRelays = true, connType, capabilities, b
   const tracker = trackerOf(prefs);
   const relays = openableRelays ?? [];
   const labels = Object.fromEntries(relays.map((i) => [i, (prefs.relayLabels && prefs.relayLabels[String(i)]) || `Relay ${i}`]));
-  const lockedRelays = is1812
+  const lockedRelays = !caps.supportsTracker
     ? {}
     : Object.fromEntries(TRACKERS.filter((option) => tracker[option.key]).map((option) => [option.relay, TRACKER_NOTE(option.range)]));
   return (
@@ -519,7 +519,7 @@ export function RelaysPage({ prefs, liveRelays = true, connType, capabilities, b
           commandRelays={Object.keys(lockedRelays).map(Number)}
           maxRelays={capabilities.maxRelays}
           systemFamily={effectiveFamily}
-          connType={connType}
+          manualRelayRefreshOnly={Boolean(caps.manualRelayRefreshOnly)}
           localRelays={caps.localRelays !== false}
           onOpenWebSerialRelays={onOpenWebSerialRelays}
         />
@@ -574,7 +574,7 @@ export function RelaySettingsPage({ prefs, capabilities, openableRelays, ...comm
   const tracker = trackerOf(prefs);
   const relays = openableRelays ?? [];
   const labels = Object.fromEntries(relays.map((i) => [i, (prefs.relayLabels && prefs.relayLabels[String(i)]) || `Relay ${i}`]));
-  const lockedRelays = is1812
+  const lockedRelays = !caps.supportsTracker
     ? {}
     : Object.fromEntries(TRACKERS.filter((option) => tracker[option.key]).map((option) => [option.relay, TRACKER_NOTE(option.range)]));
   return (

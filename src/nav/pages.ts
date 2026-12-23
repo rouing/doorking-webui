@@ -66,7 +66,6 @@ const SERIES30_ONLY_PAGES: Partial<Record<NavKey, true>> = {
   display: true,
   holdOpen: true,
   holidays: true,
-  security: true,
   facility: true,
   vendors: true,
   deviceAssociation: true,

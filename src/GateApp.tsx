@@ -273,7 +273,7 @@ export function GateApp({
   const pages: Record<NavKey, () => ReactNode> = {
     residents: () => directory('residents'),
     vendors: () => directory('vendors'),
-    transactions: () => <Transactions tx={data?.transactions ?? null} apbEnabled={Boolean(data?.apbEnabled)} systemFamily={caps.systemFamily} relayLabels={prefs.relayLabels || {}}
+    transactions: () => <Transactions tx={data?.transactions ?? null} apbEnabled={Boolean(data?.apbEnabled)} supportsApb={caps.supportsApb !== false} relayLabels={prefs.relayLabels || {}}
       exportDialogOpen={txExportOpen} onExportDialogChange={setTxExportOpen}
       onLoadOlder={loadOlder} residents={residents?.rows ?? []}
       onOpenResident={openResident} snaps={snaps} onOpenSnap={setViewing} />,

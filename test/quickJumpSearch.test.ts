@@ -29,7 +29,7 @@ test('searchGate hides Series-30-only pages on Series 1812 capabilities while ke
     residents: [],
     transactions: [],
     elevators: true,
-    capabilities: { systemFamily: 'series1812' as const, supportsElevators: false, supportsApb: false },
+    capabilities: { systemFamily: 'series1812' as const, supportsElevators: false, supportsApb: false, supportsSecurityLevels: false },
   };
   assert.strictEqual(searchGate('display', opts).length, 0);
   assert.strictEqual(searchGate('anti-pass back', opts).length, 0);

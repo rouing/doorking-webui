@@ -6,7 +6,7 @@ import { SnapCell } from '../../camera/SnapViews.tsx';
 import type { Snaps } from '../../camera/snapshots.ts';
 import { hidePortalHoldNoise, TransactionCard } from '../Transactions.tsx';
 import { ACTIONS } from '../History.tsx';
-import { errorText, type GateApi } from '../../api.ts';
+import { errorText, useGateCapabilities, type GateApi } from '../../api.ts';
 import { useBackLayer } from '../../back.ts';
 import {
   Alert,
@@ -218,6 +218,7 @@ export function RecentTransactions({ resident, tx, snaps, onOpenSnap }: RecentTr
  * resident card (D2 flattening: zero intermediate container levels; transaction rows render on `Surface level={2}`).
  */
 export function MobileRecentTransactions({ resident, tx, snaps, onOpenSnap }: RecentTransactionsProps) {
+  const caps = useGateCapabilities();
   const [expanded, setExpanded] = useState(false);
   const recent = useMemo(
     () => recentTransactionsForResident(tx, resident.directoryCode),
@@ -268,6 +269,7 @@ export function MobileRecentTransactions({ resident, tx, snaps, onOpenSnap }: Re
                 snaps={snaps}
                 compact
                 surfaceLevel={2}
+                hideApb={caps?.supportsApb === false}
                 onOpenSnap={onOpenSnap}
               />
             ))}

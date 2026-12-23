@@ -29,12 +29,21 @@ test('pageShown gates APB page on supportsApb capability', () => {
   assert.equal(pageShown('apb', false, { systemFamily: 'series4e', supportsApb: false }), false);
 });
 
+test('pageShown gates security page solely on supportsSecurityLevels capability', () => {
+  assert.equal(pageShown('security', false, undefined), true);
+  assert.equal(pageShown('security', false, null), true);
+  assert.equal(pageShown('security', false, { supportsSecurityLevels: true }), true);
+  assert.equal(pageShown('security', false, { systemFamily: 'series1812' }), true);
+  assert.equal(pageShown('security', false, { systemFamily: 'series1812', supportsSecurityLevels: false }), false);
+  assert.equal(pageShown('security', false, { systemFamily: 'series30', supportsSecurityLevels: false }), false);
+  assert.equal(pageShown('security', false, { systemFamily: 'series4e', supportsSecurityLevels: false }), false);
+});
+
 test('pageShown hides Series-30-only pages on series1812 gates and shows them on series30/series4e', () => {
   const s30Only: NavKey[] = [
     'display',
     'holdOpen',
     'holidays',
-    'security',
     'facility',
     'vendors',
     'deviceAssociation',

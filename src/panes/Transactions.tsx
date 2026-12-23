@@ -4,7 +4,7 @@ import { Button, Dialog, Progress, TextField } from 'material/react';
 import { MobileSearchBar } from './MobilePrimitives.tsx';
 import { errorText } from '../api.ts';
 import { Choice } from './fields.tsx';
-import type { ResidentRow, SystemFamily, TransactionRow } from '../types.ts';
+import type { ResidentRow, TransactionRow } from '../types.ts';
 import { cell, downloadCsv, fieldOf, fmtTime, hidePortalHoldNoise, residentFinder, txTone } from '../format.ts';
 export { hidePortalHoldNoise };
 import { nextSort, SortHead, sortRows, useShownRows, type Column, type Sort } from '../table.tsx';
@@ -150,7 +150,7 @@ export function TransactionCard({
 interface TransactionsProps {
   tx: { updated: string; rows: TransactionRow[]; next?: number | null } | null;
   apbEnabled?: boolean;
-  systemFamily?: SystemFamily;
+  supportsApb?: boolean;
   relayLabels?: Partial<Record<string, string>>;
   exportDialogOpen?: boolean;
   onExportDialogChange?: (open: boolean) => void;
@@ -302,8 +302,8 @@ function CameraDownloadProgress({ percent }: { percent: number | null }) {
  * @param props.onOpenSnap - Callback to open the snapshot viewer for a transaction.
  * @returns Rendered React element.
  */
-export function Transactions({ tx, apbEnabled = false, systemFamily, relayLabels = {}, exportDialogOpen = false, onExportDialogChange, onLoadOlder, residents, onOpenResident, snaps, onOpenSnap }: TransactionsProps) {
-  const showApb = apbEnabled && systemFamily !== 'series1812';
+export function Transactions({ tx, apbEnabled = false, supportsApb = true, relayLabels = {}, exportDialogOpen = false, onExportDialogChange, onLoadOlder, residents, onOpenResident, snaps, onOpenSnap }: TransactionsProps) {
+  const showApb = apbEnabled && supportsApb;
   const baseCols: Column[] = showApb ? TX_COLUMNS : TX_COLUMNS.filter(([, key]) => key !== 'apb');
   const cols: Column[] = snaps.settings ? [...baseCols, ['Camera', 'snap']] : baseCols;
   const progress = snaps.run && snaps.running ? snaps.run.progress : undefined;
@@ -549,7 +549,7 @@ export function Transactions({ tx, apbEnabled = false, systemFamily, relayLabels
                 person={who(transaction)}
                 relayLabels={relayLabels}
                 snaps={snaps}
-                hideApb={systemFamily === 'series1812'}
+                hideApb={!supportsApb}
                 surfaceLevel={1}
                 onOpenResident={onOpenResident}
                 onOpenSnap={onOpenSnap}

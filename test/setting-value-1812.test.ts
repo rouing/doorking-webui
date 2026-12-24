@@ -28,7 +28,7 @@ import {
   validateSettingValue1812,
   validateTime,
   validateTimeRange1812,
-} from '../src/settings/settingValue1812.ts';
+} from '../src/settings/setting-value-1812.ts';
 
 function row(overrides: Partial<GateSettingRow>): GateSettingRow {
   return {
@@ -193,7 +193,7 @@ test('toneClashes on 1812 checks only active relays and only when tone or expans
   const makeSettings = (edits: Record<string, string>) => ({
     fields,
     edits,
-    current: (setting: GateSettingRow) => (setting.key in edits ? edits[setting.key] : setting.value),
+    current: (setting: GateSettingRow) => edits[setting.key] ?? setting.value,
     field: (key: string) => fields.find((f) => f.key === key),
   });
 

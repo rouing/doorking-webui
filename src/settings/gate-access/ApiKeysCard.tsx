@@ -78,16 +78,16 @@ export function ApiKeysCard({ phone, gapi }: ApiKeysCardProps) {
   }, [gapi]);
   useEffect(() => {
     void load();
-    return () => { reqId.current++; };
+    return () => { reqId.current += 1; };
   }, [load]);
   const create = async () => {
     if (busy) return;
     setBusy(true);
     setError('');
     try {
-      const preset = SCOPE_PRESETS[form.scopePreset] || SCOPE_PRESETS.full;
+      const preset = SCOPE_PRESETS[form.scopePreset] ?? SCOPE_PRESETS.full;
       const body: Record<string, unknown> = { name: form.name, role: form.role, expiresDays: Number(form.expiresDays) };
-      if (preset.scopes) body.scopes = preset.scopes;
+      if (preset?.scopes) body.scopes = preset.scopes;
       const reply = await gapi<{ key: string; apiKey: ApiKeyInfo }>('POST', '/api-keys', body);
       setCreated({ key: reply.key, name: reply.apiKey.name });
       setForm({ name: '', role: 'readonly', expiresDays: '0', scopePreset: 'full' });

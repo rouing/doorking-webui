@@ -12,7 +12,7 @@ import {
   shouldReloadLoginAfterError,
   webSerialProfilePreSavePayload,
   webSerialVerifyErrorOutcome,
-} from '../src/settings/gateLogin.ts';
+} from '../src/settings/gate-login.ts';
 import type { RelayHold } from '../src/types.ts';
 
 function jsonResponse(status: number, body: Record<string, unknown>): Response {
@@ -34,13 +34,13 @@ function withMockFetch(
   return fn().finally(() => {
     globalThis.fetch = originalFetch;
     onSignedOut(() => {});
-    onStepUp(async () => false);
+    onStepUp(() => Promise.resolve(false));
   });
 }
 
 test('api invokes onSignedOut on 401 except POST /api/session, and on 403 mustChangePassword', async () => {
   let signOutCount = 0;
-  await withMockFetch(async (url, init) => {
+  await withMockFetch((url, init) => {
     if (url === '/api/session' && init?.method === 'POST') return jsonResponse(401, { error: 'Wrong password' });
     if (url === '/api/gates') return jsonResponse(401, { error: 'Session expired' });
     if (url === '/api/me') return jsonResponse(403, { error: 'Password change required', mustChangePassword: true });
@@ -73,7 +73,7 @@ test('api deduplicates concurrent 403 stepUp prompts and retries each request at
   let resolveStepUp!: (ok: boolean) => void;
   const attempts = new Map<string, number>();
 
-  await withMockFetch(async (url) => {
+  await withMockFetch((url) => {
     const count = (attempts.get(url) ?? 0) + 1;
     attempts.set(url, count);
     if (url === '/api/always-stepup') {
@@ -84,7 +84,7 @@ test('api deduplicates concurrent 403 stepUp prompts and retries each request at
     }
     return jsonResponse(200, { url, attempt: count });
   }, async () => {
-    onStepUp(async () => {
+    onStepUp(() => {
       stepUpCalls++;
       return new Promise<boolean>((resolve) => { resolveStepUp = resolve; });
     });
@@ -103,9 +103,9 @@ test('api deduplicates concurrent 403 stepUp prompts and retries each request at
     assert.equal(stepUpCalls, 1);
 
     // A request that still returns 403 { stepUp: true } on retry must not loop or re-prompt.
-    onStepUp(async () => {
+    onStepUp(() => {
       stepUpCalls++;
-      return true;
+      return Promise.resolve(true);
     });
     await assert.rejects(
       () => api('POST', '/api/always-stepup', {}),
@@ -121,7 +121,7 @@ test('api clears stepping promise on cancel, unmount cleanup, or rejection so la
   let pendingResolve: ((ok: boolean) => void) | null = null;
   let succeedAfterStepUp = false;
 
-  await withMockFetch(async () => {
+  await withMockFetch(() => {
     if (succeedAfterStepUp) return jsonResponse(200, { ok: true });
     return jsonResponse(403, { error: 'Passkey needed', stepUp: true, hasPasskey: true });
   }, async () => {
@@ -147,10 +147,10 @@ test('api clears stepping promise on cancel, unmount cleanup, or rejection so la
     );
 
     // Subsequent step-up after remount must NOT be stuck on the previous promise.
-    onStepUp(async () => {
+    onStepUp(() => {
       stepUpCalls++;
       succeedAfterStepUp = true;
-      return true;
+      return Promise.resolve(true);
     });
     const second = await api<{ ok: boolean }>('POST', '/api/sensitive', {});
     assert.deepEqual(second, { ok: true });
@@ -158,9 +158,9 @@ test('api clears stepping promise on cancel, unmount cleanup, or rejection so la
 
     // Even if a stepUp handler rejects unexpectedly, stepping clears and throws ApiError(403).
     succeedAfterStepUp = false;
-    onStepUp(async () => {
+    onStepUp(() => {
       stepUpCalls++;
-      throw new Error('Dialog crashed');
+      return Promise.reject(new Error('Dialog crashed'));
     });
     await assert.rejects(
       () => api('POST', '/api/sensitive', {}),
@@ -168,10 +168,10 @@ test('api clears stepping promise on cancel, unmount cleanup, or rejection so la
     );
     assert.equal(stepUpCalls, 3);
 
-    onStepUp(async () => {
+    onStepUp(() => {
       stepUpCalls++;
       succeedAfterStepUp = true;
-      return true;
+      return Promise.resolve(true);
     });
     const third = await api<{ ok: boolean }>('POST', '/api/sensitive', {});
     assert.deepEqual(third, { ok: true });
@@ -342,7 +342,7 @@ test('mapSsoError maps allowlisted reasons and never echoes arbitrary attacker-c
 test('getPendingBridgeStatus requests encoded gatePhone and deviceId and returns status payload', async () => {
   let requestedUrl = '';
   let requestedMethod = '';
-  await withMockFetch(async (url, init) => {
+  await withMockFetch((url, init) => {
     requestedUrl = url;
     requestedMethod = init?.method ?? '';
     return jsonResponse(200, {
@@ -369,7 +369,7 @@ test('getPendingBridgeStatus requests encoded gatePhone and deviceId and returns
 test('fetchGithubBridgeAppBinary fetches app-bin with variant/version and reads X-Bridge-* headers', async () => {
   let requestedUrl = '';
   const payload = new Uint8Array([0xe9, 0x01, 0x02, 0x03]);
-  await withMockFetch(async (url) => {
+  await withMockFetch((url) => {
     requestedUrl = url;
     return new Response(payload, {
       status: 200,
@@ -419,7 +419,7 @@ test('getBridgeE220Config and setBridgeE220Config hit /admin/e220 with step-up r
     devType: 220,
     freqKhz: 433125,
   };
-  await withMockFetch(async (url, init) => {
+  await withMockFetch((url, init) => {
     calls.push({ method: init?.method ?? 'GET', url, body: typeof init?.body === 'string' ? init.body : undefined });
     if (init?.method === 'PUT') {
       putAttempts++;
@@ -427,7 +427,7 @@ test('getBridgeE220Config and setBridgeE220Config hit /admin/e220 with step-up r
     }
     return jsonResponse(200, { e220: sampleConfig });
   }, async () => {
-    onStepUp(async () => true);
+    onStepUp(() => Promise.resolve(true));
     const cfg = await getBridgeE220Config('555-0100', 'bridge-1');
     assert.equal(cfg.freqKhz, 433125);
 
@@ -538,15 +538,15 @@ test('removeRelayHoldRecord calls DELETE /relays/{relay}/hold-record and returns
     attempts: 0,
     lastError: null,
   }];
-  const fakeGapi = async <T = unknown>(method: string, path: string): Promise<T> => {
+  const fakeGapi = <T = unknown>(method: string, path: string): Promise<T> => {
     calls.push({ method, path });
-    return { relayHolds: remaining } as T;
+    return Promise.resolve({ relayHolds: remaining } as T);
   };
   const result = await removeRelayHoldRecord(fakeGapi, 1);
   assert.deepEqual(calls, [{ method: 'DELETE', path: '/relays/1/hold-record' }]);
   assert.deepEqual(result, remaining);
 
-  const empty = await removeRelayHoldRecord(async <T = unknown>() => ({} as T), 0);
+  const empty = await removeRelayHoldRecord(<T = unknown>() => Promise.resolve({} as T), 0);
   assert.deepEqual(empty, []);
 });
 

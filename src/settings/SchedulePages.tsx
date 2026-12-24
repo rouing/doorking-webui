@@ -31,7 +31,7 @@ const EDITS_NOTE = 'Edits go to the working copy (use Gate → Save to working c
  */
 const relayRanges = (relays: number[]) => relays.reduce<number[][]>((ranges, relay) => {
   const last = ranges[ranges.length - 1];
-  if (last && relay === last[1] + 1) {
+  if (last && last[1] !== undefined && relay === last[1] + 1) {
     last[1] = relay;
     return ranges;
   }
@@ -121,7 +121,7 @@ export function HoldOpenPage({ gapi, relays: shown, relayLabels }: HoldOpenPageP
                   <Typography variant="labelMedium" tone="muted" as="span" style={{ fontWeight: 500, marginRight: 2 }}>
                     Relays
                   </Typography>
-                  {relays.map((relay, i) => relay && (
+                  {relays.map((relay, i) => relay && shown[i] !== undefined && (
                     <MobileFilterChip
                       key={i}
                       label={relayLabel(relayLabels, shown[i])}

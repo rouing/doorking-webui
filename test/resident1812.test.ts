@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { must } from './helpers.ts';
 import {
   deviceDuplicateKey1812,
   exportCsv1812,
@@ -139,10 +140,10 @@ test('CSV import parsing and validation enforce 1812 rules', () => {
   ].join('\n');
   const rows = parseImportCsv1812(csv);
   assert.equal(rows.length, 4);
-  assert.equal(validateImportRow1812(rows[0]), null);
-  assert.equal(validateImportRow1812(rows[1]), null);
-  assert.match(validateImportRow1812(rows[2]) ?? '', /directory codes 24\.\.50/);
-  assert.match(validateImportRow1812(rows[3]) ?? '', /T1\/T2 cannot be combined with T3\.\.T6/);
+  assert.equal(validateImportRow1812(must(rows[0])), null);
+  assert.equal(validateImportRow1812(must(rows[1])), null);
+  assert.match(validateImportRow1812(must(rows[2])) ?? '', /directory codes 24\.\.50/);
+  assert.match(validateImportRow1812(must(rows[3])) ?? '', /T1\/T2 cannot be combined with T3\.\.T6/);
 
   assert.deepEqual(parseTimeZonesCell1812('T0').value, [0]);
   assert.match(parseTimeZonesCell1812('T9').error ?? '', /Invalid time zone/);
@@ -214,14 +215,16 @@ test('exportCsv1812 exports 1812 columns with CSV escaping and round-trips throu
   assert.equal(lines[0], 'directoryCode,name,phone,devType,deviceNumber,timeZones,relayMode,note');
   const parsed = parseImportCsv1812(csv);
   assert.equal(parsed.length, 2);
-  assert.equal(parsed[0].directoryCode, '24');
-  assert.equal(parsed[0].devType, 'access_code');
-  assert.equal(parsed[0].deviceNumber, '00421');
-  assert.deepEqual(parsed[0].timeZones, [1, 2]);
-  assert.equal(parsed[0].relayMode, 'hold');
-  assert.equal(parsed[1].directoryCode, 'dev-51');
-  assert.equal(parsed[1].devType, 'transmitter');
-  assert.equal(parsed[1].note, 'Gate, "west"');
+  const first = must(parsed[0]);
+  const second = must(parsed[1]);
+  assert.equal(first.directoryCode, '24');
+  assert.equal(first.devType, 'access_code');
+  assert.equal(first.deviceNumber, '00421');
+  assert.deepEqual(first.timeZones, [1, 2]);
+  assert.equal(first.relayMode, 'hold');
+  assert.equal(second.directoryCode, 'dev-51');
+  assert.equal(second.devType, 'transmitter');
+  assert.equal(second.note, 'Gate, "west"');
 });
 
 test('indexDuplicates indexes 1812 kind=device entries by devType and normalized value', () => {
@@ -283,9 +286,11 @@ test('exportCsv1812 neutralizes CSV formula injection prefixes', () => {
     },
   ]);
   const lines = csv.trim().split('\r\n');
-  assert.ok(lines[1].includes("'=SUM(A1)"));
-  assert.ok(lines[1].includes("'+cmd"));
-  assert.ok(lines[1].includes("'@foo"));
-  assert.ok(lines[2].includes("'-1+1"));
-  assert.ok(lines[2].includes("'\t=1"));
+  const line1 = must(lines[1]);
+  const line2 = must(lines[2]);
+  assert.ok(line1.includes("'=SUM(A1)"));
+  assert.ok(line1.includes("'+cmd"));
+  assert.ok(line1.includes("'@foo"));
+  assert.ok(line2.includes("'-1+1"));
+  assert.ok(line2.includes("'\t=1"));
 });

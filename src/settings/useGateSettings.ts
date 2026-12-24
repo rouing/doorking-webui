@@ -7,7 +7,7 @@
 import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { GateCapabilities, GateSettingRow, SettingsReply } from '../types.ts';
 import { errorText, useGateCapabilities, WorkingCopySavedContext, type GateApi } from '../api.ts';
-import { stripMaskedSecretEdits } from './settingValue1812.ts';
+import { stripMaskedSecretEdits } from './setting-value-1812.ts';
 
 /**
  * Gs show.
@@ -57,7 +57,7 @@ export function useGateSettings(gapi: GateApi) {
 
   const allFields = reply ? reply.fields : [];
   const fields = filterSettingsByCapabilities(allFields, capabilities);
-  const current = (setting: GateSettingRow) => (setting.key in edits ? edits[setting.key] : setting.value);
+  const current = (setting: GateSettingRow): string => edits[setting.key] ?? setting.value;
   const edit = (setting: GateSettingRow, value: string) => setEdits(({ [setting.key]: _, ...rest }) => (value === setting.value ? rest : { ...rest, [setting.key]: value }));
   const field = (key: string) => allFields.find((setting) => setting.key === key);
   const pending = allFields.filter((setting) => setting.value !== setting.gate);

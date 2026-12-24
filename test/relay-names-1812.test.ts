@@ -13,7 +13,7 @@ import {
   relayNameSettingKey,
   SERIES1812_RELAY_NAME_MAX_LENGTH,
   SERIES30_RELAY_NAME_MAX_LENGTH,
-} from '../src/settings/relayNames1812.ts';
+} from '../src/settings/relay-names-1812.ts';
 
 describe('relayNames1812', () => {
   it('uses 15-char cap on 1812 and 24-char cap on Series-30', () => {

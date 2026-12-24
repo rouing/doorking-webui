@@ -266,7 +266,7 @@ const CIE_KAPPA = 24389 / 27;
 
 function hexToRgb(hex: string): RgbColor {
   const match = HEX_PATTERN.exec(hex);
-  if (!match) {
+  if (!match || !match[1]) {
     throw new Error(`Invalid 6-digit hex color: "${hex}"`);
   }
   const value = Number.parseInt(match[1], 16);

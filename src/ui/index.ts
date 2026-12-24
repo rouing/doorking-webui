@@ -1,7 +1,7 @@
 export { Accordion, type AccordionProps } from './Accordion.tsx';
 export { Alert, type AlertProps, type AlertSeverity } from './Alert.tsx';
 export { Collapse, type CollapseProps } from './Collapse.tsx';
-export { ColorModeProvider, useColorMode, type ColorModeProviderProps } from './colorMode.tsx';
+export { ColorModeProvider, useColorMode, type ColorModeProviderProps } from './color-mode.tsx';
 export {
   DataTable,
   TableBody,
@@ -47,7 +47,7 @@ export {
   usePageDisabled,
   type DisabledFieldsetProps,
   type PageDisabledProviderProps,
-} from './pageDisabled.tsx';
+} from './page-disabled.tsx';
 export { Popover, type PopoverProps } from './Popover.tsx';
 export { Skeleton, type SkeletonProps, type SkeletonVariant } from './Skeleton.tsx';
 export { StatusChip, type StatusChipProps, type StatusChipSize, type StatusChipTone } from './StatusChip.tsx';

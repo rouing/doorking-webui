@@ -85,7 +85,7 @@ export function usePushApproval({ deviceLabel, onApproved, onFeedback }: UsePush
 
     const schedulePoll = () => {
       if (cancelled) return;
-      pollTimer = setTimeout(poll, 2000);
+      pollTimer = setTimeout(() => { void poll(); }, 2000);
     };
 
     const poll = async () => {

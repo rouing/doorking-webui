@@ -40,7 +40,7 @@ export function shiftedTime(minute: string, file: string, shift: number) {
   const minMatch = /^(\d{4})(\d\d)(\d\d)-(\d\d)(\d\d)$/.exec(minute);
   const fileMatch = /-(a?)(\d+)\.jpg$/.exec(file);
   if (!minMatch || !fileMatch) return '';
-  const [, year, month, day, hour, minuteOfHour] = minMatch.map(Number);
+  const [, year = 0, month = 1, day = 1, hour = 0, minuteOfHour = 0] = minMatch.map(Number);
   const [, after, seconds] = fileMatch;
   return new Date(year, month - 1, day, hour, minuteOfHour, (after ? 60 : 0) + Number(seconds) + shift)
     .toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' });
@@ -52,8 +52,17 @@ export function transactionRelays(transaction?: Pick<TransactionRow, 'relays' | 
   }
   const found = new Set<number | null>();
   const label = transaction?.relay || '';
-  for (const match of label.matchAll(/\b(?:Relay|Tracker)\s+(\d+(?:\s*(?:&|,|\+|and)\s*\d+)*)/gi)) {
-    for (const digits of match[1].match(/\d+/g) || []) found.add(Number(digits));
+  const prefixRe = /\b(?:Relay|Tracker)\s+(\d+)/gi;
+  const contRe = /^(?:\s*(?:&|,|\+)\s*|\s+and\s+)(\d+)/i;
+  for (const match of label.matchAll(prefixRe)) {
+    const first = match[1];
+    if (first !== undefined) found.add(Number(first));
+    let rest = label.slice((match.index ?? 0) + match[0].length);
+    for (let next = contRe.exec(rest); next; next = contRe.exec(rest)) {
+      const digits = next[1];
+      if (digits !== undefined) found.add(Number(digits));
+      rest = rest.slice(next[0].length);
+    }
   }
   return found;
 }
@@ -164,18 +173,18 @@ export function useSnapshots(phone: string, gapi: GateApi, settings: CameraSetti
     const out = await gapi<SnapshotsReply>('GET', '/snapshots').catch(() => null);
     if (gen !== pollGen.current) return;
     if (!out) {
-      if (runActive.current && isVisible()) timer.current = setTimeout(load, 2000);
+      if (runActive.current && isVisible()) timer.current = setTimeout(() => { void load(); }, 2000);
       return;
     }
     runActive.current = Boolean(out.run && out.run.state === 'running');
     setSnapshots((prev) => (JSON.stringify(prev) === JSON.stringify(out.snapshots) ? prev : out.snapshots));
-    const nextRun = (out.run as SnapshotRun | null) ?? null;
+    const nextRun = out.run ?? null;
     setRun((prev) => (JSON.stringify(prev) === JSON.stringify(nextRun) ? prev : nextRun));
-    if (runActive.current && isVisible()) timer.current = setTimeout(load, 2000);
+    if (runActive.current && isVisible()) timer.current = setTimeout(() => { void load(); }, 2000);
   }, [gapi, settings]);
 
   useEffect(() => {
-    load();
+    void load();
     const onVisibility = () => {
       if (isVisible()) {
         if (runActive.current || pendingVisibleLoad.current) {
@@ -188,7 +197,7 @@ export function useSnapshots(phone: string, gapi: GateApi, settings: CameraSetti
     };
     if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisibility);
     return () => {
-      pollGen.current++;
+      pollGen.current += 1;
       clearTimeout(timer.current);
       if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisibility);
     };

@@ -96,7 +96,9 @@ sw.addEventListener('notificationclick', (event) => {
   const fallbackHref = new URL('/', sw.location.origin).href;
   let target = fallbackHref;
   try {
-    const parsed = new URL(event.notification.data?.url || '/', sw.location.origin);
+    const data = event.notification.data as { url?: string } | null | undefined;
+    const rawUrl = typeof data?.url === 'string' ? data.url : '/';
+    const parsed = new URL(rawUrl, sw.location.origin);
     if (parsed.origin === sw.location.origin) target = parsed.href;
   } catch {
     target = fallbackHref;

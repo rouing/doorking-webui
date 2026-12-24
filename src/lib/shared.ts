@@ -662,7 +662,7 @@ export function bytesToBase64(bytes: Uint8Array): string {
     const end = Math.min(offset + BASE64_CHUNK_BYTES, bytes.length);
     let chunk = '';
     for (let i = offset; i < end; i++) {
-      chunk += String.fromCharCode(bytes[i]);
+      chunk += String.fromCharCode(bytes[i] ?? 0);
     }
     parts.push(chunk);
   }
@@ -693,7 +693,19 @@ export async function sha256Hex(bytes: Uint8Array): Promise<string> {
   const out = new Uint8Array(digest);
   let hex = '';
   for (let i = 0; i < out.length; i++) {
-    hex += out[i].toString(16).padStart(2, '0');
+    hex += (out[i] ?? 0).toString(16).padStart(2, '0');
   }
   return hex;
+}
+
+const HOST_LABEL_RE = /^[a-z0-9-]{1,63}$/i;
+
+/** True for one DNS label: 1-63 letters, digits, or inner hyphens. */
+export function isHostLabel(label: string): boolean {
+  return HOST_LABEL_RE.test(label) && !label.startsWith('-') && !label.endsWith('-');
+}
+
+/** True for a dotted hostname with at least two DNS labels. */
+export function isDottedHostname(value: string): boolean {
+  return value.includes('.') && value.split('.').every(isHostLabel);
 }

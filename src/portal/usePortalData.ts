@@ -8,7 +8,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PortalActivityReply, PortalMeReply, PortalStatusReply, ResidentRequest } from '../types.ts';
 import { ApiError, api, errorText, lsGet, lsSet } from '../api.ts';
 import { startWebTrace } from '../firebase.ts';
-import { openVisibilitySse, parsePortalStatus } from '../gateData.ts';
+import { openVisibilitySse, parsePortalStatus } from '../gate-data.ts';
 
 export const portalUrl = (phone: string, suffix: string) => `/api/portal/gates/${encodeURIComponent(phone)}${suffix}`;
 

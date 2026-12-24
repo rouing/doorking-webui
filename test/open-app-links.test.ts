@@ -11,7 +11,7 @@ import {
   parseOpenAppParams,
   resolveAndroidFallbackUrl,
   resolveAppUrl,
-} from '../src/openAppLinks.ts';
+} from '../src/open-app-links.ts';
 
 test('parseOpenAppParams accepts valid invite tokens and gate slugs while ignoring ?server=', () => {
   const validToken = 'AbCdEf_0123456789-xyz';

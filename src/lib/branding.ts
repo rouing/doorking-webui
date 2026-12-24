@@ -1,11 +1,11 @@
 // Pure helpers for per-gate icon/banner branding, sign-in URL slugs, custom-domain links, and login lookup.
 import type { GateBranding, GateInfo, LogoMode, PortalMeReply } from '../types.ts';
+import { isDottedHostname } from './shared.ts';
 
 export const GATE_SLUG_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const EMAIL_LOOKUP_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const USERNAME_LOOKUP_RE = /^[A-Za-z0-9._-]{3,64}$/;
 const SAFE_DATA_IMAGE_RE = /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
-const HOSTNAME_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
 
 export type BrandSurface = 'compact' | 'hero';
 
@@ -140,7 +140,7 @@ function normalizeCustomDomainHost(raw: string | null | undefined): string | nul
   if (!raw) return null;
   const trimmed = raw.trim().toLowerCase().replace(/\.+$/, '');
   if (!trimmed || trimmed.length > 253) return null;
-  return HOSTNAME_RE.test(trimmed) ? trimmed : null;
+  return isDottedHostname(trimmed) ? trimmed : null;
 }
 
 // Normalizes an HTTP(S) origin string without trailing slashes, returning null when invalid.

@@ -1,0 +1,23 @@
+id: webui-no-dangerous-html
+valid:
+  - |
+    export function Banner({ text }: { text: string }) {
+      return <div>{text}</div>;
+    }
+  - |
+    el.textContent = value;
+invalid:
+  - |
+    export function Bad({ html }: { html: string }) {
+      return <div dangerouslySetInnerHTML={{ __html: html }} />;
+    }
+  - |
+    el.innerHTML = userInput;
+  - |
+    el.outerHTML = userInput;
+  - |
+    document.write(html);
+  - |
+    eval(expr);
+  - |
+    const fn = new Function("a", body);

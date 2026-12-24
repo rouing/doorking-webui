@@ -13,6 +13,7 @@ import type {
   SsoMode,
   SsoProviderSummary,
 } from '../types.ts';
+import { isDottedHostname } from './shared.ts';
 
 export type SsoPresetKey = 'google' | 'entra' | 'okta' | 'custom';
 
@@ -58,7 +59,6 @@ export const SSO_PRESETS: readonly SsoPreset[] = [
 ];
 
 const PRESET_DEFAULT_NAMES = new Set(SSO_PRESETS.map((p) => p.defaultName).filter(Boolean));
-const DOMAIN_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/i;
 const ENTRA_GENERIC_TENANT_RE = /^\/(common|organizations|consumers)(\/|$)/i;
 const PLACEHOLDER_RE = /<[^>]+>/;
 
@@ -194,7 +194,7 @@ export function parseDomainList(raw: string): ParsedDomains {
   for (const token of tokens) {
     if (seen.has(token)) continue;
     seen.add(token);
-    if (DOMAIN_RE.test(token)) {
+    if (isDottedHostname(token)) {
       domains.push(token);
     } else {
       invalid.push(token);

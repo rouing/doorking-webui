@@ -126,6 +126,8 @@ export function WebSerialModal({
   const is1812 = caps.systemFamily === 'series1812';
   const localRelaysAllowed = caps.localRelays !== false;
   const { bauds: offeredBauds, defaultBaud } = serialBaudChoices(caps);
+  const baudChoicesRef = useRef({ offeredBauds, defaultBaud });
+  baudChoicesRef.current = { offeredBauds, defaultBaud };
   const writesEnabled = caps.writesEnabled !== false;
   const effectiveInitialMode: WebSerialMode = !localRelaysAllowed && initialMode === 'relays' ? 'residents' : initialMode;
   const [mode, setMode] = useState<WebSerialMode>(effectiveInitialMode);
@@ -155,7 +157,7 @@ export function WebSerialModal({
     if (!open) return;
     setMode(effectiveInitialMode);
     const saved = loadWebSerialPrefs(gate.phoneNumber, gate.serialBaud, gate.systemFamily);
-    setBaudRate(pickBaud(saved.baudRate, offeredBauds, defaultBaud));
+    setBaudRate(pickBaud(saved.baudRate, baudChoicesRef.current.offeredBauds, baudChoicesRef.current.defaultBaud));
     setFlowControl(saved.flowControl);
     setError('');
     setOobError('');
@@ -169,7 +171,8 @@ export function WebSerialModal({
     if (supported) {
       let alive = true;
       void getGrantedSerialPorts().then((ports) => {
-        if (alive && ports.length > 0) setPort((cur) => cur ?? ports[0]);
+        const first = ports[0];
+        if (alive && first) setPort((cur) => cur ?? first);
       });
       return () => { alive = false; };
     }
@@ -254,6 +257,7 @@ export function WebSerialModal({
   useBackLayer(open, () => {
     if (running) return true;
     onClose();
+    return false;
   });
 
   const runWithPort = async (

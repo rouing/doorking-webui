@@ -200,8 +200,9 @@ function normalizeDevTypeCell(raw: string): DevType1812 | '' | null {
 export function parseImportCsv1812(text: string): ImportRow1812[] {
   const parsed = Papa.parse<string[]>(text, { skipEmptyLines: 'greedy' });
   const rows = (parsed.data || []).map((row) => row.map((cell) => String(cell ?? '').trim()));
-  if (rows.length < 2) return [];
-  const headers = rows[0].map((h) => h.toLowerCase().replace(/[^a-z0-9]/g, ''));
+  const headerRow = rows[0];
+  if (rows.length < 2 || !headerRow) return [];
+  const headers = headerRow.map((h) => h.toLowerCase().replace(/[^a-z0-9]/g, ''));
   const col = (...names: string[]) => {
     for (const candidate of names) {
       const idx = headers.indexOf(candidate);

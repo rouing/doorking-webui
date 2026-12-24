@@ -18,7 +18,7 @@ import {
   shouldReloadLoginAfterError,
   webSerialProfilePreSavePayload,
   webSerialVerifyErrorOutcome,
-} from '../gateLogin.ts';
+} from '../gate-login.ts';
 import { useConfirm } from '../../Confirm.tsx';
 import { usePhone } from '../../phone.ts';
 import {
@@ -131,7 +131,7 @@ export function GateLoginCard({ phone, relayLabels, gapi, transports, boardModel
   }, [fetchLogin]);
   useEffect(() => {
     void load();
-    return () => { reqId.current++; };
+    return () => { reqId.current += 1; };
   }, [load]);
   const loadAvailableBridges = useCallback(async () => {
     if (transports?.bridgeEnabled === false) return;
@@ -167,7 +167,7 @@ export function GateLoginCard({ phone, relayLabels, gapi, transports, boardModel
           `${b.name} (${b.displayId}) · ${b.online ? 'Online' : 'Offline'} · ${formatBoardVariant(b.boardVariant)}${b.state === 'revoked' ? ' · Revoked' : ''}`,
         ] as const),
       ];
-  const showWifiRssi = Boolean(activeBridge?.features?.includes('wifi')) && activeBridge?.wifiRssi != null;
+  const showWifiRssi = Boolean(activeBridge?.features?.includes('wifi')) && activeBridge?.wifiRssi !== null && activeBridge?.wifiRssi !== undefined;
   const canIdentifyLed = Boolean(activeBridge?.features?.includes('identify_led'));
   const liveRelays = liveRelaysSupported(login);
   const supportsMemPlus = Boolean(login?.capabilities?.supportsMemPlus);
@@ -666,7 +666,7 @@ export function GateLoginCard({ phone, relayLabels, gapi, transports, boardModel
                   Firmware: <strong>{activeBridge.firmware ?? '—'}</strong>
                 </Typography>
                 <Typography as="span" variant="bodyMedium" tone="muted">
-                  Serial baud: <strong>{activeBridge.serialBaud != null ? `${activeBridge.serialBaud} baud` : '—'}</strong>
+                  Serial baud: <strong>{activeBridge.serialBaud !== null && activeBridge.serialBaud !== undefined ? `${activeBridge.serialBaud} baud` : '—'}</strong>
                 </Typography>
                 {showWifiRssi && (
                   <Typography as="span" variant="bodyMedium" tone="muted">

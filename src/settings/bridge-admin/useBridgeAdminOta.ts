@@ -107,7 +107,7 @@ export function useBridgeAdminOta({
             return preferredReleaseId;
           }
           if (prev && relReply.releases.some((r) => r.id === prev)) return prev;
-          return relReply.releases[0]!.id;
+          return relReply.releases[0]?.id ?? '';
         });
       }
     } catch (err) {
@@ -367,14 +367,14 @@ export function useBridgeAdminOta({
   );
 
   useEffect(() => {
+    const ghReleaseId = ghVariant?.alreadyImported ? ghVariant.releaseId : undefined;
     if (
       tab === 'ota'
       && ghUpdateAvailable
-      && ghVariant?.alreadyImported
-      && ghVariant.releaseId
-      && otaReleases?.some((r) => r.id === ghVariant.releaseId)
+      && ghReleaseId
+      && otaReleases?.some((r) => r.id === ghReleaseId)
     ) {
-      setSelectedReleaseId((prev) => prev || ghVariant.releaseId!);
+      setSelectedReleaseId((prev) => prev || ghReleaseId);
     }
   }, [tab, ghUpdateAvailable, ghVariant, otaReleases]);
 

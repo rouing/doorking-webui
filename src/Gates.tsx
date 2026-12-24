@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent, type PointerEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent, type PointerEvent } from 'react';
 import {
   AppBar,
   BottomSheet,
@@ -27,7 +27,7 @@ import { UserSettings } from './account/UserSettings.tsx';
 import { Choice, Field } from './panes/fields.tsx';
 import { BoardProfileFields } from './settings/BoardProfileFields.tsx';
 import { ConfigFields } from './settings/GateConfig.tsx';
-import { normalizeAreaCodeValue, sanitizeGateConfigForCapabilities } from './settings/gateConfigHelpers.ts';
+import { normalizeAreaCodeValue, sanitizeGateConfigForCapabilities } from './settings/gate-config-helpers.ts';
 import { runWebSerialAddGate, saveWebSerialPrefs } from './serial/local-sync.ts';
 import { isWebSerialSupported, requestSerialPort, type SerialBaudRate, type SerialFlowControl } from './serial/web-serial-stream.ts';
 import {
@@ -159,6 +159,8 @@ function AddGate({ session, hideHeading = false, onAdded }: AddGateProps) {
     setFlowControl('hardware');
     setCfg(Object.fromEntries(GATE_CONFIG_KEYS.map((key) => [key, session.defaults[key] || ''])));
   };
+  const resetFormRef = useRef(resetForm);
+  resetFormRef.current = resetForm;
 
   const mounted = useRef(true);
   const checking = useRef(false); // a gate add was started or seen running: a failed check is tried again
@@ -166,7 +168,7 @@ function AddGate({ session, hideHeading = false, onAdded }: AddGateProps) {
    * Polls the checking pull every 3 s while it runs. Stops when the form closes (a check still on its way then
    * doesn't start polling again).
    */
-  const poll = async () => {
+  const poll = useCallback(async () => {
     clearTimeout(timer.current);
     const reply = await api<{ job: Job | null }>('GET', '/api/gate-add').catch(() => undefined);
     if (!mounted.current) return;
@@ -184,15 +186,15 @@ function AddGate({ session, hideHeading = false, onAdded }: AddGateProps) {
     checking.current = false;
     setBusy(false);
     if (latest && latest.state === 'done') {
-      resetForm();
+      resetFormRef.current();
       onAddedRef.current();
     }
-  };
+  }, []);
   useEffect(() => {
     mounted.current = true;
     void poll();
     return () => { mounted.current = false; clearTimeout(timer.current); };
-  }, []);
+  }, [poll]);
 
   const transports = session.transports;
   const is1812 = isSeries1812(systemFamily);
@@ -633,7 +635,7 @@ function AddGate({ session, hideHeading = false, onAdded }: AddGateProps) {
         )}
         {!client && job && (
           <Alert severity={running ? 'info' : job.state === 'done' ? 'success' : 'error'}>
-            {running ? `Checking gate ${job.phoneNumber}: ${job.log.length ? job.log[job.log.length - 1].replace(/^\S+\s+\S+\s+/, '') : 'starting…'}`
+            {running ? `Checking gate ${job.phoneNumber}: ${(job.log[job.log.length - 1] ?? '').replace(/^\S+\s+\S+\s+/, '') || 'starting…'}`
               : job.state === 'done' ? `Gate ${job.phoneNumber} added. You are its admin.`
                 : `Gate ${job.phoneNumber} was not added: ${job.error || 'the check failed'}`}
           </Alert>
@@ -726,7 +728,7 @@ export function Gates({
   };
   useEffect(() => { void load(); }, []);
 
-  const selectGate = async (gate: GateInfo, trigger: 'manual' | 'auto') => {
+  const selectGate = useCallback(async (gate: GateInfo, trigger: 'manual' | 'auto') => {
     const trace = startWebTrace('gate_select');
     trace?.putAttribute('trigger', trigger);
     trace?.putAttribute('role', gate.role);
@@ -740,13 +742,14 @@ export function Gates({
     } finally {
       trace?.stop();
     }
-  };
+  }, [onChange]);
 
   useEffect(() => {
-    if (!autoOpen || autoOpened.current || !session.isResidentOnly || !gates || gates.length !== 1) return;
+    const soleGate = gates?.length === 1 ? gates[0] : undefined;
+    if (!autoOpen || autoOpened.current || !session.isResidentOnly || !soleGate) return;
     autoOpened.current = true;
-    selectGate(gates[0], 'auto').catch((err) => setError(errorText(err)));
-  }, [autoOpen, session.isResidentOnly, gates, onChange]);
+    selectGate(soleGate, 'auto').catch((err: unknown) => setError(errorText(err)));
+  }, [autoOpen, session.isResidentOnly, gates, selectGate]);
 
   const run = async (fn: () => Promise<unknown>) => {
     setError('');

@@ -1,5 +1,5 @@
 /**
- * @module web/ui/openAppLinks
+ * @module web/ui/open-app-links
  *
  * Pure helpers for the `/open-app` smart app-launcher page.
  * Security invariant: never read or trust any `?server=` parameter; callers always pass `window.location.origin`.

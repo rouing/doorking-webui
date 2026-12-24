@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { nextSort, sortRows, type Sort } from '../src/tableSort.ts';
+import { nextSort, sortRows, type Sort } from '../src/table-sort.ts';
 
 test('nextSort starts ascending and toggles direction on repeated clicks', () => {
   assert.deepEqual(nextSort(null, 'name'), { col: 'name', dir: 1 });

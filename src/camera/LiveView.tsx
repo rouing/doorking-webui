@@ -53,9 +53,10 @@ export function LiveView({ phone, settings, hideFloatingToggle = false, openSign
     if (!settings.channels.some((saved) => String(saved.channel) === channel)) setChannel(String(settings.channels[0]?.channel ?? 1));
   }, [settings, channel]);
 
+  const isStopped = status.kind === 'stopped';
   // While connecting, watch for the first picture; while streaming, pause after PAUSE_MS or when backgrounded.
   useEffect(() => {
-    if (dock !== 'open' || status.kind === 'stopped') return undefined;
+    if (dock !== 'open' || isStopped) return undefined;
     const watch = setInterval(() => {
       if (img.current && img.current.naturalWidth) {
         clearInterval(watch);
@@ -75,24 +76,24 @@ export function LiveView({ phone, settings, hideFloatingToggle = false, openSign
       clearTimeout(pause);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [dock, attempt, status.kind === 'stopped']);
+  }, [dock, attempt, isStopped]);
 
   const start = () => { setStatus({ kind: 'connecting' }); setAttempt(Date.now()); };
-  const streaming = dock === 'open' && status.kind !== 'stopped';
+  const streaming = dock === 'open' && !isStopped;
   const src = streaming ? gateUrl(phone, `/cameras/live/${channel}?quality=${quality}&t=${attempt}`) : undefined;
 
   useEffect(() => {
     if (!src) return undefined;
-    const imgEl = img.current;
+    const el = img.current;
     const trace = startWebTrace('media_load');
     trace?.putAttribute('kind', 'live_mjpeg');
     trace?.putAttribute('surface', 'staff');
     mediaTrace.current = trace;
     return () => {
-      // Force the browser to abort ONLY the previous (unmounting) MJPEG <img> element, never the newly mounted one.
-      if (imgEl && imgEl !== img.current) {
-        imgEl.src = '';
-        imgEl.removeAttribute('src');
+      // Abort the MJPEG stream only once its <img> has left the DOM (StrictMode re-runs effects on a live one).
+      if (el && !el.isConnected) {
+        el.src = '';
+        el.removeAttribute('src');
       }
       if (mediaTrace.current === trace) {
         mediaTrace.current = null;

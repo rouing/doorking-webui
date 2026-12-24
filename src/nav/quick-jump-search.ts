@@ -1,5 +1,5 @@
 /**
- * @module web/ui/nav/quickJumpSearch
+ * @module web/ui/nav/quick-jump-search
  *
  * Pure search and ranking helper for the Cmd/Ctrl+K Quick-Jump dialog across residents, vendors, cards, entry codes,
  * phone numbers, notes, recent transactions, and navigation pages.
@@ -108,6 +108,7 @@ export function searchGate(
   let txAdded = 0;
   for (let index = 0; index < transactions.length && txAdded < 6; index++) {
     const tx = transactions[index];
+    if (!tx) continue;
     const hay = `${tx.date} ${tx.time} ${tx.eventType} ${tx.number || ''} ${tx.name} ${tx.access} ${tx.directoryCode}`.toLowerCase();
     if (!hay.includes(trimmed)) continue;
     txAdded++;

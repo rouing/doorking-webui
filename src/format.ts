@@ -41,7 +41,12 @@ export const fieldOf = (row: object, key: string): unknown => (row as { [field: 
  * @param value - Input value.
  * @returns `string` result.
  */
-export const cell = (value: unknown): string => (Array.isArray(value) ? value.join(' ') : value == null ? '' : String(value));
+export const cell = (value: unknown): string => {
+  if (Array.isArray(value)) return value.join(' ');
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'bigint') return String(value);
+  return '';
+};
 
 /**
  * Compares two cell values: numeric when both look numeric, else case-insensitive with numbers in order.
@@ -110,7 +115,7 @@ export const trackerRelays = (
   if (!capabilities) return relays;
   return relays.filter((relay) => {
     if (relay === 0 && capabilities.supportsRelay0 === false) return false;
-    if (capabilities.maxRelays != null && relay >= capabilities.maxRelays) return false;
+    if (capabilities.maxRelays !== null && capabilities.maxRelays !== undefined && relay >= capabilities.maxRelays) return false;
     return true;
   });
 };
@@ -269,6 +274,7 @@ export function hidePortalHoldNoise(rows: TransactionRow[]): TransactionRow[] {
 
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i];
+    if (!row) continue;
     if (isPortalOpenRow(row)) {
       portalIndices.push(i);
       continue;
@@ -296,7 +302,7 @@ export function hidePortalHoldNoise(rows: TransactionRow[]): TransactionRow[] {
       for (const idx of indices) {
         if (hidden.has(idx)) continue;
         const candidate = rows[idx];
-        if (withinPortalWindow(portal, candidate) && (!extraCheck || extraCheck(candidate))) return idx;
+        if (candidate && withinPortalWindow(portal, candidate) && (!extraCheck || extraCheck(candidate))) return idx;
       }
       return -1;
     };
@@ -312,9 +318,11 @@ export function hidePortalHoldNoise(rows: TransactionRow[]): TransactionRow[] {
 
   for (const pIdx of portalIndices) {
     const portal = rows[pIdx];
+    if (!portal) continue;
     const beginIdx = findCandidate(portal, beginByBucket, beginByMinute);
     if (beginIdx < 0) continue;
     const beginRow = rows[beginIdx];
+    if (!beginRow) continue;
     const endIdx = findCandidate(
       portal,
       endByBucket,

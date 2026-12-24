@@ -89,7 +89,7 @@ export function GateUsersCard({ gapi, me, emailEnabled, ssoProviders = [], refre
   }, [gapi]);
   useEffect(() => {
     void load();
-    return () => { reqId.current++; };
+    return () => { reqId.current += 1; };
   }, [refreshKey, load]);
   useEffect(() => { setShown(USERS_PAGE); }, [filter]);
 

@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { must } from './helpers.ts';
 
 import { base64ToBytes } from '../src/lib/shared.ts';
 import {
@@ -157,8 +158,8 @@ function createMock1812SerialPort(cfg: MockBoardConfig = {}): MockBoardState {
       return;
     }
 
-    const seq = frame[0];
-    const op = frame[1];
+    const seq = must(frame[0]);
+    const op = must(frame[1]);
     const payload = frame.subarray(3);
     commands.push({ op, seq, payload: new Uint8Array(payload) });
 
@@ -168,7 +169,7 @@ function createMock1812SerialPort(cfg: MockBoardConfig = {}): MockBoardState {
       return;
     }
     if (op === S1812.SET_ADDR) {
-      addr = (payload[0] << 8) | payload[1];
+      addr = (must(payload[0]) << 8) | must(payload[1]);
       addrSeeks.push(addr);
       if (phase === 'auth_seek' && addr === 0) phase = 'auth_mode';
       pushFrame(seq, S1812.SET_ADDR);
@@ -301,13 +302,15 @@ function createMock1812SerialPort(cfg: MockBoardConfig = {}): MockBoardState {
 
   const events = new EventTarget();
   const port: SerialPort = {
+    onconnect: null,
+    ondisconnect: null,
     get readable() { return readable; },
     get writable() { return writable; },
     getInfo() { return { usbVendorId: 0x0403, usbProductId: 0x6001 }; },
     addEventListener: events.addEventListener.bind(events),
     removeEventListener: events.removeEventListener.bind(events),
     dispatchEvent: events.dispatchEvent.bind(events),
-    async open(options: SerialOptions) {
+    open(options: SerialOptions) {
       openCalls.push(options);
       txQueue = new Uint8Array(0);
       readable = new ReadableStream<Uint8Array>({
@@ -322,7 +325,7 @@ function createMock1812SerialPort(cfg: MockBoardConfig = {}): MockBoardState {
           txQueue = combined;
           while (txQueue.length >= 3) {
             const isReset = txQueue[0] === 0x0f && txQueue[1] === 0x0f && txQueue[2] === 0x0f;
-            const frameLen = isReset ? 3 : txQueue[2];
+            const frameLen = isReset ? 3 : must(txQueue[2]);
             if (txQueue.length < frameLen) break;
             const frame = txQueue.slice(0, frameLen);
             txQueue = txQueue.subarray(frameLen);
@@ -330,16 +333,18 @@ function createMock1812SerialPort(cfg: MockBoardConfig = {}): MockBoardState {
           }
         },
       });
+      return Promise.resolve();
     },
-    async close() {
+    close() {
       closeCalls++;
       readable = null;
       writable = null;
       rxController = null;
+      return Promise.resolve();
     },
-    async setSignals() {},
-    async getSignals() {
-      return { dataCarrierDetect: false, clearToSend: true, ringIndicator: false, dataSetReady: true };
+    setSignals() { return Promise.resolve(); },
+    getSignals() {
+      return Promise.resolve({ dataCarrierDetect: false, clearToSend: true, ringIndicator: false, dataSetReady: true });
     },
   };
 
@@ -392,7 +397,7 @@ test('handshake1812 over mock SerialPort uses flowControl none (rtscts false), 6
   } finally {
     await serSession.closeSession();
   }
-  assert.equal(serBoard.handle.openCalls[0].flowControl, 'none');
+  assert.equal(must(serBoard.handle.openCalls[0]).flowControl, 'none');
   assert.deepEqual(serBoard.authReadSizes, [S1812_AUTH_BLOCK_SERIAL]);
   assert.deepEqual(
     serBoard.commands.map((c) => c.op),
@@ -600,7 +605,7 @@ test('runWebSerialPull and runWebSerialSend dispatch on begin.systemFamily === s
   const origFetch = globalThis.fetch;
   const calls: Array<{ method: string; url: string; body: Record<string, unknown> }> = [];
 
-  globalThis.fetch = async (input: string | URL | Request, init?: RequestInit) => {
+  globalThis.fetch = (input: string | URL | Request, init?: RequestInit) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
     const method = (init?.method ?? 'GET').toUpperCase();
     const body = typeof init?.body === 'string' ? JSON.parse(init.body) as Record<string, unknown> : {};
@@ -608,7 +613,7 @@ test('runWebSerialPull and runWebSerialSend dispatch on begin.systemFamily === s
 
     if (url.endsWith('/local-sync/begin')) {
       const what = String(body.what);
-      return jsonResponse({
+      return Promise.resolve(jsonResponse({
         leaseId: `lease-${what}`,
         what,
         systemFamily: 'series1812',
@@ -617,11 +622,11 @@ test('runWebSerialPull and runWebSerialSend dispatch on begin.systemFamily === s
         masterCode: '1234',
         serialBaud: 19200,
         ...(what === 'send' ? { sendImageB64: Buffer.from(image).toString('base64'), changedBlocks: { 'data1812.bin': [0, 1] } } : {}),
-      });
+      }));
     }
-    if (url.endsWith('/heartbeat')) return jsonResponse({ ok: true });
-    if (url.endsWith('/complete')) return jsonResponse({ ok: true, summary: 'Synced 1812', log: [] });
-    return jsonResponse({ ok: true });
+    if (url.endsWith('/heartbeat')) return Promise.resolve(jsonResponse({ ok: true }));
+    if (url.endsWith('/complete')) return Promise.resolve(jsonResponse({ ok: true, summary: 'Synced 1812', log: [] }));
+    return Promise.resolve(jsonResponse({ ok: true }));
   };
 
   try {
@@ -633,8 +638,8 @@ test('runWebSerialPull and runWebSerialSend dispatch on begin.systemFamily === s
       timing1812: FAST,
     });
     assert.equal(pullReply.ok, true);
-    assert.equal(pullBoard.handle.openCalls[0].flowControl, 'none');
-    const pullComplete = calls.find((c) => c.url.endsWith('/lease-residents/complete'))!;
+    assert.equal(must(pullBoard.handle.openCalls[0]).flowControl, 'none');
+    const pullComplete = must(calls.find((c) => c.url.endsWith('/lease-residents/complete')));
     assert.equal(base64ToBytes(String(pullComplete.body.imageB64)).length, DATA1812_SIZE);
     assert.deepEqual(pullComplete.body.boardInfo, { boardId: 1971, fwRev: 15, compatSuffix: 'AA' });
 
@@ -646,8 +651,8 @@ test('runWebSerialPull and runWebSerialSend dispatch on begin.systemFamily === s
       timing1812: FAST,
     });
     assert.equal(sendReply.ok, true);
-    assert.equal(sendBoard.handle.openCalls[0].flowControl, 'none');
-    const sendComplete = calls.find((c) => c.url.endsWith('/lease-send/complete'))!;
+    assert.equal(must(sendBoard.handle.openCalls[0]).flowControl, 'none');
+    const sendComplete = must(calls.find((c) => c.url.endsWith('/lease-send/complete')));
     assert.equal(sendComplete.body.sendOutcome, 'sent');
     assert.equal(base64ToBytes(String(sendComplete.body.verifiedImageB64)).length, DATA1812_SIZE);
     assert.deepEqual(sendComplete.body.boardInfo, { boardId: 1971, fwRev: 15, compatSuffix: 'AA' });
@@ -667,12 +672,12 @@ test('runWebSerialLoginVerify pulls 6144-byte data1812.bin with flowControl none
   const origFetch = globalThis.fetch;
   const calls: Array<{ method: string; url: string; body: Record<string, unknown> }> = [];
 
-  globalThis.fetch = async (input: string | URL | Request, init?: RequestInit) => {
+  globalThis.fetch = (input: string | URL | Request, init?: RequestInit) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
     const method = (init?.method ?? 'GET').toUpperCase();
     const body = typeof init?.body === 'string' ? JSON.parse(init.body) as Record<string, unknown> : {};
     calls.push({ method, url, body });
-    return jsonResponse({ ok: true, changed: true, checking: false });
+    return Promise.resolve(jsonResponse({ ok: true, changed: true, checking: false }));
   };
 
   try {
@@ -686,7 +691,7 @@ test('runWebSerialLoginVerify pulls 6144-byte data1812.bin with flowControl none
       timing1812: FAST,
     });
     assert.equal(reply.changed, true);
-    assert.equal(board.handle.openCalls[0].flowControl, 'none');
+    assert.equal(must(board.handle.openCalls[0]).flowControl, 'none');
     const verifyCall = calls.find((c) => c.method === 'POST' && c.url.endsWith('/login/local-serial'));
     assert.ok(verifyCall, 'expected POST /login/local-serial');
     assert.equal(verifyCall.body.masterCode, '1234');

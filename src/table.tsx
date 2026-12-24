@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Button } from 'material/react';
 import { usePhone } from './phone.ts';
-import { nextSort, sortRows, type Column, type Sort } from './tableSort.ts';
+import { nextSort, sortRows, type Column, type Sort } from './table-sort.ts';
 import { Inline, TableCell, TableHead, TableRow, TableSortButton, Typography } from './ui/index.ts';
 
 export { nextSort, sortRows, type Column, type Sort };

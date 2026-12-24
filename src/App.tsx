@@ -17,7 +17,7 @@ import { ResidentPortal } from './portal/ResidentPortal.tsx';
 import { clearPortalCache } from './portal/usePortalData.ts';
 import { UpdateNotice } from './UpdateNotice.tsx';
 import { OpenAppPage } from './OpenAppPage.tsx';
-import { isOpenAppPath } from './openAppLinks.ts';
+import { isOpenAppPath } from './open-app-links.ts';
 import { buildSessionUrl } from './lib/branding.ts';
 import { BridgeConsoleApprove } from './settings/BridgeConsoleApprove.tsx';
 

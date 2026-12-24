@@ -1,5 +1,5 @@
 /**
- * @module web/ui/panes/cardValidation
+ * @module web/ui/panes/card-validation
  *
  * Pure DoorKing device (card) number validation for range `00000–65405` (`0x0000–0xFF7D`).
  */

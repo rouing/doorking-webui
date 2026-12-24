@@ -56,8 +56,8 @@ export function LastEdit({ resident, gapi, version }: LastEditProps) {
     return () => { live = false; };
   }, [gapi, resident.directoryCode, version]);
   if (error) return <Alert severity="error" style={{ paddingBlock: 4 }}>Change history unavailable: {error}</Alert>;
-  if (!changes || !changes.length) return null;
-  const last = changes[0];
+  const last = changes?.[0];
+  if (!last) return null;
   return (
     <>
       <Link

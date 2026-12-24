@@ -5,7 +5,7 @@ import { formatPhoneDigits } from '../format.ts';
 import { deviceNameFor, MAX_CARDS_PER_ENTRY } from '../lib/shared.ts';
 import { HelpTip } from '../HelpTip.tsx';
 import { usePhone } from '../phone.ts';
-import { validateCardNumber } from './cardValidation.ts';
+import { validateCardNumber } from './card-validation.ts';
 import {
   Alert,
   Inline,
@@ -130,7 +130,7 @@ export function PhoneField({ value, onChange, ariaLabel }: PhoneFieldProps) {
         }
         const text = formatPhoneDigits(digits.slice(0, digits[0] === '1' ? 11 : 10));
         let pos = 0;
-        for (let seen = 0; pos < text.length && seen < before; pos++) if (/\d/.test(text[pos])) seen++;
+        for (let seen = 0; pos < text.length && seen < before; pos++) if (/\d/.test(text[pos] ?? '')) seen++;
         caret.current = pos;
         onChange(text);
       }}

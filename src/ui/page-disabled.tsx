@@ -1,5 +1,5 @@
 /**
- * @module web/ui/pageDisabled
+ * @module web/ui/page-disabled
  *
  * Unified read-only / admin-only disabled context for non-form-associated controls
  * (`ButtonGroup`, `Chips`, `SplitButton`, `Tabs`) that ignore `<fieldset disabled>`.

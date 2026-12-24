@@ -422,8 +422,9 @@ export function EditGateUserDialog({
                             setSsoProviderId('');
                             return;
                           }
-                          if (!ssoProviderId && enabledSsoProviders.length > 0) {
-                            setSsoProviderId(enabledSsoProviders[0].id);
+                          const firstProvider = enabledSsoProviders[0];
+                          if (!ssoProviderId && firstProvider) {
+                            setSsoProviderId(firstProvider.id);
                           }
                         }}
                       />

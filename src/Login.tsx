@@ -12,7 +12,7 @@ import {
 } from './lib/branding.ts';
 import { resolveLoginSsoState } from './lib/sso.ts';
 import { passkeyError, savePasskeyAfterSignIn } from './account/Passkeys.tsx';
-import { usePasskeyAutofill, type PasskeyOptions } from './account/passkeyAutofill.ts';
+import { usePasskeyAutofill, type PasskeyOptions } from './account/passkey-autofill.ts';
 import { HiddenFormSubmit, PasswordField } from './account/passwords.tsx';
 import { AUTH_CONTAINER_STYLE, ForgotPassword } from './account/SignInPages.tsx';
 import { startSso } from './account/SingleSignOn.tsx';
@@ -260,8 +260,9 @@ export function Login({
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (ssoState.hidePassword) {
-      if (ssoState.primaryProviders.length === 1) {
-        launchSso(ssoState.primaryProviders[0]);
+      const soleProvider = ssoState.primaryProviders.length === 1 ? ssoState.primaryProviders[0] : undefined;
+      if (soleProvider) {
+        launchSso(soleProvider);
       }
       return;
     }

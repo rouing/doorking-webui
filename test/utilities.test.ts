@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { must } from './helpers.ts';
 import type { FirebasePerformance, PerformanceTrace } from 'firebase/performance';
 import { createBackController, type BackHistory } from '../src/back.ts';
 import { doorKingCsv, parseImportCsv, sanitizeCsvCell } from '../src/csv.ts';
@@ -11,15 +12,15 @@ import {
 import { fmtDate, fmtIntlPhone, formatPhoneDigits, hidePortalHoldNoise, isEmptySlot, jobLabel, phoneFull, residentFinder, trackerRelays, trackerToggleBody } from '../src/format.ts';
 import { pageShown } from '../src/nav/pages.ts';
 import { filterSettingsByCapabilities } from '../src/settings/useGateSettings.ts';
-import { CARD_RANGE_ERROR, validateCardNumber } from '../src/panes/cardValidation.ts';
-import { stripUnsupportedResidentFields } from '../src/panes/residentPayload.ts';
+import { CARD_RANGE_ERROR, validateCardNumber } from '../src/panes/card-validation.ts';
+import { stripUnsupportedResidentFields } from '../src/panes/resident-payload.ts';
 import {
   areaCodeOptionsFor,
   normalizeAreaCodeValue,
   sanitizeGateConfigForCapabilities,
-} from '../src/settings/gateConfigHelpers.ts';
-import { validateRelayEntryCodeRanges } from '../src/settings/relayRanges.ts';
-import { extractJobPayload, openVisibilitySse, parsePortalStatus } from '../src/gateData.ts';
+} from '../src/settings/gate-config-helpers.ts';
+import { validateRelayEntryCodeRanges } from '../src/settings/relay-ranges.ts';
+import { extractJobPayload, openVisibilitySse, parsePortalStatus } from '../src/gate-data.ts';
 import { channelsForTransaction, snapFiles, transactionRelays } from '../src/camera/snapshots.ts';
 import {
   addGatePayload, channelsForRelays, CLIENT_CONN_TYPES, CONN_TYPE_HELP, CONN_TYPE_LABELS, CONN_TYPES, connTypeOptions,
@@ -71,9 +72,9 @@ test('doorKingCsv escapes quotes, sorts cards ascending, and marks hidden reside
   ]);
   const lines = csv.trim().split('\r\n');
   assert.equal(lines.length, 3);
-  assert.ok(lines[0].startsWith('ACCOUNT,Resident,H,AAC,PHONE,Dir,ENT,SL,Device'));
-  assert.ok(lines[1].includes('"Alice, ""A""",N,214,5550100,101,4821,1,00042'));
-  assert.ok(lines[2].includes('"Hidden User",Y,214,5550100,102,4821,1,00500'));
+  assert.ok(must(lines[0]).startsWith('ACCOUNT,Resident,H,AAC,PHONE,Dir,ENT,SL,Device'));
+  assert.ok(must(lines[1]).includes('"Alice, ""A""",N,214,5550100,101,4821,1,00042'));
+  assert.ok(must(lines[2]).includes('"Hidden User",Y,214,5550100,102,4821,1,00500'));
 });
 
 test('doorKingCsv attaches unassignedCards to directory code 000', () => {
@@ -148,9 +149,9 @@ test('hidePortalHoldNoise hides paired Hold Begin/End for Portal Open and keeps 
   ];
   const out = hidePortalHoldNoise(rows);
   assert.equal(out.length, 3);
-  assert.equal(out[0].eventType, 'Portal Open');
-  assert.equal(out[1].raw, 'h3');
-  assert.equal(out[2].raw, 'h4');
+  assert.equal(must(out[0]).eventType, 'Portal Open');
+  assert.equal(must(out[1]).raw, 'h3');
+  assert.equal(must(out[2]).raw, 'h4');
 });
 
 test('libphonenumber-js phone parsing & formatting covers NANP, local 7-digit, and international E.164', () => {
@@ -388,47 +389,49 @@ test('openVisibilitySse manages visibility lifecycle and error-only fallback pol
 
   // Connects immediately when visible, with no fallback polling while healthy.
   assert.equal(FakeEventSource.instances.length, 1);
-  assert.equal(FakeEventSource.instances[0].url, '/api/portal/gates/5551234567/events');
+  const es0 = must(FakeEventSource.instances[0]);
+  assert.equal(es0.url, '/api/portal/gates/5551234567/events');
   assert.equal(handle.isFallbackActive(), false);
 
-  FakeEventSource.instances[0].open();
+  es0.open();
   assert.equal(handle.isConnected(), true);
-  FakeEventSource.instances[0].emit('status', { available: true, cooldownSeconds: 0 });
+  es0.emit('status', { available: true, cooldownSeconds: 0 });
   assert.equal(receivedStatuses.length, 1);
 
   // Fallback polling starts only on onerror and stops automatically on onopen.
-  FakeEventSource.instances[0].fail(0);
+  es0.fail(0);
   assert.equal(handle.isFallbackActive(), true);
   await new Promise((r) => setTimeout(r, 55));
   assert.ok(fallbackPolls >= 1);
 
-  FakeEventSource.instances[0].open();
+  es0.open();
   assert.equal(handle.isFallbackActive(), false);
   const pollsAfterOpen = fallbackPolls;
   await new Promise((r) => setTimeout(r, 45));
   assert.equal(fallbackPolls, pollsAfterOpen);
 
   // Fallback polling also stops automatically when an SSE event arrives.
-  FakeEventSource.instances[0].fail(0);
+  es0.fail(0);
   assert.equal(handle.isFallbackActive(), true);
-  FakeEventSource.instances[0].emit('status', { available: false, cooldownSeconds: 0 });
+  es0.emit('status', { available: false, cooldownSeconds: 0 });
   assert.equal(handle.isFallbackActive(), false);
   assert.equal(receivedStatuses.length, 2);
 
   // Hiding the document closes EventSource and stops fallback polling; showing reconnects.
-  FakeEventSource.instances[0].fail(0);
+  es0.fail(0);
   assert.equal(handle.isFallbackActive(), true);
   fakeDoc.setVisibility('hidden');
-  assert.equal(FakeEventSource.instances[0].closed, true);
+  assert.equal(es0.closed, true);
   assert.equal(handle.isFallbackActive(), false);
 
   fakeDoc.setVisibility('visible');
   assert.equal(FakeEventSource.instances.length, 2);
-  assert.equal(FakeEventSource.instances[1].closed, false);
+  const es1 = must(FakeEventSource.instances[1]);
+  assert.equal(es1.closed, false);
 
   // close() tears down EventSource and visibility listener.
   handle.close();
-  assert.equal(FakeEventSource.instances[1].closed, true);
+  assert.equal(es1.closed, true);
   assert.equal(docListeners.size, 0);
 });
 
@@ -494,8 +497,9 @@ test('openVisibilitySse reconnects with backoff after EventSource closes (readyS
 
   assert.equal(FakeEventSource.instances.length, 1);
   // Permanent close (e.g. HTTP 502/503 or server restart): starts fallback AND schedules backoff reconnect.
-  FakeEventSource.instances[0].fail(2);
-  assert.equal(FakeEventSource.instances[0].closed, true);
+  const firstEs = must(FakeEventSource.instances[0]);
+  firstEs.fail(2);
+  assert.equal(firstEs.closed, true);
   assert.equal(handle.isFallbackActive(), true);
 
   await new Promise((r) => setTimeout(r, 45));
@@ -503,12 +507,13 @@ test('openVisibilitySse reconnects with backoff after EventSource closes (readyS
   assert.ok(fallbackPolls >= 1);
 
   // Reconnected stream opens cleanly -> stops fallback polling.
-  FakeEventSource.instances[1].open();
+  const secondEs = must(FakeEventSource.instances[1]);
+  secondEs.open();
   assert.equal(handle.isConnected(), true);
   assert.equal(handle.isFallbackActive(), false);
 
   // If hidden before reconnect timer fires, reconnect is cancelled.
-  FakeEventSource.instances[1].fail(2);
+  secondEs.fail(2);
   fakeDoc.setVisibility('hidden');
   await new Promise((r) => setTimeout(r, 45));
   assert.equal(FakeEventSource.instances.length, 2);
@@ -573,7 +578,7 @@ test('isWebDiagnosticsEnabled and setWebDiagnosticsEnabled manage opt-out storag
   const mockStorage = {
     get length() { return store.size; },
     clear() { store.clear(); },
-    getItem(key: string) { return store.has(key) ? store.get(key)! : null; },
+    getItem(key: string) { return store.get(key) ?? null; },
     key(index: number) { return [...store.keys()][index] ?? null; },
     removeItem(key: string) { store.delete(key); },
     setItem(key: string, value: string) { store.set(key, String(value)); },
@@ -612,19 +617,19 @@ test('isWebDiagnosticsEnabled and setWebDiagnosticsEnabled manage opt-out storag
 });
 
 test('createWebTraceManager buffers pre-init traces and flushes via trace.record() on attach', () => {
-  type RecordedCall = {
+  interface RecordedCall {
     name: string;
     startTime: number;
     duration: number;
     options?: { metrics?: Record<string, number>; attributes?: Record<string, string> };
-  };
-  type LiveTraceCall = {
+  }
+  interface LiveTraceCall {
     name: string;
     started: boolean;
     stopped: number;
     attributes: Record<string, string>;
     metrics: Record<string, number>;
-  };
+  }
 
   const recorded: RecordedCall[] = [];
   const liveTraces: LiveTraceCall[] = [];
@@ -1193,16 +1198,16 @@ test('sanitizeCsvCell and doorKingCsv neutralize CSV formula injection prefixes'
     sampleResident({ directoryCode: '105', name: 'Plain', phone: '\n=SUM(A1)', note: '"=SUM(A1)' }),
   ]);
   const lines = csv.trim().split('\r\n');
-  assert.ok(lines[1].startsWith('"\'=ACCT","\'=SUM(A1)"'));
-  assert.ok(lines[1].endsWith('"\'+cmd"'));
-  assert.ok(lines[2].includes('"\'-1+1"'));
-  assert.ok(lines[2].endsWith('"\'@foo"'));
-  assert.ok(lines[3].includes('"\'\t=1"'));
-  assert.ok(lines[3].endsWith('"normal"'));
-  assert.ok(lines[4].includes('"\' =CMD(1)",N,214,\' =SUM(A1),104'));
-  assert.ok(lines[4].endsWith('"\'\n=SUM(A1)"'));
-  assert.ok(lines[5].includes('"Plain",N,214,\' =SUM(A1),105'));
-  assert.ok(lines[5].endsWith('"""=SUM(A1)"'));
+  assert.ok(must(lines[1]).startsWith('"\'=ACCT","\'=SUM(A1)"'));
+  assert.ok(must(lines[1]).endsWith('"\'+cmd"'));
+  assert.ok(must(lines[2]).includes('"\'-1+1"'));
+  assert.ok(must(lines[2]).endsWith('"\'@foo"'));
+  assert.ok(must(lines[3]).includes('"\'\t=1"'));
+  assert.ok(must(lines[3]).endsWith('"normal"'));
+  assert.ok(must(lines[4]).includes('"\' =CMD(1)",N,214,\' =SUM(A1),104'));
+  assert.ok(must(lines[4]).endsWith('"\'\n=SUM(A1)"'));
+  assert.ok(must(lines[5]).includes('"Plain",N,214,\' =SUM(A1),105'));
+  assert.ok(must(lines[5]).endsWith('"""=SUM(A1)"'));
 });
 
 test('Wave 2 capability helpers: normalizeCapabilities, serialBaudChoices, connTypeOptions, liveRelaysUnavailableNote', () => {
@@ -1477,8 +1482,8 @@ test('doorKingCsv preserves card 0 as 00000 and DEFAULT_DEVICE_ASSOCIATION spans
     sampleResident({ directoryCode: '102', name: 'Blank And Out Of Range', hidden: false, cards: ['', '   ', '65406', '42'] }),
   ]);
   const lines = csv.trim().split('\r\n');
-  assert.ok(lines[1].includes('101,4821,1,00000,0,0,"",N,00042,"",'));
-  assert.ok(lines[2].includes('102,4821,1,00042,0,0,"",N,,"",'));
+  assert.ok(must(lines[1]).includes('101,4821,1,00000,0,0,"",N,00042,"",'));
+  assert.ok(must(lines[2]).includes('102,4821,1,00042,0,0,"",N,,"",'));
   assert.deepEqual(DEFAULT_DEVICE_ASSOCIATION, [{ name: 'Cards', from: '00000', to: '65405' }]);
 });
 

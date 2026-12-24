@@ -677,18 +677,22 @@ export function BridgeAdmin({
                 const enabledTabs = ADMIN_TAB_ITEMS.filter((item) => item.value !== 'radio' || Boolean(detectedRadio));
                 const idx = enabledTabs.findIndex((item) => item.value === tab);
                 if (idx < 0) return;
+                const pickTab = (i: number) => {
+                  const target = enabledTabs[i];
+                  if (target) setTab(target.value);
+                };
                 if (event.key === 'ArrowRight') {
                   event.preventDefault();
-                  setTab(enabledTabs[(idx + 1) % enabledTabs.length].value);
+                  pickTab((idx + 1) % enabledTabs.length);
                 } else if (event.key === 'ArrowLeft') {
                   event.preventDefault();
-                  setTab(enabledTabs[(idx - 1 + enabledTabs.length) % enabledTabs.length].value);
+                  pickTab((idx - 1 + enabledTabs.length) % enabledTabs.length);
                 } else if (event.key === 'Home') {
                   event.preventDefault();
-                  setTab(enabledTabs[0].value);
+                  pickTab(0);
                 } else if (event.key === 'End') {
                   event.preventDefault();
-                  setTab(enabledTabs[enabledTabs.length - 1].value);
+                  pickTab(enabledTabs.length - 1);
                 }
               }}
             >

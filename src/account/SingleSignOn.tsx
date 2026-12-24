@@ -58,7 +58,8 @@ export function SingleSignOn({ session }: SingleSignOnProps) {
 
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
-    if (session.sso.length === 1) linkTo(session.sso[0].id);
+    const soleProvider = session.sso.length === 1 ? session.sso[0] : undefined;
+    if (soleProvider) linkTo(soleProvider.id);
   };
 
   const unlink = async (identity: SsoIdentityInfo) => {

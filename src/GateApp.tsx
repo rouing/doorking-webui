@@ -2,7 +2,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type React
 import { IconButton, Tab, Tabs } from 'material/react';
 import type { GateInfo, ResidentRow } from './types.ts';
 import { api, DraftActionsContext, errorText, gateApi, GateCapabilitiesContext, GateRoleContext, ReadOnlyContext, WorkingCopySavedContext, type DraftActions, type SocialHashNotice } from './api.ts';
-import { useGateData, useGateJob } from './gateData.ts';
+import { useGateData, useGateJob } from './gate-data.ts';
 import { useBackLayer } from './back.ts';
 import { usePhone } from './phone.ts';
 import { UserSettings } from './account/UserSettings.tsx';
@@ -220,8 +220,8 @@ export function GateApp({
   const isPhoneSubPage = isSubPage(effectiveNav, moreHub);
   const goBack = (): boolean => {
     const prev = navHistoryRef.current;
-    if (prev.length > 0) {
-      const target = prev[prev.length - 1];
+    const target = prev[prev.length - 1];
+    if (target) {
       const next = prev.slice(0, -1);
       navHistoryRef.current = next;
       navRef.current = target.nav;

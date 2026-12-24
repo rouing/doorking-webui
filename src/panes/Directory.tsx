@@ -239,11 +239,13 @@ export function Directory({ kind, systemFamily, entryCodeDigits, gatePhone, admi
       ? exportCsv1812(list.rows || [])
       : doorKingCsv(account, list.rows || [], list.unassignedCards),
   );
+  const csvRef = useRef(csv);
+  csvRef.current = csv;
   const lastExport = useRef(exportSignal);
   useEffect(() => {
     if (exportSignal !== lastExport.current) {
       lastExport.current = exportSignal;
-      csv();
+      csvRef.current();
     }
   }, [exportSignal]);
   const toggleSelected = (code: string) => {

@@ -5,6 +5,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { createServer, isRunnableDevEnvironment } from 'vite';
 import type { GateCapabilities, Job } from '../src/types.ts';
+import { must } from './helpers.ts';
 
 const root = join(import.meta.dirname, '..');
 const vite = await createServer({
@@ -21,6 +22,7 @@ const vite = await createServer({
       if (id === join(root, 'src/phone.ts')) {
         return 'let phone = false; export const setPhone = (v) => { phone = v; }; export const usePhone = () => phone;';
       }
+      return undefined;
     },
   }],
 });
@@ -75,11 +77,11 @@ const capabilities: GateCapabilities = {
 };
 
 test('switching family resolves an unsupported connection and its capabilities in one GET', async (context) => {
-  const request = context.mock.method(globalThis, 'fetch', async () => Response.json({
+  const request = context.mock.method(globalThis, 'fetch', () => Promise.resolve(Response.json({
     connType: 'im_server_modem',
     capabilities,
     firmwareRange: [54, 61],
-  }));
+  })));
 
   const selection = await resolveAddGateCapabilities({
     systemFamily: 'series4e',
@@ -90,7 +92,7 @@ test('switching family resolves an unsupported connection and its capabilities i
   });
 
   assert.equal(request.mock.callCount(), 1);
-  const [url, init] = request.mock.calls[0].arguments;
+  const [url, init] = must(request.mock.calls[0]).arguments;
   assert.ok(typeof url === 'string');
   assert.equal(init?.method, 'GET');
   const { pathname, searchParams } = new URL(url, 'https://example.test');
@@ -104,11 +106,11 @@ test('switching family resolves an unsupported connection and its capabilities i
 });
 
 test('a profile lookup keeps an allowed non-default connection and sends the profile fields', async (context) => {
-  const request = context.mock.method(globalThis, 'fetch', async () => Response.json({
+  const request = context.mock.method(globalThis, 'fetch', () => Promise.resolve(Response.json({
     connType: 'rs232',
     capabilities: { ...capabilities, supportsMemPlus: true },
     firmwareRange: [54, 61],
-  }));
+  })));
   const selection = await resolveAddGateCapabilities({
     systemFamily: 'series4e',
     connType: 'rs232',
@@ -118,7 +120,7 @@ test('a profile lookup keeps an allowed non-default connection and sends the pro
   });
 
   assert.equal(request.mock.callCount(), 1);
-  const [url] = request.mock.calls[0].arguments;
+  const [url] = must(request.mock.calls[0]).arguments;
   assert.ok(typeof url === 'string');
   assert.deepEqual(Object.fromEntries(new URL(url, 'https://example.test').searchParams), {
     systemFamily: 'series4e', connType: 'rs232', fallbackConnType: 'true', boardModel: '1818', boardRevision: 'B', memPlus: 'Y',
@@ -135,7 +137,7 @@ test('JobDock renders structured determinate progress, including zero, rather th
   for (const percent of [42, 0]) {
     const html = renderJob({ state: 'running', what: 'residents', log: ['Session Complete: Success', 'Old stage: 99%'], percent, phase: 'Reading directory…' });
     const progress = html.match(/<[^ >]+-progress\b[^>]*>/)?.[0] ?? '';
-    assert.match(progress, new RegExp(`\\bvalue="${percent}"`));
+    assert.match(progress, percent === 42 ? /\bvalue="42"/ : /\bvalue="0"/);
     assert.doesNotMatch(progress, /\bindeterminate\b/);
     assert.match(html, /Reading directory…/);
     assert.match(html, /Pulling residents/);
@@ -242,7 +244,7 @@ test('DirectoryBulkToolbar gates security level action on supportsSecurityLevels
 });
 
 test('GateConfig gates Floors/Elevators toggles, area-code summary, and dirDigits by capabilities', () => {
-  const gapi = (async () => ({})) as unknown as Parameters<typeof GateConfig>[0]['gapi'];
+  const gapi = (() => Promise.resolve({})) as unknown as Parameters<typeof GateConfig>[0]['gapi'];
   const list = {
     updated: '2026-12-01T14:00:00.000Z',
     dirDigits: 3,
@@ -278,7 +280,7 @@ test('GateConfig gates Floors/Elevators toggles, area-code summary, and dirDigit
 });
 
 test('Directory hides Floor and Elevator columns when supportsElevators is false', () => {
-  const gapi = (async () => ({})) as unknown as Parameters<typeof Directory>[0]['gapi'];
+  const gapi = (() => Promise.resolve({})) as unknown as Parameters<typeof Directory>[0]['gapi'];
   const snaps = { settings: null, run: null, running: false, info: '' } as unknown as Parameters<typeof Directory>[0]['snaps'];
   const list = {
     updated: '2026-12-01T14:00:00.000Z',

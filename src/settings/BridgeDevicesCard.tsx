@@ -342,6 +342,12 @@ export function BridgeDevicesCard({ phone, gapi, bridgeHost, jobRunning = false,
   const [dialog, confirm] = useConfirm();
   const bridgesReqId = useRef(0);
   const gateReqId = useRef(0);
+  const [updatingBridgeId, setUpdatingBridgeId] = useState('');
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
 
   const loadBridges = useCallback(async () => {
     const id = ++bridgesReqId.current;
@@ -382,8 +388,8 @@ export function BridgeDevicesCard({ phone, gapi, bridgeHost, jobRunning = false,
     void loadBridges();
     void loadGateLogin();
     return () => {
-      bridgesReqId.current++;
-      gateReqId.current++;
+      bridgesReqId.current += 1;
+      gateReqId.current += 1;
     };
   }, [loadBridges, loadGateLogin]);
 
@@ -450,7 +456,7 @@ export function BridgeDevicesCard({ phone, gapi, bridgeHost, jobRunning = false,
     }
   };
 
-  const useBridgeForGate = async (bridge: BridgeDeviceInfo) => {
+  const switchToBridgeForGate = async (bridge: BridgeDeviceInfo) => {
     if (gateLogin?.connType !== 'serial_bridge') {
       const gateLabel = phone ? `gate ${phone}` : 'this gate';
       const ok = await confirm({
@@ -513,13 +519,6 @@ export function BridgeDevicesCard({ phone, gapi, bridgeHost, jobRunning = false,
       setBridgeBusyId('');
     }
   };
-
-  const [updatingBridgeId, setUpdatingBridgeId] = useState('');
-  const mountedRef = useRef(true);
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => { mountedRef.current = false; };
-  }, []);
 
   const oneClickUpdateBridge = async (
     bridge: BridgeDeviceInfo,
@@ -710,7 +709,7 @@ export function BridgeDevicesCard({ phone, gapi, bridgeHost, jobRunning = false,
                 ghVersion={ghVersion}
                 hasUpdate={hasUpdate}
                 onOneClickUpdate={(variant, version) => { void oneClickUpdateBridge(bridge, variant, version); }}
-                onUseForGate={() => { void useBridgeForGate(bridge); }}
+                onUseForGate={() => { void switchToBridgeForGate(bridge); }}
                 onOpenLabel={() => setLabelBridge(bridge)}
                 onIdentify={() => { void identifyBridge(bridge); }}
                 onRestart={() => { void restartBridge(bridge); }}

@@ -31,7 +31,7 @@ import {
   build1812RelayNamePatch,
   relayNameMaxLength,
   SERIES1812_TCP_EMAIL_PAUSE_NOTE,
-} from './relayNames1812.ts';
+} from './relay-names-1812.ts';
 
 interface Common {
   gapi: GateApi;

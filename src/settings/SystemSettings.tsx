@@ -27,7 +27,7 @@ import { GateCustomDomainCard } from './GateCustomDomainCard.tsx';
 import { GateEmailCard } from './GateEmailCard.tsx';
 import { GateSsoCard } from './GateSsoCard.tsx';
 import { DeviceAssociation } from './LocalPrefs.tsx';
-import { firmwareBanners1812 } from './settingValue1812.ts';
+import { firmwareBanners1812 } from './setting-value-1812.ts';
 import { useGateSettings } from './useGateSettings.ts';
 import { AddGateUserCard, ApiKeysCard, GateLoginCard, GateUsersCard } from './GateAccess.tsx';
 import { PortalReviewsSection, ResidentPortalSettingsCard } from './PortalAdminCards.tsx';
@@ -302,7 +302,7 @@ export function SystemSettings({ gate, phone, gapi, prefs, defaults, list, camer
     setSsoCallbackBaseUrl('');
     setSsoError('');
     if (isAdmin) void loadSso();
-    return () => { ssoReqId.current++; };
+    return () => { ssoReqId.current += 1; };
   }, [gapi, isAdmin, loadSso]);
 
   useEffect(() => {
@@ -310,7 +310,7 @@ export function SystemSettings({ gate, phone, gapi, prefs, defaults, list, camer
     setDomainReply(null);
     setDomainError('');
     if (isAdmin) void loadDomain();
-    return () => { domainReqId.current++; };
+    return () => { domainReqId.current += 1; };
   }, [gapi, isAdmin, loadDomain]);
 
   const is1812 = isSeries1812(gate);

@@ -24,9 +24,9 @@ import { EMPTY_OPTION_VALUE } from '../panes/fields.tsx';
 import { Box, filledInputTintStyle, INVALID_BG, PENDING_BG, setBit, TogglePill, UNSAVED_BG } from './GroupPage.tsx';
 import { SchemaSettingField } from './SchemaSettingField.tsx';
 import { SettingsBar, settingTitle, settingTone } from './SettingsBar.tsx';
-import { firmwareBanners1812, SERIES1812_SETTING_GROUPS, toneClashes, validateSettingValue1812 } from './settingValue1812.ts';
+import { firmwareBanners1812, SERIES1812_SETTING_GROUPS, toneClashes, validateSettingValue1812 } from './setting-value-1812.ts';
 import { useGateSettings, type GateSettings } from './useGateSettings.ts';
-import { relayRangeErrorsFor } from './relayRanges.ts';
+import { relayRangeErrorsFor } from './relay-ranges.ts';
 
 /** Relay bitmask settings shown as a checkbox per relay (bit r = relay r). */
 const RELAY_BITS: [string, string][] = [['relayPostalSwitch', 'Postal switch'], ['relayRotaryDial9', 'Rotary dial 9']];
@@ -665,7 +665,7 @@ export function GateSettingsEditor({ settings, view, displayMode = 'single', rel
     .map((key) => {
       const setting = settings.field(key);
       if (!setting) return undefined;
-      const error = validateSettingValue1812(setting, settings.edits[key], maxRelays);
+      const error = validateSettingValue1812(setting, settings.edits[key] ?? '', maxRelays);
       return error ? `${setting.name}: ${error}` : undefined;
     })
     .filter((msg): msg is string => Boolean(msg));

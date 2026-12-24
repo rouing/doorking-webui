@@ -11,6 +11,7 @@ import type { GateDomainReply, GateDomainVerifyReply } from '../types.ts';
 import { errorText, useIsAdmin, type GateApi } from '../api.ts';
 import { useConfirm } from '../Confirm.tsx';
 import { fmtTime } from '../format.ts';
+import { isDottedHostname, isHostLabel } from '../lib/shared.ts';
 import { usePhone } from '../phone.ts';
 import {
   Alert,
@@ -25,9 +26,10 @@ import {
   usePageDisabled,
 } from '../ui/index.ts';
 
-const LABEL_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
-const IPV4_RE = /^\d+(?:\.\d+)+$/;
-const SAFE_DOMAIN_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/i;
+function isNumericDottedHost(value: string): boolean {
+  const parts = value.split('.');
+  return parts.length >= 2 && parts.every((part) => part.length > 0 && /^\d+$/.test(part));
+}
 const RESERVED_TLDS = new Set(['local', 'internal', 'arpa', 'localhost']);
 
 interface DomainValidation {
@@ -50,7 +52,7 @@ function validateDomainInput(raw: string): DomainValidation {
   if (!normalized || normalized.length > 253) {
     return { valid: false, normalized, error: 'Domain name must be 253 characters or fewer.' };
   }
-  if (IPV4_RE.test(normalized)) {
+  if (isNumericDottedHost(normalized)) {
     return { valid: false, normalized, error: 'Enter a domain name, not an IP address.' };
   }
   const labels = normalized.split('.');
@@ -62,7 +64,7 @@ function validateDomainInput(raw: string): DomainValidation {
     };
   }
   for (const label of labels) {
-    if (!LABEL_RE.test(label)) {
+    if (!isHostLabel(label)) {
       return {
         valid: false,
         normalized,
@@ -78,7 +80,7 @@ function validateDomainInput(raw: string): DomainValidation {
     }
   }
   const tld = labels[labels.length - 1];
-  if (RESERVED_TLDS.has(tld)) {
+  if (tld && RESERVED_TLDS.has(tld)) {
     return { valid: false, normalized, error: `Domains ending in .${tld} cannot be used for public HTTPS.` };
   }
   return { valid: true, normalized, error: '' };
@@ -359,7 +361,7 @@ export function GateCustomDomainCard({
   const showStoredLastError = Boolean(
     domain?.lastError && (!feedback || feedback.severity !== 'error'),
   );
-  const canLinkVerifiedDomain = Boolean(domain?.status === 'verified' && SAFE_DOMAIN_RE.test(domain.domain));
+  const canLinkVerifiedDomain = Boolean(domain?.status === 'verified' && domain.domain && isDottedHostname(domain.domain));
   const recordTypeLabel = domain?.recordType === 'cname'
     ? 'CNAME'
     : domain?.recordType === 'a'

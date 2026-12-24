@@ -211,39 +211,39 @@ export function ApbPage({ gapi, relayLabels, relays: shown }: ApbPageProps) {
     {
       label: 'True Anti Passback',
       fields: [modeField],
-      render: ([setting]) => (
+      render: ([setting]) => setting ? (
         <GateChoice value={settings.current(setting)} ariaLabel="True Anti Passback" options={['Off', 'Passive', 'Active', 'Trap']} onChange={(value) => settings.edit(setting, value)} />
-      ),
+      ) : null,
       inline: true,
       visible: true,
     },
     {
       label: 'Relays In',
       fields: [settings.field('apbRelaysIn')],
-      render: ([setting]) => <RelayPicks settings={settings} setting={setting} name={name} shown={shown} />,
+      render: ([setting]) => setting ? <RelayPicks settings={settings} setting={setting} name={name} shown={shown} /> : null,
       inline: false,
       visible: apbOn,
     },
     {
       label: 'Relays Out',
       fields: [settings.field('apbRelaysOut')],
-      render: ([setting]) => <RelayPicks settings={settings} setting={setting} name={name} shown={shown} />,
+      render: ([setting]) => setting ? <RelayPicks settings={settings} setting={setting} name={name} shown={shown} /> : null,
       inline: false,
       visible: apbOn,
     },
     {
       label: 'Record Facility Counter Every',
       fields: [settings.field('apbCounterEvery')],
-      render: ([setting]) => (
+      render: ([setting]) => setting ? (
         <GateChoice value={settings.current(setting)} ariaLabel="Record Facility Counter Every" options={['Off', '15 Mins', '30 Mins', 'Hour']} onChange={(value) => settings.edit(setting, value)} />
-      ),
+      ) : null,
       inline: true,
       visible: apbOn,
     },
     {
       label: 'Reset Facility Counter to',
       fields: [settings.field('apbCounterReset')],
-      render: ([setting]) => (
+      render: ([setting]) => setting ? (
         <NativeField
           type="number"
           min={0}
@@ -255,21 +255,21 @@ export function ApbPage({ gapi, relayLabels, relays: shown }: ApbPageProps) {
           style={{ fontVariantNumeric: 'tabular-nums' }}
           onChange={(event) => settings.edit(setting, event.target.value.trim())}
         />
-      ),
+      ) : null,
       inline: true,
       visible: apbOn,
     },
     {
       label: 'Re-Sync',
       fields: [settings.field('apbResyncAll'), settings.field('apbResyncList')],
-      render: ([a, setting]) => <Resync settings={settings} all={a} list={setting} />,
+      render: ([a, setting]) => (a && setting ? <Resync settings={settings} all={a} list={setting} /> : null),
       inline: false,
       visible: apbOn,
     },
     {
       label: 'Enable Scheduled Re-Sync All',
       fields: [schedEnabledField, schedTimeField, schedDaysField],
-      render: ([en, tm, dy]) => (
+      render: ([en, tm, dy]) => en && tm && dy ? (
         <Stack gap={10}>
           <Inline gap={8} align="center" justify="space-between">
             <Typography variant="bodyMedium" tone="muted">
@@ -293,7 +293,7 @@ export function ApbPage({ gapi, relayLabels, relays: shown }: ApbPageProps) {
             </Stack>
           )}
         </Stack>
-      ),
+      ) : null,
       inline: false,
       visible: apbOn,
     },

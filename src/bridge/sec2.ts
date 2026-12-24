@@ -61,8 +61,8 @@ export function bigIntToBytes(value: bigint, length = SRP_BYTE_LEN): Uint8Array 
 export function bytesToBigInt(bytes: Uint8Array): bigint {
   if (bytes.byteLength === 0) return 0n;
   let hex = '';
-  for (let i = 0; i < bytes.byteLength; i += 1) {
-    hex += bytes[i]!.toString(16).padStart(2, '0');
+  for (const byte of bytes) {
+    hex += byte.toString(16).padStart(2, '0');
   }
   return BigInt(`0x${hex}`);
 }
@@ -84,7 +84,7 @@ export function constantTimeEqual(a: Uint8Array, b: Uint8Array): boolean {
   if (a.byteLength !== b.byteLength) return false;
   let diff = 0;
   for (let i = 0; i < a.byteLength; i += 1) {
-    diff |= a[i]! ^ b[i]!;
+    diff |= (a[i] ?? 0) ^ (b[i] ?? 0);
   }
   return diff === 0;
 }
@@ -142,7 +142,8 @@ function decodeProtoFields(buf: Uint8Array): Map<number, number | Uint8Array> {
     let val = 0;
     let shift = 0;
     while (pos < buf.byteLength) {
-      const b = buf[pos++]!;
+      const b = buf[pos++];
+      if (b === undefined) break;
       val += (b & 0x7f) * 2 ** shift;
       if ((b & 0x80) === 0) return val;
       shift += 7;
@@ -263,7 +264,7 @@ export function takeAndIncrementSec2Nonce(iv: Uint8Array): Uint8Array {
   if (iv.byteLength !== SEC2_NONCE_BYTES) {
     throw new RangeError(`Sec2 nonce must be ${SEC2_NONCE_BYTES} bytes`);
   }
-  const counter = (((iv[8]! << 24) | (iv[9]! << 16) | (iv[10]! << 8) | iv[11]!) >>> 0);
+  const counter = (((iv[8] ?? 0) << 24) | ((iv[9] ?? 0) << 16) | ((iv[10] ?? 0) << 8) | (iv[11] ?? 0)) >>> 0;
   if (counter === 0) {
     throw new Error('Sec2 nonce counter must not be 0');
   }
@@ -289,7 +290,7 @@ export class Sec2Cipher {
     if (initialNonce.byteLength !== SEC2_NONCE_BYTES) {
       throw new RangeError(`Sec2 initial nonce must be ${SEC2_NONCE_BYTES} bytes`);
     }
-    const counter = (((initialNonce[8]! << 24) | (initialNonce[9]! << 16) | (initialNonce[10]! << 8) | initialNonce[11]!) >>> 0);
+    const counter = (((initialNonce[8] ?? 0) << 24) | ((initialNonce[9] ?? 0) << 16) | ((initialNonce[10] ?? 0) << 8) | (initialNonce[11] ?? 0)) >>> 0;
     if (counter === 0) {
       throw new RangeError('Sec2 initial nonce counter must not be 0');
     }
@@ -411,7 +412,7 @@ export function createSec2ClientHandshake(
       const hg = await sha512(G_BYTES);
       const hng = new Uint8Array(64);
       for (let i = 0; i < 64; i += 1) {
-        hng[i] = hn[i]! ^ hg[i]!;
+        hng[i] = (hn[i] ?? 0) ^ (hg[i] ?? 0);
       }
 
       const M1 = await sha512(

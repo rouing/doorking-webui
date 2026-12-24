@@ -239,8 +239,9 @@ export function validateDate1812(value: string): string | undefined {
   if (!match) return 'Use MM-DD format (for example, 07-04).';
   const month = Number(match[1]);
   const day = Number(match[2]);
-  if (month < 1 || month > 12) return 'Month must be between 01 and 12.';
-  if (day < 1 || day > DAYS_IN_MONTH[month - 1]) return `Day must be between 01 and ${DAYS_IN_MONTH[month - 1]} for month ${match[1]}.`;
+  const maxDay = DAYS_IN_MONTH[month - 1];
+  if (maxDay === undefined) return 'Month must be between 01 and 12.';
+  if (day < 1 || day > maxDay) return `Day must be between 01 and ${maxDay} for month ${match[1]}.`;
   return undefined;
 }
 

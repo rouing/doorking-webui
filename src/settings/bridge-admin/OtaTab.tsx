@@ -248,18 +248,21 @@ export function OtaTab({
                   {ghVariant.alreadyImported ? (
                     <>
                       <StatusChip size="sm" tone="success" label="Pulled on server" />
-                      {ghVariant.releaseId && (
-                        <Button
-                          size="s"
-                          variant={selectedReleaseId === ghVariant.releaseId ? 'text' : 'tonal'}
-                          disabled={pageDisabled || selectedReleaseId === ghVariant.releaseId}
-                          onClick={() => setSelectedReleaseId(ghVariant.releaseId!)}
-                        >
-                          {selectedReleaseId === ghVariant.releaseId
-                            ? `v${ghDisplayVersion} selected`
-                            : `Select v${ghDisplayVersion}`}
-                        </Button>
-                      )}
+                      {ghVariant.releaseId && (() => {
+                        const releaseId = ghVariant.releaseId;
+                        return (
+                          <Button
+                            size="s"
+                            variant={selectedReleaseId === releaseId ? 'text' : 'tonal'}
+                            disabled={pageDisabled || selectedReleaseId === releaseId}
+                            onClick={() => setSelectedReleaseId(releaseId)}
+                          >
+                            {selectedReleaseId === releaseId
+                              ? `v${ghDisplayVersion} selected`
+                              : `Select v${ghDisplayVersion}`}
+                          </Button>
+                        );
+                      })()}
                     </>
                   ) : (
                     <Button

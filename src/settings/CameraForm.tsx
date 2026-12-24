@@ -20,7 +20,7 @@ import {
   usePageDisabled,
 } from '../ui/index.ts';
 
-type LiveFrame = { channel: number; name?: string; file?: string; error?: string };
+interface LiveFrame { channel: number; name?: string; file?: string; error?: string }
 
 const nums = (list: number[]): string[] => list.map(String);
 

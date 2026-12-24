@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { must } from './helpers.ts';
 import {
   M3_CSS_TOKEN_MAP,
   M3_DARK,
@@ -62,7 +63,7 @@ const PAIRED_ROLES: ReadonlyArray<readonly [keyof M3ColorScheme, keyof M3ColorSc
 function extractCssVars(cssBlock: string): Map<string, string> {
   const vars = new Map<string, string>();
   for (const match of cssBlock.matchAll(/(--(?:mtrl-sys-color|dk-color)-[a-z0-9-]+)\s*:\s*([^;]+);/g)) {
-    vars.set(match[1], match[2].trim());
+    vars.set(must(match[1]), must(match[2]).trim());
   }
   return vars;
 }
@@ -70,15 +71,17 @@ function extractCssVars(cssBlock: string): Map<string, string> {
 function extractSelectorBlock(css: string, selectorPattern: RegExp): string {
   const match = selectorPattern.exec(css);
   assert.ok(match, `Expected CSS block matching ${selectorPattern}`);
-  return match[1];
+  return must(match[1]);
 }
 
 test('CIE L* surface ladder is strictly monotonic across 6 core steps with valid dim/bright boundaries', () => {
   const lightCore = M3_SURFACE_LADDER.map((role) => ({ role, l: cieLightness(M3_LIGHT[role]) }));
   for (let i = 1; i < lightCore.length; i++) {
+    const prev = must(lightCore[i - 1]);
+    const curr = must(lightCore[i]);
     assert.ok(
-      lightCore[i - 1].l > lightCore[i].l,
-      `Light ladder must strictly descend: ${lightCore[i - 1].role} (${lightCore[i - 1].l.toFixed(2)}) > ${lightCore[i].role} (${lightCore[i].l.toFixed(2)})`,
+      prev.l > curr.l,
+      `Light ladder must strictly descend: ${prev.role} (${prev.l.toFixed(2)}) > ${curr.role} (${curr.l.toFixed(2)})`,
     );
   }
   assert.ok(
@@ -92,9 +95,11 @@ test('CIE L* surface ladder is strictly monotonic across 6 core steps with valid
 
   const darkCore = M3_SURFACE_LADDER.map((role) => ({ role, l: cieLightness(M3_DARK[role]) }));
   for (let i = 1; i < darkCore.length; i++) {
+    const prev = must(darkCore[i - 1]);
+    const curr = must(darkCore[i]);
     assert.ok(
-      darkCore[i - 1].l < darkCore[i].l,
-      `Dark ladder must strictly ascend: ${darkCore[i - 1].role} (${darkCore[i - 1].l.toFixed(2)}) < ${darkCore[i].role} (${darkCore[i].l.toFixed(2)})`,
+      prev.l < curr.l,
+      `Dark ladder must strictly ascend: ${prev.role} (${prev.l.toFixed(2)}) < ${curr.role} (${curr.l.toFixed(2)})`,
     );
   }
   assert.ok(

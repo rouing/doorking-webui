@@ -494,7 +494,7 @@ export function useDraftActions(actions: DraftActions | null) {
  * @returns `T` result.
  */
 export function lsGet<T>(key: string, def: T): T {
-  try { const v = localStorage.getItem(key); return v == null ? def : JSON.parse(v) as T; } catch { return def; }
+  try { const v = localStorage.getItem(key); return v === null ? def : JSON.parse(v) as T; } catch { return def; }
 }
 /**
  * Ls set.
@@ -618,34 +618,30 @@ export function consumeInitialHash(env: InitialHashEnv): InitialHashState {
   let shouldScrub = false;
 
   const linkMatch = /^#(verify|reset|invite)=([A-Za-z0-9_-]+)$/.exec(hash);
-  if (linkMatch) {
+  if (linkMatch?.[1] && linkMatch[2]) {
     link = { kind: linkMatch[1] as InitialEmailLink['kind'], token: linkMatch[2] };
     shouldScrub = true;
   } else {
     const approveMatch = /^#approve=([A-Za-z0-9-]{8,12})$/.exec(hash);
-    if (approveMatch) {
+    if (approveMatch?.[1]) {
       try { storage?.setItem(approvalKey, approveMatch[1]); } catch { /* storage blocked */ }
       approvalNotice = true;
       shouldScrub = true;
     } else {
       const ssoMatch = /^#sso(-error)?=(.*)$/.exec(hash);
+      const socialMatch = ssoMatch ? null : /^#social-(error|link-error|linked)=(.*)$/.exec(hash);
       if (ssoMatch) {
         ssoNotice = ssoMatch[1]
-          ? { ok: false, text: mapSsoError(ssoMatch[2]) }
+          ? { ok: false, text: mapSsoError(ssoMatch[2] ?? '') }
           : { ok: true, text: 'The sign-in was linked to your account.' };
         shouldScrub = true;
-      } else {
-        const socialMatch = /^#social-(error|link-error|linked)=(.*)$/.exec(hash);
-        if (socialMatch) {
-          const kind = socialMatch[1];
-          const rawVal = socialMatch[2];
-          if (kind === 'linked') {
-            socialNotice = { ok: true, scope: 'link', text: formatSocialLinkedNotice(rawVal) };
-          } else {
-            socialNotice = { ok: false, scope: kind === 'link-error' ? 'link' : 'auth', text: mapSocialError(rawVal) };
-          }
-          shouldScrub = true;
-        }
+      } else if (socialMatch) {
+        const kind = socialMatch[1];
+        const rawVal = socialMatch[2] ?? '';
+        socialNotice = kind === 'linked'
+          ? { ok: true, scope: 'link', text: formatSocialLinkedNotice(rawVal) }
+          : { ok: false, scope: kind === 'link-error' ? 'link' : 'auth', text: mapSocialError(rawVal) };
+        shouldScrub = true;
       }
     }
   }

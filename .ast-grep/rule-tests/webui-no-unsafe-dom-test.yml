@@ -1,0 +1,17 @@
+id: webui-no-unsafe-dom
+valid:
+  - |
+    el.textContent = message;
+  - |
+    JSON.parse(raw);
+invalid:
+  - |
+    el.innerHTML = html;
+  - |
+    el.outerHTML = html;
+  - |
+    document.write("<p>bad</p>");
+  - |
+    eval(code);
+  - |
+    new Function("return 1");

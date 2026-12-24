@@ -648,7 +648,7 @@ function parseSemverTuple(raw: string): [number, number, number] | null {
   const nums: [number, number, number] = [0, 0, 0];
   for (let i = 0; i < parts.length; i += 1) {
     const part = parts[i];
-    if (!/^\d+$/.test(part)) return null;
+    if (part === undefined || !/^\d+$/.test(part)) return null;
     nums[i] = Number.parseInt(part, 10);
   }
   return nums;

@@ -40,7 +40,7 @@ function SnapTile({ minute, file, thumb, snaps, onOpen }: SnapTileProps) {
   const snapshot = snaps.snapshots[minute];
   const key = `${minute}/${file}`;
   const video = isVideo(file);
-  const saved = snapshot.files.includes(file);
+  const saved = snapshot ? snapshot.files.includes(file) : false;
   const mediaSrc = saved ? snaps.src(minute, file) : '';
   const imgRef = useRef<HTMLImageElement>(null);
   const mediaTraceRef = useRef<WebTraceHandle | null>(null);
@@ -76,6 +76,7 @@ function SnapTile({ minute, file, thumb, snaps, onOpen }: SnapTileProps) {
     return () => finishMediaTrace('closed');
   }, [thumb, saved, video, mediaSrc, finishMediaTrace]);
 
+  if (!snapshot) return null;
   const label = `${snaps.channelName(fileChannel(file))} · ${frameCaption(file)}`;
   const partial = saved && snapshot.short ? snapshot.short[file] : 0;
   const shift = saved && snapshot.shifts ? snapshot.shifts[file] : 0;
@@ -196,6 +197,7 @@ interface SnapBarProps {
  */
 function SnapBar({ minute, snaps }: SnapBarProps) {
   const counts = snaps.byMinute[minute];
+  if (!counts) return null;
   const now = minute === snaps.current;
   const barLabel = now ? `Downloading ${snaps.noun}: ${counts.done} of ${counts.frames}` : 'Waiting for its turn in the snapshot run';
   return (
@@ -274,7 +276,8 @@ export function SnapCell({ transaction, snaps, onOpen }: SnapCellProps) {
   const firsts = new Map<number, string>(); // channel -> its first saved frame, or its first frame when none is saved
   for (const file of snapFiles(snaps.settings, snapshot, transaction)) {
     const channel = fileChannel(file);
-    if (!firsts.has(channel) || (!snapshot.files.includes(firsts.get(channel)!) && snapshot.files.includes(file))) firsts.set(channel, file);
+    const existing = firsts.get(channel);
+    if (existing === undefined || (!snapshot.files.includes(existing) && snapshot.files.includes(file))) firsts.set(channel, file);
   }
   if (firsts.size === 0 && !bar) {
     return (
@@ -310,7 +313,7 @@ function snapshotHeadline(target: SnapshotTarget): string {
   if (!('cardNumber' in target)) return `${target.date} ${target.time} · ${target.name || target.eventType}`;
   const { minute, cardNumber } = target;
   const match = /^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})$/.exec(minute);
-  if (!match) return `${minute} · Card #${cardNumber}`;
+  if (!match || !match[1]) return `${minute} · Card #${cardNumber}`;
   return `${match[2]}/${match[3]}/${match[1].slice(2)} ${match[4]}:${match[5]} · Card #${cardNumber}`;
 }
 

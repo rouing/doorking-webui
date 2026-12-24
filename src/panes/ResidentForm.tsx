@@ -10,7 +10,7 @@ import { HelpTip } from '../HelpTip.tsx';
 import { MobileFilterChip } from './MobilePrimitives.tsx';
 import { NOTE_MAX } from '../lib/shared.ts';
 import { WelcomeInstructionsDialog } from './WelcomeInstructionsDialog.tsx';
-import { stripUnsupportedResidentFields } from './residentPayload.ts';
+import { stripUnsupportedResidentFields } from './resident-payload.ts';
 import {
   DEFAULT_ENTRY_CODE_DIGITS_1812,
   DEV_TYPE_LABELS_1812,
@@ -331,6 +331,7 @@ function ResidentForm1812({
       await gapi('POST', '/residents', { ...body, directoryCode: slotKey, deviceOnly });
       try {
         await saveNote(slotKey);
+        return undefined;
       } catch (err) {
         return `${deviceOnly ? 'Device' : 'Resident'} ${slotKey} was created, but the note could not be saved: ${errorText(err)}`;
       }
@@ -623,6 +624,7 @@ function ResidentFormSeries30({
       await gapi('POST', '/residents', { ...body, directoryCode: code, vendor });
       try {
         await saveNote(code);
+        return undefined;
       } catch (err) {
         return `${vendor ? 'Vendor' : 'Resident'} ${code} was created, but the note could not be saved: ${errorText(err)}`;
       }

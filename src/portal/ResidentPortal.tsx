@@ -124,8 +124,8 @@ export function ResidentPortal({
 
   const goBackTab = (): boolean => {
     const history = tabHistoryRef.current;
-    if (history.length === 0) return false;
     const target = history[history.length - 1];
+    if (!target) return false;
     const nextHistory = history.slice(0, -1);
     tabHistoryRef.current = nextHistory;
     tabRef.current = target;

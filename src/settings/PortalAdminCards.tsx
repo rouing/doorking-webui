@@ -386,7 +386,7 @@ export function PortalReviewsSection({ gapi, onReload }: PortalReviewsSectionPro
       if (reqsRes.status === 'fulfilled') setRequests(reqsRes.value.requests);
       if (reqsRes.status !== 'fulfilled') warnings.push(`Resident requests unavailable: ${errorText(reqsRes.reason)}`);
       if (warnings.length === 2) setError(warnings.join(' · '));
-      if (warnings.length === 1) setPartialWarning(warnings[0]);
+      if (warnings.length === 1 && warnings[0]) setPartialWarning(warnings[0]);
     } catch (err) {
       if (reqId.current !== id) return;
       setError(errorText(err));
@@ -397,7 +397,7 @@ export function PortalReviewsSection({ gapi, onReload }: PortalReviewsSectionPro
 
   useEffect(() => {
     void load();
-    return () => { reqId.current++; };
+    return () => { reqId.current += 1; };
   }, [load]);
 
   const resolveReport = async (id: number) => {

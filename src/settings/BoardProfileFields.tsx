@@ -74,7 +74,7 @@ export function BoardProfileFields({
             <Choice
               value={boardRevision ?? ''}
               ariaLabel="Board revision"
-              disabled={disabled || boardModel == null}
+              disabled={disabled || boardModel === null || boardModel === undefined}
               options={revisionOptions}
               onChange={(value) => {
                 onChange({

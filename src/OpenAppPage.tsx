@@ -26,7 +26,7 @@ import {
   resolveAppUrl,
   type ClientPlatform,
   type OpenAppParams,
-} from './openAppLinks.ts';
+} from './open-app-links.ts';
 
 let consumedOpenAppParams: OpenAppParams | null = null;
 

@@ -29,7 +29,7 @@ const CSV_FORMULA_PREFIX_RE = /^(?:[\t\r\n]|[\t\r\n ]*[=+\-@])/;
 
 /** Prefixes cells that spreadsheet apps could interpret as formulas with a single quote. */
 export function sanitizeCsvCell(value: string | number | boolean | null | undefined): string {
-  const text = value == null ? '' : String(value);
+  const text = value === null || value === undefined ? '' : String(value);
   return CSV_FORMULA_PREFIX_RE.test(text) ? `'${text}` : text;
 }
 
@@ -45,7 +45,7 @@ export function downloadCsv(name: string, header: string[], rows: string[][]) {
  */
 export function doorKingCsv(account: string, rows: ResidentRow[], unassignedCards: string[] = []): string {
   const quoted = (value: string | number | undefined) => `"${sanitizeCsvCell(value).replace(/"/g, '""')}"`;
-  const plain = (value: string | number | undefined) => sanitizeCsvCell((value == null ? '' : String(value)).replace(/[",\r\n]/g, ' '));
+  const plain = (value: string | number | undefined) => sanitizeCsvCell((value === undefined ? '' : String(value)).replace(/[",\r\n]/g, ' '));
 
   const devices = [''].concat(Array.from({ length: 24 }, (_, i) => String(i + 2)));
   const header = ['ACCOUNT', 'Resident', 'H', 'AAC', 'PHONE', 'Dir', 'ENT', 'SL', 'Device', 'FL', 'ER', 'NOTES', 'Vendor',
@@ -91,8 +91,9 @@ export interface ImportRow {
 export function parseImportCsv(text: string, defaultVendor: boolean): ImportRow[] {
   const parsedCsv = Papa.parse<string[]>(text, { skipEmptyLines: 'greedy' });
   const rows = (parsedCsv.data || []).map((row) => row.map((cell) => String(cell ?? '').trim()));
-  if (rows.length < 2) return [];
-  const headers = rows[0].map((h) => h.toLowerCase().replace(/[^a-z0-9]/g, ''));
+  const headerRow = rows[0];
+  if (rows.length < 2 || !headerRow) return [];
+  const headers = headerRow.map((h) => h.toLowerCase().replace(/[^a-z0-9]/g, ''));
   const col = (...names: string[]) => {
     for (const candidate of names) {
       const idx = headers.indexOf(candidate);

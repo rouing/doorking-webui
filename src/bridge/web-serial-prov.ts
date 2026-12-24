@@ -1,4 +1,3 @@
-/// <reference path="../serial/web-serial.d.ts" />
 /**
  * @module web/ui/bridge/web-serial-prov
  *
@@ -80,6 +79,7 @@ export async function openBridgeSerialProvisioner(
     bufferSize: 16384,
   });
 
+  let readable: ReadableStream<Uint8Array>;
   let writer: WritableStreamDefaultWriter<Uint8Array> | null = null;
 
   // CRITICAL (C-10 / PC-3): De-assert DTR and RTS immediately after open() and before any read or write.
@@ -88,6 +88,7 @@ export async function openBridgeSerialProvisioner(
     if (!port.readable || !port.writable) {
       throw new Error('Serial port opened without readable/writable streams.');
     }
+    readable = port.readable;
     writer = port.writable.getWriter();
   } catch (err) {
     await port.close().catch(() => {});
@@ -103,7 +104,7 @@ export async function openBridgeSerialProvisioner(
   const encoder = new TextEncoder();
   const reassembler = new NdjsonReassembler(MAX_NDJSON_LINE_BYTES);
   const jsonLineQueue: string[] = [];
-  type LineWaiter = { resolve: (line: string) => void; reject: (err: Error) => void };
+  interface LineWaiter { resolve: (line: string) => void; reject: (err: Error) => void }
   let lineWaiter: LineWaiter | null = null;
   let activeReader: ReadableStreamDefaultReader<Uint8Array> | null = null;
 
@@ -131,7 +132,7 @@ export async function openBridgeSerialProvisioner(
   port.addEventListener?.('disconnect', onPortDisconnect);
 
   const pumpPromise = (async () => {
-    const reader = port.readable!.getReader();
+    const reader = readable.getReader();
     activeReader = reader;
     try {
       while (!closed && !fatalError) {
@@ -140,15 +141,11 @@ export async function openBridgeSerialProvisioner(
           if (!closed) failFatal(new Error('Bridge serial readable stream closed unexpectedly.'));
           break;
         }
-        if (value && value.byteLength > 0) {
-          const lines = reassembler.push(value);
-          for (const rawLine of lines) {
-            const jsonLine = extractNdjsonLine(rawLine);
-            if (!jsonLine) continue;
-            if (!resolveWaiter(jsonLine)) {
-              jsonLineQueue.push(jsonLine);
-            }
-          }
+        if (!value || value.byteLength === 0) continue;
+        for (const rawLine of reassembler.push(value)) {
+          const jsonLine = extractNdjsonLine(rawLine);
+          if (!jsonLine) continue;
+          if (!resolveWaiter(jsonLine)) jsonLineQueue.push(jsonLine);
         }
       }
     } catch (err) {
@@ -162,8 +159,9 @@ export async function openBridgeSerialProvisioner(
   })();
 
   function nextJsonLine(timeoutMs: number): Promise<string> {
-    if (jsonLineQueue.length > 0) {
-      return Promise.resolve(jsonLineQueue.shift()!);
+    const queued = jsonLineQueue.shift();
+    if (queued !== undefined) {
+      return Promise.resolve(queued);
     }
     if (closed) return Promise.reject(new Error('Serial provisioner is closed.'));
     if (fatalError) return Promise.reject(fatalError);

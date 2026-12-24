@@ -228,7 +228,7 @@ test('RC-9 client-side AT command validator refuses unsafe commands and accepts 
     ['AT+PWR=22', 'AT+PWR=22'],
     ['AT+COMM="8N1"', 'AT+COMM="8N1"'],
     ['AT+NETID=65535', 'AT+NETID=65535'],
-  ]) {
+  ] as const) {
     const res = validateRc9AtCommand(input);
     assert.equal(res.ok, true, `Expected acceptance for ${input}`);
     assert.equal(res.normalized, expected);

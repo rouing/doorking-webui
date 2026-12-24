@@ -122,7 +122,12 @@ interface ActiveLeaseHandle {
 }
 
 function sanitizeLogLine(line: string): string {
-  return String(line).replace(/[\x00-\x1f\x7f]/g, ' ').trim().slice(0, 200);
+  let out = '';
+  for (const ch of String(line)) {
+    const code = ch.charCodeAt(0);
+    out += code <= 0x1f || code === 0x7f ? ' ' : ch;
+  }
+  return out.trim().slice(0, 200);
 }
 
 function formatChangedBlocks(blocks: ChangedBlocksSummary | undefined): { count: number; detail: string; canonical: string } {
@@ -722,7 +727,7 @@ export async function runWebSerialRelaysSet(
     });
   } catch (err) {
     await api('DELETE', gateUrl(phone, leasePath), { error: errorText(err) }).catch(() => {});
-    throw new Error(`Relay changed on the gate, but could not be recorded on the server: ${errorText(err)}`);
+    throw new Error(`Relay changed on the gate, but could not be recorded on the server: ${errorText(err)}`, { cause: err });
   }
   opts.onLog?.(`Relay ${relay} ${on ? 'held open' : 'released'} (cmd ${command}).`);
   return { codes: afterCodes, command };

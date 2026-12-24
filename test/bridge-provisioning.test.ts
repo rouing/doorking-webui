@@ -3,6 +3,7 @@ import test from 'node:test';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
+import { must } from './helpers.ts';
 import type * as ProvisionShared from '../src/settings/bridge-provision/shared.tsx';
 
 import {
@@ -215,12 +216,12 @@ test('NdjsonReassembler enforces 2,048-byte cap and handles fragmented chunks; e
 
   const logLines = reassembler.push(enc.encode('I (102) boot: ESP-IDF v6.1.1\r\n'));
   assert.deepEqual(logLines, ['I (102) boot: ESP-IDF v6.1.1']);
-  assert.equal(extractNdjsonLine(logLines[0]), null);
+  assert.equal(extractNdjsonLine(must(logLines[0])), null);
   assert.deepEqual(reassembler.push(enc.encode('dks> ')), []);
   assert.deepEqual(reassembler.push(enc.encode('{"ok":true,')), []);
   const completed = reassembler.push(enc.encode('"op":"identify"}\n'));
   assert.deepEqual(completed, ['dks> {"ok":true,"op":"identify"}']);
-  assert.equal(extractNdjsonLine(completed[0]), '{"ok":true,"op":"identify"}');
+  assert.equal(extractNdjsonLine(must(completed[0])), '{"ok":true,"op":"identify"}');
   assert.equal(extractNdjsonLine('I (102) prov: ready'), null);
   assert.equal(extractNdjsonLine('dks> status'), null);
   assert.equal(extractNdjsonLine('Claim Code: A2B3-C4D5'), null);
@@ -302,7 +303,7 @@ test('chunkBlePlainWrite splits into <= 20-byte chunks with trailing newline and
   for (const c of chunks) {
     assert.ok(c.byteLength <= 20);
   }
-  const lastChunk = chunks[chunks.length - 1];
+  const lastChunk = must(chunks[chunks.length - 1]);
   assert.equal(lastChunk[lastChunk.byteLength - 1], 0x0a);
 
   // Verify requestBridgeBluetoothDevice calls navigator.bluetooth.requestDevice synchronously with CP-2 filter
@@ -360,17 +361,17 @@ test('chunkBlePlainWrite splits into <= 20-byte chunks with trailing newline and
       addEventListener: charEvents.addEventListener.bind(charEvents),
       removeEventListener: charEvents.removeEventListener.bind(charEvents),
       dispatchEvent: charEvents.dispatchEvent.bind(charEvents),
-      async readValue() { return new DataView(new ArrayBuffer(0)); },
-      async startNotifications() { notificationsStarted = true; return char; },
-      async stopNotifications() { notificationsStarted = false; return char; },
+      readValue() { return Promise.resolve(new DataView(new ArrayBuffer(0))); },
+      startNotifications() { notificationsStarted = true; return Promise.resolve(char); },
+      stopNotifications() { notificationsStarted = false; return Promise.resolve(char); },
       async writeValue(val: BufferSource) {
-        await char.writeValueWithResponse!(val);
+        if (char.writeValueWithResponse) await char.writeValueWithResponse(val);
       },
-      async writeValueWithResponse(val: BufferSource) {
+      writeValueWithResponse(val: BufferSource) {
         if (failWithPairingError) {
           const err = new Error('Pairing cancelled');
           err.name = 'NotAllowedError';
-          throw err;
+          return Promise.reject(err);
         }
         assert.equal(notificationsStarted, true, 'startNotifications must be called before writing');
         const view = ArrayBuffer.isView(val)
@@ -388,23 +389,24 @@ test('chunkBlePlainWrite splits into <= 20-byte chunks with trailing newline and
             emitNotifyChunks(JSON.stringify({ ok: true, op: 'configure', configured: true, restart: true }));
           }
         }
+        return Promise.resolve();
       },
     };
 
     const gatt: BluetoothRemoteGATTServer = {
       get device() { return device; },
       get connected() { return connected; },
-      async connect() { connected = true; return gatt; },
+      connect() { connected = true; return Promise.resolve(gatt); },
       disconnect() { connected = false; },
-      async getPrimaryService(uuid: string) {
+      getPrimaryService(uuid: string) {
         assert.equal(uuid, BRIDGE_BLE_SERVICE_UUID);
-        return {
+        return Promise.resolve({
           uuid,
-          async getCharacteristic(charUuid: string) {
+          getCharacteristic(charUuid: string) {
             assert.equal(charUuid, BRIDGE_BLE_CONTROL_CHAR_UUID);
-            return char;
+            return Promise.resolve(char);
           },
-        };
+        });
       },
     };
 
@@ -479,6 +481,8 @@ test('web-serial-prov opens 115200 8N1, de-asserts DTR/RTS before any read/write
   };
 
   const port: SerialPort = {
+    onconnect: null,
+    ondisconnect: null,
     get readable() {
       opLog.push('get_readable');
       return readable;
@@ -491,7 +495,7 @@ test('web-serial-prov opens 115200 8N1, de-asserts DTR/RTS before any read/write
     addEventListener: events.addEventListener.bind(events),
     removeEventListener: events.removeEventListener.bind(events),
     dispatchEvent: events.dispatchEvent.bind(events),
-    async open(opts: SerialOptions) {
+    open(opts: SerialOptions) {
       opLog.push('open');
       openCalls.push(opts);
       const rawReadable = new ReadableStream<Uint8Array>({
@@ -548,18 +552,21 @@ test('web-serial-prov opens 115200 8N1, de-asserts DTR/RTS before any read/write
         return writer;
       };
       writable = rawWritable;
+      return Promise.resolve();
     },
-    async setSignals(signals?: SerialOutputSignals) {
+    setSignals(signals?: SerialOutputSignals) {
       opLog.push('setSignals');
       if (signals) signalCalls.push(signals);
+      return Promise.resolve();
     },
-    async getSignals() {
-      return { dataCarrierDetect: false, clearToSend: false, ringIndicator: false, dataSetReady: false };
+    getSignals() {
+      return Promise.resolve({ dataCarrierDetect: false, clearToSend: false, ringIndicator: false, dataSetReady: false });
     },
-    async close() {
+    close() {
       opLog.push('close');
       readable = null;
       writable = null;
+      return Promise.resolve();
     },
   };
 
@@ -653,11 +660,11 @@ test('BLE GATT OTA streams uint32_le offset packets, awaits 16KB window acks, an
       if (type === 'characteristicvaluechanged' && typeof fn === 'function') ctrlListeners.delete(fn);
     },
     dispatchEvent: () => true,
-    async startNotifications() { return controlChar; },
-    async stopNotifications() { return controlChar; },
-    async readValue() { return new DataView(new ArrayBuffer(0)); },
-    async writeValue() {},
-    async writeValueWithResponse(buf: BufferSource) {
+    startNotifications() { return Promise.resolve(controlChar); },
+    stopNotifications() { return Promise.resolve(controlChar); },
+    readValue() { return Promise.resolve(new DataView(new ArrayBuffer(0))); },
+    writeValue() { return Promise.resolve(); },
+    writeValueWithResponse(buf: BufferSource) {
       const u8 = buf instanceof ArrayBuffer ? new Uint8Array(buf) : new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
       ctrlRx += td.decode(u8);
       if (ctrlRx.endsWith('\n')) {
@@ -674,6 +681,7 @@ test('BLE GATT OTA streams uint32_le offset packets, awaits 16KB window acks, an
           emitCtrlJson({ ok: true });
         }
       }
+      return Promise.resolve();
     },
   };
 
@@ -690,14 +698,14 @@ test('BLE GATT OTA streams uint32_le offset packets, awaits 16KB window acks, an
       if (type === 'characteristicvaluechanged' && typeof fn === 'function') otaListeners.delete(fn);
     },
     dispatchEvent: () => true,
-    async startNotifications() { otaNotificationsStarted = true; return otaChar; },
-    async stopNotifications() { otaNotificationsStarted = false; return otaChar; },
-    async readValue() { return new DataView(new ArrayBuffer(0)); },
-    async writeValue() {},
-    async writeValueWithoutResponse(buf: BufferSource) {
+    startNotifications() { otaNotificationsStarted = true; return Promise.resolve(otaChar); },
+    stopNotifications() { otaNotificationsStarted = false; return Promise.resolve(otaChar); },
+    readValue() { return Promise.resolve(new DataView(new ArrayBuffer(0))); },
+    writeValue() { return Promise.resolve(); },
+    writeValueWithoutResponse(buf: BufferSource) {
       const u8 = buf instanceof ArrayBuffer ? new Uint8Array(buf) : new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
       otaPackets.push(new Uint8Array(u8));
-      const offset = (u8[0] | (u8[1] << 8) | (u8[2] << 16) | (u8[3] << 24)) >>> 0;
+      const offset = (must(u8[0]) | (must(u8[1]) << 8) | (must(u8[2]) << 16) | (must(u8[3]) << 24)) >>> 0;
       assert.equal(offset, receivedBytes);
       receivedBytes += u8.byteLength - 4;
       const nextWindow = Math.floor(receivedBytes / BLE_OTA_WINDOW_BYTES);
@@ -705,23 +713,24 @@ test('BLE GATT OTA streams uint32_le offset packets, awaits 16KB window acks, an
         lastWindow = nextWindow;
         queueMicrotask(() => emitOtaJson({ ok: true, offset: receivedBytes }));
       }
+      return Promise.resolve();
     },
   };
 
   const gattServer: BluetoothRemoteGATTServer = {
     device: null as unknown as BluetoothDevice,
     connected: true,
-    async connect() { return gattServer; },
+    connect() { return Promise.resolve(gattServer); },
     disconnect() {},
-    async getPrimaryService() {
-      return {
+    getPrimaryService() {
+      return Promise.resolve({
         uuid: BRIDGE_BLE_SERVICE_UUID,
-        async getCharacteristic(uuid: string) {
-          if (uuid === BRIDGE_BLE_CONTROL_CHAR_UUID) return controlChar;
-          if (uuid === BRIDGE_BLE_OTA_CHAR_UUID) return otaChar;
-          throw new Error(`Unknown char ${uuid}`);
+        getCharacteristic(uuid: string) {
+          if (uuid === BRIDGE_BLE_CONTROL_CHAR_UUID) return Promise.resolve(controlChar);
+          if (uuid === BRIDGE_BLE_OTA_CHAR_UUID) return Promise.resolve(otaChar);
+          return Promise.reject(new Error(`Unknown char ${uuid}`));
         },
-      };
+      });
     },
   };
 
@@ -771,6 +780,7 @@ test('buildPayloadFromDraft and hasConfigChanges normalize equivalent DC-1 serve
         if (id === join(root, 'src/phone.ts')) {
           return 'export const usePhone = () => false;';
         }
+        return undefined;
       },
     }],
   });

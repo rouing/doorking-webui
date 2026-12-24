@@ -26,8 +26,8 @@ import {
   MAX_RAW_LOGO_BYTES,
   parsePngDataUrl,
   validateLogoFileMeta,
-} from '../src/lib/logoResize.ts';
-import { buildWebContinuePath } from '../src/openAppLinks.ts';
+} from '../src/lib/logo-resize.ts';
+import { buildWebContinuePath } from '../src/open-app-links.ts';
 import type { GateBranding, GateInfo, PortalMeReply } from '../src/types.ts';
 
 const SAMPLE_BRANDING_A: GateBranding = {

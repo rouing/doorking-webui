@@ -32,7 +32,7 @@ import {
   toggleDayMask1812,
   toggleRelayMask1812,
   validateSettingValue1812,
-} from './settingValue1812.ts';
+} from './setting-value-1812.ts';
 import type { GateSettings } from './useGateSettings.ts';
 
 interface SchemaSettingFieldProps {
@@ -351,7 +351,7 @@ export function SchemaSettingField({
                 <TogglePill
                   key={DAY_MASK_NAMES[idx]}
                   label={letter}
-                  active={days[idx]}
+                  active={Boolean(days[idx])}
                   ariaLabel={`${setting.name} ${DAY_MASK_NAMES[idx]}`}
                   onToggle={() => settings.edit(setting, toggleDayMask1812(value, idx))}
                 />

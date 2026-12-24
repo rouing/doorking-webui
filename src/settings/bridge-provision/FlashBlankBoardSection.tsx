@@ -153,34 +153,34 @@ export function FlashBlankBoardSection({
         let image: Uint8Array;
         let expectedSha256: string | undefined;
 
-        if (source === 'github') {
-          if (flashMode === 'app') {
-            setStage(`Downloading app-only firmware for ${variant}...`);
-            appendLog(`Downloading app-only firmware for ${variant}${ghLatest?.tag ? ` (${ghLatest.tag})` : ''}...`);
-            const fetched = await fetchGithubBridgeAppBinary(gatePhone!, variant, ghLatest?.tag);
-            image = fetched.bytes;
-            expectedSha256 = fetched.sha256 || undefined;
-            appendLog(
-              `Downloaded ${fetched.filename} (${image.byteLength.toLocaleString()} bytes` +
-                (fetched.version ? `, version ${fetched.version}` : '') +
-                ').',
-            );
-          } else {
-            setStage(`Downloading dks-bridge-${variant}-merged.bin...`);
-            appendLog(`Downloading merged firmware for ${variant}${ghLatest?.tag ? ` (${ghLatest.tag})` : ''}...`);
-            const fetched = await fetchGithubMergedBridgeFirmware(variant, ghLatest?.tag);
-            image = fetched.bytes;
-            expectedSha256 = fetched.sha256 || undefined;
-            appendLog(
-              `Downloaded ${image.byteLength.toLocaleString()} bytes` +
-                (fetched.version ? ` (version ${fetched.version})` : '') +
-                '.',
-            );
-          }
+        if (source === 'github' && flashMode === 'app') {
+          if (!gatePhone) throw new Error('Select a gate before downloading app-only firmware.');
+          setStage(`Downloading app-only firmware for ${variant}...`);
+          appendLog(`Downloading app-only firmware for ${variant}${ghLatest?.tag ? ` (${ghLatest.tag})` : ''}...`);
+          const fetched = await fetchGithubBridgeAppBinary(gatePhone, variant, ghLatest?.tag);
+          image = fetched.bytes;
+          expectedSha256 = fetched.sha256 || undefined;
+          appendLog(
+            `Downloaded ${fetched.filename} (${image.byteLength.toLocaleString()} bytes` +
+              (fetched.version ? `, version ${fetched.version}` : '') +
+              ').',
+          );
+        } else if (source === 'github') {
+          setStage(`Downloading dks-bridge-${variant}-merged.bin...`);
+          appendLog(`Downloading merged firmware for ${variant}${ghLatest?.tag ? ` (${ghLatest.tag})` : ''}...`);
+          const fetched = await fetchGithubMergedBridgeFirmware(variant, ghLatest?.tag);
+          image = fetched.bytes;
+          expectedSha256 = fetched.sha256 || undefined;
+          appendLog(
+            `Downloaded ${image.byteLength.toLocaleString()} bytes` +
+              (fetched.version ? ` (version ${fetched.version})` : '') +
+              '.',
+          );
         } else {
+          if (!localFile) throw new Error('Select a local firmware file to flash.');
           setStage('Reading local firmware file...');
-          image = new Uint8Array(await localFile!.arrayBuffer());
-          appendLog(`Loaded ${localFile!.name} (${image.byteLength.toLocaleString()} bytes).`);
+          image = new Uint8Array(await localFile.arrayBuffer());
+          appendLog(`Loaded ${localFile.name} (${image.byteLength.toLocaleString()} bytes).`);
         }
 
         const result = await flashEsp32P4OverWebSerial({
@@ -207,10 +207,9 @@ export function FlashBlankBoardSection({
           setStage('Configuring server host over USB-C...');
           appendLog(`Configuring server host (${bridgeHost}) over USB-C...`);
 
-          try {
-            let configured = false;
+          const configureAfterBoot = async () => {
             let lastErr: unknown = null;
-            for (let attempt = 1; attempt <= 4 && !configured; attempt++) {
+            for (let attempt = 1; attempt <= 4; attempt++) {
               if (controller.signal.aborted) throw lastErr instanceof Error ? lastErr : new DOMException('Aborted', 'AbortError');
               let session: Awaited<ReturnType<typeof openBridgeSerialProvisioner>> | null = null;
               try {
@@ -225,7 +224,7 @@ export function FlashBlankBoardSection({
                   severity: 'success',
                   text: `Flashed ${result.chip} and configured ${bridgeHost}. Board is restarting to connect.`,
                 });
-                configured = true;
+                return;
               } catch (attemptErr) {
                 lastErr = attemptErr;
                 if (controller.signal.aborted || attempt >= 4) throw attemptErr;
@@ -235,6 +234,9 @@ export function FlashBlankBoardSection({
                 if (session) await session.close().catch(() => {});
               }
             }
+          };
+          try {
+            await configureAfterBoot();
           } catch (cfgErr) {
             if (controller.signal.aborted) throw cfgErr;
             const cfgText = errorText(cfgErr);

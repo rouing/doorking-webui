@@ -7,7 +7,7 @@ import { GateBrandHeader } from '../components/GateBrandHeader.tsx';
 import { useConfirm } from '../Confirm.tsx';
 import { gateLabel } from '../Gates.tsx';
 import { resolveDirectSignInContext, validateGateSlugInput } from '../lib/branding.ts';
-import { isBannerSlot, prepareGateLogoUpload, type PreparedLogo } from '../lib/logoResize.ts';
+import { isBannerSlot, prepareGateLogoUpload, type PreparedLogo } from '../lib/logo-resize.ts';
 import { Field } from '../panes/fields.tsx';
 import { usePhone } from '../phone.ts';
 import {
@@ -323,24 +323,31 @@ export function BrandingCard({
 
   useEffect(() => () => { window.clearTimeout(copiedTimer.current); }, []);
 
+  const prevPhoneRef = useRef(gate.phoneNumber);
   useEffect(() => {
-    setPending(EMPTY_PENDING);
-    setSeparateDarkIcon(Boolean(gate.logoDarkUrl));
-    setSeparateDarkBanner(Boolean(gate.bannerDarkUrl));
-    setFeedback(null);
-  }, [gate.phoneNumber]);
-
-  useEffect(() => {
-    const nextUrls = urlsFromGate(gate);
+    const nextUrls: SlotUrls = {
+      icon: gate.logoUrl ?? null,
+      icon_dark: gate.logoDarkUrl ?? null,
+      banner: gate.bannerUrl ?? null,
+      banner_dark: gate.bannerDarkUrl ?? null,
+    };
     const nextMode: LogoMode = gate.logoMode ?? 'with_name';
     const nextSlug = gate.logoSlug ?? '';
+    if (prevPhoneRef.current !== gate.phoneNumber) {
+      prevPhoneRef.current = gate.phoneNumber;
+      setPending(EMPTY_PENDING);
+      setSeparateDarkIcon(Boolean(nextUrls.icon_dark));
+      setSeparateDarkBanner(Boolean(nextUrls.banner_dark));
+      setFeedback(null);
+    } else {
+      if (nextUrls.icon_dark) setSeparateDarkIcon(true);
+      if (nextUrls.banner_dark) setSeparateDarkBanner(true);
+    }
     setSavedUrls(nextUrls);
     setSavedLogoMode(nextMode);
     setSavedSlug(nextSlug);
     setLogoMode(nextMode);
     setSlugInput(nextSlug);
-    if (nextUrls.icon_dark) setSeparateDarkIcon(true);
-    if (nextUrls.banner_dark) setSeparateDarkBanner(true);
   }, [gate.phoneNumber, gate.logoUrl, gate.logoDarkUrl, gate.bannerUrl, gate.bannerDarkUrl, gate.logoMode, gate.logoSlug]);
 
   const busy = busyAction !== null || pageDisabled;

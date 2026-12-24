@@ -123,7 +123,7 @@ export function WelcomeInstructionsDialog({
       });
       const disposition = headers.get('Content-Disposition') || '';
       const match = /filename="([^"]+)"/.exec(disposition);
-      const filename = match ? match[1] : 'ResidentInstructions.pdf';
+      const filename = match?.[1] ?? 'ResidentInstructions.pdf';
       downloadBlob(filename, blob);
       if (shouldSave && onAdminPhoneSaved) await onAdminPhoneSaved();
       setInfo(`Downloaded ${filename}.`);

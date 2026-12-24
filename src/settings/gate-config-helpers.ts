@@ -59,7 +59,7 @@ export function normalizeAreaCodeValue(
   if (!modes || modes.length === 0) return value;
   const listed = modes.map((mode) => AREA_CODE_MODE_LABELS[mode]);
   if (listed.includes(value)) return value;
-  return listed[0];
+  return listed[0] ?? value;
 }
 
 /**

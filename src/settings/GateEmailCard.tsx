@@ -50,7 +50,19 @@ const MAX_DISPLAY_NAME = 100;
 const MAX_EMAIL_LEN = 254;
 const MAX_HOST_LEN = 253;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
-const HOSTNAME_RE = /^[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?$/i;
+const HOSTNAME_CHARS_RE = /^[a-z0-9.-]+$/i;
+const ALNUM_CHAR_RE = /^[a-z0-9]$/i;
+
+function isValidSmtpHostname(value: string): boolean {
+  return (
+    value.length >= 1
+    && value.length <= MAX_HOST_LEN
+    && !value.includes('..')
+    && ALNUM_CHAR_RE.test(value[0] ?? '')
+    && ALNUM_CHAR_RE.test(value.at(-1) ?? '')
+    && HOSTNAME_CHARS_RE.test(value)
+  );
+}
 const IPV4_OCTET_RE = /^(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)$/;
 const IPV6_GROUP_RE = /^[0-9a-f]{1,4}$/i;
 
@@ -151,6 +163,7 @@ function isValidIpv6Literal(value: string): boolean {
     let count = 0;
     for (let i = 0; i < groups.length; i++) {
       const group = groups[i];
+      if (group === undefined) return null;
       if (allowIpv4Tail && i === groups.length - 1 && group.includes('.')) {
         if (!isValidIpv4Literal(group)) return null;
         count += 2;
@@ -196,7 +209,7 @@ function validateSmtpHost(raw: string): string {
     }
     return 'Enter a valid SMTP hostname or IPv6 address.';
   }
-  if (trimmed.length > MAX_HOST_LEN || trimmed.includes('..') || !HOSTNAME_RE.test(trimmed)) {
+  if (!isValidSmtpHostname(trimmed)) {
     return 'Enter a valid SMTP hostname.';
   }
   return '';
@@ -275,7 +288,7 @@ export function GateEmailCard({ gapi, gate, siteName, onChanged }: GateEmailCard
     setSubmitted(false);
     setShowPassword(false);
     void load();
-    return () => { reqId.current++; };
+    return () => { reqId.current += 1; };
   }, [gapi, gate.phoneNumber, load]);
 
   const displayNamePlaceholder = siteName.trim() || gate.siteName.trim() || 'DoorKing Gate Manager';

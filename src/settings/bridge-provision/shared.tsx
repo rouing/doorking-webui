@@ -160,7 +160,7 @@ export function BridgeInfoSummary({ info }: { info: BridgeProvisionInfo }) {
   );
 }
 
-export type Feedback = { severity: 'success' | 'error' | 'info' | 'warning'; text: string };
+export interface Feedback { severity: 'success' | 'error' | 'info' | 'warning'; text: string }
 
 export interface CarrierConnection {
   info: BridgeProvisionInfo;

@@ -433,18 +433,21 @@ export function CarrierProvisionSection({
         let bytes: Uint8Array;
         let label = '';
         if (otaSource === 'github') {
-          const fetched = await fetchGithubBridgeAppBinary(gatePhone!, info.boardVariant);
+          if (!gatePhone) throw new Error('Select a gate before downloading firmware from GitHub.');
+          const fetched = await fetchGithubBridgeAppBinary(gatePhone, info.boardVariant);
           if (isStale() || controller.signal.aborted) return;
           bytes = fetched.bytes;
           label = fetched.version ? `${fetched.filename} (${fetched.version})` : fetched.filename;
         } else {
-          bytes = new Uint8Array(await otaLocalFile!.arrayBuffer());
+          if (!otaLocalFile) throw new Error('Select a local firmware file to upload.');
+          bytes = new Uint8Array(await otaLocalFile.arrayBuffer());
           if (isStale() || controller.signal.aborted) return;
-          label = otaLocalFile!.name;
+          label = otaLocalFile.name;
         }
 
+        if (!conn.flashOta) throw new Error('Connected Bluetooth session does not support firmware updates.');
         setOtaStage(`Streaming ${label} over Bluetooth...`);
-        await conn.flashOta!(
+        await conn.flashOta(
           bytes,
           info.boardVariant,
           (p) => { if (!isStale()) setOtaProgress(p); },

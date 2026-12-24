@@ -115,7 +115,7 @@ export interface PushSubscriptionInfo {
 }
 
 export type ResidentRequestKind = 'phone' | 'hidden' | 'cardIssue' | 'other';
-export type ResidentRequestPayload = { [key: string]: unknown };
+export interface ResidentRequestPayload { [key: string]: unknown }
 export type ResidentRequestStatus = 'pending' | 'approved' | 'rejected';
 
 export interface ResidentRequest {

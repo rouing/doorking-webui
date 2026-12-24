@@ -3,7 +3,7 @@
  *
  * Passkeys: the step-up dialog for sensitive actions and the user's passkey list.
  */
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { Button, Dialog, Divider, LoadingIndicator, TextField, Tooltip } from 'material/react';
 import { browserSupportsWebAuthn, getBrowserCapabilities, sendSignal, startAuthentication, startRegistration } from '@simplewebauthn/browser';
 import type { PasskeyInfo } from '../types.ts';
@@ -252,14 +252,14 @@ export function Passkeys({ askPassword, stepUpMinutes }: PasskeysProps) {
   const passwordRef = useRef(password);
   passwordRef.current = password;
 
-  const show = (reply: PasskeysReply) => {
+  const show = useCallback((reply: PasskeysReply) => {
     setList(reply.passkeys);
     if (typeof reply.pushApprovalAvailable === 'boolean') setPushApprovalAvailable(reply.pushApprovalAvailable);
     syncWithBrowser(reply);
-  };
-  const load = () => api<PasskeysReply>('GET', '/api/me/passkeys')
-    .then(show, (err) => setFeedback({ severity: 'error', text: errorText(err) }));
-  useEffect(() => { void load(); }, []);
+  }, []);
+  const load = useCallback(() => api<PasskeysReply>('GET', '/api/me/passkeys')
+    .then(show, (err) => setFeedback({ severity: 'error', text: errorText(err) })), [show]);
+  useEffect(() => { void load(); }, [load]);
 
   const closeRename = () => {
     if (renamingBusy) return;

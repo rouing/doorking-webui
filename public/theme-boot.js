@@ -1,10 +1,10 @@
 (function () {
   var root = document.documentElement;
   var dark = false;
-  var stored = null;
+  var stored;
   try {
     stored = window.localStorage.getItem('dk-theme');
-  } catch (e) {
+  } catch {
     stored = null;
   }
   if (stored === 'true') {
@@ -28,7 +28,7 @@
         metas[i].parentNode.removeChild(metas[i]);
       }
     }
-  } catch (e) {
+  } catch {
     // Ignore DOM errors in non-browser environments.
   }
 })();

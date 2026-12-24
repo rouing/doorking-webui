@@ -18,7 +18,7 @@ import {
 import { cardTintStyle, CLEAR_NOTE, GroupPage, rowState, settingStatusPill } from './GroupPage.tsx';
 import { useGateSettings, type GateSettings } from './useGateSettings.ts';
 
-type Holiday = { name: string; month: number; day: number };
+interface Holiday { name: string; month: number; day: number }
 const NONE = '__none__';
 const CUSTOM = '__custom__';
 

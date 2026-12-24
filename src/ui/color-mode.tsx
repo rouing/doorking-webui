@@ -1,5 +1,5 @@
 /**
- * @module web/ui/colorMode
+ * @module web/ui/color-mode
  *
  * React context exposing the active light/dark appearance mode.
  */

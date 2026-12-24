@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { must } from './helpers.ts';
 
 import {
   base64ToBytes,
@@ -74,13 +75,15 @@ function createMockSerialPort(onWrite?: (chunk: Uint8Array, api: { pushRx: (data
 
   const events = new EventTarget();
   const port: SerialPort = {
+    onconnect: null,
+    ondisconnect: null,
     get readable() { return readable; },
     get writable() { return writable; },
     getInfo() { return { usbVendorId: 0x0403, usbProductId: 0x6001 }; },
     addEventListener: events.addEventListener.bind(events),
     removeEventListener: events.removeEventListener.bind(events),
     dispatchEvent: events.dispatchEvent.bind(events),
-    async open(options: SerialOptions) {
+    open(options: SerialOptions) {
       openCalls.push(options);
       readable = new ReadableStream<Uint8Array>({
         start(controller) {
@@ -98,20 +101,24 @@ function createMockSerialPort(onWrite?: (chunk: Uint8Array, api: { pushRx: (data
           const copy = chunk.slice();
           written.push(copy);
           onWrite?.(copy, { pushRx });
+          return undefined;
         },
       });
+      return Promise.resolve();
     },
-    async close() {
+    close() {
       closeCalls++;
       readable = null;
       writable = null;
       rxController = null;
+      return Promise.resolve();
     },
-    async setSignals(signals?: SerialOutputSignals) {
+    setSignals(signals?: SerialOutputSignals) {
       if (signals) signalCalls.push(signals);
+      return Promise.resolve();
     },
-    async getSignals() {
-      return { dataCarrierDetect: false, clearToSend: true, ringIndicator: false, dataSetReady: true };
+    getSignals() {
+      return Promise.resolve({ dataCarrierDetect: false, clearToSend: true, ringIndicator: false, dataSetReady: true });
     },
   };
 
@@ -163,7 +170,7 @@ function attachMockSeries30Board(opts: {
   let relayCmdSeen = '';
 
   const readU32le = (arr: Uint8Array, off: number) =>
-    (arr[off] | (arr[off + 1] << 8) | (arr[off + 2] << 16) | (arr[off + 3] << 24)) >>> 0;
+    (must(arr[off]) | (must(arr[off + 1]) << 8) | (must(arr[off + 2]) << 16) | (must(arr[off + 3]) << 24)) >>> 0;
   const writeU32le = (arr: Uint8Array, off: number, val: number) => {
     arr[off] = val & 0xff;
     arr[off + 1] = (val >>> 8) & 0xff;
@@ -347,8 +354,8 @@ test('openWebSerialSession: partial reads, non-cancelling timeout, drain, soft-c
   const session = await openWebSerialSession(mock.port, { baudRate: 19200, flowControl: 'hardware' });
   try {
     assert.equal(mock.openCalls.length, 1);
-    assert.equal(mock.openCalls[0].baudRate, 19200);
-    assert.equal(mock.openCalls[0].flowControl, 'hardware');
+    assert.equal(must(mock.openCalls[0]).baudRate, 19200);
+    assert.equal(must(mock.openCalls[0]).flowControl, 'hardware');
     assert.equal(mock.signalCalls.length, 1);
     assert.deepEqual(mock.signalCalls[0], { dataTerminalReady: true, requestToSend: true });
 
@@ -596,24 +603,24 @@ test('M1 + G-B1: runWebSerialRelaysSet authorizes via /local-sync/begin BEFORE o
 
   const requests: { method: string; url: string; body: Record<string, unknown> }[] = [];
   const originalFetch = globalThis.fetch;
-  globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+  globalThis.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
     const url = requestUrl(input);
     const method = init?.method ?? 'GET';
     const body = parseRequestBody(init);
     requests.push({ method, url, body });
     timeline.push(`${method} ${url}`);
     if (url.endsWith('/local-sync/begin')) {
-      return jsonResponse({
+      return Promise.resolve(jsonResponse({
         leaseId: 'lease-relay-1',
         what: 'relays',
         expiresAt: new Date(Date.now() + 60_000).toISOString(),
         serialBaud: 19200,
-      });
+      }));
     }
     if (url.endsWith('/local-sync/relay-event')) {
-      return jsonResponse({ ok: true });
+      return Promise.resolve(jsonResponse({ ok: true }));
     }
-    throw new Error(`Unexpected fetch: ${method} ${url}`);
+    return Promise.reject(new Error(`Unexpected fetch: ${method} ${url}`));
   };
 
   try {
@@ -634,8 +641,8 @@ test('M1 + G-B1: runWebSerialRelaysSet authorizes via /local-sync/begin BEFORE o
       'serial:open',
       'POST /api/gates/5551234567/local-sync/relay-event',
     ]);
-    assert.deepEqual(requests[0].body, { what: 'relays' });
-    assert.deepEqual(requests[1].body, {
+    assert.deepEqual(must(requests[0]).body, { what: 'relays' });
+    assert.deepEqual(must(requests[1]).body, {
       leaseId: 'lease-relay-1',
       relay: 3,
       on: true,
@@ -664,27 +671,27 @@ test('M1: runWebSerialRelaysSet aborts lease cleanly if serial open fails, and w
   // Case A: serial port open fails -> DELETE /local-sync/:leaseId called and error rethrown
   const failingPort: SerialPort = {
     ...mock.port,
-    async open() {
-      throw new Error('Serial port busy');
+    open() {
+      return Promise.reject(new Error('Serial port busy'));
     },
   };
-  globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+  globalThis.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
     const url = requestUrl(input);
     const method = init?.method ?? 'GET';
     const body = parseRequestBody(init);
     requests.push({ method, url, body });
     if (url.endsWith('/local-sync/begin')) {
-      return jsonResponse({
+      return Promise.resolve(jsonResponse({
         leaseId: 'lease-abort-1',
         what: 'relays',
         expiresAt: new Date(Date.now() + 60_000).toISOString(),
         serialBaud: 19200,
-      });
+      }));
     }
     if (method === 'DELETE' && url.endsWith('/local-sync/lease-abort-1')) {
-      return jsonResponse({ ok: true });
+      return Promise.resolve(jsonResponse({ ok: true }));
     }
-    throw new Error(`Unexpected fetch: ${method} ${url}`);
+    return Promise.reject(new Error(`Unexpected fetch: ${method} ${url}`));
   };
 
   try {
@@ -698,31 +705,31 @@ test('M1: runWebSerialRelaysSet aborts lease cleanly if serial open fails, and w
       /Serial port busy/,
     );
     assert.equal(requests.length, 2);
-    assert.equal(requests[1].method, 'DELETE');
-    assert.equal(requests[1].url, '/api/gates/5551234567/local-sync/lease-abort-1');
+    assert.equal(must(requests[1]).method, 'DELETE');
+    assert.equal(must(requests[1]).url, '/api/gates/5551234567/local-sync/lease-abort-1');
   } finally {
     globalThis.fetch = originalFetch;
   }
 
   // Case B: physical toggle succeeds, then /relay-event fails -> clear warning message thrown
-  globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+  globalThis.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
     const url = requestUrl(input);
     const method = init?.method ?? 'GET';
     if (url.endsWith('/local-sync/begin')) {
-      return jsonResponse({
+      return Promise.resolve(jsonResponse({
         leaseId: 'lease-warn-1',
         what: 'relays',
         expiresAt: new Date(Date.now() + 60_000).toISOString(),
         serialBaud: 19200,
-      });
+      }));
     }
     if (url.endsWith('/local-sync/relay-event')) {
-      return jsonResponse({ error: 'Server restarting' }, 503);
+      return Promise.resolve(jsonResponse({ error: 'Server restarting' }, 503));
     }
     if (method === 'DELETE') {
-      return jsonResponse({ ok: true });
+      return Promise.resolve(jsonResponse({ ok: true }));
     }
-    throw new Error(`Unexpected fetch: ${method} ${url}`);
+    return Promise.reject(new Error(`Unexpected fetch: ${method} ${url}`));
   };
 
   try {
@@ -752,12 +759,12 @@ test('L3 + L5 + M2: runWebSerialSend buffers multiple logLines per heartbeat, lo
   let completeMode: 'ok' | '503' | '409' = 'ok';
 
   const originalFetch = globalThis.fetch;
-  globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+  globalThis.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
     const url = requestUrl(input);
     const method = init?.method ?? 'GET';
     const body = parseRequestBody(init);
     if (url.endsWith('/local-sync/begin')) {
-      return jsonResponse({
+      return Promise.resolve(jsonResponse({
         leaseId: 'lease-send-1',
         what: 'send',
         expiresAt: new Date(Date.now() + 60_000).toISOString(),
@@ -765,21 +772,21 @@ test('L3 + L5 + M2: runWebSerialSend buffers multiple logLines per heartbeat, lo
         serialBaud: 19200,
         sendImageB64: bytesToBase64(image),
         changedBlocks: { 'names.bin': [0, 3], 'phone.bin': [1] },
-      });
+      }));
     }
     if (url.endsWith('/heartbeat')) {
       heartbeats.push(body);
-      return jsonResponse({ ok: true, expiresAt: new Date(Date.now() + 60_000).toISOString() });
+      return Promise.resolve(jsonResponse({ ok: true, expiresAt: new Date(Date.now() + 60_000).toISOString() }));
     }
     if (url.endsWith('/complete')) {
-      if (completeMode === '503') return jsonResponse({ error: 'Server restarting' }, 503);
-      if (completeMode === '409') return jsonResponse({ error: 'Board verify mismatch' }, 409);
-      return jsonResponse({ ok: true, summary: 'Sent and verified', log: [] });
+      if (completeMode === '503') return Promise.resolve(jsonResponse({ error: 'Server restarting' }, 503));
+      if (completeMode === '409') return Promise.resolve(jsonResponse({ error: 'Board verify mismatch' }, 409));
+      return Promise.resolve(jsonResponse({ ok: true, summary: 'Sent and verified', log: [] }));
     }
     if (method === 'DELETE') {
-      return jsonResponse({ ok: true });
+      return Promise.resolve(jsonResponse({ ok: true }));
     }
-    throw new Error(`Unexpected fetch: ${method} ${url}`);
+    return Promise.reject(new Error(`Unexpected fetch: ${method} ${url}`));
   };
 
   try {
@@ -798,14 +805,14 @@ test('L3 + L5 + M2: runWebSerialSend buffers multiple logLines per heartbeat, lo
 
     // First heartbeat (at 'writing') must carry all buffered pre-write lines, not just the last one!
     assert.ok(heartbeats.length >= 2);
-    const firstBatch = heartbeats[0].logLines ?? [];
+    const firstBatch = must(heartbeats[0]).logLines ?? [];
     assert.ok(firstBatch.length >= 3, `expected >=3 buffered logLines in first heartbeat, got ${JSON.stringify(firstBatch)}`);
     assert.ok(firstBatch.some((l) => l.includes('Prepared send: 3 changed block(s)')));
     assert.ok(firstBatch.some((l) => l.includes('working copy changed since preview')));
     assert.ok(firstBatch.some((l) => l.includes('Opening serial port')));
 
     // Second heartbeat (at 'verifying') must carry intermediate send lines ('Sent ...') and NOT re-send drained lines!
-    const secondBatch = heartbeats[1].logLines ?? [];
+    const secondBatch = must(heartbeats[1]).logLines ?? [];
     assert.ok(secondBatch.length >= 2, `expected >=2 buffered logLines in second heartbeat, got ${JSON.stringify(secondBatch)}`);
     assert.ok(!secondBatch.some((l) => l.includes('Opening serial port')), 'previously sent log lines should be drained');
     assert.ok(secondBatch.some((l) => l.includes('Send complete. Pulling board image to verify')));
@@ -1004,25 +1011,25 @@ test('runWebSerialSend passes expectedStamps/firmwareRange, sends errorCode on O
   const originalFetch = globalThis.fetch;
 
   const setupFetch = (beginReply: Record<string, unknown>) => {
-    globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+    globalThis.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
       const url = requestUrl(input);
       const method = init?.method ?? 'GET';
       const body = parseRequestBody(init);
       if (url.endsWith('/local-sync/begin')) {
         beginBodies.push(body);
-        return jsonResponse(beginReply);
+        return Promise.resolve(jsonResponse(beginReply));
       }
       if (url.endsWith('/heartbeat')) {
-        return jsonResponse({ ok: true, expiresAt: new Date(Date.now() + 60_000).toISOString() });
+        return Promise.resolve(jsonResponse({ ok: true, expiresAt: new Date(Date.now() + 60_000).toISOString() }));
       }
       if (url.endsWith('/complete')) {
-        return jsonResponse({ ok: true, summary: 'Sent and verified', log: [] });
+        return Promise.resolve(jsonResponse({ ok: true, summary: 'Sent and verified', log: [] }));
       }
       if (method === 'DELETE') {
         deleteBodies.push(body);
-        return jsonResponse({ ok: true });
+        return Promise.resolve(jsonResponse({ ok: true }));
       }
-      throw new Error(`Unexpected fetch: ${method} ${url}`);
+      return Promise.reject(new Error(`Unexpected fetch: ${method} ${url}`));
     };
   };
 
@@ -1083,11 +1090,11 @@ test('runWebSerialAddGate posts systemFamily and board profile fields at top lev
   let posted = false;
   let postedBody: Record<string, unknown> = {};
   const originalFetch = globalThis.fetch;
-  globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+  globalThis.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
     assert.equal(requestUrl(input), '/api/gates/local-serial');
     posted = true;
     postedBody = parseRequestBody(init);
-    return jsonResponse({ ok: true, phoneNumber: '5550001111', added: true });
+    return Promise.resolve(jsonResponse({ ok: true, phoneNumber: '5550001111', added: true }));
   };
 
   try {
@@ -1124,15 +1131,15 @@ test('runWebSerialSend tags only complete 409 as verification mismatch (never be
   try {
     // 1. begin 409 must NOT be marked as a send verification mismatch.
     const beginBoard = attachMockSeries30Board({ firmware: 0x1e, stamp1: 111, stamp2: 222, image });
-    globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+    globalThis.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
       const url = requestUrl(input);
       if (url.endsWith('/local-sync/begin')) {
-        return new Response(JSON.stringify({ error: 'Another sync is already active.' }), {
+        return Promise.resolve(new Response(JSON.stringify({ error: 'Another sync is already active.' }), {
           status: 409,
           headers: { 'content-type': 'application/json' },
-        });
+        }));
       }
-      throw new Error(`Unexpected fetch: ${init?.method ?? 'GET'} ${url}`);
+      return Promise.reject(new Error(`Unexpected fetch: ${init?.method ?? 'GET'} ${url}`));
     };
     await assert.rejects(
       () => runWebSerialSend('5551234567', {
@@ -1148,11 +1155,11 @@ test('runWebSerialSend tags only complete 409 as verification mismatch (never be
 
     // 2. complete 409 MUST be marked as a send verification mismatch and must NOT release the lease.
     const completeBoard = attachMockSeries30Board({ firmware: 0x1e, stamp1: 111, stamp2: 222, image });
-    globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+    globalThis.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
       const url = requestUrl(input);
       const method = init?.method ?? 'GET';
       if (url.endsWith('/local-sync/begin')) {
-        return jsonResponse({
+        return Promise.resolve(jsonResponse({
           leaseId: 'lease-409-complete',
           what: 'send',
           expiresAt: new Date(Date.now() + 60_000).toISOString(),
@@ -1161,22 +1168,22 @@ test('runWebSerialSend tags only complete 409 as verification mismatch (never be
           sendImageB64: bytesToBase64(image),
           expectedStamps: { stamp1: 111, stamp2: 222 },
           firmwareRange: [0x15, 0x1e],
-        });
+        }));
       }
       if (url.endsWith('/heartbeat')) {
-        return jsonResponse({ ok: true, expiresAt: new Date(Date.now() + 60_000).toISOString() });
+        return Promise.resolve(jsonResponse({ ok: true, expiresAt: new Date(Date.now() + 60_000).toISOString() }));
       }
       if (url.endsWith('/complete')) {
-        return new Response(JSON.stringify({ error: 'Verification mismatch after send.', code: 'VERIFICATION_MISMATCH' }), {
+        return Promise.resolve(new Response(JSON.stringify({ error: 'Verification mismatch after send.', code: 'VERIFICATION_MISMATCH' }), {
           status: 409,
           headers: { 'content-type': 'application/json' },
-        });
+        }));
       }
       if (method === 'DELETE') {
         deleteCalls += 1;
-        return jsonResponse({ ok: true });
+        return Promise.resolve(jsonResponse({ ok: true }));
       }
-      throw new Error(`Unexpected fetch: ${method} ${url}`);
+      return Promise.reject(new Error(`Unexpected fetch: ${method} ${url}`));
     };
     await assert.rejects(
       () => runWebSerialSend('5551234567', {

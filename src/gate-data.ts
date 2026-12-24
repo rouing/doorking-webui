@@ -1,5 +1,5 @@
 /**
- * @module web/ui/gateData
+ * @module web/ui/gate-data
  *
  * The open gate's data and connection, and the sidebar's spacing, for GateApp.
  */
@@ -65,7 +65,7 @@ export function useGateData(gapi: GateApi, afterLoad: () => void) {
 
   const loadOlder = useCallback(async () => {
     const next = data?.transactions?.next;
-    if (next == null) return;
+    if (next === null || next === undefined) return;
     const trace = startWebTrace('screen_refresh');
     trace?.putAttribute('screen', 'transactions_older');
     try {
@@ -216,7 +216,7 @@ export function openVisibilitySse(opts: VisibilitySseOptions): VisibilitySseHand
         if (source !== es || closed) return;
         reconnectAttempt = 0;
         stopFallback();
-        const raw = (ev as MessageEvent).data;
+        const raw: unknown = (ev as MessageEvent<unknown>).data;
         if (typeof raw !== 'string') return;
         try {
           handler(JSON.parse(raw));
@@ -259,8 +259,8 @@ export function extractJobPayload(data: unknown): Job | null {
   if (!data || typeof data !== 'object') return null;
   const obj = data as { job?: unknown; state?: unknown };
   const candidate = (obj.job && typeof obj.job === 'object' ? obj.job : obj) as Partial<Job>;
-  if (typeof candidate.state !== 'string' || !VALID_JOB_STATES.has(candidate.state as Job['state'])) return null;
-  return { ...candidate, state: candidate.state as Job['state'], log: Array.isArray(candidate.log) ? candidate.log : [] } as Job;
+  if (typeof candidate.state !== 'string' || !VALID_JOB_STATES.has(candidate.state)) return null;
+  return { ...candidate, state: candidate.state, log: Array.isArray(candidate.log) ? candidate.log : [] } as Job;
 }
 
 /** Validates and normalizes a `PortalStatusReply` SSE payload (defaulting `cooldownSeconds` to 0 for staff streams). */

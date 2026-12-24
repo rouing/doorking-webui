@@ -77,7 +77,7 @@ export function WebhooksCard({ gapi }: WebhooksCardProps) {
   }, [gapi]);
   useEffect(() => {
     void load();
-    return () => { reqId.current++; };
+    return () => { reqId.current += 1; };
   }, [load]);
 
   const toggleEvent = (event: WebhookEvent) => {

@@ -240,8 +240,9 @@ export function SocialAccountsCard({ session, notice = null, onClearNotice }: So
 
   const onFormSubmit = (event: FormEvent) => {
     event.preventDefault();
-    if (unlinkedProviders.length === 1) {
-      void linkProvider(unlinkedProviders[0]);
+    const soleProvider = unlinkedProviders.length === 1 ? unlinkedProviders[0] : undefined;
+    if (soleProvider) {
+      void linkProvider(soleProvider);
     }
   };
 

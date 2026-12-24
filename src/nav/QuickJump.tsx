@@ -17,7 +17,7 @@ import {
   type StatusChipTone,
 } from '../ui/index.ts';
 import type { NavKey } from './pages.ts';
-import { searchGate, type QuickJumpHit } from './quickJumpSearch.ts';
+import { searchGate, type QuickJumpHit } from './quick-jump-search.ts';
 
 interface QuickJumpProps {
   open: boolean;
@@ -124,7 +124,8 @@ export function QuickJump({
     }
     if (event.key === 'Enter') {
       event.preventDefault();
-      choose(hits[Math.min(selected, hits.length - 1)]);
+      const hit = hits[Math.min(selected, hits.length - 1)];
+      if (hit) choose(hit);
     }
   };
 

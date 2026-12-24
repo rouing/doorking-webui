@@ -1,0 +1,4 @@
+src/ui/icons.tsx
+dist/
+node_modules/
+package-lock.json

@@ -117,7 +117,7 @@ function RedirectUrisDisplay({
   useEffect(() => () => { window.clearTimeout(timerRef.current); }, []);
 
   if (uris.length === 0) return null;
-  if (uris.length === 1) return <CopyUriChip uri={uris[0]} />;
+  if (uris.length === 1 && uris[0]) return <CopyUriChip uri={uris[0]} />;
 
   const copy = async (uri: string) => {
     try {

@@ -44,7 +44,8 @@ export function isWebSerialSupported(): boolean {
   return (
     typeof navigator !== 'undefined'
     && 'serial' in navigator
-    && navigator.serial != null
+    && navigator.serial !== null
+    && navigator.serial !== undefined
     && (typeof window === 'undefined' || window.isSecureContext)
   );
 }
@@ -183,15 +184,14 @@ export async function openWebSerialSession(
             endedCleanly = true;
             break;
           }
-          if (value && value.byteLength > 0) {
-            if (bufferedBytes + value.byteLength > maxBufferBytes) {
-              failFatal(new Error(`Serial receive buffer overflow: exceeded ${maxBufferBytes.toLocaleString('en-US')} bytes.`));
-              break;
-            }
-            chunks.push(value.slice());
-            bufferedBytes += value.byteLength;
-            notifyData();
+          if (!value || value.byteLength === 0) continue;
+          if (bufferedBytes + value.byteLength > maxBufferBytes) {
+            failFatal(new Error(`Serial receive buffer overflow: exceeded ${maxBufferBytes.toLocaleString('en-US')} bytes.`));
+            break;
           }
+          chunks.push(value.slice());
+          bufferedBytes += value.byteLength;
+          notifyData();
         }
       } catch (err) {
         if (closed) break;
@@ -221,6 +221,7 @@ export async function openWebSerialSession(
     let offset = 0;
     while (offset < total && chunks.length > 0) {
       const head = chunks[0];
+      if (!head) break;
       const need = total - offset;
       if (head.byteLength <= need) {
         out.set(head, offset);

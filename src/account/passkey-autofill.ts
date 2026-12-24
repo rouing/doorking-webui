@@ -1,5 +1,5 @@
 /**
- * @module web/ui/account/passkeyAutofill
+ * @module web/ui/account/passkey-autofill
  *
  * Passkeys in the username box's suggestions (WebAuthn conditional mediation, "autofill"): a passkey request waits in
  * the background until the user picks one there. It gets a new challenge before the server's expires (5 minutes),
@@ -102,7 +102,7 @@ async function offerOnce(stop: AbortSignal, handlers: Handlers): Promise<Next> {
    */
   const ended = new AbortController(); // this offer is over: a renewal still waiting for the page must not cancel a later request
   const renewNow = () => { renew.abort(); WebAuthnAbortService.cancelCeremony(); };
-  const timer = setTimeout(() => { whenVisible(ended.signal).then(() => { if (!ended.signal.aborted && !stop.aborted) renewNow(); }); }, RENEW_MS);
+  const timer = setTimeout(() => { void whenVisible(ended.signal).then(() => { if (!ended.signal.aborted && !stop.aborted) renewNow(); }); }, RENEW_MS);
   try {
     return await answer(optionsJSON, await startAuthentication({ optionsJSON, useBrowserAutofill: true }), handlers);
   } catch (err) {
@@ -137,19 +137,19 @@ export function usePasskeyAutofill({ enabled, onAnswer, onError }: PasskeyAutofi
   useEffect(() => {
     if (!active) return undefined;
     const stop = new AbortController();
-    offerUntilDone(stop.signal, { onAnswer: (...args) => handlers.current.onAnswer(...args), onError: (err) => handlers.current.onError(err) });
+    void offerUntilDone(stop.signal, { onAnswer: (...args) => handlers.current.onAnswer(...args), onError: (err) => handlers.current.onError(err) });
     return () => {
       stop.abort();
       if (!holding.current) WebAuthnAbortService.cancelCeremony(); // a paused run's own request has replaced it already
     };
   }, [active]);
   async function whilePaused(run: () => Promise<void>): Promise<void> {
-    holding.current++;
+    holding.current += 1;
     setHolds((count) => count + 1);
     try {
       await run();
     } finally {
-      holding.current--;
+      holding.current -= 1;
       setHolds((count) => count - 1);
     }
   }

@@ -1,0 +1,14 @@
+id: webui-no-unsafe-dom
+language: typescript
+severity: error
+message: Avoid raw HTML/JS injection sinks (innerHTML/outerHTML, document.write, eval, new Function) in web-ui/src/ TypeScript modules.
+note: Use textContent, DOM element APIs, or React components instead of raw HTML/JS evaluation.
+files:
+  - "src/**/*.ts"
+rule:
+  any:
+    - pattern: $EL.innerHTML = $VAL
+    - pattern: $EL.outerHTML = $VAL
+    - pattern: document.write($$$)
+    - pattern: eval($$$)
+    - pattern: new Function($$$)

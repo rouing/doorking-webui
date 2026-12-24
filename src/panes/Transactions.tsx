@@ -69,7 +69,8 @@ function combinedEventAccessLabel(transaction: TransactionRow): string {
 
 function formatRelayPill(relay: string, relayLabels: Partial<Record<string, string>>): string {
   const resolved = relayLabels[relay] || relay.trim().replace(/^relay\s+/i, '').trim();
-  const formatted = resolved ? resolved[0].toUpperCase() + resolved.slice(1) : relay;
+  const firstChar = resolved[0];
+  const formatted = firstChar ? firstChar.toUpperCase() + resolved.slice(1) : relay;
   return `Relay · ${formatted}`;
 }
 
@@ -200,8 +201,10 @@ function useTableVirtualizer(count: number, estimateSize: number, measureKey: st
   }, [hasRows, measureKey]);
   const virtualizer = useWindowVirtualizer({ count, estimateSize: () => estimateSize, overscan: 15, scrollMargin });
   const items = count ? virtualizer.getVirtualItems() : [];
-  const topPad = items.length > 0 ? Math.max(0, items[0].start - scrollMargin) : 0;
-  const bottomPad = items.length > 0 ? Math.max(0, virtualizer.getTotalSize() - (items[items.length - 1].end - scrollMargin)) : 0;
+  const firstItem = items[0];
+  const lastItem = items[items.length - 1];
+  const topPad = firstItem ? Math.max(0, firstItem.start - scrollMargin) : 0;
+  const bottomPad = lastItem ? Math.max(0, virtualizer.getTotalSize() - (lastItem.end - scrollMargin)) : 0;
   return { containerRef, virtualizer, items, topPad, bottomPad };
 }
 
@@ -325,16 +328,18 @@ export function Transactions({ tx, apbEnabled = false, supportsApb = true, relay
   const baseRows = useMemo(() => hidePortalHoldNoise(tx ? tx.rows : []), [tx]);
   const pastDateWindow = useMemo(() => {
     const count = Number(effectiveDays);
-    if (!count || !baseRows.length) return false;
-    const since = baseRows[0].ts - count * 86400000;
-    const oldest = baseRows.reduce((min, row) => Math.min(min, row.ts), baseRows[0].ts);
+    const newest = baseRows[0];
+    if (!count || !newest) return false;
+    const since = newest.ts - count * 86400000;
+    const oldest = baseRows.reduce((min, row) => Math.min(min, row.ts), newest.ts);
     return oldest <= since;
   }, [baseRows, effectiveDays]);
   const rows = useMemo(() => {
     let out = baseRows;
     const count = Number(effectiveDays);
-    if (count && out.length) {
-      const since = out[0].ts - count * 86400000;
+    const first = out[0];
+    if (count && first) {
+      const since = first.ts - count * 86400000;
       out = out.filter((transaction) => transaction.ts >= since);
     }
     const query = filter.trim().toLowerCase();
@@ -360,7 +365,7 @@ export function Transactions({ tx, apbEnabled = false, supportsApb = true, relay
   }, [onLoadOlder, pastDateWindow]);
 
   const bottomSentinelRef = useRef<HTMLDivElement | null>(null);
-  const canAutoLoadMore = phone && (rows.length > limit || (Boolean(tx && tx.next != null) && !olderLoading && !olderError));
+  const canAutoLoadMore = phone && (rows.length > limit || (Boolean(tx && tx.next !== null && tx.next !== undefined) && !olderLoading && !olderError));
   useEffect(() => {
     if (!canAutoLoadMore) return;
     const node = bottomSentinelRef.current;
@@ -371,7 +376,7 @@ export function Transactions({ tx, apbEnabled = false, supportsApb = true, relay
         showMore();
         return;
       }
-      if (tx && tx.next != null && !olderLoading && !olderError) {
+      if (tx && tx.next !== null && tx.next !== undefined && !olderLoading && !olderError) {
         void loadOlder();
       }
     }, { rootMargin: '200px 0px' });
@@ -522,7 +527,7 @@ export function Transactions({ tx, apbEnabled = false, supportsApb = true, relay
             {!tx ? 'No transactions yet. Pull transactions from the gate.'
               : `${rows.length} transactions · downloaded ${fmtTime(tx.updated)}`}
           </Typography>
-          {tx && tx.next != null && (
+          {tx && tx.next !== null && tx.next !== undefined && (
             <Button
               variant="tonal"
               size="s"
@@ -566,7 +571,7 @@ export function Transactions({ tx, apbEnabled = false, supportsApb = true, relay
                 Show more
               </Button>
             </Stack>
-          ) : tx && tx.next != null ? (
+          ) : tx && tx.next !== null && tx.next !== undefined ? (
             <Button variant="tonal" className="dk-btn-full" disabled={olderLoading} onClick={() => { void loadOlder(); }}>
               {olderLoading ? 'Loading…' : 'Show more'}
             </Button>
@@ -588,7 +593,10 @@ export function Transactions({ tx, apbEnabled = false, supportsApb = true, relay
                     <td colSpan={cols.length} style={{ padding: 0, border: 0, height: topPad }} />
                   </tr>
                 )}
-                {items.map((item) => renderEntry(rows[item.index], item.index, virtualizer.measureElement))}
+                {items.map((item) => {
+                  const row = rows[item.index];
+                  return row ? renderEntry(row, item.index, virtualizer.measureElement) : null;
+                })}
                 {bottomPad > 0 && (
                   <tr aria-hidden="true" style={{ height: bottomPad }}>
                     <td colSpan={cols.length} style={{ padding: 0, border: 0, height: bottomPad }} />

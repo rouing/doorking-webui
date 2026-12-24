@@ -8,6 +8,7 @@ import {
   isValidBridgeHost,
   parseBridgeAuthority,
 } from '@rouing/doorking-protocol/bridge-host';
+import { isHostLabel } from '../lib/shared.ts';
 import type { BridgeBoardVariant, BridgeKeySource } from '../types.ts';
 
 export const MAX_NDJSON_LINE_BYTES = 2048;
@@ -401,12 +402,12 @@ export class NdjsonReassembler {
   }
 }
 
-const IPV4_RE = /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/;
-const LAN_HOSTNAME_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/;
+const IPV4_OCTET_RE = /^(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)$/;
 
 /** Validates a dotted-quad IPv4 address. */
 export function isValidIpv4(value: string): boolean {
-  return IPV4_RE.test(String(value ?? '').trim());
+  const parts = String(value ?? '').trim().split('.');
+  return parts.length === 4 && parts.every((part) => IPV4_OCTET_RE.test(part));
 }
 
 export const SERVER_HOST_ERROR = 'Enter a valid server hostname (no scheme, path, or non-443 port).';
@@ -428,11 +429,11 @@ export function buildLocalSetupHandoffUrl(hostOrIp: string, bridgeHost: string):
     throw new BridgeProvisioningError('invalid_hostname', undefined, 'Enter a valid bridge IPv4 address or .local hostname.');
   }
 
-  if (/^\d+(?:\.\d+)*$/.test(host)) {
+  if (host.split('.').every((part) => /^\d+$/.test(part))) {
     if (!isValidIpv4(host)) {
       throw new BridgeProvisioningError('invalid_ipv4');
     }
-  } else if (!LAN_HOSTNAME_RE.test(host)) {
+  } else if (!host.split('.').every(isHostLabel)) {
     throw new BridgeProvisioningError('invalid_hostname', undefined, 'Enter a valid bridge IPv4 address or .local hostname.');
   }
 

@@ -51,7 +51,7 @@ function resolveBuzzButtonState({
     return { label: `${name} · Gate offline`, icon: 'cloudOff', variant: 'tonal', toneClass: undefined };
   }
   if (isBusy) {
-    const label = percent != null ? `${name} · Busy ${percent}%` : `${name} · Busy`;
+    const label = percent !== null && percent !== undefined ? `${name} · Busy ${percent}%` : `${name} · Busy`;
     return { label, icon: 'hourglassTop', variant: 'filled', toneClass: 'dk-tone-warning' };
   }
   if (isCooldown) {

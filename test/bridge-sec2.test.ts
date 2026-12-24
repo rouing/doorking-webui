@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import test from 'node:test';
+import { must } from './helpers.ts';
 import {
   bigIntToBytes,
   bytesToBigInt,
@@ -123,7 +124,7 @@ function serverStep2(
   const hn = nodeSha512(bigIntToBytes(SRP_N_3072, SRP_BYTE_LEN));
   const hg = nodeSha512(bigIntToBytes(SRP_G_3072, SRP_BYTE_LEN));
   const hng = Buffer.alloc(64);
-  for (let i = 0; i < 64; i += 1) hng[i] = hn[i] ^ hg[i];
+  for (let i = 0; i < 64; i += 1) hng[i] = must(hn[i]) ^ must(hg[i]);
   const expectedM1 = nodeSha512(
     hng,
     nodeSha512(srv.username),
@@ -294,7 +295,7 @@ test('AES-256-GCM patch_ver = 1 12-byte nonce counter encrypt/decrypt round-trip
 
   // Tampered ciphertext fails authentication
   const ctBad = await sender.encrypt(new TextEncoder().encode('tamper-test'));
-  ctBad[0] ^= 0xff;
+  ctBad[0] = must(ctBad[0]) ^ 0xff;
   await assert.rejects(() => receiver.decrypt(ctBad));
 
   sender.close();
@@ -329,18 +330,22 @@ test('BLE Security 2 framing and post-link Web Bluetooth session handshake + con
   const controlChar: BluetoothRemoteGATTCharacteristic = {
     uuid: BRIDGE_BLE_CONTROL_CHAR_UUID,
     value: undefined,
-    readValue: async () => new DataView(new ArrayBuffer(0)),
-    startNotifications: async () => controlChar,
-    stopNotifications: async () => controlChar,
+    readValue: () => Promise.resolve(new DataView(new ArrayBuffer(0))),
+    startNotifications: () => Promise.resolve(controlChar),
+    stopNotifications: () => Promise.resolve(controlChar),
     addEventListener: (type: string, cb: EventListenerOrEventListenerObject) => {
-      if (!listeners.has(type)) listeners.set(type, new Set());
-      listeners.get(type)!.add(cb as (ev: Event) => void);
+      let set = listeners.get(type);
+      if (!set) {
+        set = new Set();
+        listeners.set(type, set);
+      }
+      set.add(cb as (ev: Event) => void);
     },
     removeEventListener: (type: string, cb: EventListenerOrEventListenerObject) => {
       listeners.get(type)?.delete(cb as (ev: Event) => void);
     },
     dispatchEvent: () => true,
-    writeValue: async (val: BufferSource) => {
+    writeValue: (val: BufferSource) => {
       const bytes = val instanceof ArrayBuffer
         ? new Uint8Array(val)
         : new Uint8Array(val.buffer, val.byteOffset, val.byteLength);
@@ -358,8 +363,8 @@ test('BLE Security 2 framing and post-link Web Bluetooth session handshake + con
             // Store client A on srvState for cmd1
             (srvState as { clientA?: Uint8Array }).clientA = msg.clientPubkey;
           } else if (msg.kind === 'cmd1') {
-            const clientA = (srvState as { clientA?: Uint8Array }).clientA!;
-            const res = serverStep2(srv, clientA, msg.clientProof)!;
+            const clientA = must((srvState as { clientA?: Uint8Array }).clientA);
+            const res = must(serverStep2(srv, clientA, msg.clientProof));
             srvState.sessionKey = res.sessionKey;
             srvState.iv = Buffer.from(srv.nonce);
             replyBytes = encodeBleSec2Frame(
@@ -370,8 +375,8 @@ test('BLE Security 2 framing and post-link Web Bluetooth session handshake + con
             throw new Error('Unexpected session message');
           }
         } else {
-          const ivEnc = takeAndIncrementSec2Nonce(srvState.iv!);
-          const decipher = crypto.createDecipheriv('aes-256-gcm', srvState.sessionKey!, ivEnc);
+          const ivEnc = takeAndIncrementSec2Nonce(must(srvState.iv));
+          const decipher = crypto.createDecipheriv('aes-256-gcm', must(srvState.sessionKey), ivEnc);
           const ct = frame.payload.subarray(0, frame.payload.byteLength - 16);
           const tag = frame.payload.subarray(frame.payload.byteLength - 16);
           decipher.setAuthTag(tag);
@@ -380,8 +385,8 @@ test('BLE Security 2 framing and post-link Web Bluetooth session handshake + con
           const respJson = req.op === 'configure'
             ? JSON.stringify({ ok: true, restart: true })
             : JSON.stringify({ ok: true });
-          const ivReply = takeAndIncrementSec2Nonce(srvState.iv!);
-          const cipher = crypto.createCipheriv('aes-256-gcm', srvState.sessionKey!, ivReply);
+          const ivReply = takeAndIncrementSec2Nonce(must(srvState.iv));
+          const cipher = crypto.createCipheriv('aes-256-gcm', must(srvState.sessionKey), ivReply);
           const replyCt = Buffer.concat([
             cipher.update(Buffer.from(respJson, 'utf8')),
             cipher.final(),
@@ -400,18 +405,19 @@ test('BLE Security 2 framing and post-link Web Bluetooth session handshake + con
           }
         });
       }
+      return Promise.resolve();
     },
   };
 
   const infoChar: BluetoothRemoteGATTCharacteristic = {
     uuid: BRIDGE_BLE_INFO_CHAR_UUID,
-    readValue: async () => {
+    readValue: () => {
       const bytes = new TextEncoder().encode(infoPayload);
-      return new DataView(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
+      return Promise.resolve(new DataView(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)));
     },
-    writeValue: async () => {},
-    startNotifications: async () => infoChar,
-    stopNotifications: async () => infoChar,
+    writeValue: () => Promise.resolve(),
+    startNotifications: () => Promise.resolve(infoChar),
+    stopNotifications: () => Promise.resolve(infoChar),
     addEventListener: () => {},
     removeEventListener: () => {},
     dispatchEvent: () => true,
@@ -420,18 +426,18 @@ test('BLE Security 2 framing and post-link Web Bluetooth session handshake + con
   const gattServer: BluetoothRemoteGATTServer = {
     device: null as unknown as BluetoothDevice,
     connected: true,
-    connect: async () => gattServer,
+    connect: () => Promise.resolve(gattServer),
     disconnect: () => {},
-    getPrimaryService: async (uuid: string) => {
+    getPrimaryService: (uuid: string) => {
       assert.equal(uuid, BRIDGE_BLE_SERVICE_UUID);
-      return {
+      return Promise.resolve({
         uuid,
-        getCharacteristic: async (charUuid: string) => {
-          if (charUuid === BRIDGE_BLE_INFO_CHAR_UUID) return infoChar;
-          if (charUuid === BRIDGE_BLE_CONTROL_CHAR_UUID) return controlChar;
-          throw new Error(`Unknown char ${charUuid}`);
+        getCharacteristic: (charUuid: string) => {
+          if (charUuid === BRIDGE_BLE_INFO_CHAR_UUID) return Promise.resolve(infoChar);
+          if (charUuid === BRIDGE_BLE_CONTROL_CHAR_UUID) return Promise.resolve(controlChar);
+          return Promise.reject(new Error(`Unknown char ${charUuid}`));
         },
-      };
+      });
     },
   };
 

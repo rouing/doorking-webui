@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Button, Select, SelectOption, Switch, TextField } from 'material/react';
 import type { GateCapabilities, GateConfig as Config, GateFeatures, GatePrefs, ResidentsReply, SystemFamily } from '../types.ts';
 import { errorText, useGateCapabilities, type GateApi } from '../api.ts';
@@ -9,7 +9,7 @@ import { HelpTip } from '../HelpTip.tsx';
 import { GATE_CONFIG_KEYS, isSeries1812, SERIES1812_GATE_CONFIG_KEYS } from '../lib/shared.ts';
 import { usePhone } from '../phone.ts';
 import { Alert, FieldRow, Inline, Stack, Surface, Typography, usePageDisabled } from '../ui/index.ts';
-import { areaCodeOptionsFor, sanitizeGateConfigForCapabilities } from './gateConfigHelpers.ts';
+import { areaCodeOptionsFor, sanitizeGateConfigForCapabilities } from './gate-config-helpers.ts';
 
 export const CONFIG_OPTIONS: Partial<Record<keyof Config, string[]>> = {
   memorySize: ['1000', '2000', '3000'], areaCodes: ['10 Area Codes', '255 Area Codes'],
@@ -56,7 +56,7 @@ export function ConfigFields({ config, onChange, disabled, systemFamily, capabil
         const isAreaCodes = !is1812 && key === 'areaCodes';
         const options = isAreaCodes ? areaCodeField.options : CONFIG_OPTIONS[key];
         const selectValue = isAreaCodes && areaCodeField.locked
-          ? areaCodeField.options[0]
+          ? (areaCodeField.options[0] ?? '')
           : (config[key] ?? '');
         const unlistedStored = isAreaCodes ? areaCodeField.unlistedStoredValue : undefined;
         const label = CONFIG_LABELS[key] ?? key;
@@ -139,9 +139,9 @@ export function GateConfig({ prefs, defaults, list, gapi, gate = {}, systemFamil
   const hideTracker = caps?.supportsTracker === false;
   const effectiveFamily: SystemFamily = systemFamily;
   const is1812 = isSeries1812(effectiveFamily);
-  const initialCfg = () => Object.fromEntries(
+  const initialCfg = useCallback(() => Object.fromEntries(
     GATE_CONFIG_KEYS.map((key) => [key, (prefs.gateConfig && prefs.gateConfig[key]) || defaults[key] || '']),
-  );
+  ), [prefs, defaults]);
   const [cfg, setCfg] = useState<Record<string, string>>(initialCfg);
   const [info, setInfo] = useState('');
   const [error, setError] = useState('');
@@ -160,11 +160,12 @@ export function GateConfig({ prefs, defaults, list, gapi, gate = {}, systemFamil
     setCfg(initialCfg());
     setFeatures(featuresOf(prefs));
     setTracker(trackerOf(prefs).enabled);
-  }, [prefs, defaults, is1812]);
+  }, [initialCfg, prefs, is1812]);
 
+  const listDirDigits = list ? list.dirDigits : 3;
   useEffect(() => {
-    setDigits(String(list ? list.dirDigits : 3));
-  }, [list?.dirDigits]);
+    setDigits(String(listDirDigits));
+  }, [listDirDigits]);
   const areaCodes = list ? list.areaCodes : [];
   const from = list ? list.dirDigits : 3;
   const saved = (key: keyof Config) => (prefs.gateConfig && prefs.gateConfig[key]) || defaults[key] || '';

@@ -30,7 +30,7 @@ export function settingTitle(settings: GateSettings, setting: GateSettingRow) {
   const is1812 = settings.reply?.cache.files.some((file) => file.name === 'data1812.bin');
   const fileName = is1812 ? 'data1812.bin' : 'names.bin';
   return `${setting.name}\nGate (pulled): ${gsShow(setting.gate)}${pending ? `\nWorking copy (saved, not sent): ${gsShow(setting.value)}` : ''}`
-    + `${edited ? `\nYour change (unsaved): ${gsShow(settings.edits[setting.key])}` : ''}`
+    + `${edited ? `\nYour change (unsaved): ${gsShow(settings.edits[setting.key] ?? '')}` : ''}`
     + `\n${fileName} offset 0x${setting.offset.toString(16)}${setting.editable ? '' : ' (read-only)'}`;
 }
 

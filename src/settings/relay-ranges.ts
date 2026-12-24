@@ -1,5 +1,5 @@
 /**
- * @module web/ui/settings/relayRanges
+ * @module web/ui/settings/relay-ranges
  *
  * Client-side validation for Series-30 / 4E Relay 0–2 entry code ranges, matching
  * `checkEntryCodeRanges` in `api/src/gate-settings.ts`.
@@ -98,8 +98,8 @@ export function relayRangeErrorsFor(settings: RelayRangeSettings): Record<string
     if (fromKey in settings.edits || toKey in settings.edits) touchedRelays.add(relay);
     const fromField = settings.field(fromKey);
     const toField = settings.field(toKey);
-    if (fromField) effectiveValues[fromKey] = fromKey in settings.edits ? settings.edits[fromKey] : fromField.value;
-    if (toField) effectiveValues[toKey] = toKey in settings.edits ? settings.edits[toKey] : toField.value;
+    if (fromField) effectiveValues[fromKey] = settings.edits[fromKey] ?? fromField.value;
+    if (toField) effectiveValues[toKey] = settings.edits[toKey] ?? toField.value;
   }
   return validateRelayEntryCodeRanges(effectiveValues, touchedRelays, visibleRelays);
 }

@@ -5,7 +5,7 @@ import { errorText, type GateApi } from '../api.ts';
 import { useConfirm } from '../Confirm.tsx';
 import { fmtTime } from '../format.ts';
 import { isSeries1812, SCHEDULE_ACTIONS } from '../lib/shared.ts';
-import { SERIES1812_SCHEDULE_TCP_NOTE } from '../settings/relayNames1812.ts';
+import { SERIES1812_SCHEDULE_TCP_NOTE } from '../settings/relay-names-1812.ts';
 import {
   Alert,
   DataTable,

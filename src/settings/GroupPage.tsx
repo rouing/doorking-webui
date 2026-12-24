@@ -19,7 +19,7 @@ import {
   usePageDisabled,
   type StatusChipTone,
 } from '../ui/index.ts';
-import { DAY_MASK_LETTERS, DAY_MASK_NAMES } from './settingValue1812.ts';
+import { DAY_MASK_LETTERS, DAY_MASK_NAMES } from './setting-value-1812.ts';
 import type { GateSettings } from './useGateSettings.ts';
 
 export const DAY_LETTERS: readonly string[] = DAY_MASK_LETTERS;

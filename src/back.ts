@@ -94,7 +94,7 @@ export function createBackController(hist: BackHistory) {
   function onEscape(): boolean {
     for (let i = stack.length - 1; i >= 0; i--) {
       const layer = stack[i];
-      if (!layer.escape) continue;
+      if (!layer?.escape) continue;
       if (layer.leave) {
         void layer.leave().then((ok) => { if (ok) layer.close(); });
         return true;
@@ -164,7 +164,11 @@ export function useBackLayer(
   const asks = leave !== undefined;
   useEffect(() => {
     if (!open || !controller) return undefined;
-    const entry: Layer = { close: () => layer.current.close(), leave: asks ? () => layer.current.leave!() : undefined, escape };
+    const entry: Layer = {
+      close: () => layer.current.close(),
+      leave: asks ? () => layer.current.leave?.() ?? Promise.resolve(true) : undefined,
+      escape,
+    };
     return controller.push(entry);
   }, [open, asks, escape]);
 }

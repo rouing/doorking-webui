@@ -60,22 +60,27 @@ export function LogsTab({
             />
           </Field>
         </div>
-        <Button size="s" variant="tonal" disabled={pageDisabled || readsDisabled || logsLoading} onClick={onRefresh}>
+        <Button
+          size="s"
+          variant="tonal"
+          disabled={pageDisabled || readsDisabled || logsLoading}
+          onClick={onRefresh}
+        >
           Refresh
         </Button>
         <Button
           size="s"
           variant="filled"
           disabled={pageDisabled || readsDisabled || logsLoading || !logs}
-          onClick={() => { if (logs) onLoadNewer(logs.next); }}
+          onClick={() => {
+            if (logs) onLoadNewer(logs.next);
+          }}
         >
           Load newer
         </Button>
         {logsLoading && <LoadingIndicator size={16} aria-label="Loading logs" />}
       </Inline>
-      {logs?.lost && (
-        <Alert severity="warning">Older lines were overwritten.</Alert>
-      )}
+      {logs?.lost && <Alert severity="warning">Older lines were overwritten.</Alert>}
       <Surface
         as="pre"
         level={4}
@@ -93,7 +98,11 @@ export function LogsTab({
           overflowWrap: 'anywhere',
         }}
       >
-        {logs ? (logs.lines.length > 0 ? logs.lines.join('\n') : 'No log output.') : 'No log output loaded.'}
+        {logs
+          ? logs.lines.length > 0
+            ? logs.lines.join('\n')
+            : 'No log output.'
+          : 'No log output loaded.'}
       </Surface>
     </Stack>
   );

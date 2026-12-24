@@ -30,11 +30,16 @@ export function SortHead({ cols, sort, onSort, title, leading }: SortHeadProps) 
           const secondary = sort?.then;
           const isSecondary = Boolean(secondary && secondary.col === key);
           const active = isPrimary || isSecondary;
-          const dir = isPrimary && sort
-            ? (sort.dir > 0 ? 'asc' : 'desc')
-            : isSecondary && secondary
-              ? (secondary.dir > 0 ? 'asc' : 'desc')
-              : 'asc';
+          const dir =
+            isPrimary && sort
+              ? sort.dir > 0
+                ? 'asc'
+                : 'desc'
+              : isSecondary && secondary
+                ? secondary.dir > 0
+                  ? 'asc'
+                  : 'desc'
+                : 'asc';
           const ariaSort = active ? (dir === 'asc' ? 'ascending' : 'descending') : undefined;
           return (
             <TableCell
@@ -76,16 +81,21 @@ export function useShownRows(total: number, reset: unknown, stepOverride?: numbe
   const isPhone = usePhone();
   const step = stepOverride ?? (isPhone ? PHONE_ROWS : PAGE_ROWS);
   const [pages, setPages] = useState(1);
-  useEffect(() => { setPages(1); }, [reset]);
+  useEffect(() => {
+    setPages(1);
+  }, [reset]);
   const showMore = useCallback(() => setPages((shown) => shown + 1), []);
   const limit = step * pages;
-  const more = total > limit ? (
-    <Inline gap={16} align="center" wrap>
-      <Typography variant="bodyMedium" tone="muted">Showing {limit} of {total}</Typography>
-      <Button variant="tonal" size="xs" onClick={showMore}>
-        Load more ({Math.min(step, total - limit)})
-      </Button>
-    </Inline>
-  ) : null;
+  const more =
+    total > limit ? (
+      <Inline gap={16} align="center" wrap>
+        <Typography variant="bodyMedium" tone="muted">
+          Showing {limit} of {total}
+        </Typography>
+        <Button variant="tonal" size="xs" onClick={showMore}>
+          Load more ({Math.min(step, total - limit)})
+        </Button>
+      </Inline>
+    ) : null;
   return { limit, more, showMore };
 }

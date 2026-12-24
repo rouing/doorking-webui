@@ -18,7 +18,11 @@ import {
 import { cardTintStyle, CLEAR_NOTE, GroupPage, rowState, settingStatusPill } from './GroupPage.tsx';
 import { useGateSettings, type GateSettings } from './useGateSettings.ts';
 
-interface Holiday { name: string; month: number; day: number }
+interface Holiday {
+  name: string;
+  month: number;
+  day: number;
+}
 const NONE = '__none__';
 const CUSTOM = '__custom__';
 
@@ -35,19 +39,27 @@ function HolidayRow({ settings, setting, index, holidays }: HolidayRowProps) {
   const [custom, setCustom] = useState(false);
   const v = settings.current(setting).trim();
   const [month, day] = v.split('/').map(Number);
-  const known = v !== '' && holidays.some((holiday) => holiday.month === month && holiday.day === day);
+  const known =
+    v !== '' && holidays.some((holiday) => holiday.month === month && holiday.day === day);
   const row = rowState(settings, [setting], { pendingText: 'Not sent' });
   const dirty = setting.key in settings.edits;
   const pending = setting.value !== setting.gate;
-  const pill = settingStatusPill({ edited: dirty, pending, active: v !== '', custom: v !== '' && !known });
+  const pill = settingStatusPill({
+    edited: dirty,
+    pending,
+    active: v !== '',
+    custom: v !== '' && !known,
+  });
 
   return (
     <Surface
       level={1}
       pad={16}
       radius="card"
-      title={`Gate (pulled): ${setting.gate || '(none)'}${setting.value !== setting.gate ? `\nWorking copy: ${setting.value || '(none)'}` : ''}`
-        + `${dirty ? `\nYour change: ${v || '(none)'}` : ''}`}
+      title={
+        `Gate (pulled): ${setting.gate || '(none)'}${setting.value !== setting.gate ? `\nWorking copy: ${setting.value || '(none)'}` : ''}` +
+        `${dirty ? `\nYour change: ${v || '(none)'}` : ''}`
+      }
       style={{
         width: '100%',
         boxSizing: 'border-box',
@@ -59,7 +71,12 @@ function HolidayRow({ settings, setting, index, holidays }: HolidayRowProps) {
           size="sm"
           tone="neutral"
           label={`#${index + 1}`}
-          style={{ flexShrink: 0, minWidth: 36, justifyContent: 'center', fontVariantNumeric: 'tabular-nums' }}
+          style={{
+            flexShrink: 0,
+            minWidth: 36,
+            justifyContent: 'center',
+            fontVariantNumeric: 'tabular-nums',
+          }}
         />
         <Select
           variant="filled"
@@ -70,14 +87,21 @@ function HolidayRow({ settings, setting, index, holidays }: HolidayRowProps) {
           style={{ flex: '1 1 auto', minWidth: 0 }}
           onChange={(event) => {
             const sel = event.detail.value ?? '';
-            if (sel === CUSTOM) { setCustom(true); return; }
+            if (sel === CUSTOM) {
+              setCustom(true);
+              return;
+            }
             setCustom(false);
             settings.edit(setting, sel === NONE ? '' : sel);
           }}
         >
           <SelectOption value={NONE} label="— none —" />
           {holidays.map((holiday) => (
-            <SelectOption key={holiday.name} value={`${holiday.month}/${holiday.day}`} label={holiday.name} />
+            <SelectOption
+              key={holiday.name}
+              value={`${holiday.month}/${holiday.day}`}
+              label={holiday.name}
+            />
           ))}
           <SelectOption value={CUSTOM} label="Custom date…" />
         </Select>
@@ -89,7 +113,10 @@ function HolidayRow({ settings, setting, index, holidays }: HolidayRowProps) {
           disabled={pageDisabled || undefined}
           ariaLabel={`Holiday ${index + 1} date`}
           style={{ width: '8.5ch', flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}
-          onInput={(event) => { setCustom(false); settings.edit(setting, event.detail.value.trim()); }}
+          onInput={(event) => {
+            setCustom(false);
+            settings.edit(setting, event.detail.value.trim());
+          }}
         />
         <StatusChip
           size="sm"
@@ -123,8 +150,15 @@ function HolidaysForSecurity({ settings }: HolidaysForSecurityProps) {
   const row = rowState(settings, [field], { pendingText: 'Not sent' });
   const cur = settings.current(field) === 'Yes';
   const toggle = async (on: boolean) => {
-    if (on && !await confirm({ title: 'Enable Holidays for Security Levels?', action: 'Enable',
-      body: 'Time zone 4 (TZ4) of every security level becomes the Holiday schedule (HOL), and it overrides the other time zones of the level on holidays. Nothing is sent to the gate until you Send.' })) return;
+    if (
+      on &&
+      !(await confirm({
+        title: 'Enable Holidays for Security Levels?',
+        action: 'Enable',
+        body: 'Time zone 4 (TZ4) of every security level becomes the Holiday schedule (HOL), and it overrides the other time zones of the level on holidays. Nothing is sent to the gate until you Send.',
+      }))
+    )
+      return;
     settings.edit(field, on ? 'Yes' : 'No');
   };
   return (
@@ -140,7 +174,17 @@ function HolidaysForSecurity({ settings }: HolidaysForSecurityProps) {
     >
       {dialog}
       <Inline gap={12} align="center" justify="space-between" style={{ width: '100%' }}>
-        <Typography variant="bodyMedium" as="div" style={{ fontWeight: 600, flex: '1 1 auto', minWidth: 0, display: 'flex', alignItems: 'center' }}>
+        <Typography
+          variant="bodyMedium"
+          as="div"
+          style={{
+            fontWeight: 600,
+            flex: '1 1 auto',
+            minWidth: 0,
+            display: 'flex',
+            alignItems: 'center',
+          }}
+        >
           <span>Holidays for Security Levels (TZ4 → HOL)</span>
           <HelpTip of="holidaysForSecurity" />
         </Typography>
@@ -148,7 +192,9 @@ function HolidaysForSecurity({ settings }: HolidaysForSecurityProps) {
           checked={cur}
           disabled={pageDisabled}
           aria-label="Holidays for Security Levels"
-          onChange={(event) => { void toggle(event.detail.checked); }}
+          onChange={(event) => {
+            void toggle(event.detail.checked);
+          }}
         />
       </Inline>
     </Surface>
@@ -173,7 +219,9 @@ export function HolidaysPage({ gapi }: HolidaysPageProps) {
   const thisYear = new Date().getFullYear();
   const [year, setYear] = useState(thisYear);
   const yearHolidays = useMemo(() => usHolidaysForYear(year), [year]);
-  const holidayFields = settings.fields.filter((setting) => setting.group === 'Holidays' && setting.key !== HOL_FOR_SL);
+  const holidayFields = settings.fields.filter(
+    (setting) => setting.group === 'Holidays' && setting.key !== HOL_FOR_SL,
+  );
   const fillYear = () => {
     holidayFields.forEach((setting, index) => {
       const holiday = yearHolidays[index];
@@ -181,9 +229,14 @@ export function HolidaysPage({ gapi }: HolidaysPageProps) {
     });
   };
   return (
-    <GroupPage settings={settings} group="Holidays" title="Holidays" help="holidays" bare
+    <GroupPage
+      settings={settings}
+      group="Holidays"
+      title="Holidays"
+      help="holidays"
+      bare
       clearValue={(setting) => (setting.key === HOL_FOR_SL ? undefined : '')}
-      buttons={(
+      buttons={
         <Inline gap={8} align="center" wrap>
           <Select
             variant="filled"
@@ -194,19 +247,34 @@ export function HolidaysPage({ gapi }: HolidaysPageProps) {
             onChange={(event) => setYear(Number(event.detail.value))}
           >
             {[thisYear, thisYear + 1, thisYear + 2].map((optionYear) => (
-              <SelectOption key={optionYear} value={String(optionYear)} label={String(optionYear)} />
+              <SelectOption
+                key={optionYear}
+                value={String(optionYear)}
+                label={String(optionYear)}
+              />
             ))}
           </Select>
-          <Button variant="tonal" onClick={fillYear} disabled={!holidayFields.length || pageDisabled}>
+          <Button
+            variant="tonal"
+            onClick={fillYear}
+            disabled={!holidayFields.length || pageDisabled}
+          >
             Fill {year} US holidays
           </Button>
         </Inline>
-      )}
-      intro={`Pick a holiday from the ${year} list (fixed and floating US holidays) or enter a date. ${CLEAR_NOTE} Clear leaves Holidays for Security Levels as it is. Edits go to the working copy.`}>
+      }
+      intro={`Pick a holiday from the ${year} list (fixed and floating US holidays) or enter a date. ${CLEAR_NOTE} Clear leaves Holidays for Security Levels as it is. Edits go to the working copy.`}
+    >
       <Stack gap={8} style={{ width: '100%', maxWidth: 680 }}>
         <HolidaysForSecurity settings={settings} />
         {holidayFields.map((setting, index) => (
-          <HolidayRow key={setting.key} settings={settings} setting={setting} index={index} holidays={yearHolidays} />
+          <HolidayRow
+            key={setting.key}
+            settings={settings}
+            setting={setting}
+            index={index}
+            holidays={yearHolidays}
+          />
         ))}
       </Stack>
     </GroupPage>
@@ -239,14 +307,16 @@ export function FacilityPage({ gapi }: FacilityPageProps) {
       title="Facility Codes"
       help="facility"
       bare
-      headerRight={toggleField && (
-        <Switch
-          checked={enabled}
-          disabled={pageDisabled}
-          aria-label="Enable Facility Codes"
-          onChange={(event) => settings.edit(toggleField, event.detail.checked ? 'Yes' : 'No')}
-        />
-      )}
+      headerRight={
+        toggleField && (
+          <Switch
+            checked={enabled}
+            disabled={pageDisabled}
+            aria-label="Enable Facility Codes"
+            onChange={(event) => settings.edit(toggleField, event.detail.checked ? 'Yes' : 'No')}
+          />
+        )
+      }
       clearValue={(setting) => (setting.key === 'facilityEnabled' ? 'No' : '')}
       intro={`Enable facility codes and set up to 10 values (000–255; blank = unused). For MicroPLUS transmitters, leave off the leading 0 of the 4-digit facility code (0124 → 124). ${CLEAR_NOTE} Edits go to the working copy.`}
     >
@@ -271,7 +341,10 @@ export function FacilityPage({ gapi }: FacilityPageProps) {
                 }}
               >
                 <Inline gap={10} align="center" justify="space-between" style={{ width: '100%' }}>
-                  <Typography variant="titleSmall" style={{ fontWeight: 600, flex: '1 1 auto', minWidth: 0 }}>
+                  <Typography
+                    variant="titleSmall"
+                    style={{ fontWeight: 600, flex: '1 1 auto', minWidth: 0 }}
+                  >
                     {setting.name}
                   </Typography>
                   <NativeField

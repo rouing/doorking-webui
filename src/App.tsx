@@ -2,8 +2,15 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 import { Button, LoadingIndicator } from 'material/react';
 import type { SessionReply } from './types.ts';
 import {
-  api, consumeInitialHash, errorText, lsGet, lsSet, onSignedOut,
-  type InitialEmailLink, type InitialHashState, type SocialHashNotice,
+  api,
+  consumeInitialHash,
+  errorText,
+  lsGet,
+  lsSet,
+  onSignedOut,
+  type InitialEmailLink,
+  type InitialHashState,
+  type SocialHashNotice,
 } from './api.ts';
 import { detectWebSurface, startWebTrace } from './firebase.ts';
 import { Alert, ColorModeProvider, M3_DARK, M3_LIGHT, Stack, Typography } from './ui/index.ts';
@@ -30,7 +37,11 @@ export type SignedIn = Extract<SessionReply, { loggedIn: true }>;
 let consumedInitialHash: InitialHashState | null = null;
 
 function safeSessionStorage(): Pick<Storage, 'setItem'> | undefined {
-  try { return window.sessionStorage; } catch { return undefined; }
+  try {
+    return window.sessionStorage;
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -47,9 +58,10 @@ function readInitialHashOnce(): InitialHashState {
   return consumedInitialHash;
 }
 
-const SYSTEM_DARK_QUERY = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
-  ? window.matchMedia('(prefers-color-scheme: dark)')
-  : null;
+const SYSTEM_DARK_QUERY =
+  typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+    ? window.matchMedia('(prefers-color-scheme: dark)')
+    : null;
 
 function readThemePreference(): boolean | null {
   const saved = lsGet<boolean | null>('dk-theme', null);
@@ -75,7 +87,10 @@ function useThemeMode(preference: boolean | null): boolean {
     root.dataset.themeMode = mode;
     root.style.colorScheme = mode;
     document.querySelectorAll('meta[name="theme-color"]').forEach((meta, index) => {
-      if (index) { meta.remove(); return; }
+      if (index) {
+        meta.remove();
+        return;
+      }
       meta.removeAttribute('media');
       meta.setAttribute('content', surfaceColor);
     });
@@ -137,7 +152,10 @@ function MainApp() {
       setSession(reply);
       setError('');
       trace?.putAttribute('result', 'success');
-      trace?.putAttribute('state', reply.loggedIn ? 'authenticated' : reply.setup ? 'setup' : 'signed_out');
+      trace?.putAttribute(
+        'state',
+        reply.loggedIn ? 'authenticated' : reply.setup ? 'setup' : 'signed_out',
+      );
     } catch (err) {
       trace?.putAttribute('result', 'error');
       setError(errorText(err));
@@ -147,13 +165,17 @@ function MainApp() {
   }, []);
 
   useEffect(() => {
-    onSignedOut(() => { void reload(); });
+    onSignedOut(() => {
+      void reload();
+    });
     void reload();
   }, [reload]);
   // Not reached yet (offline, or the server restarting): try again when the connection comes back.
   useEffect(() => {
     if (!error || session) return undefined;
-    const handleOnline = () => { void reload(); };
+    const handleOnline = () => {
+      void reload();
+    };
     window.addEventListener('online', handleOnline);
     return () => window.removeEventListener('online', handleOnline);
   }, [error, session, reload]);
@@ -166,7 +188,8 @@ function MainApp() {
     void reload();
   };
 
-  const authSocialError = socialNotice?.scope === 'auth' && !socialNotice.ok ? socialNotice.text : '';
+  const authSocialError =
+    socialNotice?.scope === 'auth' && !socialNotice.ok ? socialNotice.text : '';
   const linkSocialNotice = socialNotice?.scope === 'link' ? socialNotice : null;
   const clearSocialNotice = () => setSocialNotice(null);
   const showTopSocialNotice = Boolean(
@@ -191,11 +214,21 @@ function MainApp() {
       return (
         <Stack gap={16} align="flex-start" style={{ margin: 'clamp(16px, 4vw, 32px)' }}>
           <Alert severity="error" role="alert">
-            Can&apos;t reach the gate server. Check your internet connection, then try again. It tries again by itself when the connection
-            comes back.
+            Can&apos;t reach the gate server. Check your internet connection, then try again. It
+            tries again by itself when the connection comes back.
           </Alert>
-          <Button variant="filled" onClick={() => { setError(''); void reload(); }}>Try again</Button>
-          <Typography variant="bodySmall" tone="muted">Details: {error}</Typography>
+          <Button
+            variant="filled"
+            onClick={() => {
+              setError('');
+              void reload();
+            }}
+          >
+            Try again
+          </Button>
+          <Typography variant="bodySmall" tone="muted">
+            Details: {error}
+          </Typography>
         </Stack>
       );
     }
@@ -207,21 +240,22 @@ function MainApp() {
       );
     }
     if (!session.loggedIn) {
-      return session.setup
-        ? <FirstSetup onDone={reload} />
-        : (
-          <Login
-            onSignedIn={reload}
-            emailEnabled={session.emailEnabled}
-            sso={session.sso}
-            social={session.social ?? []}
-            socialError={authSocialError}
-            onClearSocialError={clearSocialNotice}
-            branding={session.branding ?? null}
-          />
-        );
+      return session.setup ? (
+        <FirstSetup onDone={reload} />
+      ) : (
+        <Login
+          onSignedIn={reload}
+          emailEnabled={session.emailEnabled}
+          sso={session.sso}
+          social={session.social ?? []}
+          socialError={authSocialError}
+          onClearSocialError={clearSocialNotice}
+          branding={session.branding ?? null}
+        />
+      );
     }
-    if (session.mustChangePassword) return <ForcedPasswordChange user={session.user} onDone={reload} />;
+    if (session.mustChangePassword)
+      return <ForcedPasswordChange user={session.user} onDone={reload} />;
     if (isBridgeApprovePath(window.location.pathname)) {
       return (
         <BridgeConsoleApprove
@@ -240,7 +274,11 @@ function MainApp() {
           initialSettings={Boolean(linkSocialNotice)}
           socialLinkNotice={linkSocialNotice}
           onDismissSocialLinkNotice={clearSocialNotice}
-          onChange={() => { setChoseGateList(false); setPortalMode(false); void reload(); }}
+          onChange={() => {
+            setChoseGateList(false);
+            setPortalMode(false);
+            void reload();
+          }}
         />
       );
     }
@@ -253,7 +291,11 @@ function MainApp() {
           initialTab={linkSocialNotice ? 'account' : undefined}
           socialLinkNotice={linkSocialNotice}
           onDismissSocialLinkNotice={clearSocialNotice}
-          onChange={() => { setChoseGateList(true); setPortalMode(false); void reload(); }}
+          onChange={() => {
+            setChoseGateList(true);
+            setPortalMode(false);
+            void reload();
+          }}
           onSessionReload={reload}
           onBackToStaff={session.gate.role !== 'resident' ? () => setPortalMode(false) : undefined}
         />
@@ -301,19 +343,20 @@ function MainApp() {
           style={{ margin: 16 }}
           onClose={() => setApprovalNotice(false)}
         >
-          Approval code received. Sign in, then open User Settings → Passkeys and click Add a passkey (within 10 minutes).
+          Approval code received. Sign in, then open User Settings → Passkeys and click Add a
+          passkey (within 10 minutes).
         </Alert>
       )}
       {renderPage()}
       {session && session.loggedIn && <StepUpDialog />}
       <UpdateNotice
         hasBottomNav={Boolean(
-          !link
-          && session?.loggedIn
-          && !session.mustChangePassword
-          && !isBridgeApprovePath(window.location.pathname)
-          && session.gate
-          && (session.gate.role === 'resident' || portalMode),
+          !link &&
+          session?.loggedIn &&
+          !session.mustChangePassword &&
+          !isBridgeApprovePath(window.location.pathname) &&
+          session.gate &&
+          (session.gate.role === 'resident' || portalMode),
         )}
       />
     </ColorModeProvider>

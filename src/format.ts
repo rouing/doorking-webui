@@ -3,7 +3,16 @@
  *
  * Display helpers shared by the tables.
  */
-import type { GateCapabilities, GateFeatures, GatePrefs, GateRole, GateTracker, Job, ResidentRow, TransactionRow } from './types.ts';
+import type {
+  GateCapabilities,
+  GateFeatures,
+  GatePrefs,
+  GateRole,
+  GateTracker,
+  Job,
+  ResidentRow,
+  TransactionRow,
+} from './types.ts';
 import { fmtIntlPhone, fmtPhone, formatPhoneDigits } from './lib/shared.ts';
 export { fmtIntlPhone, formatPhoneDigits };
 import { NO_FOOTAGE_EVENTS } from './lib/shared.ts';
@@ -12,19 +21,37 @@ export { doorKingCsv, downloadCsv, downloadText } from './csv.ts';
 
 /** Human-readable display label for a gate access role. */
 export const roleLabel = (role: GateRole): string =>
-  (role === 'admin' ? 'Admin' : role === 'editor' ? 'Editor' : role === 'resident' ? 'Resident' : 'Read only');
+  role === 'admin'
+    ? 'Admin'
+    : role === 'editor'
+      ? 'Editor'
+      : role === 'resident'
+        ? 'Resident'
+        : 'Read only';
 
 /** Chip color token for a gate access role. */
 export const roleColor = (role: GateRole): 'primary' | 'warning' | 'success' | 'default' =>
-  (role === 'admin' ? 'primary' : role === 'editor' ? 'warning' : role === 'resident' ? 'success' : 'default');
+  role === 'admin'
+    ? 'primary'
+    : role === 'editor'
+      ? 'warning'
+      : role === 'resident'
+        ? 'success'
+        : 'default';
 
 /** Configured relay label with "Relay #" fallback. */
-export const relayLabel = (relayLabels: Partial<Record<string, string>> | undefined, relay: number): string =>
-  relayLabels?.[String(relay)]?.trim() || `Relay ${relay}`;
+export const relayLabel = (
+  relayLabels: Partial<Record<string, string>> | undefined,
+  relay: number,
+): string => relayLabels?.[String(relay)]?.trim() || `Relay ${relay}`;
 
 /** Classifies a device range label into remote/transmitter, key/fob, or generic access card. */
 export const cardKind = (deviceLabel: string): 'remote' | 'fob' | 'card' =>
-  (/click|remote|trans/i.test(deviceLabel) ? 'remote' : /key|fob/i.test(deviceLabel) ? 'fob' : 'card');
+  /click|remote|trans/i.test(deviceLabel)
+    ? 'remote'
+    : /key|fob/i.test(deviceLabel)
+      ? 'fob'
+      : 'card';
 
 /**
  * A row's value for a column key (a field of the row; undefined when it has none).
@@ -33,7 +60,8 @@ export const cardKind = (deviceLabel: string): 'remote' | 'fob' | 'card' =>
  * @param key - Lookup key, API key, or setting key.
  * @returns `unknown` result.
  */
-export const fieldOf = (row: object, key: string): unknown => (row as { [field: string]: unknown })[key];
+export const fieldOf = (row: object, key: string): unknown =>
+  (row as { [field: string]: unknown })[key];
 
 /**
  * Cell.
@@ -44,7 +72,8 @@ export const fieldOf = (row: object, key: string): unknown => (row as { [field: 
 export const cell = (value: unknown): string => {
   if (Array.isArray(value)) return value.join(' ');
   if (typeof value === 'string') return value;
-  if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'bigint') return String(value);
+  if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'bigint')
+    return String(value);
   return '';
 };
 
@@ -60,7 +89,8 @@ export function cmpCells(a: unknown, b: unknown): number {
   const textB = cell(b);
   const numberA = Number(textA);
   const numberB = Number(textB);
-  if (textA !== '' && textB !== '' && !Number.isNaN(numberA) && !Number.isNaN(numberB)) return numberA - numberB;
+  if (textA !== '' && textB !== '' && !Number.isNaN(numberA) && !Number.isNaN(numberB))
+    return numberA - numberB;
   return textA.localeCompare(textB, undefined, { numeric: true });
 }
 
@@ -71,7 +101,11 @@ export function cmpCells(a: unknown, b: unknown): number {
  * @returns Computed result.
  */
 export const isEmptySlot = (resident: ResidentRow) =>
-  !resident.name && !resident.phone && !resident.entryCode && !resident.deviceNumber && !(resident.cards && resident.cards.length);
+  !resident.name &&
+  !resident.phone &&
+  !resident.entryCode &&
+  !resident.deviceNumber &&
+  !(resident.cards && resident.cards.length);
 
 /**
  * The phone as one value; the gate stores the area code (3 digits, or 4 as 1 + area code for long distance) and
@@ -95,7 +129,11 @@ export function phoneFull(resident: ResidentRow): string {
  */
 export const trackerOf = (prefs: GatePrefs): GateTracker => {
   const enabled = prefs.tracker?.enabled === true;
-  return { enabled, tracker1: enabled && prefs.tracker?.tracker1 === true, tracker2: enabled && prefs.tracker?.tracker2 === true };
+  return {
+    enabled,
+    tracker1: enabled && prefs.tracker?.tracker1 === true,
+    tracker2: enabled && prefs.tracker?.tracker2 === true,
+  };
 };
 
 /**
@@ -109,13 +147,22 @@ export const trackerRelays = (
   tracker: GateTracker,
   capabilities?: Partial<GateCapabilities> | null,
 ): number[] => {
-  const relays = [0, 1, 2,
+  const relays = [
+    0,
+    1,
+    2,
     ...(tracker.tracker2 ? Array.from({ length: 8 }, (_, i) => 3 + i) : []),
-    ...(tracker.tracker1 ? Array.from({ length: 8 }, (_, i) => 11 + i) : [])];
+    ...(tracker.tracker1 ? Array.from({ length: 8 }, (_, i) => 11 + i) : []),
+  ];
   if (!capabilities) return relays;
   return relays.filter((relay) => {
     if (relay === 0 && capabilities.supportsRelay0 === false) return false;
-    if (capabilities.maxRelays !== null && capabilities.maxRelays !== undefined && relay >= capabilities.maxRelays) return false;
+    if (
+      capabilities.maxRelays !== null &&
+      capabilities.maxRelays !== undefined &&
+      relay >= capabilities.maxRelays
+    )
+      return false;
     return true;
   });
 };
@@ -142,7 +189,8 @@ export const trackerToggleBody = (
  * @returns `GateFeatures` result.
  */
 export const featuresOf = (prefs: GatePrefs): GateFeatures => ({
-  floors: prefs.features?.floors !== false, elevators: prefs.features?.elevators !== false,
+  floors: prefs.features?.floors !== false,
+  elevators: prefs.features?.elevators !== false,
 });
 
 /**
@@ -181,7 +229,11 @@ const TX_SYSTEM = new Set([...NO_FOOTAGE_EVENTS, 'System']);
  */
 export function txTone(transaction: TransactionRow): 'red' | 'amber' | 'green' | null {
   if (transaction.access === 'Deny' || transaction.access === 'Denied') return 'red';
-  if (TX_SYSTEM.has(transaction.eventType) || (!transaction.eventType && !transaction.lookup && transaction.name)) return 'amber';
+  if (
+    TX_SYSTEM.has(transaction.eventType) ||
+    (!transaction.eventType && !transaction.lookup && transaction.name)
+  )
+    return 'amber';
   if (transaction.access === 'Admit') return 'green';
   return null;
 }
@@ -193,27 +245,45 @@ export function txTone(transaction: TransactionRow): 'red' | 'amber' | 'green' |
  * @param rows - List of data rows.
  * @returns `(transaction: TransactionRow) => ResidentRow | null` result.
  */
-export function residentFinder(rows: ResidentRow[]): (transaction: TransactionRow) => ResidentRow | null {
-  const by = { directory: new Map<unknown, ResidentRow>(), entryCode: new Map<unknown, ResidentRow>(), card: new Map<unknown, ResidentRow>() };
+export function residentFinder(
+  rows: ResidentRow[],
+): (transaction: TransactionRow) => ResidentRow | null {
+  const by = {
+    directory: new Map<unknown, ResidentRow>(),
+    entryCode: new Map<unknown, ResidentRow>(),
+    card: new Map<unknown, ResidentRow>(),
+  };
   for (const resident of rows) {
     if (isEmptySlot(resident)) continue;
     by.directory.set(resident.directoryCode, resident);
     if (resident.entryCode) by.entryCode.set(resident.entryCode, resident);
     for (const card of resident.cards) by.card.set(Number(card), resident);
-    if (resident.deviceNumber && (resident.devType === 'card' || resident.devType === 'transmitter' || resident.devType === 'other')) {
+    if (
+      resident.deviceNumber &&
+      (resident.devType === 'card' ||
+        resident.devType === 'transmitter' ||
+        resident.devType === 'other')
+    ) {
       const num = Number(resident.deviceNumber);
       if (!Number.isNaN(num)) by.card.set(num, resident);
     }
   }
   return (transaction) => {
-    const direct = transaction.directoryCode ? by.directory.get(transaction.directoryCode) : undefined;
+    const direct = transaction.directoryCode
+      ? by.directory.get(transaction.directoryCode)
+      : undefined;
     if (direct) return direct;
     if (!transaction.lookup || !transaction.number) return null;
-    return by[transaction.lookup].get(transaction.lookup === 'card' ? Number(transaction.number) : transaction.number) || null;
+    return (
+      by[transaction.lookup].get(
+        transaction.lookup === 'card' ? Number(transaction.number) : transaction.number,
+      ) || null
+    );
   };
 }
 
-export const fmtTime = (time: string | number | undefined | null) => (time ? new Date(time).toLocaleString('en-US') : '');
+export const fmtTime = (time: string | number | undefined | null) =>
+  time ? new Date(time).toLocaleString('en-US') : '';
 
 export const fmtDate = (time: string | number | undefined | null, timeZone?: string) => {
   if (!time) return '';
@@ -246,7 +316,8 @@ function relaysCompatible(a?: string, b?: string): boolean {
 
 function withinPortalWindow(portal: TransactionRow, candidate: TransactionRow): boolean {
   if (!relaysCompatible(portal.relay, candidate.relay)) return false;
-  if (portal.ts > 0 && candidate.ts > 0) return Math.abs(portal.ts - candidate.ts) <= PORTAL_HOLD_MATCH_WINDOW_MS;
+  if (portal.ts > 0 && candidate.ts > 0)
+    return Math.abs(portal.ts - candidate.ts) <= PORTAL_HOLD_MATCH_WINDOW_MS;
   return Boolean(portal.minute && portal.minute === candidate.minute);
 }
 
@@ -302,7 +373,12 @@ export function hidePortalHoldNoise(rows: TransactionRow[]): TransactionRow[] {
       for (const idx of indices) {
         if (hidden.has(idx)) continue;
         const candidate = rows[idx];
-        if (candidate && withinPortalWindow(portal, candidate) && (!extraCheck || extraCheck(candidate))) return idx;
+        if (
+          candidate &&
+          withinPortalWindow(portal, candidate) &&
+          (!extraCheck || extraCheck(candidate))
+        )
+          return idx;
       }
       return -1;
     };
@@ -327,7 +403,10 @@ export function hidePortalHoldNoise(rows: TransactionRow[]): TransactionRow[] {
       portal,
       endByBucket,
       endByMinute,
-      (candidate) => beginRow.ts <= 0 || candidate.ts <= 0 || Math.abs(candidate.ts - beginRow.ts) <= PORTAL_HOLD_MATCH_WINDOW_MS,
+      (candidate) =>
+        beginRow.ts <= 0 ||
+        candidate.ts <= 0 ||
+        Math.abs(candidate.ts - beginRow.ts) <= PORTAL_HOLD_MATCH_WINDOW_MS,
     );
     if (endIdx < 0) continue;
     hidden.add(beginIdx);

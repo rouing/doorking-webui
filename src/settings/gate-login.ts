@@ -1,5 +1,13 @@
 import { ApiError, errorText, type GateApi } from '../api.ts';
-import type { BoardModel, BoardRevision, GateLogin, MemPlus, ProfileCheck, RelayHold, SystemFamily } from '../types.ts';
+import type {
+  BoardModel,
+  BoardRevision,
+  GateLogin,
+  MemPlus,
+  ProfileCheck,
+  RelayHold,
+  SystemFamily,
+} from '../types.ts';
 
 export interface GateProfileForm {
   boardModel: BoardModel | null;

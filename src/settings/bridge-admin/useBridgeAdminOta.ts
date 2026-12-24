@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type RefObject } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type RefObject,
+} from 'react';
 import type {
   BridgeBoardVariant,
   BridgeDeviceInfo,
@@ -59,7 +67,9 @@ export function useBridgeAdminOta({
   const [selectedReleaseId, setSelectedReleaseId] = useState('');
   const [otaStatus, setOtaStatus] = useState<BridgeOtaStatus | null>(null);
   const [otaBusy, setOtaBusy] = useState(false);
-  const [uploadVariant, setUploadVariant] = useState<BridgeBoardVariant>(bridge.boardVariant ?? 'p4-eth');
+  const [uploadVariant, setUploadVariant] = useState<BridgeBoardVariant>(
+    bridge.boardVariant ?? 'p4-eth',
+  );
   const [uploadVersion, setUploadVersion] = useState('');
   const [uploadNotes, setUploadNotes] = useState('');
   const [uploadFile, setUploadFile] = useState<File | null>(null);
@@ -91,46 +101,55 @@ export function useBridgeAdminOta({
     setUploadVariant(bridge.boardVariant ?? 'p4-eth');
   }, [bridge.boardVariant, stopOtaPolling]);
 
-  const loadOtaData = useCallback(async (preferredReleaseId?: string | null) => {
-    setOtaReleasesLoading(true);
-    try {
-      const [relReply, statusReply] = await Promise.all([
-        listBridgeOtaReleases(effectiveBridge.boardVariant),
-        client.getOtaStatus().catch(() => ({ ota: null })),
-      ]);
-      if (!mountedRef.current) return;
-      setOtaReleases(relReply.releases);
-      setOtaStatus(statusReply.ota);
-      if (relReply.releases.length > 0) {
-        setSelectedReleaseId((prev) => {
-          if (preferredReleaseId && relReply.releases.some((r) => r.id === preferredReleaseId)) {
-            return preferredReleaseId;
-          }
-          if (prev && relReply.releases.some((r) => r.id === prev)) return prev;
-          return relReply.releases[0]?.id ?? '';
-        });
+  const loadOtaData = useCallback(
+    async (preferredReleaseId?: string | null) => {
+      setOtaReleasesLoading(true);
+      try {
+        const [relReply, statusReply] = await Promise.all([
+          listBridgeOtaReleases(effectiveBridge.boardVariant),
+          client.getOtaStatus().catch(() => ({ ota: null })),
+        ]);
+        if (!mountedRef.current) return;
+        setOtaReleases(relReply.releases);
+        setOtaStatus(statusReply.ota);
+        if (relReply.releases.length > 0) {
+          setSelectedReleaseId((prev) => {
+            if (preferredReleaseId && relReply.releases.some((r) => r.id === preferredReleaseId)) {
+              return preferredReleaseId;
+            }
+            if (prev && relReply.releases.some((r) => r.id === prev)) return prev;
+            return relReply.releases[0]?.id ?? '';
+          });
+        }
+      } catch (err) {
+        if (!mountedRef.current) return;
+        setFeedback({ severity: 'error', text: `Could not load OTA releases: ${errorText(err)}` });
+      } finally {
+        if (mountedRef.current) setOtaReleasesLoading(false);
       }
-    } catch (err) {
-      if (!mountedRef.current) return;
-      setFeedback({ severity: 'error', text: `Could not load OTA releases: ${errorText(err)}` });
-    } finally {
-      if (mountedRef.current) setOtaReleasesLoading(false);
-    }
-  }, [client, effectiveBridge.boardVariant, mountedRef, setFeedback]);
+    },
+    [client, effectiveBridge.boardVariant, mountedRef, setFeedback],
+  );
 
-  const loadGithubLatest = useCallback(async (refresh = false, silent = false) => {
-    setGhLoading(true);
-    try {
-      const reply = await getGithubLatestBridgeOta(refresh);
-      if (!mountedRef.current) return;
-      setGhLatest(reply);
-    } catch (err) {
-      if (!mountedRef.current || silent) return;
-      setFeedback({ severity: 'error', text: `Could not check GitHub releases: ${errorText(err)}` });
-    } finally {
-      if (mountedRef.current) setGhLoading(false);
-    }
-  }, [mountedRef, setFeedback]);
+  const loadGithubLatest = useCallback(
+    async (refresh = false, silent = false) => {
+      setGhLoading(true);
+      try {
+        const reply = await getGithubLatestBridgeOta(refresh);
+        if (!mountedRef.current) return;
+        setGhLatest(reply);
+      } catch (err) {
+        if (!mountedRef.current || silent) return;
+        setFeedback({
+          severity: 'error',
+          text: `Could not check GitHub releases: ${errorText(err)}`,
+        });
+      } finally {
+        if (mountedRef.current) setGhLoading(false);
+      }
+    },
+    [mountedRef, setFeedback],
+  );
 
   useEffect(() => {
     void loadGithubLatest(false, true);
@@ -139,7 +158,9 @@ export function useBridgeAdminOta({
   const pollOtaStatus = useCallback(async () => {
     if (!mountedRef.current) return;
     if (isPageHidden()) {
-      otaTimerRef.current = setTimeout(() => { void pollOtaStatus(); }, 2000);
+      otaTimerRef.current = setTimeout(() => {
+        void pollOtaStatus();
+      }, 2000);
       return;
     }
     try {
@@ -148,7 +169,9 @@ export function useBridgeAdminOta({
       otaErrorsRef.current = 0;
       setOtaStatus(reply.ota);
       if (reply.ota && !TERMINAL_OTA_STATUSES.has(reply.ota.state)) {
-        otaTimerRef.current = setTimeout(() => { void pollOtaStatus(); }, 2000);
+        otaTimerRef.current = setTimeout(() => {
+          void pollOtaStatus();
+        }, 2000);
       } else {
         stopOtaPolling();
         if (reply.ota?.state === 'succeeded') {
@@ -157,13 +180,22 @@ export function useBridgeAdminOta({
           onChangedRef.current?.();
           if (targetVer && currentVer !== targetVer) {
             setWaitingForOtaVersion(targetVer);
-            setFeedback({ severity: 'info', text: `Firmware v${targetVer} flashed — waiting for bridge to reboot and reconnect…` });
+            setFeedback({
+              severity: 'info',
+              text: `Firmware v${targetVer} flashed — waiting for bridge to reboot and reconnect…`,
+            });
           } else {
-            setFeedback({ severity: 'success', text: `Firmware ${reply.ota.version ?? ''} installed.`.trim() });
+            setFeedback({
+              severity: 'success',
+              text: `Firmware ${reply.ota.version ?? ''} installed.`.trim(),
+            });
             void loadStatus();
           }
         } else if (reply.ota?.state === 'failed') {
-          setFeedback({ severity: 'error', text: `OTA failed: ${reply.ota.error || 'unknown error'}` });
+          setFeedback({
+            severity: 'error',
+            text: `OTA failed: ${reply.ota.error || 'unknown error'}`,
+          });
         } else if (reply.ota?.state === 'aborted') {
           setFeedback({ severity: 'warning', text: 'Bridge firmware update was aborted.' });
         }
@@ -173,10 +205,16 @@ export function useBridgeAdminOta({
       otaErrorsRef.current += 1;
       if (otaErrorsRef.current >= MAX_POLL_ERRORS) {
         stopOtaPolling();
-        setFeedback({ severity: 'error', text: `Stopped polling OTA status after ${MAX_POLL_ERRORS} consecutive errors: ${errorText(err)}`, offerStatus: true });
+        setFeedback({
+          severity: 'error',
+          text: `Stopped polling OTA status after ${MAX_POLL_ERRORS} consecutive errors: ${errorText(err)}`,
+          offerStatus: true,
+        });
         return;
       }
-      otaTimerRef.current = setTimeout(() => { void pollOtaStatus(); }, 3000);
+      otaTimerRef.current = setTimeout(() => {
+        void pollOtaStatus();
+      }, 3000);
     }
   }, [bridge.firmware, client, loadStatus, mountedRef, onChangedRef, setFeedback, stopOtaPolling]);
 
@@ -193,7 +231,10 @@ export function useBridgeAdminOta({
     const currentVer = (bridge.firmware ?? '').replace(/^v/i, '');
     if (bridge.online && currentVer === waitingForOtaVersion) {
       setWaitingForOtaVersion(null);
-      setFeedback({ severity: 'success', text: `Firmware v${waitingForOtaVersion} installed and online.` });
+      setFeedback({
+        severity: 'success',
+        text: `Firmware v${waitingForOtaVersion} installed and online.`,
+      });
       void loadStatus();
       return;
     }
@@ -323,26 +364,26 @@ export function useBridgeAdminOta({
       });
       if (!mountedRef.current) return;
       const targetRelease =
-        reply.imported.find((r) => r.boardVariant === effectiveBridge.boardVariant)
-        ?? reply.skipped.find((r) => r.boardVariant === effectiveBridge.boardVariant)
-        ?? reply.imported[0]
-        ?? reply.skipped[0]
-        ?? null;
+        reply.imported.find((r) => r.boardVariant === effectiveBridge.boardVariant) ??
+        reply.skipped.find((r) => r.boardVariant === effectiveBridge.boardVariant) ??
+        reply.imported[0] ??
+        reply.skipped[0] ??
+        null;
       const versionLabel = (targetRelease?.version ?? ghLatest.version).replace(/^v/i, '');
       setFeedback({
         severity: 'success',
         text: `Pulled firmware v${versionLabel} from GitHub onto the server.`,
       });
-      await Promise.all([
-        loadOtaData(targetRelease?.id ?? null),
-        loadGithubLatest(true, true),
-      ]);
+      await Promise.all([loadOtaData(targetRelease?.id ?? null), loadGithubLatest(true, true)]);
       if (mountedRef.current && targetRelease?.id) {
         setSelectedReleaseId(targetRelease.id);
       }
     } catch (err) {
       if (mountedRef.current) {
-        setFeedback({ severity: 'error', text: `Could not pull release from GitHub: ${errorText(err)}` });
+        setFeedback({
+          severity: 'error',
+          text: `Could not pull release from GitHub: ${errorText(err)}`,
+        });
       }
     } finally {
       if (mountedRef.current) setGhImporting(false);
@@ -363,16 +404,19 @@ export function useBridgeAdminOta({
   }, [ghLatest, effectiveBridge.boardVariant]);
   const ghDisplayVersion = (ghVariant?.version ?? ghLatest?.version ?? '').replace(/^v/i, '');
   const ghUpdateAvailable = Boolean(
-    ghLatest && ghVariant && ghDisplayVersion && isNewerVersion(ghDisplayVersion, effectiveBridge.firmware),
+    ghLatest &&
+    ghVariant &&
+    ghDisplayVersion &&
+    isNewerVersion(ghDisplayVersion, effectiveBridge.firmware),
   );
 
   useEffect(() => {
     const ghReleaseId = ghVariant?.alreadyImported ? ghVariant.releaseId : undefined;
     if (
-      tab === 'ota'
-      && ghUpdateAvailable
-      && ghReleaseId
-      && otaReleases?.some((r) => r.id === ghReleaseId)
+      tab === 'ota' &&
+      ghUpdateAvailable &&
+      ghReleaseId &&
+      otaReleases?.some((r) => r.id === ghReleaseId)
     ) {
       setSelectedReleaseId((prev) => prev || ghReleaseId);
     }

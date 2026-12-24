@@ -34,8 +34,13 @@ interface FieldProps {
 export function Field({ label, help, children }: FieldProps) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0 }}>
-      <Typography variant="bodyMedium" as="div" style={{ fontWeight: 500, display: 'flex', alignItems: 'center' }}>
-        {label}{help && <HelpTip of={help} />}
+      <Typography
+        variant="bodyMedium"
+        as="div"
+        style={{ fontWeight: 500, display: 'flex', alignItems: 'center' }}
+      >
+        {label}
+        {help && <HelpTip of={help} />}
       </Typography>
       {children}
     </div>
@@ -107,7 +112,8 @@ export function PhoneField({ value, onChange, ariaLabel }: PhoneFieldProps) {
   const ref = useRef<HTMLInputElement>(null);
   const caret = useRef<number | null>(null);
   useLayoutEffect(() => {
-    if (caret.current !== null && ref.current) ref.current.setSelectionRange(caret.current, caret.current);
+    if (caret.current !== null && ref.current)
+      ref.current.setSelectionRange(caret.current, caret.current);
     caret.current = null;
   });
   return (
@@ -122,15 +128,23 @@ export function PhoneField({ value, onChange, ariaLabel }: PhoneFieldProps) {
       value={value}
       onChange={(event) => {
         const input = event.target;
-        let before = input.value.slice(0, input.selectionStart ?? input.value.length).replace(/\D/g, '').length;
+        let before = input.value
+          .slice(0, input.selectionStart ?? input.value.length)
+          .replace(/\D/g, '').length;
         let digits = input.value.replace(/\D/g, '');
-        if ('inputType' in event.nativeEvent && event.nativeEvent.inputType === 'deleteContentBackward' && digits === value.replace(/\D/g, '') && before > 0) {
+        if (
+          'inputType' in event.nativeEvent &&
+          event.nativeEvent.inputType === 'deleteContentBackward' &&
+          digits === value.replace(/\D/g, '') &&
+          before > 0
+        ) {
           digits = digits.slice(0, before - 1) + digits.slice(before);
           before -= 1;
         }
         const text = formatPhoneDigits(digits.slice(0, digits[0] === '1' ? 11 : 10));
         let pos = 0;
-        for (let seen = 0; pos < text.length && seen < before; pos++) if (/\d/.test(text[pos] ?? '')) seen++;
+        for (let seen = 0; pos < text.length && seen < before; pos++)
+          if (/\d/.test(text[pos] ?? '')) seen++;
         caret.current = pos;
         onChange(text);
       }}
@@ -160,7 +174,10 @@ export function CardNumber({ card, devices, duplicate = false }: CardNumberProps
       tone={duplicate || !dev ? 'error' : 'neutral'}
       title={label}
       aria-label={label}
-      style={{ fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace', fontSize: '0.78rem' }}
+      style={{
+        fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+        fontSize: '0.78rem',
+      }}
     />
   );
 }
@@ -180,7 +197,14 @@ interface CardListProps {
 export function CardList({ cards, devices, dups }: CardListProps) {
   return (
     <Inline gap={4} wrap style={{ maxWidth: '24rem' }}>
-      {cards.map((card) => <CardNumber key={card} card={card} devices={devices} duplicate={Boolean(dups && dups.has(card))} />)}
+      {cards.map((card) => (
+        <CardNumber
+          key={card}
+          card={card}
+          devices={devices}
+          duplicate={Boolean(dups && dups.has(card))}
+        />
+      ))}
     </Inline>
   );
 }
@@ -205,17 +229,32 @@ export function CardsEditor({ cards, devices, onChange }: CardsEditorProps) {
   const addNow = () => {
     if (!add.trim()) return;
     const result = validateCardNumber(add);
-    if (!result.ok) { setError(result.error); return; }
-    if (cards.some((existing) => Number(existing) === result.number)) { setError(`Card ${result.number} is already added.`); setAdd(''); return; }
-    if (cards.length >= MAX_CARDS_PER_ENTRY) { setError(`At most ${MAX_CARDS_PER_ENTRY} cards per directory code`); return; }
+    if (!result.ok) {
+      setError(result.error);
+      return;
+    }
+    if (cards.some((existing) => Number(existing) === result.number)) {
+      setError(`Card ${result.number} is already added.`);
+      setAdd('');
+      return;
+    }
+    if (cards.length >= MAX_CARDS_PER_ENTRY) {
+      setError(`At most ${MAX_CARDS_PER_ENTRY} cards per directory code`);
+      return;
+    }
     onChange([...cards, String(result.number)]);
     setAdd('');
     setError('');
   };
   return (
     <Stack gap={8}>
-      <Typography variant="bodyMedium" as="div" style={{ fontWeight: 500, display: 'flex', alignItems: 'center' }}>
-        Devices / cards<HelpTip of="cards" />
+      <Typography
+        variant="bodyMedium"
+        as="div"
+        style={{ fontWeight: 500, display: 'flex', alignItems: 'center' }}
+      >
+        Devices / cards
+        <HelpTip of="cards" />
       </Typography>
       <Inline gap={8} wrap>
         {cards.map((num, i) => {
@@ -242,13 +281,25 @@ export function CardsEditor({ cards, devices, onChange }: CardsEditorProps) {
           ariaLabel="Card number"
           disabled={pageDisabled || undefined}
           onInput={(event) => setAdd(event.detail.value)}
-          onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); addNow(); } }}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') {
+              event.preventDefault();
+              addNow();
+            }
+          }}
           style={{ width: 150 }}
         />
-        <Button variant="tonal" size="s" onClick={addNow} disabled={pageDisabled || cards.length >= MAX_CARDS_PER_ENTRY}>
+        <Button
+          variant="tonal"
+          size="s"
+          onClick={addNow}
+          disabled={pageDisabled || cards.length >= MAX_CARDS_PER_ENTRY}
+        >
           Add device
         </Button>
-        <Typography variant="bodySmall" tone="muted">{cards.length} of {MAX_CARDS_PER_ENTRY}</Typography>
+        <Typography variant="bodySmall" tone="muted">
+          {cards.length} of {MAX_CARDS_PER_ENTRY}
+        </Typography>
       </Inline>
       {error && <Alert severity="error">{error}</Alert>}
     </Stack>

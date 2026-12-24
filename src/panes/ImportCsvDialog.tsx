@@ -11,14 +11,7 @@ import { errorText, type GateApi } from '../api.ts';
 import { useBackLayer } from '../back.ts';
 import { ChangesDiffTable } from './ChangesDiffTable.tsx';
 import { parseImportCsv1812, toApiImportRow1812, validateImportRow1812 } from './resident1812.ts';
-import {
-  Alert,
-  Inline,
-  OverlayHost,
-  Stack,
-  TextArea,
-  Typography,
-} from '../ui/index.ts';
+import { Alert, Inline, OverlayHost, Stack, TextArea, Typography } from '../ui/index.ts';
 
 interface PreviewReply {
   added: number;
@@ -49,13 +42,22 @@ const DIALOG_WIDE_STYLE = { '--dk-dialog-max-width': '760px' } as CSSProperties;
  * @param props.onImported - Callback reloading residents after a successful import.
  * @returns Rendered React element.
  */
-export function ImportCsvDialog({ open, onOpenChange, vendor, is1812 = false, gapi, onImported }: ImportCsvDialogProps) {
+export function ImportCsvDialog({
+  open,
+  onOpenChange,
+  vendor,
+  is1812 = false,
+  gapi,
+  onImported,
+}: ImportCsvDialogProps) {
   const [csvText, setCsvText] = useState('');
   const [preview, setPreview] = useState<PreviewReply | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
-  useBackLayer(open, () => { if (!busy) onOpenChange(false); });
+  useBackLayer(open, () => {
+    if (!busy) onOpenChange(false);
+  });
 
   const onFile = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -68,11 +70,19 @@ export function ImportCsvDialog({ open, onOpenChange, vendor, is1812 = false, ga
   async function runImport(dryRun: boolean) {
     if (is1812) {
       const rows1812 = parseImportCsv1812(csvText);
-      if (!rows1812.length) { setError('Paste or upload a CSV with a header row and at least one entry.'); return; }
+      if (!rows1812.length) {
+        setError('Paste or upload a CSV with a header row and at least one entry.');
+        return;
+      }
       const localErrors: { row: number; directoryCode: string; error: string }[] = [];
       for (const [index, row] of rows1812.entries()) {
         const message = validateImportRow1812(row);
-        if (message) localErrors.push({ row: index + 1, directoryCode: row.directoryCode || '', error: message });
+        if (message)
+          localErrors.push({
+            row: index + 1,
+            directoryCode: row.directoryCode || '',
+            error: message,
+          });
       }
       if (localErrors.length > 0) {
         if (dryRun) {
@@ -87,7 +97,10 @@ export function ImportCsvDialog({ open, onOpenChange, vendor, is1812 = false, ga
       setError('');
       try {
         const payload = rows1812.map(toApiImportRow1812);
-        const reply = await gapi<PreviewReply>('POST', '/residents/import', { rows: payload, dryRun });
+        const reply = await gapi<PreviewReply>('POST', '/residents/import', {
+          rows: payload,
+          dryRun,
+        });
         if (dryRun) {
           setPreview(reply);
           setBusy(false);
@@ -97,12 +110,17 @@ export function ImportCsvDialog({ open, onOpenChange, vendor, is1812 = false, ga
         setCsvText('');
         onOpenChange(false);
         await onImported();
-      } catch (err) { setError(errorText(err)); }
+      } catch (err) {
+        setError(errorText(err));
+      }
       setBusy(false);
       return;
     }
     const rows = parseImportCsv(csvText, vendor);
-    if (!rows.length) { setError('Paste or upload a CSV with a header row and at least one entry.'); return; }
+    if (!rows.length) {
+      setError('Paste or upload a CSV with a header row and at least one entry.');
+      return;
+    }
     setBusy(true);
     setError('');
     try {
@@ -116,7 +134,9 @@ export function ImportCsvDialog({ open, onOpenChange, vendor, is1812 = false, ga
       setCsvText('');
       onOpenChange(false);
       await onImported();
-    } catch (err) { setError(errorText(err)); }
+    } catch (err) {
+      setError(errorText(err));
+    }
     setBusy(false);
   }
 
@@ -129,8 +149,12 @@ export function ImportCsvDialog({ open, onOpenChange, vendor, is1812 = false, ga
         style={DIALOG_WIDE_STYLE}
         noCloseOnScrimClick
         headline="Import CSV to working copy"
-        onCancel={(event) => { if (busy) event.preventDefault(); }}
-        onClose={() => { if (!busy) onOpenChange(false); }}
+        onCancel={(event) => {
+          if (busy) event.preventDefault();
+        }}
+        onClose={() => {
+          if (!busy) onOpenChange(false);
+        }}
         actions={
           <Button variant="text" disabled={busy} onClick={() => onOpenChange(false)}>
             Close
@@ -140,14 +164,16 @@ export function ImportCsvDialog({ open, onOpenChange, vendor, is1812 = false, ga
         <Stack gap={16}>
           {is1812 ? (
             <Typography variant="bodyMedium" tone="muted">
-              100-slot capacity: <code>01..50</code> (directory; phone only on <code>24..50</code>, max 20 chars) and{' '}
-              <code>dev-51..dev-100</code> (device-only). Headers:{' '}
+              100-slot capacity: <code>01..50</code> (directory; phone only on <code>24..50</code>,
+              max 20 chars) and <code>dev-51..dev-100</code> (device-only). Headers:{' '}
               <code>directoryCode,name,phone,devType,deviceNumber,timeZones,relayMode,note</code>.
             </Typography>
           ) : (
             <Typography variant="bodyMedium" tone="muted">
-              Accepts simple headers (<code>directoryCode,name,phone,entryCode,securityLevel,cards,note</code>) or
-              DoorKing&apos;s <code>ResidentsExport.csv</code>. Preview shows the exact working-copy diff before saving.
+              Accepts simple headers (
+              <code>directoryCode,name,phone,entryCode,securityLevel,cards,note</code>) or
+              DoorKing&apos;s <code>ResidentsExport.csv</code>. Preview shows the exact working-copy
+              diff before saving.
             </Typography>
           )}
           <input
@@ -169,11 +195,18 @@ export function ImportCsvDialog({ open, onOpenChange, vendor, is1812 = false, ga
             }
             aria-label="CSV rows"
             value={csvText}
-            onChange={(event) => { setCsvText(event.target.value); setPreview(null); }}
+            onChange={(event) => {
+              setCsvText(event.target.value);
+              setPreview(null);
+            }}
           />
           {error && <Alert severity="error">{error}</Alert>}
           <Inline gap={12} wrap>
-            <Button variant="tonal" disabled={busy || !csvText.trim()} onClick={() => runImport(true)}>
+            <Button
+              variant="tonal"
+              disabled={busy || !csvText.trim()}
+              onClick={() => runImport(true)}
+            >
               Preview diff
             </Button>
             {preview && preview.errors.length === 0 && (
@@ -185,14 +218,19 @@ export function ImportCsvDialog({ open, onOpenChange, vendor, is1812 = false, ga
           {preview && (
             <Stack gap={12}>
               <Typography variant="bodyMedium">
-                Preview: <strong>{preview.added}</strong> added, <strong>{preview.updated}</strong> updated
+                Preview: <strong>{preview.added}</strong> added, <strong>{preview.updated}</strong>{' '}
+                updated
                 {preview.errors.length > 0 ? `, ${preview.errors.length} error(s)` : ''}.
               </Typography>
               {preview.errors.length > 0 && (
                 <Alert severity="error">
                   <Stack gap={4}>
                     {preview.errors.slice(0, 10).map((item) => (
-                      <Typography key={`${item.row}-${item.directoryCode}`} variant="bodySmall" as="span">
+                      <Typography
+                        key={`${item.row}-${item.directoryCode}`}
+                        variant="bodySmall"
+                        as="span"
+                      >
                         Row {item.row} ({item.directoryCode || 'no code'}): {item.error}
                       </Typography>
                     ))}
@@ -200,7 +238,14 @@ export function ImportCsvDialog({ open, onOpenChange, vendor, is1812 = false, ga
                 </Alert>
               )}
               {preview.changes.length > 0 && (
-                <ChangesDiffTable changes={preview.changes} fromLabel="Before" toLabel="After" maxHeight={240} maxItems={40} showChangedBadge />
+                <ChangesDiffTable
+                  changes={preview.changes}
+                  fromLabel="Before"
+                  toLabel="After"
+                  maxHeight={240}
+                  maxItems={40}
+                  showChangedBadge
+                />
               )}
             </Stack>
           )}

@@ -39,7 +39,9 @@ export { isWebSerialSupported };
 export function requestBridgeSerialPort(): Promise<SerialPort> {
   if (!isWebSerialSupported() || !navigator.serial) {
     return Promise.reject(
-      new Error('Web Serial is not supported in this browser. Use Chrome, Edge, or Opera on desktop over HTTPS.'),
+      new Error(
+        'Web Serial is not supported in this browser. Use Chrome, Edge, or Opera on desktop over HTTPS.',
+      ),
     );
   }
   return navigator.serial.requestPort();
@@ -53,7 +55,10 @@ export interface BridgeSerialProvOptions {
 
 export interface BridgeSerialProvisioner {
   info(): Promise<BridgeProvisionInfo>;
-  configure(payload: BridgeConfigurePayload, features: readonly string[]): Promise<BridgeConfigureResponse>;
+  configure(
+    payload: BridgeConfigurePayload,
+    features: readonly string[],
+  ): Promise<BridgeConfigureResponse>;
   identify(seconds?: number): Promise<{ ok: true }>;
   close(): Promise<void>;
 }
@@ -104,7 +109,10 @@ export async function openBridgeSerialProvisioner(
   const encoder = new TextEncoder();
   const reassembler = new NdjsonReassembler(MAX_NDJSON_LINE_BYTES);
   const jsonLineQueue: string[] = [];
-  interface LineWaiter { resolve: (line: string) => void; reject: (err: Error) => void }
+  interface LineWaiter {
+    resolve: (line: string) => void;
+    reject: (err: Error) => void;
+  }
   let lineWaiter: LineWaiter | null = null;
   let activeReader: ReadableStreamDefaultReader<Uint8Array> | null = null;
 
@@ -154,7 +162,11 @@ export async function openBridgeSerialProvisioner(
       }
     } finally {
       if (activeReader === reader) activeReader = null;
-      try { reader.releaseLock(); } catch { /* ignore */ }
+      try {
+        reader.releaseLock();
+      } catch {
+        /* ignore */
+      }
     }
   })();
 
@@ -212,7 +224,9 @@ export async function openBridgeSerialProvisioner(
 
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       if (attempt > 0 && bootRetryDelayMs > 0) {
-        await new Promise<void>((resolve) => { setTimeout(resolve, bootRetryDelayMs); });
+        await new Promise<void>((resolve) => {
+          setTimeout(resolve, bootRetryDelayMs);
+        });
       }
       try {
         const parsed = parseBridgeInfoResponse(await sendNdjson(encodeInfoRequest()));
@@ -221,13 +235,11 @@ export async function openBridgeSerialProvisioner(
       } catch (err) {
         lastError = err;
         const isRetryableBootError =
-          !closed
-          && !fatalError
-          && attempt + 1 < maxAttempts
-          && (
-            (err instanceof BridgeProvisioningError && err.code === 'invalid_json')
-            || (err instanceof Error && err.message.includes('timed out'))
-          );
+          !closed &&
+          !fatalError &&
+          attempt + 1 < maxAttempts &&
+          ((err instanceof BridgeProvisioningError && err.code === 'invalid_json') ||
+            (err instanceof Error && err.message.includes('timed out')));
         if (!isRetryableBootError) {
           throw err;
         }
@@ -254,8 +266,14 @@ export async function openBridgeSerialProvisioner(
     new Promise<void>((resolve) => {
       const timer = setTimeout(resolve, ms);
       p.then(
-        () => { clearTimeout(timer); resolve(); },
-        () => { clearTimeout(timer); resolve(); },
+        () => {
+          clearTimeout(timer);
+          resolve();
+        },
+        () => {
+          clearTimeout(timer);
+          resolve();
+        },
       );
     });
 
@@ -279,7 +297,11 @@ export async function openBridgeSerialProvisioner(
       if (writer) {
         const w = writer;
         writer = null;
-        try { w.releaseLock(); } catch { /* ignore */ }
+        try {
+          w.releaseLock();
+        } catch {
+          /* ignore */
+        }
       }
 
       await withTimeout(port.close(), 500);

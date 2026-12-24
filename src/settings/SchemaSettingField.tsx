@@ -48,7 +48,9 @@ interface SchemaSettingFieldProps {
 const LCD_FONT = 'ui-monospace, SFMono-Regular, Menlo, monospace';
 
 function lcdInputStyle(maxLength: number, phone: boolean): CSSProperties {
-  const width = phone ? '100%' : `min(100%, calc(${maxLength}ch + ${Math.ceil(maxLength * 0.6) + 52}px))`;
+  const width = phone
+    ? '100%'
+    : `min(100%, calc(${maxLength}ch + ${Math.ceil(maxLength * 0.6) + 52}px))`;
   return {
     width,
     minWidth: phone ? 0 : width,
@@ -76,7 +78,9 @@ export function SchemaSettingField({
   const invalid = fieldError ?? validateSettingValue1812(setting, value, maxRelays);
   const fwNotice = settingFirmwareNotice(setting, boardInfo);
   const bg = invalid ? INVALID_BG : settingTone(settings, setting);
-  const title = invalid ? `${invalid}\n${settingTitle(settings, setting)}` : settingTitle(settings, setting);
+  const title = invalid
+    ? `${invalid}\n${settingTitle(settings, setting)}`
+    : settingTitle(settings, setting);
   const helper = invalid ?? fwNotice ?? setting.help ?? undefined;
   const helperTone = invalid ? 'error' : fwNotice ? 'warning' : 'muted';
   const fillStyle = filledInputTintStyle(bg);
@@ -84,12 +88,7 @@ export function SchemaSettingField({
   if (!setting.editable) {
     return (
       <Stack gap={2} title={title}>
-        <Typography
-          variant="bodyMedium"
-          mono
-          tone="muted"
-          style={{ wordBreak: 'break-word' }}
-        >
+        <Typography variant="bodyMedium" mono tone="muted" style={{ wordBreak: 'break-word' }}>
           {value || '—'}
         </Typography>
         {fwNotice && (
@@ -178,7 +177,10 @@ export function SchemaSettingField({
         const hasEmpty = options.some((option) => option.value === '');
         const encodedValue = value === '' && hasEmpty ? EMPTY_OPTION_VALUE : value;
         return (
-          <div title={title} style={{ display: 'inline-flex', flexDirection: 'column', gap: 4, minWidth: 160 }}>
+          <div
+            title={title}
+            style={{ display: 'inline-flex', flexDirection: 'column', gap: 4, minWidth: 160 }}
+          >
             <Select
               variant="filled"
               density={phone ? 'default' : 'compact'}
@@ -251,11 +253,12 @@ export function SchemaSettingField({
       case 'monthDay':
       case 'bitMask':
       case 'floorMask': {
-        const spec = setting.kind === 'monthDay'
-          ? { placeholder: 'M/D', width: 120, style: { fontVariantNumeric: 'tabular-nums' } }
-          : setting.kind === 'bitMask'
-            ? { placeholder: undefined, width: 180, style: { fontFamily: LCD_FONT } }
-            : { placeholder: '1,2,3', width: 200, style: { fontVariantNumeric: 'tabular-nums' } };
+        const spec =
+          setting.kind === 'monthDay'
+            ? { placeholder: 'M/D', width: 120, style: { fontVariantNumeric: 'tabular-nums' } }
+            : setting.kind === 'bitMask'
+              ? { placeholder: undefined, width: 180, style: { fontFamily: LCD_FONT } }
+              : { placeholder: '1,2,3', width: 200, style: { fontVariantNumeric: 'tabular-nums' } };
         return (
           <NativeField
             type="text"
@@ -299,9 +302,13 @@ export function SchemaSettingField({
                 aria-label={`${setting.name} start time`}
                 wrapperStyle={{ width: 136 }}
                 style={{ fontVariantNumeric: 'tabular-nums' }}
-                onChange={(event) => settings.edit(setting, formatTimeRange1812(event.target.value, end))}
+                onChange={(event) =>
+                  settings.edit(setting, formatTimeRange1812(event.target.value, end))
+                }
               />
-              <Typography variant="bodyMedium" tone="muted" as="span">to</Typography>
+              <Typography variant="bodyMedium" tone="muted" as="span">
+                to
+              </Typography>
               <NativeField
                 type="time"
                 label="End"
@@ -311,7 +318,9 @@ export function SchemaSettingField({
                 aria-label={`${setting.name} end time`}
                 wrapperStyle={{ width: 136 }}
                 style={{ fontVariantNumeric: 'tabular-nums' }}
-                onChange={(event) => settings.edit(setting, formatTimeRange1812(start, event.target.value))}
+                onChange={(event) =>
+                  settings.edit(setting, formatTimeRange1812(start, event.target.value))
+                }
               />
               {(start || end) && (
                 <IconButton
@@ -385,7 +394,9 @@ export function SchemaSettingField({
                   label={`R${relay}`}
                   active={selected.has(relay)}
                   ariaLabel={`${setting.name} Relay ${relay}`}
-                  onToggle={() => settings.edit(setting, toggleRelayMask1812(value, relay, maxRelays))}
+                  onToggle={() =>
+                    settings.edit(setting, toggleRelayMask1812(value, relay, maxRelays))
+                  }
                 />
               ))}
             </Inline>
@@ -464,7 +475,9 @@ export function SchemaSettingField({
                 inputmode="numeric"
                 ariaLabel={`${setting.name} number`}
                 style={{ width: 150, fontVariantNumeric: 'tabular-nums' }}
-                onInput={(event) => settings.edit(setting, formatDevice1812(parsed.devType, event.detail.value))}
+                onInput={(event) =>
+                  settings.edit(setting, formatDevice1812(parsed.devType, event.detail.value))
+                }
               />
             </Inline>
             {helper && (
@@ -495,9 +508,10 @@ export function SchemaSettingField({
             />
           );
         }
-        const inputStyle = setting.maxLength && setting.group.startsWith('Display')
-          ? lcdInputStyle(setting.maxLength, phone)
-          : { minWidth: 200, maxWidth: 360 };
+        const inputStyle =
+          setting.maxLength && setting.group.startsWith('Display')
+            ? lcdInputStyle(setting.maxLength, phone)
+            : { minWidth: 200, maxWidth: 360 };
         return (
           <TextField
             variant="filled"

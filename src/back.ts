@@ -8,7 +8,11 @@
  */
 import { useEffect, useRef } from 'react';
 
-interface Layer { close: () => unknown; leave?: () => Promise<boolean>; escape?: boolean }
+interface Layer {
+  close: () => unknown;
+  leave?: () => Promise<boolean>;
+  escape?: boolean;
+}
 
 export interface BackHistory {
   readonly state: unknown;
@@ -88,7 +92,9 @@ export function createBackController(hist: BackHistory) {
     }
     // A layer that asks first (a form with typing in it): keep it open until the user agrees.
     addEntry();
-    void top.leave().then((ok) => { if (ok) top.close(); });
+    void top.leave().then((ok) => {
+      if (ok) top.close();
+    });
   }
 
   function onEscape(): boolean {
@@ -96,7 +102,9 @@ export function createBackController(hist: BackHistory) {
       const layer = stack[i];
       if (!layer?.escape) continue;
       if (layer.leave) {
-        void layer.leave().then((ok) => { if (ok) layer.close(); });
+        void layer.leave().then((ok) => {
+          if (ok) layer.close();
+        });
         return true;
       }
       // Like a Close button, this leaves history cleanup to the layer's unmount.
@@ -121,27 +129,37 @@ export function createBackController(hist: BackHistory) {
     push,
     onPopState,
     onEscape,
-    get depth() { return pushedDepth; },
-    get size() { return stack.length; },
+    get depth() {
+      return pushedDepth;
+    },
+    get size() {
+      return stack.length;
+    },
   };
 }
 
-const controller = typeof window !== 'undefined' && typeof history !== 'undefined'
-  ? (() => {
-      // The entries are layers of one page, not places to scroll back to: without this, removing an entry (history.go)
-      // would also jump the page to where it was scrolled when the entry was added.
-      history.scrollRestoration = 'manual';
-      const ctrl = createBackController(history);
-      window.addEventListener('popstate', ctrl.onPopState);
-      window.addEventListener('keydown', (event) => {
-        if (event.key !== 'Escape' || event.defaultPrevented) return;
-        // Material's modal dialogs live in shadow roots; their open hosts are visible here.
-        if (document.querySelector(':modal, :popover-open, mtrl-dialog[open], mtrl-bottom-sheet[open], mtrl-menu[open]')) return;
-        if (ctrl.onEscape()) event.preventDefault();
-      });
-      return ctrl;
-    })()
-  : null;
+const controller =
+  typeof window !== 'undefined' && typeof history !== 'undefined'
+    ? (() => {
+        // The entries are layers of one page, not places to scroll back to: without this, removing an entry (history.go)
+        // would also jump the page to where it was scrolled when the entry was added.
+        history.scrollRestoration = 'manual';
+        const ctrl = createBackController(history);
+        window.addEventListener('popstate', ctrl.onPopState);
+        window.addEventListener('keydown', (event) => {
+          if (event.key !== 'Escape' || event.defaultPrevented) return;
+          // Material's modal dialogs live in shadow roots; their open hosts are visible here.
+          if (
+            document.querySelector(
+              ':modal, :popover-open, mtrl-dialog[open], mtrl-bottom-sheet[open], mtrl-menu[open]',
+            )
+          )
+            return;
+          if (ctrl.onEscape()) event.preventDefault();
+        });
+        return ctrl;
+      })()
+    : null;
 
 /**
  * While `open`, Back calls `close`. If `close` returns `true`, the layer stays armed for another Back step (used by

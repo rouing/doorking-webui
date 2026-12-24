@@ -26,7 +26,9 @@ import { formatBytes, formatUptime } from './shared.ts';
 function StatusRow({ label, children }: { label: string; children: ReactNode }) {
   return (
     <TableRow>
-      <TableCell header scope="row">{label}</TableCell>
+      <TableCell header scope="row">
+        {label}
+      </TableCell>
       <TableCell style={{ overflowWrap: 'anywhere' }}>{children}</TableCell>
     </TableRow>
   );
@@ -84,30 +86,46 @@ export function StatusTab({
           <TableContainer embedded>
             <DataTable>
               <TableBody>
-                <StatusRow label="Firmware / IDF">{status.firmware} · {status.idf}</StatusRow>
-                <StatusRow label="Uptime / Reset reason">{formatUptime(status.uptimeS)} · {status.resetReason}</StatusRow>
+                <StatusRow label="Firmware / IDF">
+                  {status.firmware} · {status.idf}
+                </StatusRow>
+                <StatusRow label="Uptime / Reset reason">
+                  {formatUptime(status.uptimeS)} · {status.resetReason}
+                </StatusRow>
                 <StatusRow label="Network">
-                  Link: {status.network.link} · Ethernet: {status.network.ethLinkUp ? 'up' : 'down'} · IPv4 ({status.network.ipv4Mode}): {status.network.ipv4 || '—'} · GW: {status.network.gateway || '—'} · DNS: {status.network.dns || '—'}
+                  Link: {status.network.link} · Ethernet: {status.network.ethLinkUp ? 'up' : 'down'}{' '}
+                  · IPv4 ({status.network.ipv4Mode}): {status.network.ipv4 || '—'} · GW:{' '}
+                  {status.network.gateway || '—'} · DNS: {status.network.dns || '—'}
                 </StatusRow>
                 {statusDisplay.showWifi && (
                   <StatusRow label="Wi-Fi">
-                    SSID: {statusDisplay.wifiSsid || '—'} · RSSI: {statusDisplay.wifiRssi !== null ? `${statusDisplay.wifiRssi} dBm` : '—'}
+                    SSID: {statusDisplay.wifiSsid || '—'} · RSSI:{' '}
+                    {statusDisplay.wifiRssi !== null ? `${statusDisplay.wifiRssi} dBm` : '—'}
                   </StatusRow>
                 )}
                 <StatusRow label="Server">
                   {status.server.host || '—'} ({status.server.state || '—'})
                 </StatusRow>
                 <StatusRow label="USB Serial">
-                  {status.serial.ready ? 'Ready' : 'Not ready'} · {status.serial.baud} baud · USB {status.serial.usbVid ?? '—'}:{status.serial.usbPid ?? '—'} · RX {formatBytes(status.serial.rxBytes)} / TX {formatBytes(status.serial.txBytes)} / Dropped {status.serial.dropped}
+                  {status.serial.ready ? 'Ready' : 'Not ready'} · {status.serial.baud} baud · USB{' '}
+                  {status.serial.usbVid ?? '—'}:{status.serial.usbPid ?? '—'} · RX{' '}
+                  {formatBytes(status.serial.rxBytes)} / TX {formatBytes(status.serial.txBytes)} /
+                  Dropped {status.serial.dropped}
                 </StatusRow>
                 <StatusRow label="Radio">
-                  State: {status.radio.state} · Profile verified: {status.radio.profileVerified ? 'Yes' : 'No'} · Last result: {status.radio.lastResult || '—'}
+                  State: {status.radio.state} · Profile verified:{' '}
+                  {status.radio.profileVerified ? 'Yes' : 'No'} · Last result:{' '}
+                  {status.radio.lastResult || '—'}
                 </StatusRow>
                 <StatusRow label="Heap & Clock">
-                  Internal free: {formatBytes(status.heap.internalFree)} (min {formatBytes(status.heap.internalMinFree)}) · PSRAM free: {formatBytes(status.heap.psramFree)} · Clock floor: {status.clock.floorSet ? 'Set' : 'Unset'}
+                  Internal free: {formatBytes(status.heap.internalFree)} (min{' '}
+                  {formatBytes(status.heap.internalMinFree)}) · PSRAM free:{' '}
+                  {formatBytes(status.heap.psramFree)} · Clock floor:{' '}
+                  {status.clock.floorSet ? 'Set' : 'Unset'}
                 </StatusRow>
                 <StatusRow label="Security & Config">
-                  {statusDisplay.flashEncryptionLabel} · {statusDisplay.nvsEncryptionLabel} · Config: {status.config.lastChange}
+                  {statusDisplay.flashEncryptionLabel} · {statusDisplay.nvsEncryptionLabel} ·
+                  Config: {status.config.lastChange}
                 </StatusRow>
               </TableBody>
             </DataTable>
@@ -118,10 +136,13 @@ export function StatusTab({
       <Divider />
 
       <Stack gap={12}>
-        <Typography as="span" variant="titleSmall">Local sign-in & break-glass (Security 2)</Typography>
+        <Typography as="span" variant="titleSmall">
+          Local sign-in & break-glass (Security 2)
+        </Typography>
         <Typography variant="bodySmall" tone="muted">
-          Use a one-time grant while online or the break-glass password while offline to unlock LAN (<code>GET /</code>)
-          or Bluetooth (<code>p4-wifi6</code> / <code>p4-nano</code>) local settings.
+          Use a one-time grant while online or the break-glass password while offline to unlock LAN
+          (<code>GET /</code>) or Bluetooth (<code>p4-wifi6</code> / <code>p4-nano</code>) local
+          settings.
         </Typography>
         <Inline gap={12} align={phone ? 'stretch' : 'center'} wrap>
           <div style={{ flex: phone ? '1 1 100%' : '0 1 150px', minWidth: 0 }}>
@@ -161,7 +182,8 @@ export function StatusTab({
         </Inline>
         {bridgeOnline && (
           <Typography variant="bodySmall" tone="muted">
-            Offline break-glass reveal is disabled while the bridge is online. Use a one-time local sign-in grant instead.
+            Offline break-glass reveal is disabled while the bridge is online. Use a one-time local
+            sign-in grant instead.
           </Typography>
         )}
         {grantResult && (
@@ -187,7 +209,9 @@ export function StatusTab({
                   disabled={pageDisabled}
                   onClick={() => onCopyCredential('grant-password', grantResult.password)}
                 >
-                  {copiedSecret === 'grant-password' ? 'Copied password' : `Password: ${grantResult.password}`}
+                  {copiedSecret === 'grant-password'
+                    ? 'Copied password'
+                    : `Password: ${grantResult.password}`}
                 </Button>
               </Inline>
             </Stack>
@@ -197,7 +221,8 @@ export function StatusTab({
           <Surface level={3} radius="lg" pad={12}>
             <Stack gap={8}>
               <Typography variant="bodySmall" tone="muted">
-                Break-glass credential (generation {breakGlassResult.generation}, revealed {breakGlassResult.revealedAt}) — re-rolls automatically on next reconnect:
+                Break-glass credential (generation {breakGlassResult.generation}, revealed{' '}
+                {breakGlassResult.revealedAt}) — re-rolls automatically on next reconnect:
               </Typography>
               <Inline gap={8} align="center" wrap>
                 <Button
@@ -207,7 +232,9 @@ export function StatusTab({
                   disabled={pageDisabled}
                   onClick={() => onCopyCredential('bg-user', breakGlassResult.username)}
                 >
-                  {copiedSecret === 'bg-user' ? 'Copied user' : `User: ${breakGlassResult.username}`}
+                  {copiedSecret === 'bg-user'
+                    ? 'Copied user'
+                    : `User: ${breakGlassResult.username}`}
                 </Button>
                 <Button
                   size="s"
@@ -217,7 +244,9 @@ export function StatusTab({
                   disabled={pageDisabled}
                   onClick={() => onCopyCredential('bg-password', breakGlassResult.password)}
                 >
-                  {copiedSecret === 'bg-password' ? 'Copied password' : `Password: ${breakGlassResult.password}`}
+                  {copiedSecret === 'bg-password'
+                    ? 'Copied password'
+                    : `Password: ${breakGlassResult.password}`}
                 </Button>
               </Inline>
             </Stack>

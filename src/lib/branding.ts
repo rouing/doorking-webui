@@ -83,7 +83,8 @@ export function validateGateSlugInput(raw: string): SlugValidationResult {
   return {
     valid: false,
     normalized: null,
-    error: 'Use lowercase letters, numbers, and hyphens only (1–64 characters, starting with a letter or number).',
+    error:
+      'Use lowercase letters, numbers, and hyphens only (1–64 characters, starting with a letter or number).',
   };
 }
 
@@ -100,7 +101,10 @@ export function buildSessionUrl(search: string): string {
 }
 
 // Builds copyable direct web and `/open-app` sign-in URLs for a validated gate slug.
-export function buildDirectSignInUrls(origin: string, slug: string | null | undefined): DirectSignInUrls | null {
+export function buildDirectSignInUrls(
+  origin: string,
+  slug: string | null | undefined,
+): DirectSignInUrls | null {
   const normalized = normalizeGateSlug(slug);
   const base = origin.trim().replace(/\/+$/, '');
   if (!normalized || !base) return null;
@@ -171,12 +175,32 @@ export function resolveBrandAsset(options: BrandAssetInput): ResolvedBrandAsset 
   const preferBanner = surface === 'hero' || options.logoMode === 'replace_name';
 
   const candidates: readonly [string | null, boolean][] = preferBanner
-    ? (isDark
-      ? [[bannerDark, true], [banner, true], [iconDark, false], [icon, false]]
-      : [[banner, true], [icon, false], [bannerDark, true], [iconDark, false]])
-    : (isDark
-      ? [[iconDark, false], [icon, false], [bannerDark, true], [banner, true]]
-      : [[icon, false], [banner, true], [iconDark, false], [bannerDark, true]]);
+    ? isDark
+      ? [
+          [bannerDark, true],
+          [banner, true],
+          [iconDark, false],
+          [icon, false],
+        ]
+      : [
+          [banner, true],
+          [icon, false],
+          [bannerDark, true],
+          [iconDark, false],
+        ]
+    : isDark
+      ? [
+          [iconDark, false],
+          [icon, false],
+          [bannerDark, true],
+          [banner, true],
+        ]
+      : [
+          [icon, false],
+          [banner, true],
+          [iconDark, false],
+          [bannerDark, true],
+        ];
 
   for (const [url, isBanner] of candidates) {
     if (url) return { url, isBanner };
@@ -186,7 +210,10 @@ export function resolveBrandAsset(options: BrandAssetInput): ResolvedBrandAsset 
 
 // Returns true when any icon or banner asset slot contains a valid safe URL.
 export function hasAnyBrandAsset(
-  branding: Pick<GateBranding, 'logoUrl' | 'logoDarkUrl' | 'bannerUrl' | 'bannerDarkUrl'> | null | undefined,
+  branding:
+    | Pick<GateBranding, 'logoUrl' | 'logoDarkUrl' | 'bannerUrl' | 'bannerDarkUrl'>
+    | null
+    | undefined,
 ): boolean {
   if (!branding) return false;
   return Boolean(resolveBrandAsset(branding).url);
@@ -227,11 +254,14 @@ export function resolveDirectSignInContext(options: DirectSignInContextInput): D
   const hideHubSlug = Boolean(verifiedDomain) && (options.verifiedGateCount ?? 0) <= 1;
 
   const normalizedHub = normalizeOrigin(options.hubOrigin);
-  const distinctHub = normalizedHub && (!verifiedDomain || originHostname(normalizedHub) !== verifiedDomain)
-    ? normalizedHub
-    : null;
-  const hubBaseOrigin = distinctHub ?? (!verifiedDomain ? normalizeOrigin(options.currentOrigin) : null);
-  const hubSlugUrls = !hideHubSlug && hubBaseOrigin ? buildDirectSignInUrls(hubBaseOrigin, options.slug) : null;
+  const distinctHub =
+    normalizedHub && (!verifiedDomain || originHostname(normalizedHub) !== verifiedDomain)
+      ? normalizedHub
+      : null;
+  const hubBaseOrigin =
+    distinctHub ?? (!verifiedDomain ? normalizeOrigin(options.currentOrigin) : null);
+  const hubSlugUrls =
+    !hideHubSlug && hubBaseOrigin ? buildDirectSignInUrls(hubBaseOrigin, options.slug) : null;
 
   return {
     verifiedDomain,

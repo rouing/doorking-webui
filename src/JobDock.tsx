@@ -57,7 +57,9 @@ interface JobDockProps {
 export function JobDock({ job, state, onState, onPull, onOverwrite }: JobDockProps) {
   const log = useRef<HTMLPreElement>(null);
   const [showRawLog, setShowRawLog] = useState(false);
-  useEffect(() => { if (showRawLog && log.current) log.current.scrollTop = log.current.scrollHeight; }, [job, state, showRawLog]);
+  useEffect(() => {
+    if (showRawLog && log.current) log.current.scrollTop = log.current.scrollHeight;
+  }, [job, state, showRawLog]);
   if (state === 'closed' || !job) return null;
   const isLinkOffline = job.state === 'idle' && Boolean(job.linkOffline);
   const isOobFailure = job.state === 'failed' && job.errorCode === 'BOARD_CHANGED_OUT_OF_BAND';
@@ -71,10 +73,14 @@ export function JobDock({ job, state, onState, onPull, onOverwrite }: JobDockPro
       level={3}
       pad={16}
       className="dock"
-      style={{ boxShadow: '0 6px 20px color-mix(in srgb, var(--mtrl-sys-color-shadow) 22%, transparent)' }}
+      style={{
+        boxShadow: '0 6px 20px color-mix(in srgb, var(--mtrl-sys-color-shadow) 22%, transparent)',
+      }}
     >
       <Inline gap={8} align="center">
-        <Typography variant="titleSmall" style={{ fontWeight: 700 }}>{title}</Typography>
+        <Typography variant="titleSmall" style={{ fontWeight: 700 }}>
+          {title}
+        </Typography>
         {isLinkOffline && <StatusChip size="sm" tone="warning" label="Offline" />}
         <div style={{ flexGrow: 1 }} />
         <IconButton
@@ -96,7 +102,9 @@ export function JobDock({ job, state, onState, onPull, onOverwrite }: JobDockPro
       </Inline>
       <Stack gap={8} style={{ marginTop: 8 }}>
         <Inline gap={8} align="center" justify="space-between">
-          <Typography variant="bodySmall" tone="muted" noWrap>{statusLabel}</Typography>
+          <Typography variant="bodySmall" tone="muted" noWrap>
+            {statusLabel}
+          </Typography>
           {percent !== null && (
             <Typography
               variant="labelMedium"
@@ -119,12 +127,18 @@ export function JobDock({ job, state, onState, onPull, onOverwrite }: JobDockPro
             className={complete ? 'dk-tone-success' : undefined}
           />
         ) : job.state === 'running' ? (
-          <Progress key="indeterminate" variant="linear" indeterminate ariaLabel="Gate connection progress" />
+          <Progress
+            key="indeterminate"
+            variant="linear"
+            indeterminate
+            ariaLabel="Gate connection progress"
+          />
         ) : null}
       </Stack>
       {isLinkOffline && (
         <Alert severity="warning" style={{ marginTop: 8 }}>
-          Bridge device is offline. Pulls, sends, and live relays are unavailable until it reconnects.
+          Bridge device is offline. Pulls, sends, and live relays are unavailable until it
+          reconnects.
         </Alert>
       )}
       {isOobFailure && (
@@ -143,7 +157,12 @@ export function JobDock({ job, state, onState, onPull, onOverwrite }: JobDockPro
                   </Button>
                 )}
                 {onOverwrite && (
-                  <Button size="xs" variant="filled" className="dk-tone-error" onClick={onOverwrite}>
+                  <Button
+                    size="xs"
+                    variant="filled"
+                    className="dk-tone-error"
+                    onClick={onOverwrite}
+                  >
                     Overwrite
                   </Button>
                 )}
@@ -169,7 +188,10 @@ export function JobDock({ job, state, onState, onPull, onOverwrite }: JobDockPro
             <pre
               ref={log}
               className="job-log"
-              style={{ marginTop: 0, backgroundColor: 'var(--mtrl-sys-color-surface-container-highest)' }}
+              style={{
+                marginTop: 0,
+                backgroundColor: 'var(--mtrl-sys-color-surface-container-highest)',
+              }}
             >
               {job.log.join('\n')}
             </pre>

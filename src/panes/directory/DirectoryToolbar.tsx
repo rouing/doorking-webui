@@ -5,16 +5,12 @@ import type { ResidentsReply } from '../../types.ts';
 import { fmtTime, securityText } from '../../format.ts';
 import { RESIDENT_SLOT_COUNT_1812 } from '../resident1812.ts';
 import { type Sort } from '../../table.tsx';
-import {
-  Alert,
-  Inline,
-  Stack,
-  StatusChip,
-  Surface,
-  Typography,
-} from '../../ui/index.ts';
+import { Alert, Inline, Stack, StatusChip, Surface, Typography } from '../../ui/index.ts';
 
-const SECURITY_LEVEL_OPTIONS = Array.from({ length: 31 }, (_, i) => [String(i), securityText(i)] as const);
+const SECURITY_LEVEL_OPTIONS = Array.from(
+  { length: 31 },
+  (_, i) => [String(i), securityText(i)] as const,
+);
 
 interface DirectoryFilterBarProps {
   phone: boolean;
@@ -91,7 +87,13 @@ export function DirectoryFilterBar({
                 />
               </>
             ) : (
-              ([['Name', 'name'], ['Unit', 'directoryCode'], ['Code', 'entryCode']] as const).map(([label, key]) => {
+              (
+                [
+                  ['Name', 'name'],
+                  ['Unit', 'directoryCode'],
+                  ['Code', 'entryCode'],
+                ] as const
+              ).map(([label, key]) => {
                 const active = sort?.col === key;
                 return (
                   <MobileFilterChip
@@ -108,7 +110,11 @@ export function DirectoryFilterBar({
           {list && (
             <StatusChip
               size="sm"
-              label={is1812 ? `${populated1812Count}/${RESIDENT_SLOT_COUNT_1812} slots` : `${rowsCount} shown`}
+              label={
+                is1812
+                  ? `${populated1812Count}/${RESIDENT_SLOT_COUNT_1812} slots`
+                  : `${rowsCount} shown`
+              }
             />
           )}
         </Inline>
@@ -139,7 +145,13 @@ export function DirectoryFilterBar({
       />
       {is1812 && (
         <Inline gap={6} align="center">
-          {([['all', 'All'], ['directory', 'Directory'], ['device', 'Device-Only']] as const).map(([value, label]) => (
+          {(
+            [
+              ['all', 'All'],
+              ['directory', 'Directory'],
+              ['device', 'Device-Only'],
+            ] as const
+          ).map(([value, label]) => (
             <MobileFilterChip
               key={value}
               label={label}
@@ -159,11 +171,14 @@ export function DirectoryFilterBar({
         Export CSV
       </Button>
       <Typography variant="bodyMedium" tone="muted" as="span">
-        {!list ? 'No data yet. Pull residents from the gate.'
+        {!list
+          ? 'No data yet. Pull residents from the gate.'
           : is1812
             ? `${populated1812Count}/${RESIDENT_SLOT_COUNT_1812} slots used (${populated1812Count - deviceOnlyCount1812} directory, ${deviceOnlyCount1812} device-only) · downloaded ${fmtTime(list.updated)}`
-            : `${rowsCount} ${kind}${rowsCount > limit ? ` (first ${limit} shown)` : ''} · downloaded ${fmtTime(list.updated)}`
-              + (kind === 'residents' && list.unassignedCards.length ? ` · ${list.unassignedCards.length} cards without a directory code` : '')}
+            : `${rowsCount} ${kind}${rowsCount > limit ? ` (first ${limit} shown)` : ''} · downloaded ${fmtTime(list.updated)}` +
+              (kind === 'residents' && list.unassignedCards.length
+                ? ` · ${list.unassignedCards.length} cards without a directory code`
+                : '')}
       </Typography>
     </Inline>
   );
@@ -209,12 +224,7 @@ export function DirectoryBulkToolbar({
             <Typography variant="titleSmall" as="span" style={{ fontWeight: 600 }}>
               {selectedCount} selected
             </Typography>
-            <Button
-              variant="text"
-              size="xs"
-              disabled={bulkBusy}
-              onClick={onClear}
-            >
+            <Button variant="text" size="xs" disabled={bulkBusy} onClick={onClear}>
               Cancel
             </Button>
           </Inline>
@@ -258,10 +268,14 @@ export function DirectoryBulkToolbar({
   return (
     <Alert severity="info">
       <Inline gap={12} align="center" wrap>
-        <Typography variant="bodyMedium" as="span" style={{ fontWeight: 500 }}>{selectedCount} selected</Typography>
+        <Typography variant="bodyMedium" as="span" style={{ fontWeight: 500 }}>
+          {selectedCount} selected
+        </Typography>
         {supportsSecurityLevels && (
           <Inline gap={8} align="center">
-            <Typography variant="bodySmall" tone="muted" as="span">Security level:</Typography>
+            <Typography variant="bodySmall" tone="muted" as="span">
+              Security level:
+            </Typography>
             <div style={{ width: 150, minWidth: 0 }}>
               <Choice
                 value={bulkLevel}
@@ -290,7 +304,9 @@ export function DirectoryBulkToolbar({
         >
           Delete selected
         </Button>
-        <Button variant="text" size="xs" onClick={onClear}>Clear</Button>
+        <Button variant="text" size="xs" onClick={onClear}>
+          Clear
+        </Button>
       </Inline>
     </Alert>
   );

@@ -1,12 +1,33 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { BottomSheet, Button, IconButton, Select, SelectOption, Switch, TextField } from 'material/react';
-import type { BoardRevision, ConnType, GateCapabilities, GatePrefs, Relay, RelayTimer, SystemFamily } from '../types.ts';
+import {
+  BottomSheet,
+  Button,
+  IconButton,
+  Select,
+  SelectOption,
+  Switch,
+  TextField,
+} from 'material/react';
+import type {
+  BoardRevision,
+  ConnType,
+  GateCapabilities,
+  GatePrefs,
+  Relay,
+  RelayTimer,
+  SystemFamily,
+} from '../types.ts';
 import { errorText, useIsAdmin, useReadOnly, type GateApi } from '../api.ts';
 import { useBackLayer } from '../back.ts';
 import { detectWebSurface, startWebTrace } from '../firebase.ts';
 import { useConfirm } from '../Confirm.tsx';
 import { trackerOf, trackerToggleBody } from '../format.ts';
-import { isClientConnType, isSeries1812, liveRelaysUnavailableNote, LOCAL_SERIAL_UNSUPPORTED_NOTE } from '../lib/shared.ts';
+import {
+  isClientConnType,
+  isSeries1812,
+  liveRelaysUnavailableNote,
+  LOCAL_SERIAL_UNSUPPORTED_NOTE,
+} from '../lib/shared.ts';
 import { isWebSerialSupported } from '../serial/web-serial-stream.ts';
 import { GateSettingsEditor } from './GateSettingsEditor.tsx';
 import { RelayNameBox } from './LocalPrefs.tsx';
@@ -90,9 +111,13 @@ function autoReleasePillText(releaseAt: string, nowMs: number): string {
   return rem ? `Auto-release in ${hours}h ${rem}m` : `Auto-release in ${hours}h`;
 }
 
-const relayCodesMap = (list: Relay[], maxRelays: number) => Object.fromEntries(
-  Array.from({ length: maxRelays }, (_, i) => [i, list.find((relay) => relay.relay === i)?.code ?? '2']),
-);
+const relayCodesMap = (list: Relay[], maxRelays: number) =>
+  Object.fromEntries(
+    Array.from({ length: maxRelays }, (_, i) => [
+      i,
+      list.find((relay) => relay.relay === i)?.code ?? '2',
+    ]),
+  );
 
 /**
  * Shared live relay state & actions hook used by both the desktop LiveRelays card and the mobile LiveRelaysSheet drawer.
@@ -126,7 +151,10 @@ function useLiveRelays(
     const trace = startWebTrace('relay_status_refresh');
     trace?.putAttribute('surface', detectWebSurface());
     try {
-      const reply = await gapi<{ checkedAt: string; relays: Relay[]; timers?: RelayTimer[] }>('GET', '/relays');
+      const reply = await gapi<{ checkedAt: string; relays: Relay[]; timers?: RelayTimer[] }>(
+        'GET',
+        '/relays',
+      );
       setState(relayCodesMap(reply.relays, maxRelays));
       setTimers(reply.timers || []);
       setNowMs(Date.now());
@@ -152,12 +180,19 @@ function useLiveRelays(
     const on = state[i] !== '1';
     const minutes = Number(holdMinutes);
     const bodyText = on
-      ? (minutes > 0
+      ? minutes > 0
         ? `This holds ${labels[i] || `Relay ${i}`} open immediately and automatically releases it in ${minutes} minutes.`
-        : 'This changes the gate immediately and holds it open until manually released.')
+        : 'This changes the gate immediately and holds it open until manually released.'
       : 'This releases the relay immediately.';
-    if (!await confirm({ title: `${on ? 'HOLD OPEN' : 'Release'} ${labels[i] || `Relay ${i}`} now?`, action: on ? 'Hold open' : 'Release', color: on ? 'red' : 'blue',
-      body: bodyText })) return;
+    if (
+      !(await confirm({
+        title: `${on ? 'HOLD OPEN' : 'Release'} ${labels[i] || `Relay ${i}`} now?`,
+        action: on ? 'Hold open' : 'Release',
+        color: on ? 'red' : 'blue',
+        body: bodyText,
+      }))
+    )
+      return;
     setBusy(true);
     setError('');
     setInfo(on ? 'Holding open…' : 'Releasing…');
@@ -168,8 +203,15 @@ function useLiveRelays(
     trace?.putAttribute('surface', detectWebSurface());
     if (timed) trace?.putMetric('hold_minutes', minutes);
     try {
-      const payload: Record<string, unknown> = { [i]: on, ...(timed ? { holdMinutes: minutes } : {}) };
-      const reply = await gapi<{ after: Relay[]; reply: string; timers?: RelayTimer[] }>('PUT', '/relays', payload);
+      const payload: Record<string, unknown> = {
+        [i]: on,
+        ...(timed ? { holdMinutes: minutes } : {}),
+      };
+      const reply = await gapi<{ after: Relay[]; reply: string; timers?: RelayTimer[] }>(
+        'PUT',
+        '/relays',
+        payload,
+      );
       setState(relayCodesMap(reply.after, maxRelays));
       setTimers(reply.timers || []);
       setNowMs(Date.now());
@@ -206,7 +248,21 @@ function useLiveRelays(
     }
   }
 
-  return { state, timers, holdMinutes, setHoldMinutes, nowMs, busy, info, error, setError, dialog, refresh, toggle, cancelTimer };
+  return {
+    state,
+    timers,
+    holdMinutes,
+    setHoldMinutes,
+    nowMs,
+    busy,
+    info,
+    error,
+    setError,
+    dialog,
+    refresh,
+    toggle,
+    cancelTimer,
+  };
 }
 
 /**
@@ -221,30 +277,65 @@ function useLiveRelays(
  * @param props.commandRelays - Relay numbers acting as Tracker command relays (disabled in live control).
  * @returns Rendered React element.
  */
-function LiveRelays({ gapi, labels, relays, commandRelays, maxRelays, systemFamily, manualRelayRefreshOnly, localRelays = true, onOpenWebSerialRelays }: LiveRelaysProps) {
+function LiveRelays({
+  gapi,
+  labels,
+  relays,
+  commandRelays,
+  maxRelays,
+  systemFamily,
+  manualRelayRefreshOnly,
+  localRelays = true,
+  onOpenWebSerialRelays,
+}: LiveRelaysProps) {
   const isAdmin = useIsAdmin();
   const phone = usePhone();
   const webSerial = isWebSerialSupported();
   const is1812 = isSeries1812(systemFamily);
   const manualOnly = Boolean(manualRelayRefreshOnly);
-  const { state, timers, holdMinutes, setHoldMinutes, nowMs, busy, info, error, dialog, refresh, toggle, cancelTimer } =
-    useLiveRelays(gapi, labels, true, maxRelays, !manualOnly);
+  const {
+    state,
+    timers,
+    holdMinutes,
+    setHoldMinutes,
+    nowMs,
+    busy,
+    info,
+    error,
+    dialog,
+    refresh,
+    toggle,
+    cancelTimer,
+  } = useLiveRelays(gapi, labels, true, maxRelays, !manualOnly);
 
   return (
     <Surface level={1} pad={20} radius="card">
       {dialog}
       <Stack gap={16}>
-        <Typography variant="titleLarge" as="h2" style={{ display: 'flex', alignItems: 'center', fontWeight: 600, margin: 0 }}>
+        <Typography
+          variant="titleLarge"
+          as="h2"
+          style={{ display: 'flex', alignItems: 'center', fontWeight: 600, margin: 0 }}
+        >
           <span>Live relay control</span>
           <HelpTip of="liveRelays" />
         </Typography>
         <Typography variant="bodyMedium" tone="muted">
-          <strong>Changes the gate immediately.</strong> Tap a relay to hold it open (highlighted amber) or release it back to closed.
-          Choose a hold duration to auto-release the gate automatically so it is never left open by mistake.
+          <strong>Changes the gate immediately.</strong> Tap a relay to hold it open (highlighted
+          amber) or release it back to closed. Choose a hold duration to auto-release the gate
+          automatically so it is never left open by mistake.
         </Typography>
         {manualOnly && <Alert severity="info">{SERIES1812_TCP_EMAIL_PAUSE_NOTE}</Alert>}
         <Inline gap={12} align="center" wrap>
-          <Button variant="tonal" onClick={() => { void refresh(); }} disabled={busy}>Refresh state</Button>
+          <Button
+            variant="tonal"
+            onClick={() => {
+              void refresh();
+            }}
+            disabled={busy}
+          >
+            Refresh state
+          </Button>
           <Select
             variant="filled"
             density={phone ? 'default' : 'compact'}
@@ -253,7 +344,9 @@ function LiveRelays({ gapi, labels, relays, commandRelays, maxRelays, systemFami
             ariaLabel="Hold open duration"
             onChange={(event) => setHoldMinutes(event.detail.value ?? '30')}
           >
-            {HOLD_OPTIONS.map(([val, label]) => <SelectOption key={val} value={val} label={label} />)}
+            {HOLD_OPTIONS.map(([val, label]) => (
+              <SelectOption key={val} value={val} label={label} />
+            ))}
           </Select>
           {localRelays && isAdmin && webSerial && onOpenWebSerialRelays && (
             <Button
@@ -266,7 +359,11 @@ function LiveRelays({ gapi, labels, relays, commandRelays, maxRelays, systemFami
               Local RS-232 (Web Serial)
             </Button>
           )}
-          {info && <Typography variant="bodyMedium" tone="muted">{info}</Typography>}
+          {info && (
+            <Typography variant="bodyMedium" tone="muted">
+              {info}
+            </Typography>
+          )}
         </Inline>
         {error && <Alert severity="error">{error}</Alert>}
         {timers.length > 0 && (
@@ -275,15 +372,18 @@ function LiveRelays({ gapi, labels, relays, commandRelays, maxRelays, systemFami
               {timers.map((timer) => (
                 <Inline key={timer.relay} gap={12} align="center" wrap>
                   <Typography variant="bodyMedium" as="span">
-                    <strong>{labels[timer.relay] || `Relay ${timer.relay}`}</strong> auto-releases at{' '}
-                    {new Date(timer.releaseAt).toLocaleTimeString()} ({countdownText(timer.releaseAt, nowMs)})
+                    <strong>{labels[timer.relay] || `Relay ${timer.relay}`}</strong> auto-releases
+                    at {new Date(timer.releaseAt).toLocaleTimeString()} (
+                    {countdownText(timer.releaseAt, nowMs)})
                     {timer.lastError ? ` — retry failed: ${timer.lastError}` : ''}
                   </Typography>
                   <Button
                     size="s"
                     variant="tonal"
                     disabled={busy || !isAdmin}
-                    onClick={() => { void cancelTimer(timer.relay); }}
+                    onClick={() => {
+                      void cancelTimer(timer.relay);
+                    }}
                   >
                     Cancel timer
                   </Button>
@@ -320,11 +420,19 @@ function LiveRelays({ gapi, labels, relays, commandRelays, maxRelays, systemFami
               <InteractiveRow
                 key={i}
                 disabled={isDisabled}
-                title={!isAdmin ? 'Only a gate admin can control live relays'
-                  : is1812 && code === '2' ? 'Relay status unavailable (comm error); refresh to retry'
-                  : !is1812 && command ? `Tracker command relay: it commands relays ${i === 1 ? '11-18' : '3-10'}, so it can't be held open here` : undefined}
+                title={
+                  !isAdmin
+                    ? 'Only a gate admin can control live relays'
+                    : is1812 && code === '2'
+                      ? 'Relay status unavailable (comm error); refresh to retry'
+                      : !is1812 && command
+                        ? `Tracker command relay: it commands relays ${i === 1 ? '11-18' : '3-10'}, so it can't be held open here`
+                        : undefined
+                }
                 aria-pressed={code !== null ? heldOpen : undefined}
-                onClick={() => { void toggle(i); }}
+                onClick={() => {
+                  void toggle(i);
+                }}
                 style={{
                   width: phone ? '100%' : 'auto',
                   minWidth: phone ? undefined : 210,
@@ -336,8 +444,12 @@ function LiveRelays({ gapi, labels, relays, commandRelays, maxRelays, systemFami
                   textAlign: 'left',
                   gap: 4,
                   backgroundColor: heldOpen ? 'var(--mtrl-sys-color-warning)' : 'transparent',
-                  color: heldOpen ? 'var(--mtrl-sys-color-on-warning)' : 'var(--mtrl-sys-color-on-surface)',
-                  border: heldOpen ? '1px solid transparent' : '1px solid var(--mtrl-sys-color-outline-variant)',
+                  color: heldOpen
+                    ? 'var(--mtrl-sys-color-on-warning)'
+                    : 'var(--mtrl-sys-color-on-surface)',
+                  border: heldOpen
+                    ? '1px solid transparent'
+                    : '1px solid var(--mtrl-sys-color-outline-variant)',
                   opacity: isDisabled ? 0.55 : 1,
                   cursor: isDisabled ? 'default' : 'pointer',
                 }}
@@ -346,9 +458,15 @@ function LiveRelays({ gapi, labels, relays, commandRelays, maxRelays, systemFami
                   <Icon
                     name={heldOpen ? 'lockOpenOutlined' : 'lockOutlined'}
                     size={18}
-                    style={heldOpen ? undefined : { color: 'var(--mtrl-sys-color-on-surface-variant)' }}
+                    style={
+                      heldOpen ? undefined : { color: 'var(--mtrl-sys-color-on-surface-variant)' }
+                    }
                   />
-                  <Typography variant="titleSmall" as="span" style={{ fontWeight: 700, color: 'inherit' }}>
+                  <Typography
+                    variant="titleSmall"
+                    as="span"
+                    style={{ fontWeight: 700, color: 'inherit' }}
+                  >
                     {labels[i] || `Relay ${i}`}
                   </Typography>
                   {timer && (
@@ -356,7 +474,11 @@ function LiveRelays({ gapi, labels, relays, commandRelays, maxRelays, systemFami
                       size="sm"
                       tone={heldOpen ? 'neutral' : 'warning'}
                       label={countdownText(timer.releaseAt, nowMs)}
-                      style={heldOpen ? { backgroundColor: 'rgba(0,0,0,0.18)', color: 'inherit' } : undefined}
+                      style={
+                        heldOpen
+                          ? { backgroundColor: 'rgba(0,0,0,0.18)', color: 'inherit' }
+                          : undefined
+                      }
                     />
                   )}
                 </Inline>
@@ -386,10 +508,21 @@ function LiveRelays({ gapi, labels, relays, commandRelays, maxRelays, systemFami
  * @param range - `string` value.
  * @returns Computed result.
  */
-const TRACKER_NOTE = (range: string) => `When Additional Relays Feature is selected, the relay time is 00 and cannot be changed. Times for Relays ${range} are set at the hardware. This relay is now a Tracker command relay, so its tone open numbers and entry code range are locked too; set them, and the postal switch and rotary dial 9, on relay 0.`;
+const TRACKER_NOTE = (range: string) =>
+  `When Additional Relays Feature is selected, the relay time is 00 and cannot be changed. Times for Relays ${range} are set at the hardware. This relay is now a Tracker command relay, so its tone open numbers and entry code range are locked too; set them, and the postal switch and rotary dial 9, on relay 0.`;
 const TRACKERS = [
-  { key: 'tracker2', relay: 2, range: '3-10', label: 'Additional Relays For Tracker 2 (relays 3-10)' },
-  { key: 'tracker1', relay: 1, range: '11-18', label: 'Additional Relays For Tracker 1 (relays 11-18)' },
+  {
+    key: 'tracker2',
+    relay: 2,
+    range: '3-10',
+    label: 'Additional Relays For Tracker 2 (relays 3-10)',
+  },
+  {
+    key: 'tracker1',
+    relay: 1,
+    range: '11-18',
+    label: 'Additional Relays For Tracker 1 (relays 11-18)',
+  },
 ] as const;
 
 interface TrackerRelaysProps {
@@ -431,9 +564,11 @@ function TrackerRelays({ prefs, settings, gapi, onReload }: TrackerRelaysProps) 
       await gapi('PUT', '/prefs', { tracker: trackerToggleBody(tracker, key, on) });
       settings.discard([timeKey]);
       await settings.load();
-      setInfo(on
-        ? `Saved. Relay ${relay} strike time is 00 in the working copy; Send to update the gate.`
-        : `Saved. The earlier strike time for relay ${relay} was restored in the working copy if one was saved; Send to update the gate.`);
+      setInfo(
+        on
+          ? `Saved. Relay ${relay} strike time is 00 in the working copy; Send to update the gate.`
+          : `Saved. The earlier strike time for relay ${relay} was restored in the working copy if one was saved; Send to update the gate.`,
+      );
       await onReload();
     } catch (err) {
       setInfo('');
@@ -443,7 +578,11 @@ function TrackerRelays({ prefs, settings, gapi, onReload }: TrackerRelaysProps) 
   return (
     <Surface level={1} pad={20} radius="card">
       <Stack gap={12}>
-        <Typography variant="titleLarge" as="h2" style={{ display: 'flex', alignItems: 'center', fontWeight: 600, margin: 0 }}>
+        <Typography
+          variant="titleLarge"
+          as="h2"
+          style={{ display: 'flex', alignItems: 'center', fontWeight: 600, margin: 0 }}
+        >
           <span>Tracker expansion</span>
           <HelpTip of="trackerExpansion" />
         </Typography>
@@ -456,7 +595,9 @@ function TrackerRelays({ prefs, settings, gapi, onReload }: TrackerRelaysProps) 
                 <Switch
                   checked={tracker[option.key]}
                   disabled={pageDisabled}
-                  onChange={(event) => { void toggle(option.key, option.relay, event.detail.checked); }}
+                  onChange={(event) => {
+                    void toggle(option.key, option.relay, event.detail.checked);
+                  }}
                 />
               }
               label={`${option.label}, commanded by relay ${option.relay}`}
@@ -464,9 +605,14 @@ function TrackerRelays({ prefs, settings, gapi, onReload }: TrackerRelaysProps) 
           ))}
         </Stack>
         <Typography variant="labelMedium" tone="muted">
-          Name the extra relays in the Relay settings table below. The switches are saved for this page only.
+          Name the extra relays in the Relay settings table below. The switches are saved for this
+          page only.
         </Typography>
-        {info && <Typography variant="bodyMedium" tone="muted">{info}</Typography>}
+        {info && (
+          <Typography variant="bodyMedium" tone="muted">
+            {info}
+          </Typography>
+        )}
         {error && <Alert severity="error">{error}</Alert>}
       </Stack>
     </Surface>
@@ -494,7 +640,16 @@ interface RelaysPageProps extends Common {
  * @param props.common - Common.
  * @returns Rendered React element.
  */
-export function RelaysPage({ prefs, liveRelays = true, connType, capabilities, boardRevision, openableRelays, onOpenWebSerialRelays, ...common }: RelaysPageProps) {
+export function RelaysPage({
+  prefs,
+  liveRelays = true,
+  connType,
+  capabilities,
+  boardRevision,
+  openableRelays,
+  onOpenWebSerialRelays,
+  ...common
+}: RelaysPageProps) {
   const isAdmin = useIsAdmin();
   const readOnly = useReadOnly();
   const webSerial = isWebSerialSupported();
@@ -504,13 +659,22 @@ export function RelaysPage({ prefs, liveRelays = true, connType, capabilities, b
   const is1812 = effectiveFamily === 'series1812';
   const tracker = trackerOf(prefs);
   const relays = openableRelays ?? [];
-  const labels = Object.fromEntries(relays.map((i) => [i, (prefs.relayLabels && prefs.relayLabels[String(i)]) || `Relay ${i}`]));
+  const labels = Object.fromEntries(
+    relays.map((i) => [i, (prefs.relayLabels && prefs.relayLabels[String(i)]) || `Relay ${i}`]),
+  );
   const lockedRelays = !caps.supportsTracker
     ? {}
-    : Object.fromEntries(TRACKERS.filter((option) => tracker[option.key]).map((option) => [option.relay, TRACKER_NOTE(option.range)]));
+    : Object.fromEntries(
+        TRACKERS.filter((option) => tracker[option.key]).map((option) => [
+          option.relay,
+          TRACKER_NOTE(option.range),
+        ]),
+      );
   return (
     <Stack gap={24}>
-      <Typography variant="headlineSmall" as="h1" style={{ fontWeight: 700, margin: 0 }}>Relays</Typography>
+      <Typography variant="headlineSmall" as="h1" style={{ fontWeight: 700, margin: 0 }}>
+        Relays
+      </Typography>
       {liveRelays ? (
         <LiveRelays
           gapi={common.gapi}
@@ -526,9 +690,12 @@ export function RelaysPage({ prefs, liveRelays = true, connType, capabilities, b
       ) : (
         <Alert severity="info">
           <Stack gap={10}>
-            <Typography variant="bodyMedium">{liveRelaysUnavailableNote(connType, effectiveFamily, caps, boardRevision)}</Typography>
-            {caps.localRelays !== false && isClientConnType(connType) && (
-              isAdmin && webSerial && onOpenWebSerialRelays ? (
+            <Typography variant="bodyMedium">
+              {liveRelaysUnavailableNote(connType, effectiveFamily, caps, boardRevision)}
+            </Typography>
+            {caps.localRelays !== false &&
+              isClientConnType(connType) &&
+              (isAdmin && webSerial && onOpenWebSerialRelays ? (
                 <div>
                   <Button
                     size="s"
@@ -540,20 +707,48 @@ export function RelaysPage({ prefs, liveRelays = true, connType, capabilities, b
                   </Button>
                 </div>
               ) : !webSerial ? (
-                <Typography variant="labelMedium" tone="muted">{LOCAL_SERIAL_UNSUPPORTED_NOTE}</Typography>
-              ) : null
-            )}
+                <Typography variant="labelMedium" tone="muted">
+                  {LOCAL_SERIAL_UNSUPPORTED_NOTE}
+                </Typography>
+              ) : null)}
           </Stack>
         </Alert>
       )}
       <DisabledFieldset disabled={readOnly}>
         <Stack gap={24}>
-          {caps.supportsTracker && tracker.enabled && <TrackerRelays prefs={prefs} settings={settings} gapi={common.gapi} onReload={common.onReload} />}
+          {caps.supportsTracker && tracker.enabled && (
+            <TrackerRelays
+              prefs={prefs}
+              settings={settings}
+              gapi={common.gapi}
+              onReload={common.onReload}
+            />
+          )}
           <Stack gap={16}>
-            <Typography variant="titleLarge" as="h2" style={{ fontWeight: 600, margin: 0 }}>Relay settings</Typography>
-            <GateSettingsEditor settings={settings} view="relays" relayLabels={labels} lockedRelays={lockedRelays} relays={relays}
+            <Typography variant="titleLarge" as="h2" style={{ fontWeight: 600, margin: 0 }}>
+              Relay settings
+            </Typography>
+            <GateSettingsEditor
+              settings={settings}
+              view="relays"
+              relayLabels={labels}
+              lockedRelays={lockedRelays}
+              relays={relays}
               capabilities={caps}
-              nameCell={is1812 ? undefined : (relay) => <RelayNameBox relay={relay} prefs={prefs} gapi={common.gapi} onSaved={common.onReload} />} {...common} />
+              nameCell={
+                is1812
+                  ? undefined
+                  : (relay) => (
+                      <RelayNameBox
+                        relay={relay}
+                        prefs={prefs}
+                        gapi={common.gapi}
+                        onSaved={common.onReload}
+                      />
+                    )
+              }
+              {...common}
+            />
           </Stack>
         </Stack>
       </DisabledFieldset>
@@ -565,7 +760,12 @@ export function RelaysPage({ prefs, liveRelays = true, connType, capabilities, b
  * Mobile Board Settings → Relays tab: clean tonal cards per relay with inline renaming, strike time, 1–9 tone
  * dropdowns, entry code range, postal switch, and rotary dial 9 (matching Android's BoardSettingsScreen → Relays).
  */
-export function RelaySettingsPage({ prefs, capabilities, openableRelays, ...common }: RelaysPageProps) {
+export function RelaySettingsPage({
+  prefs,
+  capabilities,
+  openableRelays,
+  ...common
+}: RelaysPageProps) {
   const phone = usePhone();
   const settings = useGateSettings(common.gapi);
   const caps = capabilities;
@@ -573,10 +773,17 @@ export function RelaySettingsPage({ prefs, capabilities, openableRelays, ...comm
   const is1812 = effectiveFamily === 'series1812';
   const tracker = trackerOf(prefs);
   const relays = openableRelays ?? [];
-  const labels = Object.fromEntries(relays.map((i) => [i, (prefs.relayLabels && prefs.relayLabels[String(i)]) || `Relay ${i}`]));
+  const labels = Object.fromEntries(
+    relays.map((i) => [i, (prefs.relayLabels && prefs.relayLabels[String(i)]) || `Relay ${i}`]),
+  );
   const lockedRelays = !caps.supportsTracker
     ? {}
-    : Object.fromEntries(TRACKERS.filter((option) => tracker[option.key]).map((option) => [option.relay, TRACKER_NOTE(option.range)]));
+    : Object.fromEntries(
+        TRACKERS.filter((option) => tracker[option.key]).map((option) => [
+          option.relay,
+          TRACKER_NOTE(option.range),
+        ]),
+      );
   return (
     <Stack gap={phone ? 10 : 24}>
       <Typography
@@ -591,7 +798,14 @@ export function RelaySettingsPage({ prefs, capabilities, openableRelays, ...comm
       >
         Relays
       </Typography>
-      {caps.supportsTracker && tracker.enabled && <TrackerRelays prefs={prefs} settings={settings} gapi={common.gapi} onReload={common.onReload} />}
+      {caps.supportsTracker && tracker.enabled && (
+        <TrackerRelays
+          prefs={prefs}
+          settings={settings}
+          gapi={common.gapi}
+          onReload={common.onReload}
+        />
+      )}
       <GateSettingsEditor
         settings={settings}
         view="relays"
@@ -599,16 +813,20 @@ export function RelaySettingsPage({ prefs, capabilities, openableRelays, ...comm
         lockedRelays={lockedRelays}
         relays={relays}
         capabilities={caps}
-        nameCell={is1812 ? undefined : (relay) => (
-          <RelayNameBox
-            relay={relay}
-            prefs={prefs}
-            gapi={common.gapi}
-            onSaved={common.onReload}
-            fullWidth={phone}
-            label={phone ? 'Relay name' : undefined}
-          />
-        )}
+        nameCell={
+          is1812
+            ? undefined
+            : (relay) => (
+                <RelayNameBox
+                  relay={relay}
+                  prefs={prefs}
+                  gapi={common.gapi}
+                  onSaved={common.onReload}
+                  fullWidth={phone}
+                  label={phone ? 'Relay name' : undefined}
+                />
+              )
+        }
         {...common}
       />
     </Stack>
@@ -651,10 +869,28 @@ export function LiveRelaysSheet({
   const is1812 = effectiveFamily === 'series1812';
   const manualOnly = Boolean(caps.manualRelayRefreshOnly);
   const openableRelays = serverOpenableRelays ?? [];
-  const labels = Object.fromEntries(openableRelays.map((i) => [i, (prefs.relayLabels && prefs.relayLabels[String(i)]) || `Relay ${i}`]));
+  const labels = Object.fromEntries(
+    openableRelays.map((i) => [
+      i,
+      (prefs.relayLabels && prefs.relayLabels[String(i)]) || `Relay ${i}`,
+    ]),
+  );
 
-  const { state, timers, holdMinutes, setHoldMinutes, nowMs, busy, info, error, setError, dialog, refresh, toggle, cancelTimer } =
-    useLiveRelays(gapi, labels, open, capabilities.maxRelays, !manualOnly);
+  const {
+    state,
+    timers,
+    holdMinutes,
+    setHoldMinutes,
+    nowMs,
+    busy,
+    info,
+    error,
+    setError,
+    dialog,
+    refresh,
+    toggle,
+    cancelTimer,
+  } = useLiveRelays(gapi, labels, open, capabilities.maxRelays, !manualOnly);
 
   const [editingRelay, setEditingRelay] = useState<number | null>(null);
   const [editingName, setEditingName] = useState('');
@@ -686,7 +922,11 @@ export function LiveRelaysSheet({
 
   const saveRelayName = async (relayNum: number) => {
     if (is1812) {
-      const patch = build1812RelayNamePatch(relayNum, prefs.relayLabels?.[String(relayNum)], editingName);
+      const patch = build1812RelayNamePatch(
+        relayNum,
+        prefs.relayLabels?.[String(relayNum)],
+        editingName,
+      );
       if (Object.keys(patch).length === 0) {
         setEditingRelay(null);
         return;
@@ -745,7 +985,9 @@ export function LiveRelaysSheet({
                 icon={ICON_SVG.refresh}
                 aria-label="Refresh live relays"
                 disabled={busy}
-                onClick={() => { void refresh(); }}
+                onClick={() => {
+                  void refresh();
+                }}
               />
               <IconButton
                 variant="standard"
@@ -823,7 +1065,17 @@ export function LiveRelaysSheet({
                         <Inline gap={6} align="center" wrap>
                           <StatusChip
                             size="sm"
-                            label={heldOpen ? 'Held open' : normal ? 'Normal' : busy ? 'Checking…' : (is1812 && code === '2' ? 'Unknown (comm error)' : 'Unknown')}
+                            label={
+                              heldOpen
+                                ? 'Held open'
+                                : normal
+                                  ? 'Normal'
+                                  : busy
+                                    ? 'Checking…'
+                                    : is1812 && code === '2'
+                                      ? 'Unknown (comm error)'
+                                      : 'Unknown'
+                            }
                             tone={heldOpen ? 'warning' : normal ? 'success' : 'neutral'}
                           />
                           {timer && (
@@ -841,7 +1093,9 @@ export function LiveRelaysSheet({
                           variant="filled"
                           className={heldOpen ? undefined : 'dk-tone-warning'}
                           disabled={busy || code === null || (is1812 && code === '2')}
-                          onClick={() => { void toggle(i); }}
+                          onClick={() => {
+                            void toggle(i);
+                          }}
                           style={{ flexShrink: 0 }}
                         >
                           <Inline gap={6} align="center" as="span">
@@ -855,7 +1109,9 @@ export function LiveRelaysSheet({
                     {isEditingThis && (
                       <Inline gap={8} align="center">
                         <TextField
-                          ref={(el) => { renameInputRef.current = el; }}
+                          ref={(el) => {
+                            renameInputRef.current = el;
+                          }}
                           variant="filled"
                           label="Relay name"
                           placeholder={`Relay ${i}`}
@@ -885,7 +1141,9 @@ export function LiveRelaysSheet({
                           variant="filled"
                           loading={savingName}
                           disabled={savingName}
-                          onClick={() => { void saveRelayName(i); }}
+                          onClick={() => {
+                            void saveRelayName(i);
+                          }}
                         >
                           {savingName ? 'Saving…' : 'Save'}
                         </Button>
@@ -904,7 +1162,9 @@ export function LiveRelaysSheet({
                           size="s"
                           variant="text"
                           disabled={busy}
-                          onClick={() => { void cancelTimer(i); }}
+                          onClick={() => {
+                            void cancelTimer(i);
+                          }}
                         >
                           Cancel timer
                         </Button>
@@ -916,11 +1176,7 @@ export function LiveRelaysSheet({
             })}
           </Stack>
 
-          <Button
-            variant="text"
-            className="dk-btn-full"
-            onClick={() => onOpenChange(false)}
-          >
+          <Button variant="text" className="dk-btn-full" onClick={() => onOpenChange(false)}>
             Close
           </Button>
         </Stack>
@@ -971,17 +1227,18 @@ export function DisplayPage(common: Common & { capabilities: GateCapabilities })
     const eightCustom = eightLineFields.filter(isCustomizedDisplayField).length;
     const twoNonBlank = twoLineFields.filter((f) => f.value.trim()).length;
     const eightNonBlank = eightLineFields.filter((f) => f.value.trim()).length;
-    const detected: 'single' | '8line' = twoCustom > 0 && eightCustom === 0
-      ? 'single'
-      : eightCustom > 0 && twoCustom === 0
-        ? '8line'
-        : eightCustom > twoCustom
+    const detected: 'single' | '8line' =
+      twoCustom > 0 && eightCustom === 0
+        ? 'single'
+        : eightCustom > 0 && twoCustom === 0
           ? '8line'
-          : twoCustom > 0
-            ? 'single'
-            : twoNonBlank === 0 && eightNonBlank > 0
-              ? '8line'
-              : 'single';
+          : eightCustom > twoCustom
+            ? '8line'
+            : twoCustom > 0
+              ? 'single'
+              : twoNonBlank === 0 && eightNonBlank > 0
+                ? '8line'
+                : 'single';
     setMode(detected);
     setInitialized(true);
   }, [initialized, settings.fields]);
@@ -1007,7 +1264,9 @@ export function DisplayPage(common: Common & { capabilities: GateCapabilities })
       </Typography>
       <Surface level={1} pad={16} radius="card">
         <Stack gap={10}>
-          <Typography variant="titleSmall" style={{ fontWeight: 600 }}>LCD Message Layout</Typography>
+          <Typography variant="titleSmall" style={{ fontWeight: 600 }}>
+            LCD Message Layout
+          </Typography>
           <div
             style={{
               display: 'flex',
@@ -1017,7 +1276,12 @@ export function DisplayPage(common: Common & { capabilities: GateCapabilities })
               backgroundColor: 'var(--mtrl-sys-color-surface-container-highest)',
             }}
           >
-            {([['single', '2-Line'], ['8line', '8-Line']] as const).map(([val, label]) => {
+            {(
+              [
+                ['single', '2-Line'],
+                ['8line', '8-Line'],
+              ] as const
+            ).map(([val, label]) => {
               const selected = mode === val;
               return (
                 <InteractiveRow
@@ -1032,8 +1296,12 @@ export function DisplayPage(common: Common & { capabilities: GateCapabilities })
                     borderRadius: 9999,
                     fontSize: '0.875rem',
                     fontWeight: selected ? 600 : 500,
-                    backgroundColor: selected ? 'var(--mtrl-sys-color-primary-container)' : 'transparent',
-                    color: selected ? 'var(--mtrl-sys-color-on-primary-container)' : 'var(--mtrl-sys-color-on-surface-variant)',
+                    backgroundColor: selected
+                      ? 'var(--mtrl-sys-color-primary-container)'
+                      : 'transparent',
+                    color: selected
+                      ? 'var(--mtrl-sys-color-on-primary-container)'
+                      : 'var(--mtrl-sys-color-on-surface-variant)',
                     transition: 'background-color 140ms ease, color 140ms ease',
                   }}
                 >
@@ -1044,7 +1312,8 @@ export function DisplayPage(common: Common & { capabilities: GateCapabilities })
           </div>
           {!phone && (
             <Typography variant="bodyMedium" tone="muted">
-              Switch between 2-Line (Single Line) and 8-Line display messages. Defaults to the layout currently populated on the gate.
+              Switch between 2-Line (Single Line) and 8-Line display messages. Defaults to the
+              layout currently populated on the gate.
             </Typography>
           )}
         </Stack>

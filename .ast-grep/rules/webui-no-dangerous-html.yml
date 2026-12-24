@@ -4,13 +4,13 @@ severity: error
 message: Avoid raw HTML/JS injection sinks (dangerouslySetInnerHTML, innerHTML/outerHTML, document.write, eval, new Function) in web-ui/src/.
 note: Render React elements directly instead of injecting raw HTML or executing dynamic strings.
 files:
-  - "src/**/*.tsx"
+  - 'src/**/*.tsx'
 rule:
   any:
     - kind: jsx_attribute
       has:
         kind: property_identifier
-        regex: "^dangerouslySetInnerHTML$"
+        regex: '^dangerouslySetInnerHTML$'
     - pattern: $EL.innerHTML = $VAL
     - pattern: $EL.outerHTML = $VAL
     - pattern: document.write($$$)

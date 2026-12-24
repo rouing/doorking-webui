@@ -45,10 +45,23 @@ export {
 export const PASSWORD_MIN = 12;
 export const NOTE_MAX = 500;
 export const MAX_CARDS_PER_ENTRY = 25;
-export const GATE_CONFIG_KEYS: (keyof GateConfig)[] = ['siteName', 'memorySize', 'areaCodes', 'antiPassBack', 'interface1816'];
+export const GATE_CONFIG_KEYS: (keyof GateConfig)[] = [
+  'siteName',
+  'memorySize',
+  'areaCodes',
+  'antiPassBack',
+  'interface1816',
+];
 export const SERIES1812_GATE_CONFIG_KEYS: (keyof GateConfig)[] = ['siteName'];
-export const SCHEDULE_ACTIONS: ScheduleAction[] = ['send', 'residents', 'transactions', 'snapshots'];
-export const DEFAULT_DEVICE_ASSOCIATION: DeviceRange[] = [{ name: 'Cards', from: '00000', to: '65405' }];
+export const SCHEDULE_ACTIONS: ScheduleAction[] = [
+  'send',
+  'residents',
+  'transactions',
+  'snapshots',
+];
+export const DEFAULT_DEVICE_ASSOCIATION: DeviceRange[] = [
+  { name: 'Cards', from: '00000', to: '65405' },
+];
 export const DEFAULT_CONN_TYPE: ConnType = 'dks_cellular';
 export const SYSTEM_FAMILY_LABELS: Record<SystemFamily, string> = {
   series30: 'Series 30',
@@ -74,19 +87,28 @@ export const CONN_TYPE_LABELS: Record<ConnType, string> = {
 };
 /** One-line description of each connection type, shown under its picker. */
 export const CONN_TYPE_HELP: Record<ConnType, string> = {
-  dks_cellular: 'The standard DKS Cloud cellular connection: live relays, Buzz Me In and block-by-block sends.',
-  dks_data_ip: 'Use the gate\'s 10-digit System ID (from *59). Pulls and sends move the full board image; live relays work.',
-  dks_voip: 'Use the gate\'s 10-digit System ID (from *59). Pulls and sends move the full board image; live relays work.',
-  im_server_modem: 'No live relay control or remote Buzz Me In. Activity pulls fetch only events newer than the last pull.',
-  network_tcp: 'This server connects straight to the gate over the network (no DKS Cloud login). Pulls and sends move the full board image; live relays work.',
-  rs232: 'This server connects to the gate through its serial port (no DKS Cloud login). Pulls and sends move the full board image; live relays work.',
-  serial_bridge: "A bridge device at the site dials this server and passes the gate's RS-232 bytes over a radio link (no DKS Cloud login). Pulls and sends move the full board image and take a few minutes.",
-  local_serial: 'Connects from a desktop Chromium browser (Chrome / Edge / Opera) over a USB-to-RS-232 adapter (no DKS Cloud login). Pulls and sends move the full board image; live relays work while plugged in.',
+  dks_cellular:
+    'The standard DKS Cloud cellular connection: live relays, Buzz Me In and block-by-block sends.',
+  dks_data_ip:
+    "Use the gate's 10-digit System ID (from *59). Pulls and sends move the full board image; live relays work.",
+  dks_voip:
+    "Use the gate's 10-digit System ID (from *59). Pulls and sends move the full board image; live relays work.",
+  im_server_modem:
+    'No live relay control or remote Buzz Me In. Activity pulls fetch only events newer than the last pull.',
+  network_tcp:
+    'This server connects straight to the gate over the network (no DKS Cloud login). Pulls and sends move the full board image; live relays work.',
+  rs232:
+    'This server connects to the gate through its serial port (no DKS Cloud login). Pulls and sends move the full board image; live relays work.',
+  serial_bridge:
+    "A bridge device at the site dials this server and passes the gate's RS-232 bytes over a radio link (no DKS Cloud login). Pulls and sends move the full board image and take a few minutes.",
+  local_serial:
+    'Connects from a desktop Chromium browser (Chrome / Edge / Opera) over a USB-to-RS-232 adapter (no DKS Cloud login). Pulls and sends move the full board image; live relays work while plugged in.',
 };
 /** Returns the baud rates offered for a gate and the highest offered value as default. */
-export function serialBaudChoices(
-  capabilities?: Partial<GateCapabilities> | null,
-): { bauds: (typeof SERIAL_BAUDS)[number][]; defaultBaud: (typeof SERIAL_BAUDS)[number] } {
+export function serialBaudChoices(capabilities?: Partial<GateCapabilities> | null): {
+  bauds: (typeof SERIAL_BAUDS)[number][];
+  defaultBaud: (typeof SERIAL_BAUDS)[number];
+} {
   const raw = capabilities?.serialBauds?.length ? capabilities.serialBauds : SERIAL_BAUDS;
   const bauds = raw.filter((b): b is (typeof SERIAL_BAUDS)[number] => b === 9600 || b === 19200);
   const offered: (typeof SERIAL_BAUDS)[number][] = bauds.length ? bauds : [...SERIAL_BAUDS];
@@ -95,7 +117,10 @@ export function serialBaudChoices(
 
 // True when a family string, capabilities object, or gate summary represents a DoorKing 1812 system.
 export function isSeries1812(
-  value?: SystemFamily | { systemFamily?: SystemFamily | null; capabilities?: Partial<GateCapabilities> | null } | null,
+  value?:
+    | SystemFamily
+    | { systemFamily?: SystemFamily | null; capabilities?: Partial<GateCapabilities> | null }
+    | null,
 ): boolean {
   if (!value) return false;
   if (typeof value === 'string') return value === 'series1812';
@@ -117,7 +142,9 @@ export function defaultNetPortFor(systemFamily?: SystemFamily | null): number {
  * @param gate - Gate summary carrying `connType` and/or `capabilities`.
  * @returns Computed result.
  */
-export function serverInitiated(gate?: { connType?: ConnType; capabilities?: Partial<GateCapabilities> } | null): boolean {
+export function serverInitiated(
+  gate?: { connType?: ConnType; capabilities?: Partial<GateCapabilities> } | null,
+): boolean {
   return gate?.capabilities?.serverInitiated !== false && !isClientConnType(gate?.connType);
 }
 
@@ -160,7 +187,16 @@ export interface GateLinkForm {
   bridgeName?: string;
 }
 export const EMPTY_GATE_LINK_FORM: GateLinkForm = {
-  dksUser: '', dksPassword: '', dksPhone: '', netHost: '', netPort: String(DEFAULT_NET_PORT), serialDevice: '', serialBaud: String(DEFAULT_SERIAL_BAUD), bridgeDevice: '', bridgeClaimCode: '', bridgeName: '',
+  dksUser: '',
+  dksPassword: '',
+  dksPhone: '',
+  netHost: '',
+  netPort: String(DEFAULT_NET_PORT),
+  serialDevice: '',
+  serialBaud: String(DEFAULT_SERIAL_BAUD),
+  bridgeDevice: '',
+  bridgeClaimCode: '',
+  bridgeName: '',
 };
 
 const portValue = (text: string): number | string | undefined => {
@@ -177,14 +213,20 @@ const portValue = (text: string): number | string | undefined => {
  * @param connType - The chosen connection type.
  * @returns Computed result.
  */
-export function gateLinkFields(form: GateLinkForm, connType: ConnType): Record<string, string | number> {
+export function gateLinkFields(
+  form: GateLinkForm,
+  connType: ConnType,
+): Record<string, string | number> {
   if (connType === 'network_tcp') {
     const netPort = portValue(form.netPort);
     return { netHost: form.netHost.trim(), ...(netPort !== undefined && { netPort }) };
   }
   if (connType === 'rs232') {
     const baud = form.serialBaud.trim();
-    return { serialDevice: form.serialDevice.trim(), ...(baud && { serialBaud: /^\d+$/.test(baud) ? Number(baud) : baud }) };
+    return {
+      serialDevice: form.serialDevice.trim(),
+      ...(baud && { serialBaud: /^\d+$/.test(baud) ? Number(baud) : baud }),
+    };
   }
   if (connType === 'serial_bridge') {
     const bridgeDevice = (form.bridgeDevice ?? '').trim();
@@ -200,7 +242,11 @@ export function gateLinkFields(form: GateLinkForm, connType: ConnType): Record<s
     const baud = form.serialBaud.trim();
     return { ...(baud && { serialBaud: /^\d+$/.test(baud) ? Number(baud) : baud }) };
   }
-  return { dksUser: form.dksUser.trim(), dksPassword: form.dksPassword, dksPhone: form.dksPhone.trim() };
+  return {
+    dksUser: form.dksUser.trim(),
+    dksPassword: form.dksPassword,
+    dksPhone: form.dksPhone.trim(),
+  };
 }
 
 /** Formats an ESP32-P4 bridge board variant for display. */
@@ -222,7 +268,10 @@ export function formatKeySource(keySource?: string | null): string {
 
 /** Auto-formats an 8-character Crockford Base32 claim code as `XXXX-XXXX`. */
 export function formatClaimCode(raw: string): string {
-  const clean = String(raw || '').replace(/[^0-9A-Za-z]/g, '').toUpperCase().slice(0, 8);
+  const clean = String(raw || '')
+    .replace(/[^0-9A-Za-z]/g, '')
+    .toUpperCase()
+    .slice(0, 8);
   return clean.length > 4 ? `${clean.slice(0, 4)}-${clean.slice(4)}` : clean;
 }
 
@@ -254,11 +303,13 @@ export function addGatePayload(
 ): Record<string, unknown> {
   const phoneNumber = form.phoneNumber.trim();
   const link = gateLinkFields(form, connType);
-  if (!isDirectConnType(connType) && !isClientConnType(connType) && !link.dksPhone) delete link.dksPhone;
+  if (!isDirectConnType(connType) && !isClientConnType(connType) && !link.dksPhone)
+    delete link.dksPhone;
   const is1812 = systemFamily === 'series1812';
-  const nextConfig = !is1812 && profile?.supportsApb === false && gateConfig.antiPassBack !== 'N'
-    ? { ...gateConfig, antiPassBack: 'N' }
-    : gateConfig;
+  const nextConfig =
+    !is1812 && profile?.supportsApb === false && gateConfig.antiPassBack !== 'N'
+      ? { ...gateConfig, antiPassBack: 'N' }
+      : gateConfig;
   const boardModel = profile?.boardModel ?? null;
   const boardRevision = boardModel !== null ? (profile?.boardRevision ?? null) : null;
   const memPlus = profile?.supportsMemPlus ? (profile.memPlus ?? null) : null;
@@ -300,14 +351,22 @@ export function gateLoginPayload(
   };
 }
 
-export const LIVE_RELAYS_UNAVAILABLE_NOTE = 'Live relay control is not available for IM Server Modem connections.';
-export const LOCAL_SERIAL_RELAYS_NOTE = 'Server-side live relays are not available for Local RS-232 gates. Plug in via Web Serial from a desktop browser to test relays on-site.';
-export const SERIES1812_RS232_RELAYS_NOTE = 'Live relay control is not available for Series 1812 over RS-232 Direct.';
-export const SERIES1812_LOCAL_SERIAL_RELAYS_NOTE = 'Live relay control is not available for Series 1812 over Local RS-232 (Web Serial).';
-export const SERIES1812_IM_SERVER_RELAYS_NOTE = 'Live relay control is not available for Series 1812 IM Server Modem connections.';
-export const LOCAL_SERIAL_UNSUPPORTED_NOTE = 'Connect via Chrome or Edge on desktop with an RS-232 adapter.';
-export const FULL_IMAGE_SYNC_NOTE = 'This connection type syncs the full board image (131 KB) on send.';
-export const FULL_IMAGE_SYNC_1812_NOTE = 'This connection type syncs the full 1812 board image (6 KB) on send.';
+export const LIVE_RELAYS_UNAVAILABLE_NOTE =
+  'Live relay control is not available for IM Server Modem connections.';
+export const LOCAL_SERIAL_RELAYS_NOTE =
+  'Server-side live relays are not available for Local RS-232 gates. Plug in via Web Serial from a desktop browser to test relays on-site.';
+export const SERIES1812_RS232_RELAYS_NOTE =
+  'Live relay control is not available for Series 1812 over RS-232 Direct.';
+export const SERIES1812_LOCAL_SERIAL_RELAYS_NOTE =
+  'Live relay control is not available for Series 1812 over Local RS-232 (Web Serial).';
+export const SERIES1812_IM_SERVER_RELAYS_NOTE =
+  'Live relay control is not available for Series 1812 IM Server Modem connections.';
+export const LOCAL_SERIAL_UNSUPPORTED_NOTE =
+  'Connect via Chrome or Edge on desktop with an RS-232 adapter.';
+export const FULL_IMAGE_SYNC_NOTE =
+  'This connection type syncs the full board image (131 KB) on send.';
+export const FULL_IMAGE_SYNC_1812_NOTE =
+  'This connection type syncs the full 1812 board image (6 KB) on send.';
 
 // Connection-type-, family-, and board-revision-aware message when server-side live relays are not available.
 export function liveRelaysUnavailableNote(
@@ -339,7 +398,9 @@ export function liveRelaysUnavailableNote(
 }
 
 /** Resident-safe explanation when Buzz Me In is unavailable (never leaks admin setup or modem text). */
-export function residentBuzzUnavailableNote(capabilities?: Partial<GateCapabilities> | null): string {
+export function residentBuzzUnavailableNote(
+  capabilities?: Partial<GateCapabilities> | null,
+): string {
   const reason = capabilities?.liveRelaysReason;
   if (reason === 'boardRevision') {
     return 'Live relay control is not available on this gate.';
@@ -359,7 +420,9 @@ export function residentBuzzUnavailableNote(capabilities?: Partial<GateCapabilit
  * @param gate - Gate summary carrying `capabilities`.
  * @returns Computed result.
  */
-export function liveRelaysSupported(gate?: { capabilities?: Partial<GateCapabilities> } | null): boolean {
+export function liveRelaysSupported(
+  gate?: { capabilities?: Partial<GateCapabilities> } | null,
+): boolean {
   return gate?.capabilities?.liveRelays !== false;
 }
 
@@ -426,9 +489,9 @@ export const ALERT_CATEGORIES: readonly AlertCategoryMeta[] = [
   },
 ] as const;
 
-export const OPERATIONAL_ALERT_CATEGORIES: readonly AlertCategory[] = ALERT_CATEGORIES
-  .filter((cat) => cat.key !== 'adminAudit')
-  .map((cat) => cat.key);
+export const OPERATIONAL_ALERT_CATEGORIES: readonly AlertCategory[] = ALERT_CATEGORIES.filter(
+  (cat) => cat.key !== 'adminAudit',
+).map((cat) => cat.key);
 
 export const DEFAULT_GATE_ALERT_SETTINGS: GateAlertSettings = {
   extraRecipients: [],
@@ -455,15 +518,26 @@ export function resolveAlertPrefs(
   return resolved;
 }
 
-export function deviceNameFor(rows: DeviceRange[] | null | undefined, card: number | string): string {
+export function deviceNameFor(
+  rows: DeviceRange[] | null | undefined,
+  card: number | string,
+): string {
   const number = Number(card);
-  const device = (rows || []).find((range) => number >= Number(range.from) && number <= Number(range.to));
+  const device = (rows || []).find(
+    (range) => number >= Number(range.from) && number <= Number(range.to),
+  );
   return device ? device.name : '';
 }
 
-export interface NanpPhoneParts { areaCode: string; phone: string }
+export interface NanpPhoneParts {
+  areaCode: string;
+  phone: string;
+}
 
-export function parseNanpPhone(raw: string, { keepLeadingOne = false }: { keepLeadingOne?: boolean } = {}): NanpPhoneParts | null {
+export function parseNanpPhone(
+  raw: string,
+  { keepLeadingOne = false }: { keepLeadingOne?: boolean } = {},
+): NanpPhoneParts | null {
   const digits = String(raw || '').replace(/\D/g, '');
   if (digits.length === 7) return { areaCode: '', phone: digits };
   const parsed = parsePhoneNumberFromString(String(raw || ''), 'US');
@@ -474,7 +548,10 @@ export function parseNanpPhone(raw: string, { keepLeadingOne = false }: { keepLe
     return { areaCode: keepLeadingOne && hasLeadingOne ? `1${area}` : area, phone: local };
   }
   if (digits.length === 11 && digits[0] === '1') {
-    return { areaCode: keepLeadingOne ? digits.slice(0, 4) : digits.slice(1, 4), phone: digits.slice(4) };
+    return {
+      areaCode: keepLeadingOne ? digits.slice(0, 4) : digits.slice(1, 4),
+      phone: digits.slice(4),
+    };
   }
   if (digits.length === 10) return { areaCode: digits.slice(0, 3), phone: digits.slice(3) };
   return null;
@@ -489,8 +566,10 @@ export function fmtPhone(raw: string): string {
       ? `1 ${parsed.formatNational()}`
       : parsed.formatNational();
   }
-  if (digits.length === 10) return `(${digits.slice(0, 3)}) ${digits.slice(3, 6)}-${digits.slice(6)}`;
-  if (digits.length === 11 && digits[0] === '1') return `1 (${digits.slice(1, 4)}) ${digits.slice(4, 7)}-${digits.slice(7)}`;
+  if (digits.length === 10)
+    return `(${digits.slice(0, 3)}) ${digits.slice(3, 6)}-${digits.slice(6)}`;
+  if (digits.length === 11 && digits[0] === '1')
+    return `1 (${digits.slice(1, 4)}) ${digits.slice(4, 7)}-${digits.slice(7)}`;
   return raw;
 }
 
@@ -538,24 +617,38 @@ export function buildWelcomeMessage(info: WelcomeMessageInput): string {
 
   const lines: string[] = [greeting, '', `Here are your gate access instructions for ${site}:`, ''];
   if (dirCode) {
-    lines.push(`• Directory Code: ${dirCode}${info.hidden ? ' (unlisted — visitors must dial your code directly)' : ''}`);
-    lines.push(`  Visitors can dial ${dirCode} at the call box (or look up your name) to ring your phone. Press ${grantDigit} to open the gate.`);
+    lines.push(
+      `• Directory Code: ${dirCode}${info.hidden ? ' (unlisted — visitors must dial your code directly)' : ''}`,
+    );
+    lines.push(
+      `  Visitors can dial ${dirCode} at the call box (or look up your name) to ring your phone. Press ${grantDigit} to open the gate.`,
+    );
   }
   if (entryCode) {
     lines.push(`• Personal Entry Code: #${entryCode}`);
-    lines.push(`  Enter # followed by ${entryCode} on the keypad to open the gate without a remote.`);
+    lines.push(
+      `  Enter # followed by ${entryCode} on the keypad to open the gate without a remote.`,
+    );
   }
   if (cards.length) {
-    lines.push(`• Assigned Remote / Card Number${cards.length === 1 ? '' : 's'}: ${cards.join(', ')}`);
+    lines.push(
+      `• Assigned Remote / Card Number${cards.length === 1 ? '' : 's'}: ${cards.join(', ')}`,
+    );
   }
   lines.push('');
-  lines.push(adminPhone
-    ? `Questions or need to update your phone number or remotes? Contact management at ${fmtPhone(adminPhone)}.`
-    : 'Questions or need to update your phone number or remotes? Contact community management.');
+  lines.push(
+    adminPhone
+      ? `Questions or need to update your phone number or remotes? Contact management at ${fmtPhone(adminPhone)}.`
+      : 'Questions or need to update your phone number or remotes? Contact community management.',
+  );
   return lines.join('\n');
 }
 
-export interface Holiday { name: string; month: number; day: number }
+export interface Holiday {
+  name: string;
+  month: number;
+  day: number;
+}
 
 export type UsbRadioKind = 'sh-l1a' | 'waveshare';
 
@@ -609,16 +702,35 @@ export function usHolidaysForYear(year: number): Holiday[] {
     { name: 'Thanksgiving', month: 11, day: thanksgiving },
     { name: 'Day after Thanksgiving', month: 11, day: thanksgiving + 1 },
   ];
-  return [...FIXED_HOLIDAYS, ...floating].sort((first, second) => first.month - second.month || first.day - second.day);
+  return [...FIXED_HOLIDAYS, ...floating].sort(
+    (first, second) => first.month - second.month || first.day - second.day,
+  );
 }
 
-export interface FrameJob { channel: number; off: number; file: string; video?: boolean }
+export interface FrameJob {
+  channel: number;
+  off: number;
+  file: string;
+  video?: boolean;
+}
 const pad = (value: number): string => String(value).padStart(2, '0');
-export const frameOffsets = (count: number): number[] => Array.from({ length: count }, (_, i) => Math.floor((i * 60) / count));
+export const frameOffsets = (count: number): number[] =>
+  Array.from({ length: count }, (_, i) => Math.floor((i * 60) / count));
 export const posterFile = (file: string): string => String(file).replace(/\.mp4$/, '.jpg');
-export const NO_FOOTAGE_EVENTS = ['RS232', 'Modem-to-Modem', 'Modem', 'Hold Begin', 'Hold End', 'APB Re-Sync', 'APB Counter'];
+export const NO_FOOTAGE_EVENTS = [
+  'RS232',
+  'Modem-to-Modem',
+  'Modem',
+  'Hold Begin',
+  'Hold End',
+  'APB Re-Sync',
+  'APB Counter',
+];
 
-export function channelsForRelays(channels: CameraChannel[], relays: Set<number | null>): CameraChannel[] {
+export function channelsForRelays(
+  channels: CameraChannel[],
+  relays: Set<number | null>,
+): CameraChannel[] {
   if (relays.size === 0 || channels.every((ch) => !ch.relays?.length)) return channels;
   const hasNull = relays.has(null);
   let fallbackRelay: number | null = null;
@@ -636,12 +748,26 @@ export function channelsForRelays(channels: CameraChannel[], relays: Set<number 
 export const frameJobs = (
   cfg: Pick<CameraSettings, 'mode' | 'channels' | 'frames' | 'framesAfter'>,
   channelSubset: CameraChannel[] = cfg.channels,
-): FrameJob[] => (cfg.mode === 'video'
-  ? channelSubset.map(({ channel }) => ({ channel, off: 0, file: `ch${channel}.mp4`, video: true }))
-  : channelSubset.flatMap(({ channel }) => [
-    ...frameOffsets(cfg.frames).map((second) => ({ channel, off: second, file: `ch${channel}-${pad(second)}.jpg` })),
-    ...frameOffsets(cfg.framesAfter || 0).map((second) => ({ channel, off: 60 + second, file: `ch${channel}-a${pad(second)}.jpg` })),
-  ]));
+): FrameJob[] =>
+  cfg.mode === 'video'
+    ? channelSubset.map(({ channel }) => ({
+        channel,
+        off: 0,
+        file: `ch${channel}.mp4`,
+        video: true,
+      }))
+    : channelSubset.flatMap(({ channel }) => [
+        ...frameOffsets(cfg.frames).map((second) => ({
+          channel,
+          off: second,
+          file: `ch${channel}-${pad(second)}.jpg`,
+        })),
+        ...frameOffsets(cfg.framesAfter || 0).map((second) => ({
+          channel,
+          off: 60 + second,
+          file: `ch${channel}-a${pad(second)}.jpg`,
+        })),
+      ]);
 
 /** Returns true when `value` parses as an absolute URL with the `https:` protocol. */
 export function isSafeHttpsUrl(value?: string | null): boolean {

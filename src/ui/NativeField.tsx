@@ -32,8 +32,16 @@ interface FieldShellProps extends Omit<SharedFieldProps, 'monospace'> {
 }
 
 function FieldShell({
-  id, label, supportingText, error = false, fullWidth = false,
-  wrapperClassName, wrapperStyle, prefixText, suffixText, children,
+  id,
+  label,
+  supportingText,
+  error = false,
+  fullWidth = false,
+  wrapperClassName,
+  wrapperStyle,
+  prefixText,
+  suffixText,
+  children,
 }: FieldShellProps) {
   const autoId = useId();
   const fieldId = id ?? autoId;
@@ -43,39 +51,79 @@ function FieldShell({
     fullWidth ? 'dk-native-field-full' : '',
     error ? 'dk-native-field-error' : '',
     wrapperClassName,
-  ].filter(Boolean).join(' ');
+  ]
+    .filter(Boolean)
+    .join(' ');
 
   return (
     <div className={wrapperClasses} style={wrapperStyle}>
-      {label && <label htmlFor={fieldId} className="dk-native-label">{label}</label>}
+      {label && (
+        <label htmlFor={fieldId} className="dk-native-label">
+          {label}
+        </label>
+      )}
       <div className="dk-native-control">
         {prefixText && <span className="dk-native-affix">{prefixText}</span>}
-        {children({ id: fieldId, 'aria-invalid': error || undefined, 'aria-describedby': supportId })}
+        {children({
+          id: fieldId,
+          'aria-invalid': error || undefined,
+          'aria-describedby': supportId,
+        })}
         {suffixText && <span className="dk-native-affix">{suffixText}</span>}
       </div>
-      {supportingText && <span id={supportId} className="dk-native-support">{supportingText}</span>}
+      {supportingText && (
+        <span id={supportId} className="dk-native-support">
+          {supportingText}
+        </span>
+      )}
     </div>
   );
 }
 
-export interface NativeFieldProps extends Omit<ComponentPropsWithRef<'input'>, 'size'>, SharedFieldProps {
+export interface NativeFieldProps
+  extends Omit<ComponentPropsWithRef<'input'>, 'size'>, SharedFieldProps {
   prefixText?: ReactNode;
   suffixText?: ReactNode;
   trailingAction?: ReactNode;
 }
 
 export function NativeField({
-  id, label, supportingText, error, fullWidth, wrapperClassName, wrapperStyle,
-  prefixText, suffixText, trailingAction, monospace = false, className, ...rest
+  id,
+  label,
+  supportingText,
+  error,
+  fullWidth,
+  wrapperClassName,
+  wrapperStyle,
+  prefixText,
+  suffixText,
+  trailingAction,
+  monospace = false,
+  className,
+  ...rest
 }: NativeFieldProps) {
   const inputClasses = [
     'dk-native-input',
     monospace ? 'dk-native-mono' : '',
     trailingAction ? 'dk-native-input-has-trailing' : '',
     className,
-  ].filter(Boolean).join(' ');
+  ]
+    .filter(Boolean)
+    .join(' ');
   return (
-    <FieldShell {...{ id, label, supportingText, error, fullWidth, wrapperClassName, wrapperStyle, prefixText, suffixText }}>
+    <FieldShell
+      {...{
+        id,
+        label,
+        supportingText,
+        error,
+        fullWidth,
+        wrapperClassName,
+        wrapperStyle,
+        prefixText,
+        suffixText,
+      }}
+    >
       {(a11yProps) => {
         const input = <input className={inputClasses} {...a11yProps} {...rest} />;
         if (!trailingAction) return input;
@@ -93,12 +141,24 @@ export function NativeField({
 export interface TextAreaProps extends ComponentPropsWithRef<'textarea'>, SharedFieldProps {}
 
 export function TextArea({
-  id, label, supportingText, error, fullWidth, wrapperClassName, wrapperStyle,
-  monospace = false, className, ...rest
+  id,
+  label,
+  supportingText,
+  error,
+  fullWidth,
+  wrapperClassName,
+  wrapperStyle,
+  monospace = false,
+  className,
+  ...rest
 }: TextAreaProps) {
-  const textareaClasses = ['dk-native-textarea', monospace ? 'dk-native-mono' : '', className].filter(Boolean).join(' ');
+  const textareaClasses = ['dk-native-textarea', monospace ? 'dk-native-mono' : '', className]
+    .filter(Boolean)
+    .join(' ');
   return (
-    <FieldShell {...{ id, label, supportingText, error, fullWidth, wrapperClassName, wrapperStyle }}>
+    <FieldShell
+      {...{ id, label, supportingText, error, fullWidth, wrapperClassName, wrapperStyle }}
+    >
       {(a11yProps) => <textarea className={textareaClasses} {...a11yProps} {...rest} />}
     </FieldShell>
   );

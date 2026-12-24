@@ -3,17 +3,27 @@ import { isSeries1812 } from '../lib/shared.ts';
 
 /** The gate's pages, in sidebar order. */
 export const NAV = [
-  { key: 'residents', label: 'Residents' }, { key: 'vendors', label: 'Vendors' }, { key: 'transactions', label: 'Activity' },
+  { key: 'residents', label: 'Residents' },
+  { key: 'vendors', label: 'Vendors' },
+  { key: 'transactions', label: 'Activity' },
   { key: 'audit', label: 'Insights' },
   { section: 'System' },
-  { key: 'display', label: 'Display' }, { key: 'relays', label: 'Live Relays' }, { key: 'holdOpen', label: 'Hold Open' },
-  { key: 'holidays', label: 'Holidays' }, { key: 'security', label: 'Security Levels' }, { key: 'facility', label: 'Facility Codes' },
-  { key: 'elevator', label: 'Elevator Reference' }, { key: 'relayElevator', label: 'Relay / Elevator' }, { key: 'apb', label: 'Anti-Pass Back' },
+  { key: 'display', label: 'Display' },
+  { key: 'relays', label: 'Live Relays' },
+  { key: 'holdOpen', label: 'Hold Open' },
+  { key: 'holidays', label: 'Holidays' },
+  { key: 'security', label: 'Security Levels' },
+  { key: 'facility', label: 'Facility Codes' },
+  { key: 'elevator', label: 'Elevator Reference' },
+  { key: 'relayElevator', label: 'Relay / Elevator' },
+  { key: 'apb', label: 'Anti-Pass Back' },
   { key: 'gateSettings', label: 'Gate Settings' },
 ] as const;
 /** Pinned at the bottom of the sidebar, above Gate connection. */
 export const PINNED_NAV = [
-  { key: 'history', label: 'History' }, { key: 'schedules', label: 'Schedules' }, { key: 'prefs', label: 'System Settings' },
+  { key: 'history', label: 'History' },
+  { key: 'schedules', label: 'Schedules' },
+  { key: 'prefs', label: 'System Settings' },
 ] as const;
 export type NavKey =
   | Extract<(typeof NAV)[number], { key: string }>['key']
@@ -37,7 +47,8 @@ export const BOARD_SETTING_TABS: readonly { key: NavKey; label: string }[] = [
   { key: 'gateSettings', label: 'Gate Settings' },
 ];
 
-export const isBoardSettingPage = (key: NavKey): boolean => BOARD_SETTING_TABS.some((t) => t.key === key);
+export const isBoardSettingPage = (key: NavKey): boolean =>
+  BOARD_SETTING_TABS.some((t) => t.key === key);
 
 export const PAGE_TITLES: Record<NavKey, string> = {
   residents: 'Residents',

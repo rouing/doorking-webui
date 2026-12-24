@@ -85,7 +85,9 @@ interface ResidentFormProps {
 }
 
 function useResidentFormState({
-  resident, gapi, onDone,
+  resident,
+  gapi,
+  onDone,
 }: Pick<ResidentFormProps, 'resident' | 'gapi' | 'onDone'>) {
   const [note, setNote] = useState(resident?.note || '');
   const [email, setEmail] = useState(resident?.email || '');
@@ -105,15 +107,25 @@ function useResidentFormState({
   const prevEmail = (resident?.email || '').trim().toLowerCase();
   const nextEmail = email.trim().toLowerCase();
   const willDisablePortal = Boolean(resident?.portalEnabled) && (!portalEnabled || !nextEmail);
-  const willReplaceResident = Boolean(resident?.portalEnabled) && portalEnabled && Boolean(prevEmail && nextEmail && prevEmail !== nextEmail);
+  const willReplaceResident =
+    Boolean(resident?.portalEnabled) &&
+    portalEnabled &&
+    Boolean(prevEmail && nextEmail && prevEmail !== nextEmail);
 
-  const suggestCode = async (kindLabel: string, fallbackDigits: number, onCode: (next: string) => void) => {
+  const suggestCode = async (
+    kindLabel: string,
+    fallbackDigits: number,
+    onCode: (next: string) => void,
+  ) => {
     if (suggesting || busy) return;
     setSuggesting(true);
     setError('');
     setInfo(`Suggesting ${kindLabel}…`);
     try {
-      const reply = await gapi<{ code: string; codes: string[]; digits: number }>('GET', '/residents/suggest-code');
+      const reply = await gapi<{ code: string; codes: string[]; digits: number }>(
+        'GET',
+        '/residents/suggest-code',
+      );
       onCode(reply.code);
       setInfo(`Suggested ${reply.digits || fallbackDigits}-digit ${kindLabel} ${reply.code}.`);
     } catch (err) {
@@ -130,7 +142,11 @@ function useResidentFormState({
     setError('');
     setInfo('Resending invitation…');
     try {
-      await gapi('POST', `/residents/${encodeURIComponent(resident.directoryCode)}/resend-invite`, {});
+      await gapi(
+        'POST',
+        `/residents/${encodeURIComponent(resident.directoryCode)}/resend-invite`,
+        {},
+      );
       setInfo('Resident Portal invitation resent.');
     } catch (err) {
       setInfo('');
@@ -153,15 +169,35 @@ function useResidentFormState({
     }
   };
 
-  const saveNote = (dirCode: string) => (note.trim() === (resident?.note || '') ? Promise.resolve()
-    : gapi('PUT', `/residents/${encodeURIComponent(dirCode)}/note`, { note }));
+  const saveNote = (dirCode: string) =>
+    note.trim() === (resident?.note || '')
+      ? Promise.resolve()
+      : gapi('PUT', `/residents/${encodeURIComponent(dirCode)}/note`, { note });
 
   return {
-    note, setNote, email, setEmail, portalEnabled, setPortalEnabled,
-    busy, suggesting, info, setInfo, error, setError,
-    welcomeOpen, setWelcomeOpen, dialog, confirm,
-    nextEmail, willDisablePortal, willReplaceResident,
-    suggestCode, resendInvite, run, saveNote,
+    note,
+    setNote,
+    email,
+    setEmail,
+    portalEnabled,
+    setPortalEnabled,
+    busy,
+    suggesting,
+    info,
+    setInfo,
+    error,
+    setError,
+    welcomeOpen,
+    setWelcomeOpen,
+    dialog,
+    confirm,
+    nextEmail,
+    willDisablePortal,
+    willReplaceResident,
+    suggestCode,
+    resendInvite,
+    run,
+    saveNote,
   };
 }
 
@@ -178,7 +214,9 @@ interface PortalEmailFormState {
 }
 
 function PortalEmailSection({
-  form, resident, phoneMode,
+  form,
+  resident,
+  phoneMode,
 }: {
   form: PortalEmailFormState;
   resident: ResidentRow | null;
@@ -188,7 +226,9 @@ function PortalEmailSection({
     <Surface level={2} radius="md" pad={16}>
       <Stack gap={12}>
         <Inline gap={8} align="center" wrap>
-          <Typography variant="bodyMedium" as="span" style={{ fontWeight: 500 }}>Resident Portal &amp; Email</Typography>
+          <Typography variant="bodyMedium" as="span" style={{ fontWeight: 500 }}>
+            Resident Portal &amp; Email
+          </Typography>
           {resident?.portalEnabled && (
             <StatusChip
               size="sm"
@@ -232,14 +272,16 @@ function PortalEmailSection({
         </div>
         {form.willDisablePortal && (
           <Alert severity="warning">
-            Disabling portal access (or clearing email) immediately revokes this unit&apos;s access and permanently wipes
-            the previous resident&apos;s password, passkeys, and active sessions if they have no other units.
+            Disabling portal access (or clearing email) immediately revokes this unit&apos;s access
+            and permanently wipes the previous resident&apos;s password, passkeys, and active
+            sessions if they have no other units.
           </Alert>
         )}
         {form.willReplaceResident && (
           <Alert severity="warning">
-            Changing email will revoke and wipe the previous resident&apos;s access (password &amp; passkeys) and start
-            fresh onboarding for <strong>{form.nextEmail}</strong> (binding automatically if they already have an account).
+            Changing email will revoke and wipe the previous resident&apos;s access (password &amp;
+            passkeys) and start fresh onboarding for <strong>{form.nextEmail}</strong> (binding
+            automatically if they already have an account).
           </Alert>
         )}
       </Stack>
@@ -247,7 +289,13 @@ function PortalEmailSection({
   );
 }
 
-function ResidentNotesField({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+function ResidentNotesField({
+  value,
+  onChange,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+}) {
   return (
     <Field label="Notes" help="notes">
       <TextArea
@@ -264,49 +312,121 @@ function ResidentNotesField({ value, onChange }: { value: string; onChange: (val
 }
 
 function ResidentForm1812({
-  resident, hideTitle = false, gatePhone, siteName, emptyCodes, adminPhone, grantAccessDigit,
-  entryCodeDigits = DEFAULT_ENTRY_CODE_DIGITS_1812, gapi, onDone, onAdminPhoneSaved, onCancel,
-}: Pick<ResidentFormProps, 'resident' | 'hideTitle' | 'gatePhone' | 'siteName' | 'emptyCodes' | 'adminPhone' | 'grantAccessDigit' | 'entryCodeDigits' | 'gapi' | 'onDone' | 'onAdminPhoneSaved' | 'onCancel'>) {
+  resident,
+  hideTitle = false,
+  gatePhone,
+  siteName,
+  emptyCodes,
+  adminPhone,
+  grantAccessDigit,
+  entryCodeDigits = DEFAULT_ENTRY_CODE_DIGITS_1812,
+  gapi,
+  onDone,
+  onAdminPhoneSaved,
+  onCancel,
+}: Pick<
+  ResidentFormProps,
+  | 'resident'
+  | 'hideTitle'
+  | 'gatePhone'
+  | 'siteName'
+  | 'emptyCodes'
+  | 'adminPhone'
+  | 'grantAccessDigit'
+  | 'entryCodeDigits'
+  | 'gapi'
+  | 'onDone'
+  | 'onAdminPhoneSaved'
+  | 'onCancel'
+>) {
   const phoneMode = usePhone();
-  const [slotKey, setSlotKey] = useState(resident ? resident.directoryCode : (emptyCodes[0] || ''));
+  const [slotKey, setSlotKey] = useState(resident ? resident.directoryCode : emptyCodes[0] || '');
   const [name, setName] = useState(resident ? resident.name : '');
   const [phone, setPhone] = useState(resident ? resident.phone : '');
   const [devType, setDevType] = useState<DevType1812 | ''>(resident?.devType || '');
   const [deviceNumber, setDeviceNumber] = useState(resident?.deviceNumber || '');
-  const [timeZones, setTimeZones] = useState<number[]>(resident?.timeZones ? [...resident.timeZones] : []);
+  const [timeZones, setTimeZones] = useState<number[]>(
+    resident?.timeZones ? [...resident.timeZones] : [],
+  );
   const [relayMode, setRelayMode] = useState<RelayMode1812>(resident?.relayMode || 'momentary');
   const form = useResidentFormState({ resident, gapi, onDone });
-  const { note, setNote, portalEnabled, busy, suggesting, info, setInfo, error, setError, welcomeOpen, setWelcomeOpen, dialog, confirm, nextEmail, suggestCode, run, saveNote } = form;
+  const {
+    note,
+    setNote,
+    portalEnabled,
+    busy,
+    suggesting,
+    info,
+    setInfo,
+    error,
+    setError,
+    welcomeOpen,
+    setWelcomeOpen,
+    dialog,
+    confirm,
+    nextEmail,
+    suggestCode,
+    run,
+    saveNote,
+  } = form;
 
-  const deviceOnly = resident ? Boolean(resident.deviceOnly || isDeviceOnlySlot1812(resident.directoryCode)) : isDeviceOnlySlot1812(slotKey);
+  const deviceOnly = resident
+    ? Boolean(resident.deviceOnly || isDeviceOnlySlot1812(resident.directoryCode))
+    : isDeviceOnlySlot1812(slotKey);
   const phoneAllowed = phoneAllowedForSlot1812(slotKey);
   const noun = deviceOnly ? 'device' : 'resident';
-  const generateCode = () => suggestCode('access code', entryCodeDigits, (next) => {
-    setDevType('access_code');
-    setDeviceNumber(next);
-  });
+  const generateCode = () =>
+    suggestCode('access code', entryCodeDigits, (next) => {
+      setDevType('access_code');
+      setDeviceNumber(next);
+    });
 
   function save() {
-    if (!slotKey) { setInfo(''); setError('Select a vacant slot.'); return; }
+    if (!slotKey) {
+      setInfo('');
+      setError('Select a vacant slot.');
+      return;
+    }
     const nameErr = validateName1812(name, deviceOnly);
-    if (nameErr) { setInfo(''); setError(nameErr); return; }
+    if (nameErr) {
+      setInfo('');
+      setError(nameErr);
+      return;
+    }
     const effectivePhone = phoneAllowed ? phone.trim() : '';
     const phoneErr = validatePhone1812(effectivePhone, slotKey);
-    if (phoneErr) { setInfo(''); setError(phoneErr); return; }
+    if (phoneErr) {
+      setInfo('');
+      setError(phoneErr);
+      return;
+    }
     const devErr = validateDeviceNumber1812(devType, deviceNumber);
-    if (devErr) { setInfo(''); setError(devErr); return; }
+    if (devErr) {
+      setInfo('');
+      setError(devErr);
+      return;
+    }
     if (deviceOnly && !name.trim() && (!devType || !deviceNumber.trim())) {
       setInfo('');
       setError('A device-only slot requires a device number or name.');
       return;
     }
     const tzErr = validateTimeZones1812(timeZones);
-    if (tzErr) { setInfo(''); setError(tzErr); return; }
-    if (note.trim().length > NOTE_MAX) { setInfo(''); setError(`A note is at most ${NOTE_MAX} characters.`); return; }
+    if (tzErr) {
+      setInfo('');
+      setError(tzErr);
+      return;
+    }
+    if (note.trim().length > NOTE_MAX) {
+      setInfo('');
+      setError(`A note is at most ${NOTE_MAX} characters.`);
+      return;
+    }
 
-    const formattedDevice = devType && deviceNumber.trim()
-      ? formatDeviceNumber1812(devType, deviceNumber, entryCodeDigits)
-      : '';
+    const formattedDevice =
+      devType && deviceNumber.trim()
+        ? formatDeviceNumber1812(devType, deviceNumber, entryCodeDigits)
+        : '';
     const body: Record<string, unknown> = {
       name,
       phone: effectivePhone,
@@ -322,7 +442,10 @@ function ResidentForm1812({
 
     if (resident) {
       void run('Saving…', async () => {
-        await gapi('PUT', `/residents/${encodeURIComponent(resident.directoryCode)}`, { ...body, directoryCode: resident.directoryCode });
+        await gapi('PUT', `/residents/${encodeURIComponent(resident.directoryCode)}`, {
+          ...body,
+          directoryCode: resident.directoryCode,
+        });
         await saveNote(resident.directoryCode);
       });
       return;
@@ -339,13 +462,19 @@ function ResidentForm1812({
   }
 
   async function clearSlot() {
-    if (!resident || !await confirm({
-      title: `Delete ${noun} "${resident.name || resident.directoryCode}"?`,
-      action: `Delete ${noun}`,
-      color: 'red',
-      body: 'This clears this slot in the working copy. Nothing is sent to the gate until you Send to gate.',
-    })) return;
-    void run('Deleting…', () => gapi('DELETE', `/residents/${encodeURIComponent(resident.directoryCode)}`));
+    if (
+      !resident ||
+      !(await confirm({
+        title: `Delete ${noun} "${resident.name || resident.directoryCode}"?`,
+        action: `Delete ${noun}`,
+        color: 'red',
+        body: 'This clears this slot in the working copy. Nothing is sent to the gate until you Send to gate.',
+      }))
+    )
+      return;
+    void run('Deleting…', () =>
+      gapi('DELETE', `/residents/${encodeURIComponent(resident.directoryCode)}`),
+    );
   }
 
   const devMax = devType ? deviceNumberMax1812(devType) : null;
@@ -370,7 +499,13 @@ function ResidentForm1812({
                 if (!phoneAllowedForSlot1812(next)) setPhone('');
               }}
               ariaLabel="Slot"
-              options={emptyCodes.map((key) => [key, isDeviceOnlySlot1812(key) ? `${key} (Device-only)` : `${key} (Directory)`] as const)}
+              options={emptyCodes.map(
+                (key) =>
+                  [
+                    key,
+                    isDeviceOnlySlot1812(key) ? `${key} (Device-only)` : `${key} (Directory)`,
+                  ] as const,
+              )}
             />
           </Field>
         )}
@@ -389,7 +524,11 @@ function ResidentForm1812({
             density={phoneMode ? 'default' : 'compact'}
             disabled={!phoneAllowed}
             placeholder={phoneAllowed ? '(555)010-1234' : 'Unavailable on this slot'}
-            supportingText={phoneAllowed ? 'Up to 20 chars: digits and * # , - ( )' : 'Phone numbers require directory codes 24..50.'}
+            supportingText={
+              phoneAllowed
+                ? 'Up to 20 chars: digits and * # , - ( )'
+                : 'Phone numbers require directory codes 24..50.'
+            }
             maxlength={PHONE_MAX_LENGTH_1812}
             ariaLabel="Phone number"
             style={{ width: '100%' }}
@@ -406,7 +545,10 @@ function ResidentForm1812({
               if (!nextType) setDeviceNumber('');
             }}
             ariaLabel="Device type"
-            options={[['', 'None'] as const, ...DEV_TYPES_1812.map((type) => [type, DEV_TYPE_LABELS_1812[type]] as const)]}
+            options={[
+              ['', 'None'] as const,
+              ...DEV_TYPES_1812.map((type) => [type, DEV_TYPE_LABELS_1812[type]] as const),
+            ]}
           />
         </Field>
         <Field label="Device number">
@@ -444,12 +586,19 @@ function ResidentForm1812({
             value={relayMode}
             onChange={(next) => setRelayMode(next === 'hold' ? 'hold' : 'momentary')}
             ariaLabel="Relay mode"
-            options={[['momentary', 'Momentary'], ['hold', 'Hold']] as const}
+            options={
+              [
+                ['momentary', 'Momentary'],
+                ['hold', 'Hold'],
+              ] as const
+            }
           />
         </Field>
       </div>
       <Stack gap={6}>
-        <Typography variant="bodyMedium" tone="muted">Time zones</Typography>
+        <Typography variant="bodyMedium" tone="muted">
+          Time zones
+        </Typography>
         <Inline gap={8} wrap>
           {TIME_ZONES_1812.map((tz) => {
             const active = timeZones.includes(tz);
@@ -464,16 +613,19 @@ function ResidentForm1812({
           })}
         </Inline>
         <Typography variant="bodySmall" tone="muted">
-          T0 excludes T1..T6; T1 and T2 exclude T3..T6. Selecting a conflicting zone clears the previous selection.
+          T0 excludes T1..T6; T1 and T2 exclude T3..T6. Selecting a conflicting zone clears the
+          previous selection.
         </Typography>
       </Stack>
-      {!deviceOnly && (
-        <PortalEmailSection form={form} resident={resident} phoneMode={phoneMode} />
-      )}
+      {!deviceOnly && <PortalEmailSection form={form} resident={resident} phoneMode={phoneMode} />}
       <ResidentNotesField value={note} onChange={setNote} />
       {error && <Alert severity="error">{error}</Alert>}
       <Inline gap={12} align="center" wrap>
-        <Button variant="filled" onClick={save} disabled={busy || (!resident && emptyCodes.length === 0)}>
+        <Button
+          variant="filled"
+          onClick={save}
+          disabled={busy || (!resident && emptyCodes.length === 0)}
+        >
           {resident ? 'Save to working copy' : `Create ${noun}`}
         </Button>
         {!deviceOnly && (
@@ -486,8 +638,16 @@ function ResidentForm1812({
             Delete {noun}
           </Button>
         )}
-        {onCancel && <Button variant="text" onClick={onCancel}>{resident ? 'Close editor' : 'Cancel'}</Button>}
-        {info && <Typography variant="bodyMedium" tone="muted" as="span">{info}</Typography>}
+        {onCancel && (
+          <Button variant="text" onClick={onCancel}>
+            {resident ? 'Close editor' : 'Cancel'}
+          </Button>
+        )}
+        {info && (
+          <Typography variant="bodyMedium" tone="muted" as="span">
+            {info}
+          </Typography>
+        )}
       </Inline>
       {!deviceOnly && (
         <WelcomeInstructionsDialog
@@ -551,28 +711,70 @@ export function ResidentForm(props: ResidentFormProps) {
 }
 
 function ResidentFormSeries30({
-  resident, vendor, hideTitle = false, gatePhone, siteName, dirDigits, emptyCodes, adminPhone, grantAccessDigit,
-  devices, features, gapi, onDone, onAdminPhoneSaved, onCancel,
+  resident,
+  vendor,
+  hideTitle = false,
+  gatePhone,
+  siteName,
+  dirDigits,
+  emptyCodes,
+  adminPhone,
+  grantAccessDigit,
+  devices,
+  features,
+  gapi,
+  onDone,
+  onAdminPhoneSaved,
+  onCancel,
 }: ResidentFormProps) {
   const phoneMode = usePhone();
   const caps = useGateCapabilities();
   const showCards = caps?.supportsCards !== false;
   const showSecurityLevel = caps?.supportsSecurityLevels !== false;
   const showElevators = caps?.supportsElevators !== false;
-  const [code, setCode] = useState(resident ? resident.directoryCode : emptyCodes.find((emptyCode) => !reservedCode(emptyCode)) || '');
+  const [code, setCode] = useState(
+    resident
+      ? resident.directoryCode
+      : emptyCodes.find((emptyCode) => !reservedCode(emptyCode)) || '',
+  );
   const [name, setName] = useState(resident ? resident.name : '');
   const [phone, setPhone] = useState(resident ? phoneFull(resident) : '');
   const [hidden, setHidden] = useState(Boolean(resident?.hidden));
   const [entryCode, setEntryCode] = useState(resident ? resident.entryCode : '');
-  const [securityLevel, setSecurity] = useState(resident && resident.securityLevel !== '' ? String(resident.securityLevel) : '1');
+  const [securityLevel, setSecurity] = useState(
+    resident && resident.securityLevel !== '' ? String(resident.securityLevel) : '1',
+  );
   const [floor, setFloor] = useState(resident ? String(resident.floor) : '');
   const [elevatorRef, setElevator] = useState(String((resident && resident.elevatorRef) || 1));
-  const [cards, setCards] = useState((resident ? resident.cards : []).map((card) => String(Number(card))));
+  const [cards, setCards] = useState(
+    (resident ? resident.cards : []).map((card) => String(Number(card))),
+  );
   const form = useResidentFormState({ resident, gapi, onDone });
-  const { note, setNote, portalEnabled, busy, suggesting, info, setInfo, error, setError, welcomeOpen, setWelcomeOpen, dialog, confirm, nextEmail, suggestCode, run, saveNote } = form;
+  const {
+    note,
+    setNote,
+    portalEnabled,
+    busy,
+    suggesting,
+    info,
+    setInfo,
+    error,
+    setError,
+    welcomeOpen,
+    setWelcomeOpen,
+    dialog,
+    confirm,
+    nextEmail,
+    suggestCode,
+    run,
+    saveNote,
+  } = form;
   const noun = vendor ? 'vendor' : 'resident';
   const orderedEmptyCodes = useMemo(
-    () => [...emptyCodes.filter((emptyCode) => !reservedCode(emptyCode)), ...emptyCodes.filter(reservedCode)],
+    () => [
+      ...emptyCodes.filter((emptyCode) => !reservedCode(emptyCode)),
+      ...emptyCodes.filter(reservedCode),
+    ],
     [emptyCodes],
   );
   const generateCode = () => suggestCode('entry code', 4, setEntryCode);
@@ -592,34 +794,62 @@ function ResidentFormSeries30({
     };
     if (vendor) return stripUnsupportedResidentFields(out, caps);
     const full = phone.replace(/\D/g, '');
-    if (full && full.length !== 7 && full.length !== 10 && !(full.length === 11 && full[0] === '1')) {
+    if (
+      full &&
+      full.length !== 7 &&
+      full.length !== 10 &&
+      !(full.length === 11 && full[0] === '1')
+    ) {
       setInfo('');
-      setError('Phone must be 7 digits, 10 with area code, or 11 starting with 1 for long distance.');
+      setError(
+        'Phone must be 7 digits, 10 with area code, or 11 starting with 1 for long distance.',
+      );
       return null;
     }
     const canShow = Boolean(name.trim() && full);
-    return stripUnsupportedResidentFields({
-      ...out,
-      hidden: canShow ? hidden : true,
-      areaCode: full.slice(0, -7), phone: full.slice(-7), floor, elevatorRef: Number(elevatorRef),
-      email: nextEmail,
-      portalEnabled: Boolean(nextEmail && portalEnabled),
-    }, caps);
+    return stripUnsupportedResidentFields(
+      {
+        ...out,
+        hidden: canShow ? hidden : true,
+        areaCode: full.slice(0, -7),
+        phone: full.slice(-7),
+        floor,
+        elevatorRef: Number(elevatorRef),
+        email: nextEmail,
+        portalEnabled: Boolean(nextEmail && portalEnabled),
+      },
+      caps,
+    );
   }
 
   function save() {
     const body = payload();
     if (!body) return;
-    if (note.trim().length > NOTE_MAX) { setInfo(''); setError(`A note is at most ${NOTE_MAX} characters.`); return; }
+    if (note.trim().length > NOTE_MAX) {
+      setInfo('');
+      setError(`A note is at most ${NOTE_MAX} characters.`);
+      return;
+    }
     if (resident) {
       void run('Saving…', async () => {
-        await gapi('PUT', `/residents/${encodeURIComponent(resident.directoryCode)}`, { ...body, directoryCode: resident.directoryCode });
+        await gapi('PUT', `/residents/${encodeURIComponent(resident.directoryCode)}`, {
+          ...body,
+          directoryCode: resident.directoryCode,
+        });
         await saveNote(resident.directoryCode);
       });
       return;
     }
-    if (code.length !== dirDigits || !/^\d+$/.test(code)) { setInfo(''); setError(`Enter a ${dirDigits}-digit directory code.`); return; }
-    if (!name.trim()) { setInfo(''); setError('A name is required.'); return; }
+    if (code.length !== dirDigits || !/^\d+$/.test(code)) {
+      setInfo('');
+      setError(`Enter a ${dirDigits}-digit directory code.`);
+      return;
+    }
+    if (!name.trim()) {
+      setInfo('');
+      setError('A name is required.');
+      return;
+    }
     void run('Creating…', async () => {
       await gapi('POST', '/residents', { ...body, directoryCode: code, vendor });
       try {
@@ -634,19 +864,35 @@ function ResidentFormSeries30({
   const who = resident ? `${resident.name || '(no name)'} · code ${resident.directoryCode}` : '';
   /** Delete: empties the slot (the directory code stays, as the gate marks an empty slot). */
   async function clearSlot() {
-    if (!resident || !await confirm({
-      title: `Delete ${noun} "${who}"?`, action: `Delete ${noun}`, color: 'red',
-      body: 'This clears the name, phone, entry code and all cards for this directory slot in the working copy. The slot (directory code) itself stays, matching how the gate marks an empty slot. Nothing is sent to the gate until you Send.',
-    })) return;
-    void run('Deleting…', () => gapi('DELETE', `/residents/${encodeURIComponent(resident.directoryCode)}`));
+    if (
+      !resident ||
+      !(await confirm({
+        title: `Delete ${noun} "${who}"?`,
+        action: `Delete ${noun}`,
+        color: 'red',
+        body: 'This clears the name, phone, entry code and all cards for this directory slot in the working copy. The slot (directory code) itself stays, matching how the gate marks an empty slot. Nothing is sent to the gate until you Send.',
+      }))
+    )
+      return;
+    void run('Deleting…', () =>
+      gapi('DELETE', `/residents/${encodeURIComponent(resident.directoryCode)}`),
+    );
   }
   /** Remove code: takes the directory code itself off the gate. */
   async function removeCode() {
-    if (!resident || !await confirm({
-      title: `Remove directory code ${resident.directoryCode}?`, action: 'Remove code', color: 'red',
-      body: `"${who}": this deletes the entry, phone record and all cards, and takes code ${resident.directoryCode} off the gate (it will no longer be a vacant slot). Nothing is sent to the gate until you Send.`,
-    })) return;
-    void run('Removing…', () => gapi('DELETE', `/directory-codes/${encodeURIComponent(resident.directoryCode)}`));
+    if (
+      !resident ||
+      !(await confirm({
+        title: `Remove directory code ${resident.directoryCode}?`,
+        action: 'Remove code',
+        color: 'red',
+        body: `"${who}": this deletes the entry, phone record and all cards, and takes code ${resident.directoryCode} off the gate (it will no longer be a vacant slot). Nothing is sent to the gate until you Send.`,
+      }))
+    )
+      return;
+    void run('Removing…', () =>
+      gapi('DELETE', `/directory-codes/${encodeURIComponent(resident.directoryCode)}`),
+    );
   }
 
   const canShow = Boolean(name.trim() && phone.replace(/\D/g, ''));
@@ -671,7 +917,8 @@ function ResidentFormSeries30({
             />
             {reservedCode(code) && (
               <Typography variant="bodySmall" tone="warning">
-                Codes {'0'.padStart(dirDigits, '0')} and {'1'.padStart(dirDigits, '0')} always get the maximum talk time; best kept for the office or an emergency number.
+                Codes {'0'.padStart(dirDigits, '0')} and {'1'.padStart(dirDigits, '0')} always get
+                the maximum talk time; best kept for the office or an emergency number.
               </Typography>
             )}
           </Field>
@@ -749,7 +996,14 @@ function ResidentFormSeries30({
                 />
               </Field>
             )}
-            <Inline align="center" style={{ paddingTop: phoneMode ? 0 : 22, minHeight: phoneMode ? undefined : 40, alignSelf: 'start' }}>
+            <Inline
+              align="center"
+              style={{
+                paddingTop: phoneMode ? 0 : 22,
+                minHeight: phoneMode ? undefined : 40,
+                alignSelf: 'start',
+              }}
+            >
               <FieldRow
                 disabled={!canShow}
                 control={
@@ -767,9 +1021,7 @@ function ResidentFormSeries30({
           </>
         )}
       </div>
-      {!vendor && (
-        <PortalEmailSection form={form} resident={resident} phoneMode={phoneMode} />
-      )}
+      {!vendor && <PortalEmailSection form={form} resident={resident} phoneMode={phoneMode} />}
       {showCards && <CardsEditor cards={cards} devices={devices} onChange={setCards} />}
       <ResidentNotesField value={note} onChange={setNote} />
       {error && <Alert severity="error">{error}</Alert>}
@@ -798,8 +1050,16 @@ function ResidentFormSeries30({
             Remove code
           </Button>
         )}
-        {onCancel && <Button variant="text" onClick={onCancel}>{resident ? 'Close editor' : 'Cancel'}</Button>}
-        {info && <Typography variant="bodyMedium" tone="muted" as="span">{info}</Typography>}
+        {onCancel && (
+          <Button variant="text" onClick={onCancel}>
+            {resident ? 'Close editor' : 'Cancel'}
+          </Button>
+        )}
+        {info && (
+          <Typography variant="bodyMedium" tone="muted" as="span">
+            {info}
+          </Typography>
+        )}
       </Inline>
       {!vendor && (
         <WelcomeInstructionsDialog

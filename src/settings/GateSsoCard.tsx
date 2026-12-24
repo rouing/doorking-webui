@@ -5,13 +5,18 @@
  * for staff & administrators (never Resident Portal accounts).
  */
 import { useEffect, useId, useRef, useState } from 'react';
-import { Button, Dialog, Divider, IconButton, Radio, Radios, Switch, TextField, Tooltip } from 'material/react';
-import type {
-  GateSsoProvider,
-  GateSsoTestReply,
-  GateUser,
-  SsoMappedRole,
-} from '../types.ts';
+import {
+  Button,
+  Dialog,
+  Divider,
+  IconButton,
+  Radio,
+  Radios,
+  Switch,
+  TextField,
+  Tooltip,
+} from 'material/react';
+import type { GateSsoProvider, GateSsoTestReply, GateUser, SsoMappedRole } from '../types.ts';
 import { errorText, useIsAdmin, type GateApi } from '../api.ts';
 import { useBackLayer } from '../back.ts';
 import { useConfirm } from '../Confirm.tsx';
@@ -62,7 +67,12 @@ function CopyUriChip({ uri, label = 'Redirect URI' }: { uri: string; label?: str
   const [copyError, setCopyError] = useState('');
   const timerRef = useRef<number | undefined>(undefined);
 
-  useEffect(() => () => { window.clearTimeout(timerRef.current); }, []);
+  useEffect(
+    () => () => {
+      window.clearTimeout(timerRef.current);
+    },
+    [],
+  );
 
   const copy = async () => {
     try {
@@ -79,25 +89,44 @@ function CopyUriChip({ uri, label = 'Redirect URI' }: { uri: string; label?: str
   return (
     <Stack gap={4}>
       <Inline gap={8} align="center" wrap>
-        <Typography as="span" variant="labelSmall" tone="muted">{label}:</Typography>
+        <Typography as="span" variant="labelSmall" tone="muted">
+          {label}:
+        </Typography>
         <Button
           id={tipId}
           size="s"
           variant="tonal"
           className={copied ? 'dk-tone-success' : undefined}
-          onClick={() => { void copy(); }}
+          onClick={() => {
+            void copy();
+          }}
           style={{ maxWidth: '100%' }}
         >
           <Inline as="span" gap={6} align="center">
             <Icon name={copied ? 'check' : 'contentCopyOutlined'} size={15} />
-            <span style={{ fontFamily: 'monospace', fontSize: '0.75rem', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+            <span
+              style={{
+                fontFamily: 'monospace',
+                fontSize: '0.75rem',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+              }}
+            >
               {uri}
             </span>
           </Inline>
         </Button>
-        <Tooltip for={tipId} text={copied ? 'Copied!' : 'Click to copy Redirect URI for your identity provider'} position="top" />
+        <Tooltip
+          for={tipId}
+          text={copied ? 'Copied!' : 'Click to copy Redirect URI for your identity provider'}
+          position="top"
+        />
       </Inline>
-      {copyError && <Typography variant="labelSmall" tone="error">{copyError}</Typography>}
+      {copyError && (
+        <Typography variant="labelSmall" tone="error">
+          {copyError}
+        </Typography>
+      )}
     </Stack>
   );
 }
@@ -114,7 +143,12 @@ function RedirectUrisDisplay({
   const [copyError, setCopyError] = useState('');
   const timerRef = useRef<number | undefined>(undefined);
 
-  useEffect(() => () => { window.clearTimeout(timerRef.current); }, []);
+  useEffect(
+    () => () => {
+      window.clearTimeout(timerRef.current);
+    },
+    [],
+  );
 
   if (uris.length === 0) return null;
   if (uris.length === 1 && uris[0]) return <CopyUriChip uri={uris[0]} />;
@@ -158,7 +192,9 @@ function RedirectUrisDisplay({
                 className={isCopied ? 'dk-tone-success' : undefined}
                 aria-label={`Copy redirect URI ${uri}`}
                 style={{ flexShrink: 0 }}
-                onClick={() => { void copy(uri); }}
+                onClick={() => {
+                  void copy(uri);
+                }}
               >
                 <Inline as="span" gap={6} align="center">
                   <Icon name={isCopied ? 'check' : 'contentCopyOutlined'} size={15} />
@@ -185,7 +221,11 @@ function RedirectUrisDisplay({
           );
         })}
       </Stack>
-      {copyError && <Typography variant="labelSmall" tone="error">{copyError}</Typography>}
+      {copyError && (
+        <Typography variant="labelSmall" tone="error">
+          {copyError}
+        </Typography>
+      )}
     </Stack>
   );
 }
@@ -205,7 +245,9 @@ function DiscoveryDiagnostics({ result }: { result: GateSsoTestReply }) {
       <Stack gap={2}>
         <Typography variant="bodyMedium" style={{ fontWeight: 500 }}>
           Discovery succeeded
-          {result.issuerMatch !== undefined ? ` · Issuer match: ${result.issuerMatch ? 'Yes' : 'No'}` : ''}
+          {result.issuerMatch !== undefined
+            ? ` · Issuer match: ${result.issuerMatch ? 'Yes' : 'No'}`
+            : ''}
           {result.jwksCount !== undefined ? ` · Signing keys: ${result.jwksCount}` : ''}
         </Typography>
         {result.issuer && (
@@ -296,7 +338,11 @@ function ApplyAllButton({
       </span>
       <Tooltip
         for={id}
-        text={enabled ? 'Set SSO mode for all staff on this gate' : 'Enable this provider before applying to all staff'}
+        text={
+          enabled
+            ? 'Set SSO mode for all staff on this gate'
+            : 'Enable this provider before applying to all staff'
+        }
         position="top"
       />
     </>
@@ -347,15 +393,22 @@ function ProviderEditorDialog({
     setDraft(provider ? providerToDraft(provider) : createEmptyProviderDraft());
   }, [open, provider]);
 
-  useBackLayer(open, () => { if (!busy && !testing) onClose(); });
+  useBackLayer(open, () => {
+    if (!busy && !testing) onClose();
+  });
 
   const validation = validateProviderDraft(draft);
   const parsedDomains = parseDomainList(draft.allowedDomainsText);
-  const activePresetInfo = selectedPreset ? SSO_PRESETS.find((p) => p.key === selectedPreset) : null;
+  const activePresetInfo = selectedPreset
+    ? SSO_PRESETS.find((p) => p.key === selectedPreset)
+    : null;
   const showEntraWarning = selectedPreset === 'entra' || isEntraIssuer(draft.issuer);
   const disabled = busy || pageDisabled;
 
-  const updateDraft = <K extends keyof GateSsoProviderDraft>(key: K, value: GateSsoProviderDraft[K]) => {
+  const updateDraft = <K extends keyof GateSsoProviderDraft>(
+    key: K,
+    value: GateSsoProviderDraft[K],
+  ) => {
     setDraft((cur) => ({ ...cur, [key]: value }));
   };
 
@@ -443,8 +496,12 @@ function ProviderEditorDialog({
         size="medium"
         className="dk-dialog-wide"
         noCloseOnScrimClick
-        onCancel={(event) => { if (busy || testing) event.preventDefault(); }}
-        onClose={() => { if (!busy && !testing) onClose(); }}
+        onCancel={(event) => {
+          if (busy || testing) event.preventDefault();
+        }}
+        onClose={() => {
+          if (!busy && !testing) onClose();
+        }}
         actions={
           <>
             <Button variant="text" onClick={onClose} disabled={busy || testing}>
@@ -454,7 +511,9 @@ function ProviderEditorDialog({
               variant="filled"
               loading={busy}
               disabled={pageDisabled || testing || !validation.valid}
-              onClick={() => { void save(); }}
+              onClick={() => {
+                void save();
+              }}
             >
               {activeProvider ? 'Save changes' : 'Create provider'}
             </Button>
@@ -467,8 +526,8 @@ function ProviderEditorDialog({
               <Stack gap={8}>
                 <Typography variant="bodyMedium" style={{ fontWeight: 500 }}>
                   {resolveProviderRedirectUris(createdProvider).length > 1
-                    ? 'Provider saved. Copy every Redirect URI below into your identity provider\'s OAuth app settings, then run Test discovery.'
-                    : 'Provider saved. Copy this Redirect URI into your identity provider\'s OAuth app settings, then run Test discovery.'}
+                    ? "Provider saved. Copy every Redirect URI below into your identity provider's OAuth app settings, then run Test discovery."
+                    : "Provider saved. Copy this Redirect URI into your identity provider's OAuth app settings, then run Test discovery."}
                 </Typography>
                 <RedirectUrisDisplay provider={createdProvider} rowLevel="flat" />
                 <div>
@@ -477,7 +536,9 @@ function ProviderEditorDialog({
                     variant="tonal"
                     loading={testing}
                     disabled={disabled}
-                    onClick={() => { void runDiscoveryTest(); }}
+                    onClick={() => {
+                      void runDiscoveryTest();
+                    }}
                   >
                     Test discovery
                   </Button>
@@ -494,13 +555,16 @@ function ProviderEditorDialog({
 
           {!activeProvider && callbackBaseUrl && (
             <Typography variant="labelSmall" tone="muted">
-              Your exact Redirect URI (under <code>{callbackBaseUrl}</code>) will be shown immediately after you create this provider.
+              Your exact Redirect URI (under <code>{callbackBaseUrl}</code>) will be shown
+              immediately after you create this provider.
             </Typography>
           )}
 
           {!activeProvider && (
             <Stack gap={8}>
-              <Typography variant="bodyMedium" style={{ fontWeight: 500 }}>Quick presets</Typography>
+              <Typography variant="bodyMedium" style={{ fontWeight: 500 }}>
+                Quick presets
+              </Typography>
               <Inline gap={8} wrap>
                 {SSO_PRESETS.map((preset) => (
                   <Button
@@ -518,16 +582,18 @@ function ProviderEditorDialog({
                 ))}
               </Inline>
               {activePresetInfo && (
-                <Typography variant="labelSmall" tone="muted">{activePresetInfo.helper}</Typography>
+                <Typography variant="labelSmall" tone="muted">
+                  {activePresetInfo.helper}
+                </Typography>
               )}
             </Stack>
           )}
 
           {showEntraWarning && (
             <Alert severity="info">
-              Microsoft Entra ID requires your specific tenant ID in the issuer URL
-              (<code>https://login.microsoftonline.com/&lt;tenant-id&gt;/v2.0</code>). Do not use <code>/common</code>,{' '}
-              <code>/organizations</code>, or <code>/consumers</code>.
+              Microsoft Entra ID requires your specific tenant ID in the issuer URL (
+              <code>https://login.microsoftonline.com/&lt;tenant-id&gt;/v2.0</code>). Do not use{' '}
+              <code>/common</code>, <code>/organizations</code>, or <code>/consumers</code>.
             </Alert>
           )}
 
@@ -540,7 +606,11 @@ function ProviderEditorDialog({
               value={draft.name}
               placeholder="Google Workspace"
               error={Boolean((submitted || draft.name !== '') && validation.errors.name)}
-              supportingText={(submitted || draft.name !== '') ? validation.errors.name : 'Shown on the "Sign in with …" button.'}
+              supportingText={
+                submitted || draft.name !== ''
+                  ? validation.errors.name
+                  : 'Shown on the "Sign in with …" button.'
+              }
               aria-label="Display name"
               style={{ width: '100%' }}
               onInput={(event) => updateDraft('name', event.detail.value)}
@@ -556,14 +626,24 @@ function ProviderEditorDialog({
               value={draft.issuer}
               placeholder="https://accounts.google.com"
               error={Boolean((submitted || draft.issuer !== '') && validation.errors.issuer)}
-              supportingText={(submitted || draft.issuer !== '') ? validation.errors.issuer : 'HTTPS OpenID Connect Discovery issuer URL.'}
+              supportingText={
+                submitted || draft.issuer !== ''
+                  ? validation.errors.issuer
+                  : 'HTTPS OpenID Connect Discovery issuer URL.'
+              }
               aria-label="Issuer URL"
               style={{ width: '100%' }}
               onInput={(event) => updateDraft('issuer', event.detail.value)}
             />
           </Field>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))', gap: 16 }}>
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))',
+              gap: 16,
+            }}
+          >
             <Field label="Client ID">
               <TextField
                 variant="filled"
@@ -573,7 +653,9 @@ function ProviderEditorDialog({
                 value={draft.clientId}
                 placeholder="OAuth client ID"
                 error={Boolean((submitted || draft.clientId !== '') && validation.errors.clientId)}
-                supportingText={(submitted || draft.clientId !== '') ? validation.errors.clientId : undefined}
+                supportingText={
+                  submitted || draft.clientId !== '' ? validation.errors.clientId : undefined
+                }
                 aria-label="Client ID"
                 style={{ width: '100%' }}
                 onInput={(event) => updateDraft('clientId', event.detail.value)}
@@ -589,7 +671,9 @@ function ProviderEditorDialog({
                 placeholder={isEdit ? 'Leave blank to keep existing secret' : 'OAuth client secret'}
                 supportingText={
                   isEdit
-                    ? (activeProvider.hasClientSecret ? 'Stored encrypted; leave blank to keep existing.' : 'No secret currently stored.')
+                    ? activeProvider.hasClientSecret
+                      ? 'Stored encrypted; leave blank to keep existing.'
+                      : 'No secret currently stored.'
                     : 'Write-only; stored encrypted on the server.'
                 }
                 aria-label="Client Secret"
@@ -607,8 +691,8 @@ function ProviderEditorDialog({
               placeholder="example.com, subsidiary.org"
               error={Boolean(validation.errors.allowedDomains)}
               supportingText={
-                validation.errors.allowedDomains
-                ?? 'Comma-separated email domains matched for email-first SSO discovery and optional auto-creation.'
+                validation.errors.allowedDomains ??
+                'Comma-separated email domains matched for email-first SSO discovery and optional auto-creation.'
               }
               aria-label="Allowed domains"
               style={{ width: '100%' }}
@@ -626,7 +710,9 @@ function ProviderEditorDialog({
           <Divider />
 
           <Stack gap={12}>
-            <Typography variant="titleSmall" style={{ fontWeight: 600 }}>Role mapping (optional)</Typography>
+            <Typography variant="titleSmall" style={{ fontWeight: 600 }}>
+              Role mapping (optional)
+            </Typography>
             <Typography variant="labelSmall" tone="muted">
               Map identity provider groups or roles to this gate&apos;s staff role on sign-in.
             </Typography>
@@ -677,7 +763,13 @@ function ProviderEditorDialog({
               </Stack>
             )}
             <div>
-              <Button size="s" variant="tonal" icon={ICON_SVG.add} disabled={disabled} onClick={addRoleRow}>
+              <Button
+                size="s"
+                variant="tonal"
+                icon={ICON_SVG.add}
+                disabled={disabled}
+                onClick={addRoleRow}
+              >
                 Add role mapping
               </Button>
             </div>
@@ -685,7 +777,13 @@ function ProviderEditorDialog({
 
           <Divider />
 
-          <div style={{ display: 'grid', gridTemplateColumns: isPhone ? '1fr' : 'minmax(0, 12rem) minmax(0, 1fr)', gap: 16 }}>
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: isPhone ? '1fr' : 'minmax(0, 12rem) minmax(0, 1fr)',
+              gap: 16,
+            }}
+          >
             <Field label="Max session age (hours)">
               <NativeField
                 type="number"
@@ -696,7 +794,9 @@ function ProviderEditorDialog({
                 disabled={disabled}
                 value={draft.maxAgeHoursText}
                 error={Boolean(validation.errors.maxAgeHours)}
-                supportingText={validation.errors.maxAgeHours ?? `0 = IdP default (0–${MAX_SSO_AGE_HOURS})`}
+                supportingText={
+                  validation.errors.maxAgeHours ?? `0 = IdP default (0–${MAX_SSO_AGE_HOURS})`
+                }
                 aria-label="Max session age in hours"
                 onChange={(event) => updateDraft('maxAgeHoursText', event.target.value)}
               />
@@ -731,7 +831,13 @@ function ProviderEditorDialog({
               }
               label={
                 <span>
-                  <Typography as="span" variant="bodyMedium" style={{ fontWeight: 500, display: 'block' }}>Enabled</Typography>
+                  <Typography
+                    as="span"
+                    variant="bodyMedium"
+                    style={{ fontWeight: 500, display: 'block' }}
+                  >
+                    Enabled
+                  </Typography>
                   <Typography as="span" variant="labelSmall" tone="muted">
                     Allow staff on this gate to sign in with this provider.
                   </Typography>
@@ -750,9 +856,16 @@ function ProviderEditorDialog({
               }
               label={
                 <span>
-                  <Typography as="span" variant="bodyMedium" style={{ fontWeight: 500, display: 'block' }}>Allow password fallback</Typography>
+                  <Typography
+                    as="span"
+                    variant="bodyMedium"
+                    style={{ fontWeight: 500, display: 'block' }}
+                  >
+                    Allow password fallback
+                  </Typography>
                   <Typography as="span" variant="labelSmall" tone="muted">
-                    Keep password sign-in available alongside SSO unless a staff user&apos;s SSO mode is set to Required.
+                    Keep password sign-in available alongside SSO unless a staff user&apos;s SSO
+                    mode is set to Required.
                   </Typography>
                 </span>
               }
@@ -769,10 +882,20 @@ function ProviderEditorDialog({
               }
               label={
                 <span>
-                  <Typography as="span" variant="bodyMedium" style={{ fontWeight: 500, display: 'block' }}>Auto-create new staff on first SSO sign-in</Typography>
-                  <Typography as="span" variant="labelSmall" tone={validation.errors.autoCreate ? 'error' : 'muted'}>
-                    {validation.errors.autoCreate
-                      ?? 'Requires at least one Allowed Domain. First-time SSO sign-ins from those domains automatically create a staff account.'}
+                  <Typography
+                    as="span"
+                    variant="bodyMedium"
+                    style={{ fontWeight: 500, display: 'block' }}
+                  >
+                    Auto-create new staff on first SSO sign-in
+                  </Typography>
+                  <Typography
+                    as="span"
+                    variant="labelSmall"
+                    tone={validation.errors.autoCreate ? 'error' : 'muted'}
+                  >
+                    {validation.errors.autoCreate ??
+                      'Requires at least one Allowed Domain. First-time SSO sign-ins from those domains automatically create a staff account.'}
                   </Typography>
                 </span>
               }
@@ -789,9 +912,16 @@ function ProviderEditorDialog({
               }
               label={
                 <span>
-                  <Typography as="span" variant="bodyMedium" style={{ fontWeight: 500, display: 'block' }}>Default newly invited staff to SSO</Typography>
+                  <Typography
+                    as="span"
+                    variant="bodyMedium"
+                    style={{ fontWeight: 500, display: 'block' }}
+                  >
+                    Default newly invited staff to SSO
+                  </Typography>
                   <Typography as="span" variant="labelSmall" tone="muted">
-                    Automatically associate newly added or invited staff members on this gate with this provider.
+                    Automatically associate newly added or invited staff members on this gate with
+                    this provider.
                   </Typography>
                 </span>
               }
@@ -808,9 +938,17 @@ function ProviderEditorDialog({
               }
               label={
                 <span>
-                  <Typography as="span" variant="bodyMedium" style={{ fontWeight: 500, display: 'block' }}>Show button on branded ?gate= link</Typography>
+                  <Typography
+                    as="span"
+                    variant="bodyMedium"
+                    style={{ fontWeight: 500, display: 'block' }}
+                  >
+                    Show button on branded ?gate= link
+                  </Typography>
                   <Typography as="span" variant="labelSmall" tone="muted">
-                    Shows button on this gate&apos;s branded ?gate= URL. Verified custom domains always show this gate&apos;s SSO; the generic hub always uses email-first discovery.
+                    Shows button on this gate&apos;s branded ?gate= URL. Verified custom domains
+                    always show this gate&apos;s SSO; the generic hub always uses email-first
+                    discovery.
                   </Typography>
                 </span>
               }
@@ -822,7 +960,11 @@ function ProviderEditorDialog({
               backgroundColor: 'var(--mtrl-sys-color-surface-container-highest)',
               border: '1px solid var(--mtrl-sys-color-outline-variant)',
             }}
-            summary={<Typography as="span" variant="bodyMedium" style={{ fontWeight: 500 }}>Advanced</Typography>}
+            summary={
+              <Typography as="span" variant="bodyMedium" style={{ fontWeight: 500 }}>
+                Advanced
+              </Typography>
+            }
           >
             <FieldRow
               disabled={disabled}
@@ -836,10 +978,17 @@ function ProviderEditorDialog({
               }
               label={
                 <span>
-                  <Typography as="span" variant="bodyMedium" style={{ fontWeight: 500, display: 'block' }}>Enable native Android Google Sign-In</Typography>
+                  <Typography
+                    as="span"
+                    variant="bodyMedium"
+                    style={{ fontWeight: 500, display: 'block' }}
+                  >
+                    Enable native Android Google Sign-In
+                  </Typography>
                   <Typography as="span" variant="labelSmall" tone="muted">
-                    Only for self-built Android apps using the same Google Cloud project and signing certificate.
-                    Standard Android builds sign in through the browser OIDC flow automatically.
+                    Only for self-built Android apps using the same Google Cloud project and signing
+                    certificate. Standard Android builds sign in through the browser OIDC flow
+                    automatically.
                   </Typography>
                 </span>
               }
@@ -873,7 +1022,9 @@ function ApplyAllSsoDialog({ provider, gapi, onClose, onApplied }: ApplyAllSsoDi
     setError('');
   }, [provider]);
 
-  useBackLayer(provider !== null, () => { if (!busy) onClose(); });
+  useBackLayer(provider !== null, () => {
+    if (!busy) onClose();
+  });
 
   const apply = async () => {
     if (!provider || busy) return;
@@ -901,17 +1052,25 @@ function ApplyAllSsoDialog({ provider, gapi, onClose, onApplied }: ApplyAllSsoDi
         headline={`Apply "${provider?.name ?? ''}" to all staff?`}
         size="medium"
         noCloseOnScrimClick
-        onCancel={(event) => { if (busy) event.preventDefault(); }}
-        onClose={() => { if (!busy) onClose(); }}
+        onCancel={(event) => {
+          if (busy) event.preventDefault();
+        }}
+        onClose={() => {
+          if (!busy) onClose();
+        }}
         actions={
           <>
-            <Button variant="text" onClick={onClose} disabled={busy}>Cancel</Button>
+            <Button variant="text" onClick={onClose} disabled={busy}>
+              Cancel
+            </Button>
             <Button
               variant="filled"
               className={mode === 'required' ? 'dk-tone-warning' : undefined}
               loading={busy}
               disabled={pageDisabled}
-              onClick={() => { void apply(); }}
+              onClick={() => {
+                void apply();
+              }}
             >
               Apply to all staff
             </Button>
@@ -920,14 +1079,16 @@ function ApplyAllSsoDialog({ provider, gapi, onClose, onApplied }: ApplyAllSsoDi
       >
         <Stack gap={16}>
           <Typography variant="bodyMedium" tone="muted">
-            Choose how Single Sign-On should be configured for all staff and administrators on this gate. Resident Portal
-            accounts are never affected.
+            Choose how Single Sign-On should be configured for all staff and administrators on this
+            gate. Resident Portal accounts are never affected.
           </Typography>
           <Radios
             aria-label="SSO enforcement mode"
             value={mode}
             disabled={busy || pageDisabled}
-            onChange={(event) => setMode(event.detail.value === 'required' ? 'required' : 'optional')}
+            onChange={(event) =>
+              setMode(event.detail.value === 'required' ? 'required' : 'optional')
+            }
           >
             <Radio value="optional" label="Optional" disabled={busy || pageDisabled} />
             <Radio value="required" label="Required" disabled={busy || pageDisabled} />
@@ -1019,12 +1180,15 @@ export function GateSsoCard({
   };
 
   const deleteProvider = async (provider: GateSsoProvider) => {
-    if (!await confirm({
-      title: `Delete SSO provider "${provider.name}"?`,
-      action: 'Delete',
-      color: 'red',
-      body: 'Removes this provider from the gate and clears its assignment from any staff accounts using it. Linked staff may need a password or passkey to sign in.',
-    })) return;
+    if (
+      !(await confirm({
+        title: `Delete SSO provider "${provider.name}"?`,
+        action: 'Delete',
+        color: 'red',
+        body: 'Removes this provider from the gate and clears its assignment from any staff accounts using it. Linked staff may need a password or passkey to sign in.',
+      }))
+    )
+      return;
     setDeletingId(provider.id);
     setError('');
     setFeedback('');
@@ -1073,10 +1237,14 @@ export function GateSsoCard({
 
       <Inline gap={16} align="center" justify="space-between" wrap>
         <div style={{ flex: '1 1 18rem', minWidth: 0 }}>
-          <Typography variant="titleSmall" as="h3" style={{ fontWeight: 600 }}>Single Sign-On (OIDC)</Typography>
+          <Typography variant="titleSmall" as="h3" style={{ fontWeight: 600 }}>
+            Single Sign-On (OIDC)
+          </Typography>
           <Typography variant="bodyMedium" tone="muted">
-            Configure OpenID Connect providers (Google Workspace, Microsoft Entra ID, Okta, or custom OIDC) for
-            <strong> staff and administrators</strong> on this gate. Resident Portal accounts are not affected.
+            Configure OpenID Connect providers (Google Workspace, Microsoft Entra ID, Okta, or
+            custom OIDC) for
+            <strong> staff and administrators</strong> on this gate. Resident Portal accounts are
+            not affected.
           </Typography>
         </div>
         <Button variant="filled" icon={ICON_SVG.add} disabled={pageDisabled} onClick={openCreate}>
@@ -1085,12 +1253,21 @@ export function GateSsoCard({
       </Inline>
 
       {loadError && <Alert severity="error">{loadError}</Alert>}
-      {feedback && <Alert severity="success" onClose={() => setFeedback('')}>{feedback}</Alert>}
-      {error && <Alert severity="error" onClose={() => setError('')}>{error}</Alert>}
+      {feedback && (
+        <Alert severity="success" onClose={() => setFeedback('')}>
+          {feedback}
+        </Alert>
+      )}
+      {error && (
+        <Alert severity="error" onClose={() => setError('')}>
+          {error}
+        </Alert>
+      )}
 
       {!loading && providers.length === 0 ? (
         <Typography variant="bodyMedium" tone="muted">
-          No per-gate SSO providers configured yet. Add a provider to enable email-first SSO sign-in for staff.
+          No per-gate SSO providers configured yet. Add a provider to enable email-first SSO sign-in
+          for staff.
         </Typography>
       ) : (
         <Stack gap={12}>
@@ -1102,17 +1279,24 @@ export function GateSsoCard({
                 <Stack gap={10}>
                   <Inline gap={8} align="center" justify="space-between" wrap>
                     <Inline gap={6} align="center" wrap style={{ minWidth: 0 }}>
-                      <Typography variant="titleSmall" style={{ fontWeight: 600 }}>{provider.name}</Typography>
+                      <Typography variant="titleSmall" style={{ fontWeight: 600 }}>
+                        {provider.name}
+                      </Typography>
                       <IssuerChip issuer={provider.issuer} />
                       <StatusChip
                         size="sm"
                         tone={provider.enabled ? 'success' : 'neutral'}
                         label={provider.enabled ? 'Enabled' : 'Disabled'}
                       />
-                      <StatusChip size="sm" label={provider.showOnLogin ? 'Show on login' : 'Email-first reveal'} />
+                      <StatusChip
+                        size="sm"
+                        label={provider.showOnLogin ? 'Show on login' : 'Email-first reveal'}
+                      />
                       {provider.autoCreate && <StatusChip size="sm" label="Auto-create" />}
                       {provider.defaultForNew && <StatusChip size="sm" label="Default for new" />}
-                      {!provider.passwords && <StatusChip size="sm" tone="warning" label="No passwords" />}
+                      {!provider.passwords && (
+                        <StatusChip size="sm" tone="warning" label="No passwords" />
+                      )}
                       {provider.nativeGoogle && <StatusChip size="sm" label="Native Google" />}
                     </Inline>
                     <Inline gap={4} style={{ flexShrink: 0 }}>
@@ -1129,21 +1313,26 @@ export function GateSsoCard({
                         tip={`Delete ${provider.name}`}
                         tone="error"
                         disabled={isBusy}
-                        onClick={() => { void deleteProvider(provider); }}
+                        onClick={() => {
+                          void deleteProvider(provider);
+                        }}
                       />
                     </Inline>
                   </Inline>
 
                   {provider.allowedDomains.length > 0 ? (
                     <Inline gap={6} align="center" wrap>
-                      <Typography as="span" variant="labelSmall" tone="muted">Allowed domains:</Typography>
+                      <Typography as="span" variant="labelSmall" tone="muted">
+                        Allowed domains:
+                      </Typography>
                       {provider.allowedDomains.map((domain) => (
                         <StatusChip key={domain} size="sm" label={domain} />
                       ))}
                     </Inline>
                   ) : (
                     <Typography variant="labelSmall" tone="muted">
-                      No allowed domains configured (manual staff assignment or account linking only).
+                      No allowed domains configured (manual staff assignment or account linking
+                      only).
                     </Typography>
                   )}
 
@@ -1155,7 +1344,9 @@ export function GateSsoCard({
                       variant="tonal"
                       loading={testingId === provider.id}
                       disabled={pageDisabled || deletingId === provider.id}
-                      onClick={() => { void testProvider(provider); }}
+                      onClick={() => {
+                        void testProvider(provider);
+                      }}
                     >
                       Test Discovery
                     </Button>

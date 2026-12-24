@@ -5,12 +5,18 @@
  * polling and local 1-second cooldown ticking) for the Resident Portal.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { PortalActivityReply, PortalMeReply, PortalStatusReply, ResidentRequest } from '../types.ts';
+import type {
+  PortalActivityReply,
+  PortalMeReply,
+  PortalStatusReply,
+  ResidentRequest,
+} from '../types.ts';
 import { ApiError, api, errorText, lsGet, lsSet } from '../api.ts';
 import { startWebTrace } from '../firebase.ts';
 import { openVisibilitySse, parsePortalStatus } from '../gate-data.ts';
 
-export const portalUrl = (phone: string, suffix: string) => `/api/portal/gates/${encodeURIComponent(phone)}${suffix}`;
+export const portalUrl = (phone: string, suffix: string) =>
+  `/api/portal/gates/${encodeURIComponent(phone)}${suffix}`;
 
 const PORTAL_CACHE_PREFIX = 'dk-portal-cache-';
 
@@ -22,7 +28,9 @@ export function clearPortalCache(): void {
       const key = window.localStorage.key(i);
       if (key && key.startsWith(PORTAL_CACHE_PREFIX)) window.localStorage.removeItem(key);
     }
-  } catch { /* ignore storage restrictions */ }
+  } catch {
+    /* ignore storage restrictions */
+  }
 }
 
 function sanitizeForOfflineCache(reply: PortalMeReply): PortalMeReply {
@@ -39,7 +47,12 @@ interface UsePortalDataOptions {
 }
 
 export function usePortalData({
-  gatePhone, username, activeTab, selectedCode, onSelectCode, onError,
+  gatePhone,
+  username,
+  activeTab,
+  selectedCode,
+  onSelectCode,
+  onError,
 }: UsePortalDataOptions) {
   const cacheKey = `${PORTAL_CACHE_PREFIX}${username}-${gatePhone}`;
   const codeQuery = selectedCode ? `?code=${encodeURIComponent(selectedCode)}` : '';
@@ -48,7 +61,9 @@ export function usePortalData({
   const meRef = useRef<PortalMeReply | null>(null);
   meRef.current = me;
   const [loadingMe, setLoadingMe] = useState(true);
-  const [offline, setOffline] = useState(() => (typeof navigator !== 'undefined' ? !navigator.onLine : false));
+  const [offline, setOffline] = useState(() =>
+    typeof navigator !== 'undefined' ? !navigator.onLine : false,
+  );
   const [status, setStatus] = useState<PortalStatusReply | null>(null);
   const [activity, setActivity] = useState<PortalActivityReply | null>(null);
   const [loadingActivity, setLoadingActivity] = useState(false);
@@ -97,13 +112,16 @@ export function usePortalData({
     }
   }, [gatePhone, cacheKey, codeQuery, onSelectCode, onError]);
 
-  const handlePortalError = useCallback((err: unknown) => {
-    if (!(err instanceof ApiError) && typeof navigator !== 'undefined' && !navigator.onLine) {
-      setOffline(true);
-    } else {
-      onError(errorText(err));
-    }
-  }, [onError]);
+  const handlePortalError = useCallback(
+    (err: unknown) => {
+      if (!(err instanceof ApiError) && typeof navigator !== 'undefined' && !navigator.onLine) {
+        setOffline(true);
+      } else {
+        onError(errorText(err));
+      }
+    },
+    [onError],
+  );
 
   const prevAvailableRef = useRef<boolean | null>(null);
   const loadMeRef = useRef<() => Promise<void>>(async () => {});
@@ -119,9 +137,9 @@ export function usePortalData({
 
   const applyCooldown = useCallback((cooldownSeconds: number) => {
     const next = Math.max(0, Math.ceil(cooldownSeconds));
-    setStatus((prev) => (prev
-      ? { ...prev, cooldownSeconds: next }
-      : { available: true, cooldownSeconds: next }));
+    setStatus((prev) =>
+      prev ? { ...prev, cooldownSeconds: next } : { available: true, cooldownSeconds: next },
+    );
   }, []);
 
   const loadStatus = useCallback(async () => {
@@ -142,7 +160,10 @@ export function usePortalData({
     const trace = startWebTrace('screen_refresh');
     trace?.putAttribute('screen', 'portal_activity');
     try {
-      const act = await api<PortalActivityReply>('GET', portalUrl(gatePhone, `/activity${codeQuery}`));
+      const act = await api<PortalActivityReply>(
+        'GET',
+        portalUrl(gatePhone, `/activity${codeQuery}`),
+      );
       if (activityReqId.current !== reqId) {
         trace?.putAttribute('result', 'superseded');
         return;
@@ -169,7 +190,10 @@ export function usePortalData({
     const trace = startWebTrace('screen_refresh');
     trace?.putAttribute('screen', 'portal_requests');
     try {
-      const reply = await api<{ requests: ResidentRequest[] }>('GET', portalUrl(gatePhone, '/requests'));
+      const reply = await api<{ requests: ResidentRequest[] }>(
+        'GET',
+        portalUrl(gatePhone, '/requests'),
+      );
       setRequests(reply.requests);
       setOffline(false);
       trace?.putAttribute('result', 'success');
@@ -213,7 +237,9 @@ export function usePortalData({
           if (next) applyStatus(next);
         },
       },
-      onFallbackPoll: () => { void loadStatusRef.current(); },
+      onFallbackPoll: () => {
+        void loadStatusRef.current();
+      },
       fallbackIntervalMs: 4000,
     });
     return () => {
@@ -224,7 +250,11 @@ export function usePortalData({
   }, [gatePhone, offline, applyStatus]);
 
   useEffect(() => {
-    const onOnline = () => { setOffline(false); void loadMeRef.current(); void loadStatusRef.current(); };
+    const onOnline = () => {
+      setOffline(false);
+      void loadMeRef.current();
+      void loadStatusRef.current();
+    };
     const onOffline = () => setOffline(true);
     window.addEventListener('online', onOnline);
     window.addEventListener('offline', onOffline);
@@ -252,7 +282,18 @@ export function usePortalData({
   }, [hasCooldown]);
 
   return {
-    me, loadingMe, offline, status, activity, loadingActivity, requests, loadingRequests,
-    loadMe, loadStatus, applyCooldown, loadActivity, loadRequests,
+    me,
+    loadingMe,
+    offline,
+    status,
+    activity,
+    loadingActivity,
+    requests,
+    loadingRequests,
+    loadMe,
+    loadStatus,
+    applyCooldown,
+    loadActivity,
+    loadRequests,
   };
 }

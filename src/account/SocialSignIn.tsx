@@ -7,7 +7,10 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Button, LoadingIndicator } from 'material/react';
 import type {
-  PublicSocialProviderInfo, SocialAccountsReply, SocialIdentityInfo, SocialProviderKind,
+  PublicSocialProviderInfo,
+  SocialAccountsReply,
+  SocialIdentityInfo,
+  SocialProviderKind,
 } from '../types.ts';
 import { api, errorText, startAuthRedirect, type SocialHashNotice } from '../api.ts';
 import { useConfirm } from '../Confirm.tsx';
@@ -35,10 +38,22 @@ interface SvgPath {
 // Official OAuth provider brand marks; single source for both raw SVG HTML and JSX rendering.
 const SOCIAL_PROVIDER_PATHS: Record<SocialProviderKind, readonly SvgPath[]> = {
   google: [
-    { fill: '#4285F4', d: 'M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.51h6.47a5.53 5.53 0 0 1-2.4 3.63v3.02h3.88c2.27-2.09 3.54-5.17 3.54-8.89Z' },
-    { fill: '#34A853', d: 'M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.02c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.11A12 12 0 0 0 12 24Z' },
-    { fill: '#FBBC05', d: 'M5.28 14.27a7.2 7.2 0 0 1 0-4.54V6.62H1.29a12 12 0 0 0 0 10.76l3.99-3.11Z' },
-    { fill: '#EA4335', d: 'M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.29 6.62l3.99 3.11c.95-2.85 3.6-4.98 6.72-4.98Z' },
+    {
+      fill: '#4285F4',
+      d: 'M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.51h6.47a5.53 5.53 0 0 1-2.4 3.63v3.02h3.88c2.27-2.09 3.54-5.17 3.54-8.89Z',
+    },
+    {
+      fill: '#34A853',
+      d: 'M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.02c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.11A12 12 0 0 0 12 24Z',
+    },
+    {
+      fill: '#FBBC05',
+      d: 'M5.28 14.27a7.2 7.2 0 0 1 0-4.54V6.62H1.29a12 12 0 0 0 0 10.76l3.99-3.11Z',
+    },
+    {
+      fill: '#EA4335',
+      d: 'M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.29 6.62l3.99 3.11c.95-2.85 3.6-4.98 6.72-4.98Z',
+    },
   ],
   microsoft: [
     { fill: '#F25022', d: 'M2 2h9.5v9.5H2Z' },
@@ -47,15 +62,27 @@ const SOCIAL_PROVIDER_PATHS: Record<SocialProviderKind, readonly SvgPath[]> = {
     { fill: '#FFB900', d: 'M12.5 12.5H22V22h-9.5Z' },
   ],
   apple: [
-    { fill: 'currentColor', d: 'M16.37 12.71c.02 2.41 2.11 3.21 2.14 3.22-.02.06-.33 1.14-1.1 2.26-.66.97-1.35 1.94-2.43 1.96-1.06.02-1.4-.63-2.61-.63-1.22 0-1.6.61-2.6.65-1.04.04-1.84-1.05-2.51-2.01-1.37-1.98-2.42-5.59-1.01-8.03.7-1.21 1.95-1.98 3.31-2 1.03-.02 2 .69 2.63.69.63 0 1.81-.86 3.05-.73.52.02 1.98.21 2.91 1.58-.08.05-1.74 1.01-1.72 3.04Zm-2.01-5.65c.56-.68.93-1.62.83-2.56-.8.03-1.78.53-2.35 1.21-.51.59-.96 1.55-.84 2.47.9.07 1.81-.45 2.36-1.12Z' },
+    {
+      fill: 'currentColor',
+      d: 'M16.37 12.71c.02 2.41 2.11 3.21 2.14 3.22-.02.06-.33 1.14-1.1 2.26-.66.97-1.35 1.94-2.43 1.96-1.06.02-1.4-.63-2.61-.63-1.22 0-1.6.61-2.6.65-1.04.04-1.84-1.05-2.51-2.01-1.37-1.98-2.42-5.59-1.01-8.03.7-1.21 1.95-1.98 3.31-2 1.03-.02 2 .69 2.63.69.63 0 1.81-.86 3.05-.73.52.02 1.98.21 2.91 1.58-.08.05-1.74 1.01-1.72 3.04Zm-2.01-5.65c.56-.68.93-1.62.83-2.56-.8.03-1.78.53-2.35 1.21-.51.59-.96 1.55-.84 2.47.9.07 1.81-.45 2.36-1.12Z',
+    },
   ],
   facebook: [
     { fill: '#1877F2', d: 'M12 1a11 11 0 1 0 0 22 11 11 0 1 0 0-22Z' },
-    { fill: '#FFFFFF', d: 'M15.65 15.17 16.15 12h-3.04V9.94c0-.87.43-1.71 1.79-1.71h1.39V5.53s-1.26-.22-2.46-.22c-2.51 0-4.15 1.52-4.15 4.28V12H6.9v3.17h2.78v7.66c.56.09 1.13.13 1.72.13s1.16-.04 1.71-.13v-7.66h2.54Z' },
+    {
+      fill: '#FFFFFF',
+      d: 'M15.65 15.17 16.15 12h-3.04V9.94c0-.87.43-1.71 1.79-1.71h1.39V5.53s-1.26-.22-2.46-.22c-2.51 0-4.15 1.52-4.15 4.28V12H6.9v3.17h2.78v7.66c.56.09 1.13.13 1.72.13s1.16-.04 1.71-.13v-7.66h2.54Z',
+    },
   ],
   linkedin: [
-    { fill: '#0A66C2', d: 'M5 1.5h14a3.5 3.5 0 0 1 3.5 3.5v14a3.5 3.5 0 0 1-3.5 3.5H5A3.5 3.5 0 0 1 1.5 19V5A3.5 3.5 0 0 1 5 1.5Z' },
-    { fill: '#FFFFFF', d: 'M7.08 9.64H4.42v8.55h2.66V9.64ZM5.75 5.39a1.54 1.54 0 1 0 0 3.08 1.54 1.54 0 0 0 0-3.08Zm13.84 7.72c0-2.66-1.42-3.9-3.32-3.9-1.53 0-2.21.84-2.59 1.43V9.64h-2.66c.04.76 0 8.55 0 8.55h2.66v-4.78c0-.26.02-.51.09-.69.21-.51.68-1.05 1.47-1.05 1.04 0 1.46.79 1.46 1.95v4.57h2.89v-5.08Z' },
+    {
+      fill: '#0A66C2',
+      d: 'M5 1.5h14a3.5 3.5 0 0 1 3.5 3.5v14a3.5 3.5 0 0 1-3.5 3.5H5A3.5 3.5 0 0 1 1.5 19V5A3.5 3.5 0 0 1 5 1.5Z',
+    },
+    {
+      fill: '#FFFFFF',
+      d: 'M7.08 9.64H4.42v8.55h2.66V9.64ZM5.75 5.39a1.54 1.54 0 1 0 0 3.08 1.54 1.54 0 0 0 0-3.08Zm13.84 7.72c0-2.66-1.42-3.9-3.32-3.9-1.53 0-2.21.84-2.59 1.43V9.64h-2.66c.04.76 0 8.55 0 8.55h2.66v-4.78c0-.26.02-.51.09-.69.21-.51.68-1.05 1.47-1.05 1.04 0 1.46.79 1.46 1.95v4.57h2.89v-5.08Z',
+    },
   ],
 };
 
@@ -93,8 +120,16 @@ function SocialProviderIcon({ kind, size = 18 }: SocialProviderIconProps) {
     );
   }
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" style={{ display: 'block', flexShrink: 0 }}>
-      {paths.map(({ fill, d }, index) => <path key={index} fill={fill} d={d} />)}
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      style={{ display: 'block', flexShrink: 0 }}
+    >
+      {paths.map(({ fill, d }, index) => (
+        <path key={index} fill={fill} d={d} />
+      ))}
     </svg>
   );
 }
@@ -160,15 +195,17 @@ export function HiddenStaffGatesBanner({ onSignOut, busy = false }: HiddenStaffG
           variant="tonal"
           loading={busy}
           disabled={busy}
-          onClick={() => { void onSignOut(); }}
+          onClick={() => {
+            void onSignOut();
+          }}
           style={{ whiteSpace: 'nowrap' }}
         >
           Sign out
         </Button>
       }
     >
-      Signed in with social login (Resident Portal only). Your staff/admin gates are hidden &mdash; sign out and sign in
-      with your password, passkey, or staff SSO to manage gates.
+      Signed in with social login (Resident Portal only). Your staff/admin gates are hidden &mdash;
+      sign out and sign in with your password, passkey, or staff SSO to manage gates.
     </Alert>
   );
 }
@@ -182,33 +219,54 @@ interface SocialAccountsCardProps {
 /**
  * Account Settings card for managing linked Resident Portal social sign-in identities.
  */
-export function SocialAccountsCard({ session, notice = null, onClearNotice }: SocialAccountsCardProps) {
+export function SocialAccountsCard({
+  session,
+  notice = null,
+  onClearNotice,
+}: SocialAccountsCardProps) {
   const [data, setData] = useState<SocialAccountsReply | null>(null);
   const [loading, setLoading] = useState(true);
   const [password, setPassword] = useState('');
   const [busyProviderId, setBusyProviderId] = useState('');
   const [unlinkingKey, setUnlinkingKey] = useState('');
-  const [feedback, setFeedback] = useState<{ severity: 'info' | 'success' | 'error'; text: string } | null>(null);
+  const [feedback, setFeedback] = useState<{
+    severity: 'info' | 'success' | 'error';
+    text: string;
+  } | null>(null);
   const [dialog, confirm] = useConfirm();
 
   useEffect(() => {
     let alive = true;
     setLoading(true);
     void api<SocialAccountsReply>('GET', '/api/me/social')
-      .then((reply) => {
-        if (!alive) return;
-        setData(reply);
-      }, (err) => {
-        if (alive) setFeedback({ severity: 'error', text: `Could not load social sign-in settings: ${errorText(err)}` });
-      })
+      .then(
+        (reply) => {
+          if (!alive) return;
+          setData(reply);
+        },
+        (err) => {
+          if (alive)
+            setFeedback({
+              severity: 'error',
+              text: `Could not load social sign-in settings: ${errorText(err)}`,
+            });
+        },
+      )
       .finally(() => {
         if (alive) setLoading(false);
       });
-    return () => { alive = false; };
+    return () => {
+      alive = false;
+    };
   }, [session.user]);
 
   const showNotice = notice && notice.scope === 'link';
-  if (!loading && !feedback && !showNotice && (!data || (!data.enabled && data.identities.length === 0))) {
+  if (
+    !loading &&
+    !feedback &&
+    !showNotice &&
+    (!data || (!data.enabled && data.identities.length === 0))
+  ) {
     return null;
   }
 
@@ -216,11 +274,11 @@ export function SocialAccountsCard({ session, notice = null, onClearNotice }: So
   const linkedProviderIds = new Set(identities.map((id) => id.provider));
   const unlinkedProviders = (data?.providers ?? []).filter((p) => !linkedProviderIds.has(p.id));
   const needsPasswordForLink = Boolean(
-    data?.canLink
-      && session.isResidentOnly
-      && session.hasPassword
-      && !session.hasPasskey
-      && session.authClass !== 'social_resident',
+    data?.canLink &&
+    session.isResidentOnly &&
+    session.hasPassword &&
+    !session.hasPasskey &&
+    session.authClass !== 'social_resident',
   );
   const canUnlink = !(session.authClass === 'social_resident' && session.hasHiddenStaffGates);
 
@@ -247,12 +305,15 @@ export function SocialAccountsCard({ session, notice = null, onClearNotice }: So
   };
 
   const unlinkIdentity = async (identity: SocialIdentityInfo) => {
-    if (!await confirm({
-      title: `Unlink ${identity.providerName}${identity.email ? ` (${identity.email})` : ''}?`,
-      action: 'Unlink',
-      color: 'red',
-      body: 'You will no longer be able to sign in to the Resident Portal with this social account.',
-    })) return;
+    if (
+      !(await confirm({
+        title: `Unlink ${identity.providerName}${identity.email ? ` (${identity.email})` : ''}?`,
+        action: 'Unlink',
+        color: 'red',
+        body: 'You will no longer be able to sign in to the Resident Portal with this social account.',
+      }))
+    )
+      return;
     const key = `${identity.provider}/${identity.subject}`;
     setUnlinkingKey(key);
     setFeedback(null);
@@ -275,10 +336,12 @@ export function SocialAccountsCard({ session, notice = null, onClearNotice }: So
     <Surface level={1} pad={20}>
       {dialog}
       <Stack gap={16}>
-        <Typography variant="titleLarge" as="h2">Social Sign-In (Resident Portal)</Typography>
+        <Typography variant="titleLarge" as="h2">
+          Social Sign-In (Resident Portal)
+        </Typography>
         <Typography variant="bodyMedium" tone="muted">
-          Sign in to the Resident Portal with a linked social account. Social login never grants access to gate
-          management or staff consoles.
+          Sign in to the Resident Portal with a linked social account. Social login never grants
+          access to gate management or staff consoles.
         </Typography>
         {showNotice && (
           <Alert
@@ -292,7 +355,9 @@ export function SocialAccountsCard({ session, notice = null, onClearNotice }: So
         {loading && !data && (
           <Inline gap={10} align="center">
             <LoadingIndicator size={16} aria-label="Loading linked social accounts" />
-            <Typography variant="bodyMedium" tone="muted">Loading linked social accounts…</Typography>
+            <Typography variant="bodyMedium" tone="muted">
+              Loading linked social accounts…
+            </Typography>
           </Inline>
         )}
         {identities.length > 0 && (
@@ -306,10 +371,12 @@ export function SocialAccountsCard({ session, notice = null, onClearNotice }: So
                       <SocialProviderIcon kind={identity.providerKind} size={20} />
                       <div style={{ minWidth: 0 }}>
                         <Typography variant="titleSmall">
-                          {identity.providerName}{identity.email ? ` · ${identity.email}` : ''}
+                          {identity.providerName}
+                          {identity.email ? ` · ${identity.email}` : ''}
                         </Typography>
                         <Typography variant="bodySmall" tone="muted">
-                          Linked {fmtTime(identity.linkedAt)} · Last used {identity.lastUsedAt ? fmtTime(identity.lastUsedAt) : 'never'}
+                          Linked {fmtTime(identity.linkedAt)} · Last used{' '}
+                          {identity.lastUsedAt ? fmtTime(identity.lastUsedAt) : 'never'}
                         </Typography>
                       </div>
                     </Inline>
@@ -320,7 +387,9 @@ export function SocialAccountsCard({ session, notice = null, onClearNotice }: So
                         className="dk-tone-error"
                         loading={unlinkingKey === key}
                         disabled={unlinkingKey !== '' || busyProviderId !== ''}
-                        onClick={() => { void unlinkIdentity(identity); }}
+                        onClick={() => {
+                          void unlinkIdentity(identity);
+                        }}
                       >
                         Unlink
                       </Button>
@@ -357,7 +426,9 @@ export function SocialAccountsCard({ session, notice = null, onClearNotice }: So
                       loading={isBusy}
                       disabled={busyProviderId !== '' || unlinkingKey !== ''}
                       icon={socialProviderIconHtml(provider.kind)}
-                      onClick={() => { void linkProvider(provider); }}
+                      onClick={() => {
+                        void linkProvider(provider);
+                      }}
                     >
                       Link {provider.name}
                     </Button>
@@ -368,7 +439,10 @@ export function SocialAccountsCard({ session, notice = null, onClearNotice }: So
           </form>
         )}
         {feedback && (
-          <Alert severity={feedback.severity} role={feedback.severity === 'error' ? 'alert' : 'status'}>
+          <Alert
+            severity={feedback.severity}
+            role={feedback.severity === 'error' ? 'alert' : 'status'}
+          >
             {feedback.text}
           </Alert>
         )}

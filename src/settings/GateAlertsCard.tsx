@@ -35,17 +35,20 @@ import {
 const MAX_EXTRA_RECIPIENTS = 10;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-const CATEGORY_LABEL = Object.fromEntries(
-  ALERT_CATEGORIES.map((c) => [c.key, c.label]),
-) as Record<AlertCategory, string>;
+const CATEGORY_LABEL = Object.fromEntries(ALERT_CATEGORIES.map((c) => [c.key, c.label])) as Record<
+  AlertCategory,
+  string
+>;
 
 function normalizeGateAlerts(alerts?: Partial<GateAlertSettings> | null): GateAlertSettings {
   return {
-    extraRecipients: (alerts?.extraRecipients ?? DEFAULT_GATE_ALERT_SETTINGS.extraRecipients).map((r) => ({
-      email: r.email,
-      ...(r.label ? { label: r.label } : {}),
-      categories: [...r.categories],
-    })),
+    extraRecipients: (alerts?.extraRecipients ?? DEFAULT_GATE_ALERT_SETTINGS.extraRecipients).map(
+      (r) => ({
+        email: r.email,
+        ...(r.label ? { label: r.label } : {}),
+        categories: [...r.categories],
+      }),
+    ),
     repeatedDenied: {
       ...DEFAULT_GATE_ALERT_SETTINGS.repeatedDenied,
       ...(alerts?.repeatedDenied || {}),
@@ -76,8 +79,13 @@ export function GateAlertsCard({ prefs, gapi, emailEnabled, onSaved }: GateAlert
   const [windowText, setWindowText] = useState(String(initial.repeatedDenied.windowMinutes));
   const [busy, setBusy] = useState(false);
   const [testing, setTesting] = useState(false);
-  const [feedback, setFeedback] = useState<{ severity: 'success' | 'error'; text: string } | null>(null);
-  const [testFeedback, setTestFeedback] = useState<{ severity: 'success' | 'error'; text: string } | null>(null);
+  const [feedback, setFeedback] = useState<{ severity: 'success' | 'error'; text: string } | null>(
+    null,
+  );
+  const [testFeedback, setTestFeedback] = useState<{
+    severity: 'success' | 'error';
+    text: string;
+  } | null>(null);
   const prevAlertsJson = useRef(alertsJson);
 
   // Add / Edit recipient dialog state
@@ -85,11 +93,15 @@ export function GateAlertsCard({ prefs, gapi, emailEnabled, onSaved }: GateAlert
   const [editIndex, setEditIndex] = useState<number | null>(null);
   const [draftEmail, setDraftEmail] = useState('');
   const [draftLabel, setDraftLabel] = useState('');
-  const [draftCategories, setDraftCategories] = useState<AlertCategory[]>([...OPERATIONAL_ALERT_CATEGORIES]);
+  const [draftCategories, setDraftCategories] = useState<AlertCategory[]>([
+    ...OPERATIONAL_ALERT_CATEGORIES,
+  ]);
   const [draftError, setDraftError] = useState('');
   const [dialog, confirm] = useConfirm();
 
-  useBackLayer(editorOpen, () => { if (!busy) setEditorOpen(false); });
+  useBackLayer(editorOpen, () => {
+    if (!busy) setEditorOpen(false);
+  });
 
   useEffect(() => {
     if (prevAlertsJson.current === alertsJson) return;
@@ -101,23 +113,30 @@ export function GateAlertsCard({ prefs, gapi, emailEnabled, onSaved }: GateAlert
   }, [alertsJson, prefs.alerts]);
 
   const parsedThreshold = thresholdText.trim() === '' ? NaN : Number(thresholdText);
-  const thresholdInvalid = cfg.repeatedDenied.enabled
-    && (!Number.isInteger(parsedThreshold) || parsedThreshold < 2 || parsedThreshold > 20);
+  const thresholdInvalid =
+    cfg.repeatedDenied.enabled &&
+    (!Number.isInteger(parsedThreshold) || parsedThreshold < 2 || parsedThreshold > 20);
   const parsedWindow = windowText.trim() === '' ? NaN : Number(windowText);
-  const windowInvalid = cfg.repeatedDenied.enabled
-    && (!Number.isInteger(parsedWindow) || parsedWindow < 1 || parsedWindow > 120);
+  const windowInvalid =
+    cfg.repeatedDenied.enabled &&
+    (!Number.isInteger(parsedWindow) || parsedWindow < 1 || parsedWindow > 120);
 
   const buildRepeatedDenied = () => ({
     enabled: cfg.repeatedDenied.enabled,
-    threshold: Number.isInteger(parsedThreshold) && parsedThreshold >= 2 && parsedThreshold <= 20
-      ? parsedThreshold
-      : cfg.repeatedDenied.threshold,
-    windowMinutes: Number.isInteger(parsedWindow) && parsedWindow >= 1 && parsedWindow <= 120
-      ? parsedWindow
-      : cfg.repeatedDenied.windowMinutes,
+    threshold:
+      Number.isInteger(parsedThreshold) && parsedThreshold >= 2 && parsedThreshold <= 20
+        ? parsedThreshold
+        : cfg.repeatedDenied.threshold,
+    windowMinutes:
+      Number.isInteger(parsedWindow) && parsedWindow >= 1 && parsedWindow <= 120
+        ? parsedWindow
+        : cfg.repeatedDenied.windowMinutes,
   });
 
-  const persistAlerts = async (next: GateAlertSettings, successMessage: string): Promise<boolean> => {
+  const persistAlerts = async (
+    next: GateAlertSettings,
+    successMessage: string,
+  ): Promise<boolean> => {
     setBusy(true);
     setFeedback(null);
     try {
@@ -163,15 +182,17 @@ export function GateAlertsCard({ prefs, gapi, emailEnabled, onSaved }: GateAlert
     setEditIndex(index);
     setDraftEmail(target.email);
     setDraftLabel(target.label || '');
-    setDraftCategories(target.categories.length ? [...target.categories] : [...OPERATIONAL_ALERT_CATEGORIES]);
+    setDraftCategories(
+      target.categories.length ? [...target.categories] : [...OPERATIONAL_ALERT_CATEGORIES],
+    );
     setDraftError('');
     setEditorOpen(true);
   };
 
   const toggleDraftCategory = (category: AlertCategory) => {
-    setDraftCategories((cur) => (
-      cur.includes(category) ? cur.filter((c) => c !== category) : [...cur, category]
-    ));
+    setDraftCategories((cur) =>
+      cur.includes(category) ? cur.filter((c) => c !== category) : [...cur, category],
+    );
   };
 
   const saveRecipient = async (event?: FormEvent) => {
@@ -198,17 +219,18 @@ export function GateAlertsCard({ prefs, gapi, emailEnabled, onSaved }: GateAlert
       return;
     }
 
-    const orderedCategories = ALERT_CATEGORIES
-      .map((c) => c.key)
-      .filter((key) => draftCategories.includes(key));
+    const orderedCategories = ALERT_CATEGORIES.map((c) => c.key).filter((key) =>
+      draftCategories.includes(key),
+    );
     const entry: AlertExtraRecipient = {
       email: cleanedEmail,
       ...(cleanedLabel ? { label: cleanedLabel } : {}),
       categories: orderedCategories,
     };
-    const nextRecipients = editIndex === null
-      ? [...cfg.extraRecipients, entry]
-      : cfg.extraRecipients.map((r, idx) => (idx === editIndex ? entry : r));
+    const nextRecipients =
+      editIndex === null
+        ? [...cfg.extraRecipients, entry]
+        : cfg.extraRecipients.map((r, idx) => (idx === editIndex ? entry : r));
 
     const payload: GateAlertSettings = {
       extraRecipients: nextRecipients,
@@ -236,12 +258,15 @@ export function GateAlertsCard({ prefs, gapi, emailEnabled, onSaved }: GateAlert
   const removeRecipient = async (index: number) => {
     const target = cfg.extraRecipients[index];
     if (!target) return;
-    if (!await confirm({
-      title: `Remove "${target.label || target.email}"?`,
-      action: 'Remove',
-      color: 'red',
-      body: `${target.email} will no longer receive extra alert emails for this gate.`,
-    })) return;
+    if (
+      !(await confirm({
+        title: `Remove "${target.label || target.email}"?`,
+        action: 'Remove',
+        color: 'red',
+        body: `${target.email} will no longer receive extra alert emails for this gate.`,
+      }))
+    )
+      return;
     const nextRecipients = cfg.extraRecipients.filter((_, idx) => idx !== index);
     await persistAlerts(
       { extraRecipients: nextRecipients, repeatedDenied: buildRepeatedDenied() },
@@ -253,7 +278,11 @@ export function GateAlertsCard({ prefs, gapi, emailEnabled, onSaved }: GateAlert
     setTesting(true);
     setTestFeedback(null);
     try {
-      const reply = await gapi<{ ok: true; emailed: number; pushed: number }>('POST', '/alerts/test', {});
+      const reply = await gapi<{ ok: true; emailed: number; pushed: number }>(
+        'POST',
+        '/alerts/test',
+        {},
+      );
       setTestFeedback({
         severity: 'success',
         text: `Sent test alert (${reply.emailed} emailed, ${reply.pushed} pushed).`,
@@ -271,22 +300,28 @@ export function GateAlertsCard({ prefs, gapi, emailEnabled, onSaved }: GateAlert
     <Stack gap={20}>
       {dialog}
       <Stack gap={4}>
-        <Typography variant="titleSmall" as="h3" style={{ fontWeight: 600 }}>Gate Alerts</Typography>
+        <Typography variant="titleSmall" as="h3" style={{ fontWeight: 600 }}>
+          Gate Alerts
+        </Typography>
         <Typography variant="bodyMedium" tone="muted">
-          Configure repeated denied entry code detection, extra email recipients, and test alert delivery for this gate.
+          Configure repeated denied entry code detection, extra email recipients, and test alert
+          delivery for this gate.
         </Typography>
       </Stack>
 
       {!emailEnabled && (
         <Alert severity="info">
-          SMTP email delivery is not configured on this server. Extra email recipients are saved, and push alerts remain active.
+          SMTP email delivery is not configured on this server. Extra email recipients are saved,
+          and push alerts remain active.
         </Alert>
       )}
 
       {/* Repeated Denied Entry Codes */}
       <Stack gap={12}>
         <Stack gap={2}>
-          <Typography variant="titleSmall" as="h4" style={{ fontWeight: 600 }}>Repeated denied entry codes</Typography>
+          <Typography variant="titleSmall" as="h4" style={{ fontWeight: 600 }}>
+            Repeated denied entry codes
+          </Typography>
           <Typography variant="bodyMedium" tone="muted">
             Alert admins when multiple denied keypad entry codes occur within a short window.
           </Typography>
@@ -297,10 +332,12 @@ export function GateAlertsCard({ prefs, gapi, emailEnabled, onSaved }: GateAlert
             <Switch
               checked={cfg.repeatedDenied.enabled}
               disabled={disabled}
-              onChange={(event) => setCfg((cur) => ({
-                ...cur,
-                repeatedDenied: { ...cur.repeatedDenied, enabled: event.detail.checked },
-              }))}
+              onChange={(event) =>
+                setCfg((cur) => ({
+                  ...cur,
+                  repeatedDenied: { ...cur.repeatedDenied, enabled: event.detail.checked },
+                }))
+              }
             />
           }
           label="Enabled"
@@ -350,11 +387,17 @@ export function GateAlertsCard({ prefs, gapi, emailEnabled, onSaved }: GateAlert
         <Inline gap={12} align="center" justify="space-between" wrap>
           <Stack gap={2} style={{ flex: '1 1 16rem' }}>
             <Inline gap={8} align="center">
-              <Typography variant="titleSmall" as="h4" style={{ fontWeight: 600 }}>Extra email recipients</Typography>
-              <StatusChip size="sm" label={`${cfg.extraRecipients.length}/${MAX_EXTRA_RECIPIENTS}`} />
+              <Typography variant="titleSmall" as="h4" style={{ fontWeight: 600 }}>
+                Extra email recipients
+              </Typography>
+              <StatusChip
+                size="sm"
+                label={`${cfg.extraRecipients.length}/${MAX_EXTRA_RECIPIENTS}`}
+              />
             </Inline>
             <Typography variant="bodyMedium" tone="muted">
-              Send alert emails to up to {MAX_EXTRA_RECIPIENTS} additional addresses (such as HOA board, property manager, or security) without giving them a login.
+              Send alert emails to up to {MAX_EXTRA_RECIPIENTS} additional addresses (such as HOA
+              board, property manager, or security) without giving them a login.
             </Typography>
           </Stack>
           <Button
@@ -370,7 +413,9 @@ export function GateAlertsCard({ prefs, gapi, emailEnabled, onSaved }: GateAlert
 
         {cfg.extraRecipients.length === 0 ? (
           <Surface level={2} radius="md" pad={14}>
-            <Typography variant="bodyMedium" tone="muted">No extra email recipients configured.</Typography>
+            <Typography variant="bodyMedium" tone="muted">
+              No extra email recipients configured.
+            </Typography>
           </Surface>
         ) : (
           <Stack gap={8}>
@@ -381,13 +426,23 @@ export function GateAlertsCard({ prefs, gapi, emailEnabled, onSaved }: GateAlert
                     <Stack gap={2} style={{ minWidth: 0 }}>
                       {recipient.label ? (
                         <>
-                          <Typography variant="titleSmall" style={{ fontWeight: 600 }}>{recipient.label}</Typography>
-                          <Typography as="span" variant="labelSmall" tone="muted" style={{ wordBreak: 'break-all' }}>
+                          <Typography variant="titleSmall" style={{ fontWeight: 600 }}>
+                            {recipient.label}
+                          </Typography>
+                          <Typography
+                            as="span"
+                            variant="labelSmall"
+                            tone="muted"
+                            style={{ wordBreak: 'break-all' }}
+                          >
                             {recipient.email}
                           </Typography>
                         </>
                       ) : (
-                        <Typography variant="titleSmall" style={{ fontWeight: 600, wordBreak: 'break-all' }}>
+                        <Typography
+                          variant="titleSmall"
+                          style={{ fontWeight: 600, wordBreak: 'break-all' }}
+                        >
                           {recipient.email}
                         </Typography>
                       )}
@@ -398,7 +453,10 @@ export function GateAlertsCard({ prefs, gapi, emailEnabled, onSaved }: GateAlert
                       ))}
                     </Inline>
                   </Stack>
-                  <Inline gap={4} style={{ flexShrink: 0, alignSelf: isPhone ? 'flex-end' : 'center' }}>
+                  <Inline
+                    gap={4}
+                    style={{ flexShrink: 0, alignSelf: isPhone ? 'flex-end' : 'center' }}
+                  >
                     <IconButton
                       size="xs"
                       variant="standard"
@@ -414,7 +472,9 @@ export function GateAlertsCard({ prefs, gapi, emailEnabled, onSaved }: GateAlert
                       disabled={disabled}
                       icon={ICON_SVG.deleteOutlined}
                       aria-label={`Remove ${recipient.email}`}
-                      onClick={() => { void removeRecipient(idx); }}
+                      onClick={() => {
+                        void removeRecipient(idx);
+                      }}
                     />
                   </Inline>
                 </Inline>
@@ -432,7 +492,9 @@ export function GateAlertsCard({ prefs, gapi, emailEnabled, onSaved }: GateAlert
           variant="filled"
           disabled={disabled || thresholdInvalid || windowInvalid}
           loading={busy}
-          onClick={() => { void saveRule(); }}
+          onClick={() => {
+            void saveRule();
+          }}
         >
           Save alert settings
         </Button>
@@ -441,19 +503,27 @@ export function GateAlertsCard({ prefs, gapi, emailEnabled, onSaved }: GateAlert
           icon={ICON_SVG.notificationsActiveOutlined}
           disabled={pageDisabled || testing || busy}
           loading={testing}
-          onClick={() => { void sendTestAlert(); }}
+          onClick={() => {
+            void sendTestAlert();
+          }}
         >
           Send test alert
         </Button>
       </Inline>
 
       {feedback && (
-        <Alert severity={feedback.severity} role={feedback.severity === 'error' ? 'alert' : undefined}>
+        <Alert
+          severity={feedback.severity}
+          role={feedback.severity === 'error' ? 'alert' : undefined}
+        >
           {feedback.text}
         </Alert>
       )}
       {testFeedback && (
-        <Alert severity={testFeedback.severity} role={testFeedback.severity === 'error' ? 'alert' : undefined}>
+        <Alert
+          severity={testFeedback.severity}
+          role={testFeedback.severity === 'error' ? 'alert' : undefined}
+        >
           {testFeedback.text}
         </Alert>
       )}
@@ -464,23 +534,36 @@ export function GateAlertsCard({ prefs, gapi, emailEnabled, onSaved }: GateAlert
           headline={editIndex === null ? 'Add email recipient' : 'Edit email recipient'}
           size="medium"
           noCloseOnScrimClick
-          onCancel={(event) => { if (busy) event.preventDefault(); }}
-          onClose={() => { if (!busy) setEditorOpen(false); }}
+          onCancel={(event) => {
+            if (busy) event.preventDefault();
+          }}
+          onClose={() => {
+            if (!busy) setEditorOpen(false);
+          }}
           actions={
             <>
-              <Button variant="text" disabled={busy} onClick={() => setEditorOpen(false)}>Cancel</Button>
+              <Button variant="text" disabled={busy} onClick={() => setEditorOpen(false)}>
+                Cancel
+              </Button>
               <Button
                 variant="filled"
                 disabled={disabled}
                 loading={busy}
-                onClick={() => { void saveRecipient(); }}
+                onClick={() => {
+                  void saveRecipient();
+                }}
               >
                 {editIndex === null ? 'Add recipient' : 'Save recipient'}
               </Button>
             </>
           }
         >
-          <form onSubmit={(event) => { void saveRecipient(event); }} noValidate>
+          <form
+            onSubmit={(event) => {
+              void saveRecipient(event);
+            }}
+            noValidate
+          >
             <Stack gap={16}>
               <Field label="Email address">
                 <TextField
@@ -510,7 +593,9 @@ export function GateAlertsCard({ prefs, gapi, emailEnabled, onSaved }: GateAlert
                 />
               </Field>
               <Stack gap={8}>
-                <Typography variant="titleSmall" style={{ fontWeight: 600 }}>Alert categories</Typography>
+                <Typography variant="titleSmall" style={{ fontWeight: 600 }}>
+                  Alert categories
+                </Typography>
                 <Typography variant="labelSmall" tone="muted">
                   Select which alert categories should be emailed to this recipient.
                 </Typography>
@@ -526,7 +611,11 @@ export function GateAlertsCard({ prefs, gapi, emailEnabled, onSaved }: GateAlert
                   ))}
                 </Inline>
               </Stack>
-              {draftError && <Alert severity="error" role="alert">{draftError}</Alert>}
+              {draftError && (
+                <Alert severity="error" role="alert">
+                  {draftError}
+                </Alert>
+              )}
               <button type="submit" hidden aria-hidden="true" tabIndex={-1} />
             </Stack>
           </form>

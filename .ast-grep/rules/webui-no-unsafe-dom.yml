@@ -4,7 +4,7 @@ severity: error
 message: Avoid raw HTML/JS injection sinks (innerHTML/outerHTML, document.write, eval, new Function) in web-ui/src/ TypeScript modules.
 note: Use textContent, DOM element APIs, or React components instead of raw HTML/JS evaluation.
 files:
-  - "src/**/*.ts"
+  - 'src/**/*.ts'
 rule:
   any:
     - pattern: $EL.innerHTML = $VAL

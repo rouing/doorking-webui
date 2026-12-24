@@ -120,10 +120,10 @@ test('secret mask guard blocks submitting all-bullet values', () => {
   assert.equal(shouldSubmitSecretEdit(secretRow, '•••••'), false);
   assert.equal(shouldSubmitSecretEdit(secretRow, '1234'), true);
 
-  const filtered = stripMaskedSecretEdits(
-    [secretRow, row({ key: 'accountName', secret: false })],
-    { masterCode: '••••', accountName: 'Main Gate' },
-  );
+  const filtered = stripMaskedSecretEdits([secretRow, row({ key: 'accountName', secret: false })], {
+    masterCode: '••••',
+    accountName: 'Main Gate',
+  });
   assert.deepEqual(filtered, { accountName: 'Main Gate' });
 
   const filteredEmpty = stripMaskedSecretEdits(
@@ -146,7 +146,10 @@ test('validateSettingValue1812 checks min, max, maxLength, and enum options', ()
 
   const en = row({
     kind: 'enum',
-    options: [{ value: '0', label: 'Off' }, { value: '1', label: 'On' }],
+    options: [
+      { value: '0', label: 'Off' },
+      { value: '1', label: 'On' },
+    ],
   });
   assert.equal(validateSettingValue1812(en, '1'), undefined);
   assert.ok(validateSettingValue1812(en, '2'));
@@ -158,7 +161,11 @@ test('firmware banners render server-provided boardInfo.notices and per-row noti
     fwRev: 5,
     compatSuffix: '',
     notices: [
-      { severity: 'warning', code: 'smtp_port_25', message: 'Firmware revision 5: SMTP port is limited to 25.' },
+      {
+        severity: 'warning',
+        code: 'smtp_port_25',
+        message: 'Firmware revision 5: SMTP port is limited to 25.',
+      },
       { severity: 'info', code: 'speaker', message: 'Speaker notice.' },
     ],
   });

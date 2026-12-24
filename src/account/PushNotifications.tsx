@@ -20,21 +20,25 @@ import { describeDevice } from './Passkeys.tsx';
  * @returns Rendered React element.
  */
 export function PushNotificationsCard() {
-  const supported = typeof window !== 'undefined'
-    && 'serviceWorker' in navigator
-    && 'PushManager' in window
-    && 'Notification' in window;
+  const supported =
+    typeof window !== 'undefined' &&
+    'serviceWorker' in navigator &&
+    'PushManager' in window &&
+    'Notification' in window;
   const [publicKey, setPublicKey] = useState('');
   const [subscriptions, setSubscriptions] = useState<PushSubscriptionInfo[]>([]);
   const [fcmTokens, setFcmTokens] = useState<PushSubscriptionInfo[]>([]);
   const [subscribedHere, setSubscribedHere] = useState(false);
-  const [permission, setPermission] = useState<NotificationPermission>(
-    () => (supported ? Notification.permission : 'default'),
+  const [permission, setPermission] = useState<NotificationPermission>(() =>
+    supported ? Notification.permission : 'default',
   );
   const [label, setLabel] = useState(() => describeDevice());
   const [busy, setBusy] = useState(false);
   const [removingKey, setRemovingKey] = useState('');
-  const [feedback, setFeedback] = useState<{ severity: 'info' | 'success' | 'error'; text: string } | null>(null);
+  const [feedback, setFeedback] = useState<{
+    severity: 'info' | 'success' | 'error';
+    text: string;
+  } | null>(null);
   const [dialog, confirm] = useConfirm();
 
   const load = useCallback(async () => {
@@ -70,7 +74,9 @@ export function PushNotificationsCard() {
     }
   }, [supported]);
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    void load();
+  }, [load]);
 
   const enableOnThisDevice = async () => {
     if (!supported || !publicKey) return;
@@ -80,15 +86,20 @@ export function PushNotificationsCard() {
       const result = await Notification.requestPermission();
       setPermission(result);
       if (result !== 'granted') {
-        setFeedback({ severity: 'error', text: 'Browser notification permission was not granted.' });
+        setFeedback({
+          severity: 'error',
+          text: 'Browser notification permission was not granted.',
+        });
         return;
       }
       const reg = await navigator.serviceWorker.ready;
       const existing = await reg.pushManager.getSubscription();
-      const sub = existing || await reg.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: base64UrlToBytes(publicKey),
-      });
+      const sub =
+        existing ||
+        (await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: base64UrlToBytes(publicKey),
+        }));
       const json = sub.toJSON();
       const reply = await api<{ subscriptions: PushSubscriptionInfo[] }>('POST', '/api/me/push', {
         endpoint: json.endpoint,
@@ -123,9 +134,11 @@ export function PushNotificationsCard() {
       }
       setSubscribedHere(false);
       await load();
-      setFeedback(serverWarning
-        ? { severity: 'error', text: `Push notifications unsubscribed locally${serverWarning}` }
-        : { severity: 'success', text: 'Push notifications disabled on this device.' });
+      setFeedback(
+        serverWarning
+          ? { severity: 'error', text: `Push notifications unsubscribed locally${serverWarning}` }
+          : { severity: 'success', text: 'Push notifications disabled on this device.' },
+      );
     } catch (err) {
       setFeedback({ severity: 'error', text: `Could not disable push: ${errorText(err)}` });
     } finally {
@@ -134,10 +147,12 @@ export function PushNotificationsCard() {
   };
 
   const removeRow = async (kind: 'fcm' | 'web', dev: PushSubscriptionInfo) => {
-    const body = kind === 'fcm'
-      ? 'This Android device will no longer receive push notifications until you re-enable them in the app.'
-      : 'This device will no longer receive push notifications until you re-enable them on it.';
-    if (!await confirm({ title: `Remove "${dev.label}"?`, action: 'Remove', color: 'red', body })) return;
+    const body =
+      kind === 'fcm'
+        ? 'This Android device will no longer receive push notifications until you re-enable them in the app.'
+        : 'This device will no longer receive push notifications until you re-enable them on it.';
+    if (!(await confirm({ title: `Remove "${dev.label}"?`, action: 'Remove', color: 'red', body })))
+      return;
     setRemovingKey(`${kind}-${dev.id}`);
     setFeedback(null);
     try {
@@ -147,7 +162,10 @@ export function PushNotificationsCard() {
         setFcmTokens(reply.tokens || []);
       }
       if (kind === 'web') {
-        const reply = await api<{ subscriptions: PushSubscriptionInfo[] }>('DELETE', `/api/me/push/${id}`);
+        const reply = await api<{ subscriptions: PushSubscriptionInfo[] }>(
+          'DELETE',
+          `/api/me/push/${id}`,
+        );
         setSubscriptions(reply.subscriptions);
       }
       setFeedback({ severity: 'success', text: `Removed "${dev.label}".` });
@@ -162,10 +180,19 @@ export function PushNotificationsCard() {
     setBusy(true);
     setFeedback({ severity: 'info', text: 'Sending test notification…' });
     try {
-      const reply = await api<{ sent: number; failed: number; removed: number }>('POST', '/api/me/push/test', {});
-      setFeedback(reply.sent > 0
-        ? { severity: 'success', text: `Sent to ${reply.sent} device${reply.sent === 1 ? '' : 's'}.` }
-        : { severity: 'error', text: 'No active push devices received the test notification.' });
+      const reply = await api<{ sent: number; failed: number; removed: number }>(
+        'POST',
+        '/api/me/push/test',
+        {},
+      );
+      setFeedback(
+        reply.sent > 0
+          ? {
+              severity: 'success',
+              text: `Sent to ${reply.sent} device${reply.sent === 1 ? '' : 's'}.`,
+            }
+          : { severity: 'error', text: 'No active push devices received the test notification.' },
+      );
       if (reply.removed > 0) await load();
     } catch (err) {
       setFeedback({ severity: 'error', text: `Test failed: ${errorText(err)}` });
@@ -188,7 +215,9 @@ export function PushNotificationsCard() {
       chipLabel,
       chipTone,
       busy: removingKey === key,
-      onRemove: () => { void removeRow(kind, dev); },
+      onRemove: () => {
+        void removeRow(kind, dev);
+      },
     };
   };
   const devices = [
@@ -203,7 +232,9 @@ export function PushNotificationsCard() {
       {dialog}
       <Stack gap={16}>
         <Inline gap={12} align="center" wrap>
-          <Typography variant="titleLarge" as="h2">Push notifications</Typography>
+          <Typography variant="titleLarge" as="h2">
+            Push notifications
+          </Typography>
           {subscribedHere && <StatusChip size="sm" tone="success" label="Enabled on this device" />}
         </Inline>
         <Typography variant="bodyMedium" tone="muted">
@@ -212,14 +243,16 @@ export function PushNotificationsCard() {
         </Typography>
         {!supported && (
           <Alert severity="warning">
-            Push notifications are not supported in this browser context (requires HTTPS, a supported browser, or iOS Add to Home Screen).
+            Push notifications are not supported in this browser context (requires HTTPS, a
+            supported browser, or iOS Add to Home Screen).
           </Alert>
         )}
         {supported && permission === 'denied' && (
           <Alert severity="warning">
-            Notifications are currently blocked for this site. To re-enable them, open your browser&apos;s site settings
-            (tap the lock or settings icon in the address bar, or open device Settings → Notifications for this app),
-            allow notifications, and reload this page.
+            Notifications are currently blocked for this site. To re-enable them, open your
+            browser&apos;s site settings (tap the lock or settings icon in the address bar, or open
+            device Settings → Notifications for this app), allow notifications, and reload this
+            page.
           </Alert>
         )}
         {supported && permission !== 'denied' && (
@@ -239,7 +272,9 @@ export function PushNotificationsCard() {
                 variant="filled"
                 loading={busy}
                 disabled={anyBusy || !publicKey}
-                onClick={() => { void enableOnThisDevice(); }}
+                onClick={() => {
+                  void enableOnThisDevice();
+                }}
               >
                 Enable push on this device
               </Button>
@@ -249,13 +284,21 @@ export function PushNotificationsCard() {
                 variant="tonal"
                 loading={busy}
                 disabled={anyBusy}
-                onClick={() => { void disableOnThisDevice(); }}
+                onClick={() => {
+                  void disableOnThisDevice();
+                }}
               >
                 Disable on this device
               </Button>
             )}
             {hasDevices && (
-              <Button variant="tonal" disabled={anyBusy} onClick={() => { void sendTest(); }}>
+              <Button
+                variant="tonal"
+                disabled={anyBusy}
+                onClick={() => {
+                  void sendTest();
+                }}
+              >
                 Send test notification
               </Button>
             )}
@@ -271,7 +314,9 @@ export function PushNotificationsCard() {
                       <Typography variant="titleSmall">{device.label}</Typography>
                       <StatusChip size="sm" tone={device.chipTone} label={device.chipLabel} />
                     </Inline>
-                    <Typography variant="bodySmall" tone="muted">{device.subtitle}</Typography>
+                    <Typography variant="bodySmall" tone="muted">
+                      {device.subtitle}
+                    </Typography>
                   </div>
                   <Button
                     size="xs"
@@ -289,7 +334,10 @@ export function PushNotificationsCard() {
           </Stack>
         )}
         {feedback && (
-          <Alert severity={feedback.severity} role={feedback.severity === 'error' ? 'alert' : 'status'}>
+          <Alert
+            severity={feedback.severity}
+            role={feedback.severity === 'error' ? 'alert' : 'status'}
+          >
             {feedback.text}
           </Alert>
         )}

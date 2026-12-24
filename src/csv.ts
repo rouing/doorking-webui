@@ -43,28 +43,74 @@ export function downloadCsv(name: string, header: string[], rows: string[][]) {
 /**
  * Formats the whole directory as DoorKing's 62-column `ResidentsExport.csv` (matched against DKS Cloud exports).
  */
-export function doorKingCsv(account: string, rows: ResidentRow[], unassignedCards: string[] = []): string {
-  const quoted = (value: string | number | undefined) => `"${sanitizeCsvCell(value).replace(/"/g, '""')}"`;
-  const plain = (value: string | number | undefined) => sanitizeCsvCell((value === undefined ? '' : String(value)).replace(/[",\r\n]/g, ' '));
+export function doorKingCsv(
+  account: string,
+  rows: ResidentRow[],
+  unassignedCards: string[] = [],
+): string {
+  const quoted = (value: string | number | undefined) =>
+    `"${sanitizeCsvCell(value).replace(/"/g, '""')}"`;
+  const plain = (value: string | number | undefined) =>
+    sanitizeCsvCell((value === undefined ? '' : String(value)).replace(/[",\r\n]/g, ' '));
 
   const devices = [''].concat(Array.from({ length: 24 }, (_, i) => String(i + 2)));
-  const header = ['ACCOUNT', 'Resident', 'H', 'AAC', 'PHONE', 'Dir', 'ENT', 'SL', 'Device', 'FL', 'ER', 'NOTES', 'Vendor',
-    ...devices.slice(1).flatMap((device) => [`DEVICE${device}`, `NOTES${device}`]), 'RESIDENTNOTES'];
-  const ordered = [...rows].sort((a, b) => (a.entryOffset ?? Infinity) - (b.entryOffset ?? Infinity) || a.directoryCode.localeCompare(b.directoryCode));
+  const header = [
+    'ACCOUNT',
+    'Resident',
+    'H',
+    'AAC',
+    'PHONE',
+    'Dir',
+    'ENT',
+    'SL',
+    'Device',
+    'FL',
+    'ER',
+    'NOTES',
+    'Vendor',
+    ...devices.slice(1).flatMap((device) => [`DEVICE${device}`, `NOTES${device}`]),
+    'RESIDENTNOTES',
+  ];
+  const ordered = [...rows].sort(
+    (a, b) =>
+      (a.entryOffset ?? Infinity) - (b.entryOffset ?? Infinity) ||
+      a.directoryCode.localeCompare(b.directoryCode),
+  );
   const lines = ordered.map((resident) => {
     const vendor = resident.type === 'Vendor';
-    const own = /^0+$/.test(resident.directoryCode) ? [...resident.cards, ...unassignedCards] : resident.cards;
-    const cards = [...new Set(
-      own
-        .map((card) => card.trim())
-        .filter((card) => /^\d+$/.test(card))
-        .map(Number)
-        .filter((card) => card >= 0 && card <= MAX_CARD_NUMBER),
-    )].sort((x, y) => x - y).slice(0, 25).map((card) => String(card).padStart(5, '0'));
+    const own = /^0+$/.test(resident.directoryCode)
+      ? [...resident.cards, ...unassignedCards]
+      : resident.cards;
+    const cards = [
+      ...new Set(
+        own
+          .map((card) => card.trim())
+          .filter((card) => /^\d+$/.test(card))
+          .map(Number)
+          .filter((card) => card >= 0 && card <= MAX_CARD_NUMBER),
+      ),
+    ]
+      .sort((x, y) => x - y)
+      .slice(0, 25)
+      .map((card) => String(card).padStart(5, '0'));
     const dev = (i: number) => plain(cards[i] || '');
-    return [quoted(account), quoted(resident.name), resident.hidden && !vendor ? 'Y' : 'N', plain(resident.areaCode), plain(resident.phone), plain(resident.directoryCode), plain(resident.entryCode),
-      plain(resident.securityLevel), dev(0), plain(resident.floor), plain(resident.elevatorRef), quoted(''), vendor ? 'Y' : 'N',
-      ...devices.slice(1).flatMap((_, i) => [dev(i + 1), quoted('')]), quoted(resident.note || '')].join(',');
+    return [
+      quoted(account),
+      quoted(resident.name),
+      resident.hidden && !vendor ? 'Y' : 'N',
+      plain(resident.areaCode),
+      plain(resident.phone),
+      plain(resident.directoryCode),
+      plain(resident.entryCode),
+      plain(resident.securityLevel),
+      dev(0),
+      plain(resident.floor),
+      plain(resident.elevatorRef),
+      quoted(''),
+      vendor ? 'Y' : 'N',
+      ...devices.slice(1).flatMap((_, i) => [dev(i + 1), quoted('')]),
+      quoted(resident.note || ''),
+    ].join(',');
   });
   return [header.join(','), ...lines].join('\r\n') + '\r\n';
 }
@@ -112,7 +158,9 @@ export function parseImportCsv(text: string, defaultVendor: boolean): ImportRow[
   const elevatorCol = col('er', 'elevatorref', 'elevator');
   const vendorCol = col('vendor');
   const noteCol = col('residentnotes', 'note', 'notes');
-  const cardCols = headers.map((h, idx) => (/^(cards?|device\d*)$/.test(h) ? idx : -1)).filter((idx) => idx >= 0);
+  const cardCols = headers
+    .map((h, idx) => (/^(cards?|device\d*)$/.test(h) ? idx : -1))
+    .filter((idx) => idx >= 0);
 
   const out: ImportRow[] = [];
   for (const cells of rows.slice(1)) {
@@ -124,21 +172,30 @@ export function parseImportCsv(text: string, defaultVendor: boolean): ImportRow[
     const parsed = !rawArea ? parseNanpPhone(rawPhone, { keepLeadingOne: true }) : null;
     const areaCode = rawArea || parsed?.areaCode || '';
     const phone = parsed ? parsed.phone : rawPhone;
-    const cards = cardCols.flatMap((idx) => (cells[idx] || '').split(/[\s,;]+/).map((c) => c.trim()).filter(Boolean));
+    const cards = cardCols.flatMap((idx) =>
+      (cells[idx] || '')
+        .split(/[\s,;]+/)
+        .map((c) => c.trim())
+        .filter(Boolean),
+    );
     const secText = securityCol >= 0 ? cells[securityCol] || '' : '';
     const floorText = floorCol >= 0 ? cells[floorCol] || '' : '';
     const elevText = elevatorCol >= 0 ? cells[elevatorCol] || '' : '';
     const vendorText = vendorCol >= 0 ? (cells[vendorCol] || '').toLowerCase() : '';
     const hiddenText = hiddenCol >= 0 ? (cells[hiddenCol] || '').toLowerCase() : '';
-    const hidden = hiddenText === 'y' || hiddenText === 'yes' || hiddenText === 'true' || hiddenText === '1'
-      ? true
-      : hiddenText === 'n' || hiddenText === 'no' || hiddenText === 'false' || hiddenText === '0'
-        ? false
-        : undefined;
+    const hidden =
+      hiddenText === 'y' || hiddenText === 'yes' || hiddenText === 'true' || hiddenText === '1'
+        ? true
+        : hiddenText === 'n' || hiddenText === 'no' || hiddenText === 'false' || hiddenText === '0'
+          ? false
+          : undefined;
     out.push({
       directoryCode,
       name,
-      vendor: vendorCol >= 0 ? (vendorText === 'y' || vendorText === 'yes' || vendorText === 'true') : defaultVendor,
+      vendor:
+        vendorCol >= 0
+          ? vendorText === 'y' || vendorText === 'yes' || vendorText === 'true'
+          : defaultVendor,
       ...(hidden !== undefined && { hidden }),
       ...(areaCode && { areaCode }),
       ...(phone && { phone }),

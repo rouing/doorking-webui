@@ -19,7 +19,10 @@ import {
   fetchGithubMergedBridgeFirmware,
   getGithubLatestBridgeOta,
 } from '../../api.ts';
-import { openBridgeSerialProvisioner, requestBridgeSerialPort } from '../../bridge/web-serial-prov.ts';
+import {
+  openBridgeSerialProvisioner,
+  requestBridgeSerialPort,
+} from '../../bridge/web-serial-prov.ts';
 import { flashEsp32P4OverWebSerial, type BridgeFlashMode } from '../../bridge/web-flasher.ts';
 import { usePhone } from '../../phone.ts';
 import {
@@ -33,11 +36,7 @@ import {
   Typography,
 } from '../../ui/index.ts';
 import { isBridgeBoardVariant } from '../bridge-admin/shared.ts';
-import {
-  BOARD_VARIANT_OPTIONS,
-  isChooserCancelled,
-  type Feedback,
-} from './shared.tsx';
+import { BOARD_VARIANT_OPTIONS, isChooserCancelled, type Feedback } from './shared.tsx';
 
 export function FlashBlankBoardSection({
   visible,
@@ -94,18 +93,24 @@ export function FlashBlankBoardSection({
     }
   }, []);
 
-  useEffect(() => () => {
-    abortRef.current?.abort();
-    abortRef.current = null;
-  }, []);
+  useEffect(
+    () => () => {
+      abortRef.current?.abort();
+      abortRef.current = null;
+    },
+    [],
+  );
 
   useEffect(() => {
     onBusyChange?.(flashing);
   }, [flashing, onBusyChange]);
 
-  useEffect(() => () => {
-    onBusyChange?.(false);
-  }, [onBusyChange]);
+  useEffect(
+    () => () => {
+      onBusyChange?.(false);
+    },
+    [onBusyChange],
+  );
 
   useEffect(() => {
     if (visible && source === 'github' && !ghLatest && !ghLoading && !ghError) {
@@ -126,9 +131,10 @@ export function FlashBlankBoardSection({
     if (source === 'local' && !localFile) {
       onFeedback({
         severity: 'error',
-        text: flashMode === 'app'
-          ? 'Select a local app .bin file first.'
-          : 'Select a local *-merged.bin file first.',
+        text:
+          flashMode === 'app'
+            ? 'Select a local app .bin file first.'
+            : 'Select a local *-merged.bin file first.',
       });
       return;
     }
@@ -156,7 +162,9 @@ export function FlashBlankBoardSection({
         if (source === 'github' && flashMode === 'app') {
           if (!gatePhone) throw new Error('Select a gate before downloading app-only firmware.');
           setStage(`Downloading app-only firmware for ${variant}...`);
-          appendLog(`Downloading app-only firmware for ${variant}${ghLatest?.tag ? ` (${ghLatest.tag})` : ''}...`);
+          appendLog(
+            `Downloading app-only firmware for ${variant}${ghLatest?.tag ? ` (${ghLatest.tag})` : ''}...`,
+          );
           const fetched = await fetchGithubBridgeAppBinary(gatePhone, variant, ghLatest?.tag);
           image = fetched.bytes;
           expectedSha256 = fetched.sha256 || undefined;
@@ -167,7 +175,9 @@ export function FlashBlankBoardSection({
           );
         } else if (source === 'github') {
           setStage(`Downloading dks-bridge-${variant}-merged.bin...`);
-          appendLog(`Downloading merged firmware for ${variant}${ghLatest?.tag ? ` (${ghLatest.tag})` : ''}...`);
+          appendLog(
+            `Downloading merged firmware for ${variant}${ghLatest?.tag ? ` (${ghLatest.tag})` : ''}...`,
+          );
           const fetched = await fetchGithubMergedBridgeFirmware(variant, ghLatest?.tag);
           image = fetched.bytes;
           expectedSha256 = fetched.sha256 || undefined;
@@ -198,11 +208,20 @@ export function FlashBlankBoardSection({
 
         setFlashedResult(result);
 
-        if (flashMode === 'merged' && autoConfigureServer && bridgeHost && !controller.signal.aborted) {
+        if (
+          flashMode === 'merged' &&
+          autoConfigureServer &&
+          bridgeHost &&
+          !controller.signal.aborted
+        ) {
           setProgress(null);
           setStage('Waiting for board to boot...');
           appendLog('Waiting 4.5s for board to boot...');
-          await sleepAbortable(4500, controller.signal, () => new DOMException('Operation aborted.', 'AbortError'));
+          await sleepAbortable(
+            4500,
+            controller.signal,
+            () => new DOMException('Operation aborted.', 'AbortError'),
+          );
 
           setStage('Configuring server host over USB-C...');
           appendLog(`Configuring server host (${bridgeHost}) over USB-C...`);
@@ -210,7 +229,10 @@ export function FlashBlankBoardSection({
           const configureAfterBoot = async () => {
             let lastErr: unknown = null;
             for (let attempt = 1; attempt <= 4; attempt++) {
-              if (controller.signal.aborted) throw lastErr instanceof Error ? lastErr : new DOMException('Aborted', 'AbortError');
+              if (controller.signal.aborted)
+                throw lastErr instanceof Error
+                  ? lastErr
+                  : new DOMException('Aborted', 'AbortError');
               let session: Awaited<ReturnType<typeof openBridgeSerialProvisioner>> | null = null;
               try {
                 session = await openBridgeSerialProvisioner(port);
@@ -228,8 +250,14 @@ export function FlashBlankBoardSection({
               } catch (attemptErr) {
                 lastErr = attemptErr;
                 if (controller.signal.aborted || attempt >= 4) throw attemptErr;
-                appendLog(`Board still booting (attempt ${attempt}/4: ${errorText(attemptErr)}); retrying in 2.5s...`);
-                await sleepAbortable(2500, controller.signal, () => new DOMException('Operation aborted.', 'AbortError'));
+                appendLog(
+                  `Board still booting (attempt ${attempt}/4: ${errorText(attemptErr)}); retrying in 2.5s...`,
+                );
+                await sleepAbortable(
+                  2500,
+                  controller.signal,
+                  () => new DOMException('Operation aborted.', 'AbortError'),
+                );
               } finally {
                 if (session) await session.close().catch(() => {});
               }
@@ -274,12 +302,14 @@ export function FlashBlankBoardSection({
 
   if (!visible) return null;
 
-  const percent = progress && progress.total > 0
-    ? Math.min(100, Math.round((progress.written / progress.total) * 100))
-    : null;
-  const githubRadioLabel = flashMode === 'app' && !gatePhone
-    ? 'Latest GitHub Release (open from a gate to fetch app-bin)'
-    : 'Latest GitHub Release';
+  const percent =
+    progress && progress.total > 0
+      ? Math.min(100, Math.round((progress.written / progress.total) * 100))
+      : null;
+  const githubRadioLabel =
+    flashMode === 'app' && !gatePhone
+      ? 'Latest GitHub Release (open from a gate to fetch app-bin)'
+      : 'Latest GitHub Release';
   const localRadioLabel = flashMode === 'app' ? 'Local app .bin file' : 'Local *-merged.bin file';
   const autoConfigLabel = bridgeHost
     ? `Configure this server host (${bridgeHost}) after flashing`
@@ -288,20 +318,22 @@ export function FlashBlankBoardSection({
   return (
     <Stack gap={16}>
       <Alert severity="info">
-        Connect the board&apos;s USB-C UART0 port. If auto-reset fails, hold <strong>BOOT</strong> while tapping{' '}
-        <strong>RESET</strong>.
+        Connect the board&apos;s USB-C UART0 port. If auto-reset fails, hold <strong>BOOT</strong>{' '}
+        while tapping <strong>RESET</strong>.
       </Alert>
 
       {!supported && (
         <Alert severity="warning">
-          Web Serial is unavailable in this browser. Use Chrome, Edge, or Opera on desktop over HTTPS to flash a blank
-          board over USB-C.
+          Web Serial is unavailable in this browser. Use Chrome, Edge, or Opera on desktop over
+          HTTPS to flash a blank board over USB-C.
         </Alert>
       )}
 
       <Surface level={4} radius="lg" pad={12}>
         <Stack gap={8}>
-          <Typography as="span" variant="titleSmall">Flash mode</Typography>
+          <Typography as="span" variant="titleSmall">
+            Flash mode
+          </Typography>
           <ButtonGroup
             kind="connected"
             selection="single"
@@ -349,7 +381,9 @@ export function FlashBlankBoardSection({
 
       <Surface level={4} radius="lg" pad={12}>
         <Stack gap={8}>
-          <Typography as="span" variant="titleSmall">Firmware source</Typography>
+          <Typography as="span" variant="titleSmall">
+            Firmware source
+          </Typography>
           <Radios
             value={source}
             aria-label="Firmware source"
@@ -363,11 +397,7 @@ export function FlashBlankBoardSection({
               disabled={flashing || (flashMode === 'app' && !gatePhone)}
               label={githubRadioLabel}
             />
-            <Radio
-              value="local"
-              disabled={flashing}
-              label={localRadioLabel}
-            />
+            <Radio value="local" disabled={flashing} label={localRadioLabel} />
           </Radios>
 
           <Inline gap={8} align="center" wrap>
@@ -380,7 +410,9 @@ export function FlashBlankBoardSection({
                 size="s"
                 variant="text"
                 disabled={flashing}
-                onClick={() => { void loadGithubLatest(true); }}
+                onClick={() => {
+                  void loadGithubLatest(true);
+                }}
               >
                 Refresh release info
               </Button>
@@ -389,8 +421,9 @@ export function FlashBlankBoardSection({
 
           {source === 'github' && ghError && (
             <Alert severity="warning">
-              Could not check latest GitHub release metadata ({ghError}). Flashing will still attempt to download the
-              latest release for <code>{variant}</code>, or you can choose a local file.
+              Could not check latest GitHub release metadata ({ghError}). Flashing will still
+              attempt to download the latest release for <code>{variant}</code>, or you can choose a
+              local file.
             </Alert>
           )}
 
@@ -411,7 +444,12 @@ export function FlashBlankBoardSection({
               >
                 {flashMode === 'app' ? 'Choose .bin' : 'Choose *-merged.bin'}
               </Button>
-              <Typography as="span" variant="bodySmall" tone="muted" style={{ overflowWrap: 'anywhere' }}>
+              <Typography
+                as="span"
+                variant="bodySmall"
+                tone="muted"
+                style={{ overflowWrap: 'anywhere' }}
+              >
                 {localFile
                   ? `${localFile.name} (${(localFile.size / (1024 * 1024)).toFixed(2)} MB)`
                   : 'No file selected'}
@@ -468,10 +506,10 @@ export function FlashBlankBoardSection({
           variant="filled"
           loading={flashing}
           disabled={
-            !supported
-            || flashing
-            || (flashMode === 'app' && source === 'github' && !gatePhone)
-            || (source === 'local' && !localFile)
+            !supported ||
+            flashing ||
+            (flashMode === 'app' && source === 'github' && !gatePhone) ||
+            (source === 'local' && !localFile)
           }
           onClick={handleFlash}
         >

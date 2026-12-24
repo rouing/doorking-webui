@@ -14,7 +14,16 @@ export interface StackProps extends ComponentPropsWithoutRef<'div'> {
   justify?: CSSProperties['justifyContent'];
 }
 
-export function Stack({ as, gap = 12, align, justify, className, style, children, ...rest }: StackProps) {
+export function Stack({
+  as,
+  gap = 12,
+  align,
+  justify,
+  className,
+  style,
+  children,
+  ...rest
+}: StackProps) {
   const Component: ElementType = as ?? 'div';
   const classes = ['dk-stack', className].filter(Boolean).join(' ');
   const mergedStyle: CSSProperties = {
@@ -38,7 +47,17 @@ export interface InlineProps extends ComponentPropsWithoutRef<'div'> {
   wrap?: boolean;
 }
 
-export function Inline({ as, gap = 8, align, justify, wrap = false, className, style, children, ...rest }: InlineProps) {
+export function Inline({
+  as,
+  gap = 8,
+  align,
+  justify,
+  wrap = false,
+  className,
+  style,
+  children,
+  ...rest
+}: InlineProps) {
   const Component: ElementType = as ?? 'div';
   const classes = ['dk-inline', wrap ? 'dk-inline-wrap' : '', className].filter(Boolean).join(' ');
   const mergedStyle: CSSProperties = {

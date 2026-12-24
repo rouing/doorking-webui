@@ -48,20 +48,33 @@ export function useGateSettings(gapi: GateApi) {
     const id = ++reqId.current;
     try {
       const next = await gapi<SettingsReply>('GET', '/settings');
-      if (reqId.current === id) { setReply(next); setError(''); }
+      if (reqId.current === id) {
+        setReply(next);
+        setError('');
+      }
     } catch (err) {
-      if (reqId.current === id) { setReply(null); setError(errorText(err)); }
+      if (reqId.current === id) {
+        setReply(null);
+        setError(errorText(err));
+      }
     }
   }, [gapi]);
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    void load();
+  }, [load]);
 
   const allFields = reply ? reply.fields : [];
   const fields = filterSettingsByCapabilities(allFields, capabilities);
   const current = (setting: GateSettingRow): string => edits[setting.key] ?? setting.value;
-  const edit = (setting: GateSettingRow, value: string) => setEdits(({ [setting.key]: _, ...rest }) => (value === setting.value ? rest : { ...rest, [setting.key]: value }));
+  const edit = (setting: GateSettingRow, value: string) =>
+    setEdits(({ [setting.key]: _, ...rest }) =>
+      value === setting.value ? rest : { ...rest, [setting.key]: value },
+    );
   const field = (key: string) => allFields.find((setting) => setting.key === key);
   const pending = allFields.filter((setting) => setting.value !== setting.gate);
-  const boardFile = reply ? reply.cache.files.find((file) => file.name === 'data1812.bin' || file.name === 'names.bin') : undefined;
+  const boardFile = reply
+    ? reply.cache.files.find((file) => file.name === 'data1812.bin' || file.name === 'names.bin')
+    : undefined;
 
   /**
    * Saves the edits for `keys` (all edits when omitted). Returns the server's { changed, changedBlocks }.
@@ -71,16 +84,23 @@ export function useGateSettings(gapi: GateApi) {
    */
   const save = async (keys?: string[]) => {
     if (savingRef.current) return null;
-    const rawBody = keys ? Object.fromEntries(Object.entries(edits).filter(([k]) => keys.includes(k))) : { ...edits };
+    const rawBody = keys
+      ? Object.fromEntries(Object.entries(edits).filter(([k]) => keys.includes(k)))
+      : { ...edits };
     const body = stripMaskedSecretEdits(fields, rawBody);
     if (Object.keys(body).length === 0) return null;
     savingRef.current = true;
     setSaving(true);
     try {
-      const result = await gapi<{ changed: { name: string; from: string; to: string }[]; changedBlocks: number[] }>('PUT', '/settings', body);
-      setEdits((current) => Object.fromEntries(
-        Object.entries(current).filter(([k, v]) => !(k in body && body[k] === v)),
-      ));
+      const result = await gapi<{
+        changed: { name: string; from: string; to: string }[];
+        changedBlocks: number[];
+      }>('PUT', '/settings', body);
+      setEdits((current) =>
+        Object.fromEntries(
+          Object.entries(current).filter(([k, v]) => !(k in body && body[k] === v)),
+        ),
+      );
       await Promise.all([load(), saved()]);
       return result;
     } finally {
@@ -88,10 +108,24 @@ export function useGateSettings(gapi: GateApi) {
       setSaving(false);
     }
   };
-  const discard = (keys?: string[]) => setEdits((current) => (keys ? Object.fromEntries(Object.entries(current).filter(([k]) => !keys.includes(k))) : {}));
+  const discard = (keys?: string[]) =>
+    setEdits((current) =>
+      keys ? Object.fromEntries(Object.entries(current).filter(([k]) => !keys.includes(k))) : {},
+    );
 
   return {
-    reply, error, fields, edits, saving, current, edit, field, save, discard, load, pending,
+    reply,
+    error,
+    fields,
+    edits,
+    saving,
+    current,
+    edit,
+    field,
+    save,
+    discard,
+    load,
+    pending,
     blocks: (boardFile && boardFile.changedBlocks) || [],
     conflicts: reply ? reply.cache.conflicts : [],
   };

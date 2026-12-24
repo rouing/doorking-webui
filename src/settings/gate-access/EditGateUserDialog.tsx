@@ -30,7 +30,10 @@ interface EditGateUserDialogProps {
   gapi: GateApi;
   onClose: () => void;
   onUsersUpdated: (users: GateUser[]) => void;
-  onRemoved: (user: GateUser, reply: { users: GateUser[]; portalDeactivated?: boolean; userDeleted?: boolean }) => void;
+  onRemoved: (
+    user: GateUser,
+    reply: { users: GateUser[]; portalDeactivated?: boolean; userDeleted?: boolean },
+  ) => void;
   onReload?: () => Promise<void> | void;
   onSessionChange: () => void;
 }
@@ -41,7 +44,16 @@ interface EditGateUserDialogProps {
  * resend invite) and removing gate/portal access. Username is read-only.
  */
 export function EditGateUserDialog({
-  user, me, emailEnabled, ssoProviders, gapi, onClose, onUsersUpdated, onRemoved, onReload, onSessionChange,
+  user,
+  me,
+  emailEnabled,
+  ssoProviders,
+  gapi,
+  onClose,
+  onUsersUpdated,
+  onRemoved,
+  onReload,
+  onSessionChange,
 }: EditGateUserDialogProps) {
   const isPhone = usePhone();
   const pageDisabled = usePageDisabled();
@@ -81,7 +93,9 @@ export function EditGateUserDialog({
     setSsoProviderId(userSsoProviderId);
   }, [username, userRole, userEmail, userPendingEmail, userPhone, userSsoMode, userSsoProviderId]);
 
-  useBackLayer(user !== null, () => { if (!busy) onClose(); });
+  useBackLayer(user !== null, () => {
+    if (!busy) onClose();
+  });
 
   const initialEmail = (userPendingEmail || userEmail).trim();
   const initialPhone = fmtIntlPhone(userPhone).trim();
@@ -91,7 +105,9 @@ export function EditGateUserDialog({
   const hasPortalUnits = Boolean(user?.portalUnits && user.portalUnits.length > 0);
   const enabledSsoProviders = ssoProviders.filter((p) => p.enabled);
   const showSsoControls = ssoProviders.length > 0 && role !== 'resident';
-  const ssoProviderOptions: (readonly [string, string])[] = enabledSsoProviders.map((p) => [p.id, p.name] as const);
+  const ssoProviderOptions: (readonly [string, string])[] = enabledSsoProviders.map(
+    (p) => [p.id, p.name] as const,
+  );
   if (ssoProviderId && !ssoProviderOptions.some(([id]) => id === ssoProviderId)) {
     const matched = ssoProviders.find((p) => p.id === ssoProviderId);
     if (matched) ssoProviderOptions.push([matched.id, `${matched.name} (disabled)`]);
@@ -116,8 +132,11 @@ export function EditGateUserDialog({
   const hasChanges = Object.keys(patchBody).length > 0;
 
   const triggerReload = async () => {
-    try { await Promise.resolve(onReload?.()); }
-    catch { /* ignore secondary reload errors after a successful mutation */ }
+    try {
+      await Promise.resolve(onReload?.());
+    } catch {
+      /* ignore secondary reload errors after a successful mutation */
+    }
   };
 
   const saveChanges = async () => {
@@ -169,7 +188,12 @@ export function EditGateUserDialog({
     setFeedback('');
     setWarning('');
     try {
-      const reply = await gapi<{ users: GateUser[]; resetEmailSent: boolean; sessionsRevoked: number; warning?: string }>(
+      const reply = await gapi<{
+        users: GateUser[];
+        resetEmailSent: boolean;
+        sessionsRevoked: number;
+        warning?: string;
+      }>(
         'POST',
         `/users/${encodeURIComponent(user.username)}/force-password-reset`,
         password ? { password } : {},
@@ -184,7 +208,9 @@ export function EditGateUserDialog({
       ];
       if (reply.resetEmailSent) parts.push('Reset link emailed.');
       if (reply.sessionsRevoked > 0) {
-        parts.push(`${reply.sessionsRevoked} active session${reply.sessionsRevoked === 1 ? '' : 's'} revoked.`);
+        parts.push(
+          `${reply.sessionsRevoked} active session${reply.sessionsRevoked === 1 ? '' : 's'} revoked.`,
+        );
       }
       setFeedback(parts.join(' '));
       if (reply.warning) setWarning(reply.warning);
@@ -211,15 +237,16 @@ export function EditGateUserDialog({
     setFeedback('');
     setWarning('');
     try {
-      const reply = await gapi<{ users: GateUser[]; passkeysRemoved: number; biometricKeysRemoved: number }>(
-        'DELETE',
-        `/users/${encodeURIComponent(user.username)}/mfa`,
-      );
+      const reply = await gapi<{
+        users: GateUser[];
+        passkeysRemoved: number;
+        biometricKeysRemoved: number;
+      }>('DELETE', `/users/${encodeURIComponent(user.username)}/mfa`);
       onUsersUpdated(reply.users);
       if (user.username === me) onSessionChange();
       setFeedback(
-        `Removed ${reply.passkeysRemoved} passkey${reply.passkeysRemoved === 1 ? '' : 's'} and `
-        + `${reply.biometricKeysRemoved} biometric key${reply.biometricKeysRemoved === 1 ? '' : 's'}.`,
+        `Removed ${reply.passkeysRemoved} passkey${reply.passkeysRemoved === 1 ? '' : 's'} and ` +
+          `${reply.biometricKeysRemoved} biometric key${reply.biometricKeysRemoved === 1 ? '' : 's'}.`,
       );
     } catch (err) {
       setError(errorText(err));
@@ -251,9 +278,12 @@ export function EditGateUserDialog({
 
   const removeUser = async () => {
     if (!user || busy || user.username === me) return;
-    const isPortalUser = user.role === 'resident' || Boolean(user.portalUnits && user.portalUnits.length > 0);
+    const isPortalUser =
+      user.role === 'resident' || Boolean(user.portalUnits && user.portalUnits.length > 0);
     const ok = await confirm({
-      title: isPortalUser ? `Remove portal user ${user.username}?` : `Remove ${user.username} from this gate?`,
+      title: isPortalUser
+        ? `Remove portal user ${user.username}?`
+        : `Remove ${user.username} from this gate?`,
       action: isPortalUser ? 'Remove portal user' : 'Remove user',
       color: 'red',
       body: isPortalUser
@@ -266,10 +296,11 @@ export function EditGateUserDialog({
     setFeedback('');
     setWarning('');
     try {
-      const reply = await gapi<{ users: GateUser[]; portalDeactivated?: boolean; userDeleted?: boolean }>(
-        'DELETE',
-        `/users/${encodeURIComponent(user.username)}`,
-      );
+      const reply = await gapi<{
+        users: GateUser[];
+        portalDeactivated?: boolean;
+        userDeleted?: boolean;
+      }>('DELETE', `/users/${encodeURIComponent(user.username)}`);
       onRemoved(user, reply);
       await triggerReload();
     } catch (err) {
@@ -281,9 +312,19 @@ export function EditGateUserDialog({
 
   const mfa = user ? mfaCounts(user) : null;
   const isPortalUser = Boolean(user && (user.role === 'resident' || hasPortalUnits));
-  const roleOptions: readonly [string, string][] = (user?.role === 'resident' || hasPortalUnits)
-    ? [['resident', 'Resident (Portal)'], ['readonly', 'Read only'], ['editor', 'Editor'], ['admin', 'Admin']]
-    : [['readonly', 'Read only'], ['editor', 'Editor'], ['admin', 'Admin']];
+  const roleOptions: readonly [string, string][] =
+    user?.role === 'resident' || hasPortalUnits
+      ? [
+          ['resident', 'Resident (Portal)'],
+          ['readonly', 'Read only'],
+          ['editor', 'Editor'],
+          ['admin', 'Admin'],
+        ]
+      : [
+          ['readonly', 'Read only'],
+          ['editor', 'Editor'],
+          ['admin', 'Admin'],
+        ];
   const disabled = busy || pageDisabled;
   const roleBadgeColor = user ? roleColor(user.role) : 'default';
 
@@ -297,10 +338,16 @@ export function EditGateUserDialog({
           size="medium"
           className="dk-dialog-wide"
           noCloseOnScrimClick
-          onCancel={(event) => { if (busy) event.preventDefault(); }}
-          onClose={() => { if (!busy) onClose(); }}
+          onCancel={(event) => {
+            if (busy) event.preventDefault();
+          }}
+          onClose={() => {
+            if (!busy) onClose();
+          }}
           actions={
-            <Button variant="text" disabled={busy} onClick={onClose}>Close</Button>
+            <Button variant="text" disabled={busy} onClick={onClose}>
+              Close
+            </Button>
           }
         >
           {user && mfa && (
@@ -313,15 +360,17 @@ export function EditGateUserDialog({
                 />
                 {user.invited && <StatusChip size="sm" label="Invited" tone="warning" />}
                 {user.ssoProviders && user.ssoProviders.length > 0 && (
-                  <TooltipChip label="SSO" tone="primary" tip={`Linked SSO: ${user.ssoProviders.join(', ')}`} />
-                )}
-                {ssoProviders.length > 0 && user.role !== 'resident' && ssoModeBadgeLabel(user.ssoMode) && (
-                  <StatusChip
-                    size="sm"
+                  <TooltipChip
+                    label="SSO"
                     tone="primary"
-                    label={ssoModeBadgeLabel(user.ssoMode)}
+                    tip={`Linked SSO: ${user.ssoProviders.join(', ')}`}
                   />
                 )}
+                {ssoProviders.length > 0 &&
+                  user.role !== 'resident' &&
+                  ssoModeBadgeLabel(user.ssoMode) && (
+                    <StatusChip size="sm" tone="primary" label={ssoModeBadgeLabel(user.ssoMode)} />
+                  )}
                 <StatusChip
                   size="sm"
                   tone={mfa.total > 0 ? 'primary' : 'neutral'}
@@ -358,7 +407,8 @@ export function EditGateUserDialog({
                   />
                   {hasPortalUnits && (
                     <Typography variant="labelSmall" tone="muted">
-                      Changing this user&apos;s role preserves their Resident Portal login and unit binding.
+                      Changing this user&apos;s role preserves their Resident Portal login and unit
+                      binding.
                     </Typography>
                   )}
                   {!hasPortalUnits && user.role === 'resident' && role !== 'resident' && (
@@ -430,7 +480,8 @@ export function EditGateUserDialog({
                       />
                       {ssoMode === 'required' && (
                         <Typography variant="labelSmall" tone="muted">
-                          Password sign-in will be disabled for this account on this gate (SSO or passkey required).
+                          Password sign-in will be disabled for this account on this gate (SSO or
+                          passkey required).
                         </Typography>
                       )}
                     </Field>
@@ -442,7 +493,11 @@ export function EditGateUserDialog({
                             value={ssoProviderId}
                             ariaLabel={`SSO provider for ${user.username}`}
                             disabled={disabled}
-                            options={ssoProviderId ? ssoProviderOptions : [['', 'Select a provider…'], ...ssoProviderOptions]}
+                            options={
+                              ssoProviderId
+                                ? ssoProviderOptions
+                                : [['', 'Select a provider…'], ...ssoProviderOptions]
+                            }
                             onChange={(next) => setSsoProviderId(next)}
                           />
                         ) : (
@@ -459,7 +514,9 @@ export function EditGateUserDialog({
                   <Button
                     variant="filled"
                     disabled={disabled || !hasChanges || emailInvalid || ssoInvalid}
-                    onClick={() => { void saveChanges(); }}
+                    onClick={() => {
+                      void saveChanges();
+                    }}
                   >
                     Save changes
                   </Button>
@@ -474,7 +531,9 @@ export function EditGateUserDialog({
 
               <Surface level={4} radius="md" pad={16}>
                 <Stack gap={12}>
-                  <Typography variant="titleSmall" style={{ fontWeight: 600 }}>Account security</Typography>
+                  <Typography variant="titleSmall" style={{ fontWeight: 600 }}>
+                    Account security
+                  </Typography>
                   <Field label="Temporary password (optional)">
                     <NativeField
                       type="password"
@@ -488,7 +547,11 @@ export function EditGateUserDialog({
                     />
                   </Field>
                   <Typography variant="labelSmall" tone="muted">
-                    Leave blank to require a reset on next sign-in{emailEnabled ? ' and email a reset link if an email address is configured' : ''}.
+                    Leave blank to require a reset on next sign-in
+                    {emailEnabled
+                      ? ' and email a reset link if an email address is configured'
+                      : ''}
+                    .
                   </Typography>
                   <Inline gap={8} wrap>
                     <Button
@@ -496,7 +559,9 @@ export function EditGateUserDialog({
                       variant="tonal"
                       className="dk-tone-warning"
                       disabled={disabled}
-                      onClick={() => { void forcePasswordReset(); }}
+                      onClick={() => {
+                        void forcePasswordReset();
+                      }}
                     >
                       Force password reset
                     </Button>
@@ -505,7 +570,9 @@ export function EditGateUserDialog({
                       variant="tonal"
                       className="dk-tone-error"
                       disabled={disabled || mfa.total === 0}
-                      onClick={() => { void deleteMfa(); }}
+                      onClick={() => {
+                        void deleteMfa();
+                      }}
                     >
                       {mfa.total === 0
                         ? 'Delete MFA (0 keys)'
@@ -516,7 +583,9 @@ export function EditGateUserDialog({
                         size="s"
                         variant="tonal"
                         disabled={disabled}
-                        onClick={() => { void resendInvite(); }}
+                        onClick={() => {
+                          void resendInvite();
+                        }}
                       >
                         Resend invite email
                       </Button>
@@ -530,7 +599,8 @@ export function EditGateUserDialog({
                   style={{
                     padding: 16,
                     borderRadius: 'var(--mtrl-sys-shape-corner-medium)',
-                    backgroundColor: 'color-mix(in srgb, var(--mtrl-sys-color-error) 8%, transparent)',
+                    backgroundColor:
+                      'color-mix(in srgb, var(--mtrl-sys-color-error) 8%, transparent)',
                   }}
                 >
                   <Stack gap={8}>
@@ -540,7 +610,7 @@ export function EditGateUserDialog({
                     <Typography variant="labelSmall" tone="muted">
                       {isPortalUser
                         ? 'Disables resident portal access for their unit(s) and removes the portal user account. The resident directory entry is kept.'
-                        : 'Removes this user\'s access to this gate. Their account stays if they have access to other gates.'}
+                        : "Removes this user's access to this gate. Their account stays if they have access to other gates."}
                     </Typography>
                     <div>
                       <Button
@@ -548,7 +618,9 @@ export function EditGateUserDialog({
                         variant="filled"
                         className="dk-tone-error"
                         disabled={disabled}
-                        onClick={() => { void removeUser(); }}
+                        onClick={() => {
+                          void removeUser();
+                        }}
                       >
                         {isPortalUser ? 'Remove portal user' : 'Remove user'}
                       </Button>

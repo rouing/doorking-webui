@@ -54,33 +54,37 @@ export function ChangesDiffTable({
           </TableRow>
         </TableHead>
         <TableBody>
-          {list.flatMap((item) => (item.fields.length ? item.fields : [{ field: '', from: '', to: '' }]).map((field, index) => (
-            <TableRow key={`${item.key}-${field.field}-${index}`}>
-              <TableCell label="Item">
-                {index === 0 && (
-                  <Inline gap={8} wrap align="center">
-                    <Typography as="span" variant="bodyMedium" style={{ fontWeight: 500 }}>
-                      {item.label}
-                    </Typography>
-                    {(showChangedBadge || item.change !== 'changed') && (
-                      <StatusChip
-                        size="sm"
-                        label={item.change}
-                        tone={CHANGE_TONE[item.change]}
-                      />
+          {list.flatMap((item) =>
+            (item.fields.length ? item.fields : [{ field: '', from: '', to: '' }]).map(
+              (field, index) => (
+                <TableRow key={`${item.key}-${field.field}-${index}`}>
+                  <TableCell label="Item">
+                    {index === 0 && (
+                      <Inline gap={8} wrap align="center">
+                        <Typography as="span" variant="bodyMedium" style={{ fontWeight: 500 }}>
+                          {item.label}
+                        </Typography>
+                        {(showChangedBadge || item.change !== 'changed') && (
+                          <StatusChip
+                            size="sm"
+                            label={item.change}
+                            tone={CHANGE_TONE[item.change]}
+                          />
+                        )}
+                      </Inline>
                     )}
-                  </Inline>
-                )}
-              </TableCell>
-              <TableCell label="Field">{field.field}</TableCell>
-              <TableCell label={fromLabel}>
-                <Typography as="span" variant="bodyMedium" tone="muted">
-                  {field.from || '—'}
-                </Typography>
-              </TableCell>
-              <TableCell label={toLabel}>{field.to || '—'}</TableCell>
-            </TableRow>
-          )))}
+                  </TableCell>
+                  <TableCell label="Field">{field.field}</TableCell>
+                  <TableCell label={fromLabel}>
+                    <Typography as="span" variant="bodyMedium" tone="muted">
+                      {field.from || '—'}
+                    </Typography>
+                  </TableCell>
+                  <TableCell label={toLabel}>{field.to || '—'}</TableCell>
+                </TableRow>
+              ),
+            ),
+          )}
         </TableBody>
       </DataTable>
     </TableContainer>

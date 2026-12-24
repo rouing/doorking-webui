@@ -38,10 +38,27 @@ test('sortRows returns input unchanged when sort is null and does not mutate whe
 
   assert.equal(sortRows(rows, null, value), rows);
 
-  const byDateThenTime = sortRows(rows, { col: 'date', dir: 1, then: { col: 'time', dir: 1 } }, value);
-  assert.deepEqual(byDateThenTime.map((r) => r.id), [2, 3, 1]);
-  assert.deepEqual(rows.map((r) => r.id), [1, 2, 3]);
+  const byDateThenTime = sortRows(
+    rows,
+    { col: 'date', dir: 1, then: { col: 'time', dir: 1 } },
+    value,
+  );
+  assert.deepEqual(
+    byDateThenTime.map((r) => r.id),
+    [2, 3, 1],
+  );
+  assert.deepEqual(
+    rows.map((r) => r.id),
+    [1, 2, 3],
+  );
 
-  const byDateDescThenTimeDesc = sortRows(rows, { col: 'date', dir: -1, then: { col: 'time', dir: -1 } }, value);
-  assert.deepEqual(byDateDescThenTimeDesc.map((r) => r.id), [1, 3, 2]);
+  const byDateDescThenTimeDesc = sortRows(
+    rows,
+    { col: 'date', dir: -1, then: { col: 'time', dir: -1 } },
+    value,
+  );
+  assert.deepEqual(
+    byDateDescThenTimeDesc.map((r) => r.id),
+    [1, 3, 2],
+  );
 });

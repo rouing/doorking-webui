@@ -4,10 +4,7 @@
  * Carrier-independent NDJSON provisioning protocol helpers (`PC-3`, `PC-5..PC-7`, `PC-15`, `CP-4..CP-7`, `DC-27`)
  * for ESP32-P4 Serial Bridge devices (`p4-eth`, `p4-wifi6`, and `p4-nano`).
  */
-import {
-  isValidBridgeHost,
-  parseBridgeAuthority,
-} from '@rouing/doorking-protocol/bridge-host';
+import { isValidBridgeHost, parseBridgeAuthority } from '@rouing/doorking-protocol/bridge-host';
 import { isHostLabel } from '../lib/shared.ts';
 import type { BridgeBoardVariant, BridgeKeySource } from '../types.ts';
 
@@ -52,12 +49,16 @@ const BRIDGE_ERROR_TEXTS: Record<BridgeErrorCode, string> = {
   save_failed: 'The bridge could not save the setting.',
   request_too_large: 'The request is too large.',
   internal_error: 'The bridge reported an internal error.',
-  session_open: 'The gate is being read or written through this bridge right now. Try again when that has finished.',
+  session_open:
+    'The gate is being read or written through this bridge right now. Try again when that has finished.',
   busy: 'The bridge is busy with a radio command or is about to restart. Try again in a moment.',
-  auth_required: 'This bridge is linked to a server. Sign in with a one-time grant or the offline local user first.',
+  auth_required:
+    'This bridge is linked to a server. Sign in with a one-time grant or the offline local user first.',
   auth_locked_out: 'Too many failed local sign-in attempts. Wait a minute and try again.',
-  sec2_auth_failed: 'Local sign-in failed. Check that the grant or offline local user is current and try again.',
-  sec2_session_expired: 'The local sign-in session timed out after 5 minutes of inactivity. Start a new session.',
+  sec2_auth_failed:
+    'Local sign-in failed. Check that the grant or offline local user is current and try again.',
+  sec2_session_expired:
+    'The local sign-in session timed out after 5 minutes of inactivity. Start a new session.',
   sec2_invalid_payload: 'The bridge could not read the encrypted request. Sign in again.',
   host_not_allowed: 'The bridge refused the request (host_not_allowed).',
   origin_not_allowed: 'The bridge refused the request (origin_not_allowed).',
@@ -114,11 +115,7 @@ const BASE_CONFIGURE_FIELDS = new Set<string>([
   'hostname',
 ]);
 
-const WIFI_CONFIGURE_FIELDS = new Set<string>([
-  'wifiSsid',
-  'wifiPass',
-  'wifiClear',
-]);
+const WIFI_CONFIGURE_FIELDS = new Set<string>(['wifiSsid', 'wifiPass', 'wifiClear']);
 
 // Keep completion for known values without rejecting new firmware values.
 type OpenString<Known extends string> = Known | (string & Record<never, never>);
@@ -167,7 +164,10 @@ const CLAIM_CODE_CLEAN_RE = /^[0-9ABCDEFGHJKMNPQRSTVWXYZ]{8}$/;
  * excluding `I`, `L`, `O`, and `U`. Returns `null` if invalid.
  */
 export function normalizeClaimCode(raw: string): string | null {
-  const clean = String(raw ?? '').trim().replace(/[-\s]/g, '').toUpperCase();
+  const clean = String(raw ?? '')
+    .trim()
+    .replace(/[-\s]/g, '')
+    .toUpperCase();
   if (!CLAIM_CODE_CLEAN_RE.test(clean)) return null;
   return `${clean.slice(0, 4)}-${clean.slice(4)}`;
 }
@@ -181,7 +181,11 @@ export function encodeInfoRequest(): string {
 export function encodeIdentifyRequest(seconds?: number): string {
   if (seconds !== undefined) {
     if (!Number.isInteger(seconds) || seconds < 1 || seconds > 60) {
-      throw new BridgeProvisioningError('field_not_allowed', 'seconds', 'Identify duration must be an integer between 1 and 60 seconds.');
+      throw new BridgeProvisioningError(
+        'field_not_allowed',
+        'seconds',
+        'Identify duration must be an integer between 1 and 60 seconds.',
+      );
     }
     return `${JSON.stringify({ op: 'identify', seconds })}\n`;
   }
@@ -290,7 +294,12 @@ export function parseBridgeInfoResponse(raw: unknown): BridgeProvisionInfo {
   if (typeof obj.identifying === 'boolean') {
     info.identifying = obj.identifying;
   }
-  if (obj.bleReason === null || obj.bleReason === 'unlinked' || obj.bleReason === 'offline' || obj.bleReason === 'manual') {
+  if (
+    obj.bleReason === null ||
+    obj.bleReason === 'unlinked' ||
+    obj.bleReason === 'offline' ||
+    obj.bleReason === 'manual'
+  ) {
     info.bleReason = obj.bleReason;
   }
   if (!linked && typeof obj.claimCode === 'string' && obj.claimCode.trim() !== '') {
@@ -406,11 +415,14 @@ const IPV4_OCTET_RE = /^(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)$/;
 
 /** Validates a dotted-quad IPv4 address. */
 export function isValidIpv4(value: string): boolean {
-  const parts = String(value ?? '').trim().split('.');
+  const parts = String(value ?? '')
+    .trim()
+    .split('.');
   return parts.length === 4 && parts.every((part) => IPV4_OCTET_RE.test(part));
 }
 
-export const SERVER_HOST_ERROR = 'Enter a valid server hostname (no scheme, path, or non-443 port).';
+export const SERVER_HOST_ERROR =
+  'Enter a valid server hostname (no scheme, path, or non-443 port).';
 
 /** Returns an inline validation error for a non-empty bridge server host draft value. */
 export function serverHostError(value: string): string | undefined {
@@ -424,9 +436,15 @@ export function serverHostError(value: string): string | undefined {
  * (`DC-1` bare host or `host:443`) and builds the Local Setup Page handoff URL (`PC-21`, `CP-9`).
  */
 export function buildLocalSetupHandoffUrl(hostOrIp: string, bridgeHost: string): string {
-  const host = String(hostOrIp ?? '').trim().toLowerCase();
+  const host = String(hostOrIp ?? '')
+    .trim()
+    .toLowerCase();
   if (!host || host.length > 253 || /[\s/:?#@[\]\\]/.test(host)) {
-    throw new BridgeProvisioningError('invalid_hostname', undefined, 'Enter a valid bridge IPv4 address or .local hostname.');
+    throw new BridgeProvisioningError(
+      'invalid_hostname',
+      undefined,
+      'Enter a valid bridge IPv4 address or .local hostname.',
+    );
   }
 
   if (host.split('.').every((part) => /^\d+$/.test(part))) {
@@ -434,7 +452,11 @@ export function buildLocalSetupHandoffUrl(hostOrIp: string, bridgeHost: string):
       throw new BridgeProvisioningError('invalid_ipv4');
     }
   } else if (!host.split('.').every(isHostLabel)) {
-    throw new BridgeProvisioningError('invalid_hostname', undefined, 'Enter a valid bridge IPv4 address or .local hostname.');
+    throw new BridgeProvisioningError(
+      'invalid_hostname',
+      undefined,
+      'Enter a valid bridge IPv4 address or .local hostname.',
+    );
   }
 
   const trimmedHost = String(bridgeHost ?? '').trim();

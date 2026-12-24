@@ -32,29 +32,34 @@ export const SSO_PRESETS: readonly SsoPreset[] = [
     label: 'Google Workspace',
     defaultName: 'Google Workspace',
     issuer: 'https://accounts.google.com',
-    helper: 'Create an OAuth 2.0 Web application client in Google Cloud Console and add the Redirect URI shown after saving.',
+    helper:
+      'Create an OAuth 2.0 Web application client in Google Cloud Console and add the Redirect URI shown after saving.',
   },
   {
     key: 'entra',
     label: 'Microsoft Entra ID',
     defaultName: 'Microsoft Entra ID',
     issuer: 'https://login.microsoftonline.com/<tenant-id>/v2.0',
-    helper: 'Replace <tenant-id> with your Directory (tenant) ID from Microsoft Entra admin center.',
-    warning: 'Use your specific tenant ID in the issuer URL — do not use /common, /organizations, or /consumers.',
+    helper:
+      'Replace <tenant-id> with your Directory (tenant) ID from Microsoft Entra admin center.',
+    warning:
+      'Use your specific tenant ID in the issuer URL — do not use /common, /organizations, or /consumers.',
   },
   {
     key: 'okta',
     label: 'Okta',
     defaultName: 'Okta',
     issuer: 'https://<your-domain>.okta.com/oauth2/default',
-    helper: 'Replace <your-domain> with your Okta subdomain or custom authorization server issuer URL.',
+    helper:
+      'Replace <your-domain> with your Okta subdomain or custom authorization server issuer URL.',
   },
   {
     key: 'custom',
     label: 'Custom OIDC',
     defaultName: '',
     issuer: '',
-    helper: 'Enter any HTTPS OpenID Connect Discovery issuer URL (without /.well-known/openid-configuration).',
+    helper:
+      'Enter any HTTPS OpenID Connect Discovery issuer URL (without /.well-known/openid-configuration).',
   },
 ];
 
@@ -131,9 +136,10 @@ export function resolveLoginSsoState(
 export function resolveProviderRedirectUris(
   provider: Pick<GateSsoProvider, 'redirectUri' | 'redirectUris'>,
 ): string[] {
-  const candidates = provider.redirectUris && provider.redirectUris.length > 0
-    ? [provider.redirectUri, ...provider.redirectUris]
-    : [provider.redirectUri];
+  const candidates =
+    provider.redirectUris && provider.redirectUris.length > 0
+      ? [provider.redirectUri, ...provider.redirectUris]
+      : [provider.redirectUri];
   const seen = new Set<string>();
   const result: string[] = [];
   for (const raw of candidates) {
@@ -171,7 +177,10 @@ export function validateIssuerUrl(issuer: string): string | null {
   if (parsed.protocol !== 'https:') {
     return 'Issuer URL must use https://.';
   }
-  if (parsed.hostname.toLowerCase() === 'login.microsoftonline.com' && ENTRA_GENERIC_TENANT_RE.test(parsed.pathname)) {
+  if (
+    parsed.hostname.toLowerCase() === 'login.microsoftonline.com' &&
+    ENTRA_GENERIC_TENANT_RE.test(parsed.pathname)
+  ) {
     return 'Use your Entra tenant ID (https://login.microsoftonline.com/<tenant-id>/v2.0), not /common, /organizations, or /consumers.';
   }
   return null;
@@ -222,7 +231,10 @@ export interface RoleMapRow {
   role: SsoMappedRole;
 }
 
-export function roleMapToRows(roleMap?: GateSsoRoleMap | null): { claim: string; rows: RoleMapRow[] } {
+export function roleMapToRows(roleMap?: GateSsoRoleMap | null): {
+  claim: string;
+  rows: RoleMapRow[];
+} {
   const claim = roleMap?.claim?.trim() || 'groups';
   const entries = Object.entries(roleMap?.map ?? {});
   const rows: RoleMapRow[] = entries.map(([group, role], index) => ({
@@ -324,7 +336,10 @@ export function providerToDraft(provider: GateSsoProvider): GateSsoProviderDraft
 }
 
 /** Applies a quick preset to a provider draft, preserving custom display names the admin already typed. */
-export function applySsoPreset(draft: GateSsoProviderDraft, presetKey: SsoPresetKey): GateSsoProviderDraft {
+export function applySsoPreset(
+  draft: GateSsoProviderDraft,
+  presetKey: SsoPresetKey,
+): GateSsoProviderDraft {
   const preset = SSO_PRESETS.find((item) => item.key === presetKey);
   if (!preset) return draft;
   const trimmedName = draft.name.trim();
@@ -332,7 +347,8 @@ export function applySsoPreset(draft: GateSsoProviderDraft, presetKey: SsoPreset
   return {
     ...draft,
     name: preset.defaultName && shouldReplaceName ? preset.defaultName : draft.name,
-    issuer: presetKey === 'custom' ? (draft.issuer.includes('<') ? '' : draft.issuer) : preset.issuer,
+    issuer:
+      presetKey === 'custom' ? (draft.issuer.includes('<') ? '' : draft.issuer) : preset.issuer,
   };
 }
 
@@ -387,7 +403,10 @@ export function buildProviderPayload(
 ): GateSsoProviderPayload {
   const { domains } = parseDomainList(draft.allowedDomainsText);
   const maxAgeRaw = draft.maxAgeHoursText.trim();
-  const maxAgeHours = maxAgeRaw === '' ? 0 : Math.max(0, Math.min(MAX_SSO_AGE_HOURS, Math.trunc(Number(maxAgeRaw) || 0)));
+  const maxAgeHours =
+    maxAgeRaw === ''
+      ? 0
+      : Math.max(0, Math.min(MAX_SSO_AGE_HOURS, Math.trunc(Number(maxAgeRaw) || 0)));
   const trimmedSecret = draft.clientSecret.trim();
 
   const payload: GateSsoProviderPayload = {
@@ -445,7 +464,7 @@ export function buildUserSsoPatch(
 
   if (!hasGateProviders) return {};
 
-  const normalizedProviderId = nextMode === 'off' ? null : (nextProviderId.trim() || null);
+  const normalizedProviderId = nextMode === 'off' ? null : nextProviderId.trim() || null;
   if (nextMode === prevMode && normalizedProviderId === prevProviderId) {
     return {};
   }

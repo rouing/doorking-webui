@@ -8,11 +8,19 @@
  * the background don't use up the server's per-address limit on them.
  */
 import { useEffect, useRef, useState } from 'react';
-import { browserSupportsWebAuthnAutofill, startAuthentication, WebAuthnAbortService, type AuthenticationResponseJSON } from '@simplewebauthn/browser';
+import {
+  browserSupportsWebAuthnAutofill,
+  startAuthentication,
+  WebAuthnAbortService,
+  type AuthenticationResponseJSON,
+} from '@simplewebauthn/browser';
 import { api } from '../api.ts';
 
 export type PasskeyOptions = Parameters<typeof startAuthentication>[0]['optionsJSON'];
-export type PasskeyAnswer = (optionsJSON: PasskeyOptions, response: AuthenticationResponseJSON) => Promise<void>;
+export type PasskeyAnswer = (
+  optionsJSON: PasskeyOptions,
+  response: AuthenticationResponseJSON,
+) => Promise<void>;
 
 const RENEW_MS = 4 * 60000;
 const RETRY_PAUSE_MS = 3000;
@@ -28,7 +36,10 @@ interface PasskeyAutofillOptions extends Handlers {
 
 type Next = 'again' | 'stop';
 
-const sleep = (ms: number) => new Promise((resolve) => { setTimeout(resolve, ms); });
+const sleep = (ms: number) =>
+  new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
 
 /**
  * Resolves once the page is visible (at once when it is), or when stop aborts.
@@ -57,7 +68,11 @@ function whenVisible(stop: AbortSignal): Promise<void> {
  * @param handlers - `Handlers` value.
  * @returns Promise resolving to `Next`.
  */
-async function answer(optionsJSON: PasskeyOptions, response: AuthenticationResponseJSON, handlers: Handlers): Promise<Next> {
+async function answer(
+  optionsJSON: PasskeyOptions,
+  response: AuthenticationResponseJSON,
+  handlers: Handlers,
+): Promise<Next> {
   try {
     await handlers.onAnswer(optionsJSON, response);
     return 'stop';
@@ -93,7 +108,9 @@ async function afterFailure(err: unknown, renewed: AbortSignal): Promise<Next> {
 async function offerOnce(stop: AbortSignal, handlers: Handlers): Promise<Next> {
   await whenVisible(stop);
   if (stop.aborted) return 'stop';
-  const optionsJSON = await api<PasskeyOptions>('POST', '/api/passkey/options', {}).catch(() => null);
+  const optionsJSON = await api<PasskeyOptions>('POST', '/api/passkey/options', {}).catch(
+    () => null,
+  );
   if (!optionsJSON || stop.aborted) return 'stop';
   const renew = new AbortController();
   /**
@@ -101,10 +118,21 @@ async function offerOnce(stop: AbortSignal, handlers: Handlers): Promise<Next> {
    * the waiting request is then renewed at once).
    */
   const ended = new AbortController(); // this offer is over: a renewal still waiting for the page must not cancel a later request
-  const renewNow = () => { renew.abort(); WebAuthnAbortService.cancelCeremony(); };
-  const timer = setTimeout(() => { void whenVisible(ended.signal).then(() => { if (!ended.signal.aborted && !stop.aborted) renewNow(); }); }, RENEW_MS);
+  const renewNow = () => {
+    renew.abort();
+    WebAuthnAbortService.cancelCeremony();
+  };
+  const timer = setTimeout(() => {
+    void whenVisible(ended.signal).then(() => {
+      if (!ended.signal.aborted && !stop.aborted) renewNow();
+    });
+  }, RENEW_MS);
   try {
-    return await answer(optionsJSON, await startAuthentication({ optionsJSON, useBrowserAutofill: true }), handlers);
+    return await answer(
+      optionsJSON,
+      await startAuthentication({ optionsJSON, useBrowserAutofill: true }),
+      handlers,
+    );
   } catch (err) {
     return afterFailure(err, renew.signal);
   } finally {
@@ -114,8 +142,8 @@ async function offerOnce(stop: AbortSignal, handlers: Handlers): Promise<Next> {
 }
 
 async function offerUntilDone(stop: AbortSignal, handlers: Handlers): Promise<void> {
-  if (!await browserSupportsWebAuthnAutofill()) return;
-  while (!stop.aborted && await offerOnce(stop, handlers) === 'again');
+  if (!(await browserSupportsWebAuthnAutofill())) return;
+  while (!stop.aborted && (await offerOnce(stop, handlers)) === 'again');
 }
 
 /**
@@ -137,7 +165,10 @@ export function usePasskeyAutofill({ enabled, onAnswer, onError }: PasskeyAutofi
   useEffect(() => {
     if (!active) return undefined;
     const stop = new AbortController();
-    void offerUntilDone(stop.signal, { onAnswer: (...args) => handlers.current.onAnswer(...args), onError: (err) => handlers.current.onError(err) });
+    void offerUntilDone(stop.signal, {
+      onAnswer: (...args) => handlers.current.onAnswer(...args),
+      onError: (err) => handlers.current.onError(err),
+    });
     return () => {
       stop.abort();
       if (!holding.current) WebAuthnAbortService.cancelCeremony(); // a paused run's own request has replaced it already

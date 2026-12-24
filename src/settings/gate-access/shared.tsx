@@ -53,12 +53,24 @@ export function RoleSelect({ value, onChange, ariaLabel, disabled }: RoleSelectP
       ariaLabel={ariaLabel}
       disabled={disabled}
       onChange={(next) => onChange(next as GateRole)}
-      options={[['readonly', 'Read only'], ['editor', 'Editor'], ['admin', 'Admin']]}
+      options={[
+        ['readonly', 'Read only'],
+        ['editor', 'Editor'],
+        ['admin', 'Admin'],
+      ]}
     />
   );
 }
 
-export function TooltipChip({ label, tip, tone = 'neutral' }: { label: string; tip: string; tone?: StatusChipTone }) {
+export function TooltipChip({
+  label,
+  tip,
+  tone = 'neutral',
+}: {
+  label: string;
+  tip: string;
+  tone?: StatusChipTone;
+}) {
   const id = useId();
   return (
     <>

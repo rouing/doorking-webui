@@ -15,8 +15,11 @@ export const phoneQuery = window.matchMedia(PHONE);
  * @returns True when the condition holds.
  */
 export function usePhone(): boolean {
-  return useSyncExternalStore((onChange) => {
-    phoneQuery.addEventListener('change', onChange);
-    return () => phoneQuery.removeEventListener('change', onChange);
-  }, () => phoneQuery.matches);
+  return useSyncExternalStore(
+    (onChange) => {
+      phoneQuery.addEventListener('change', onChange);
+      return () => phoneQuery.removeEventListener('change', onChange);
+    },
+    () => phoneQuery.matches,
+  );
 }

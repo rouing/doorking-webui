@@ -3,7 +3,15 @@
  *
  * Capability-aware Remote Administration panel for a Serial Bridge (`Wave 11`, `Section 7.5.1`).
  */
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from 'react';
 import { Button, IconButton, LoadingIndicator, Tooltip } from 'material/react';
 import type {
   BridgeAdminConfig,
@@ -218,7 +226,14 @@ export function BridgeAdmin({
     setFeedback,
     loadStatus,
   });
-  const { stopOtaPolling, resetOta, loadOtaData, loadGithubLatest, otaReleases, otaReleasesLoading } = ota;
+  const {
+    stopOtaPolling,
+    resetOta,
+    loadOtaData,
+    loadGithubLatest,
+    otaReleases,
+    otaReleasesLoading,
+  } = ota;
 
   useEffect(() => {
     mountedRef.current = true;
@@ -229,8 +244,12 @@ export function BridgeAdmin({
     };
   }, [stopOtaPolling, stopTrialPolling]);
 
-  useEffect(() => { setTab(initialTab); }, [initialTab]);
-  useEffect(() => { if (tab === 'radio' && status && !detectedRadio) setTab('status'); }, [detectedRadio, status, tab]);
+  useEffect(() => {
+    setTab(initialTab);
+  }, [initialTab]);
+  useEffect(() => {
+    if (tab === 'radio' && status && !detectedRadio) setTab('status');
+  }, [detectedRadio, status, tab]);
 
   useEffect(() => {
     attemptedTabsRef.current.clear();
@@ -255,22 +274,29 @@ export function BridgeAdmin({
     setFeedback(null);
   }, [bridge.id, resetOta, resetRadio, stopTrialPolling]);
 
-  const loadLogs = useCallback(async (sinceOverride?: number) => {
-    setLogsLoading(true);
-    try {
-      const parsedSince = sinceOverride ?? Math.max(0, Number.parseInt(logsSince, 10) || 0);
-      const parsedMax = Math.min(2048, Math.max(1, Number.parseInt(logsMax, 10) || 2048));
-      const reply = await client.getLogs(parsedSince, parsedMax);
-      if (!mountedRef.current) return;
-      setLogs(reply);
-      setLogsSince(String(parsedSince));
-    } catch (err) {
-      if (!mountedRef.current) return;
-      setFeedback({ severity: 'error', text: `Could not load bridge logs: ${errorText(err)}`, offerStatus: true });
-    } finally {
-      if (mountedRef.current) setLogsLoading(false);
-    }
-  }, [client, logsMax, logsSince]);
+  const loadLogs = useCallback(
+    async (sinceOverride?: number) => {
+      setLogsLoading(true);
+      try {
+        const parsedSince = sinceOverride ?? Math.max(0, Number.parseInt(logsSince, 10) || 0);
+        const parsedMax = Math.min(2048, Math.max(1, Number.parseInt(logsMax, 10) || 2048));
+        const reply = await client.getLogs(parsedSince, parsedMax);
+        if (!mountedRef.current) return;
+        setLogs(reply);
+        setLogsSince(String(parsedSince));
+      } catch (err) {
+        if (!mountedRef.current) return;
+        setFeedback({
+          severity: 'error',
+          text: `Could not load bridge logs: ${errorText(err)}`,
+          offerStatus: true,
+        });
+      } finally {
+        if (mountedRef.current) setLogsLoading(false);
+      }
+    },
+    [client, logsMax, logsSince],
+  );
 
   const loadConfig = useCallback(async () => {
     setConfigLoading(true);
@@ -282,7 +308,11 @@ export function BridgeAdmin({
       setUseMdnsOverride(Boolean(reply.mdnsHostname));
     } catch (err) {
       if (!mountedRef.current) return;
-      setFeedback({ severity: 'error', text: `Could not load bridge config: ${errorText(err)}`, offerStatus: true });
+      setFeedback({
+        severity: 'error',
+        text: `Could not load bridge config: ${errorText(err)}`,
+        offerStatus: true,
+      });
     } finally {
       if (mountedRef.current) setConfigLoading(false);
     }
@@ -296,7 +326,11 @@ export function BridgeAdmin({
       setRtc(reply);
     } catch (err) {
       if (!mountedRef.current) return;
-      setFeedback({ severity: 'error', text: `Could not load bridge RTC: ${errorText(err)}`, offerStatus: true });
+      setFeedback({
+        severity: 'error',
+        text: `Could not load bridge RTC: ${errorText(err)}`,
+        offerStatus: true,
+      });
     } finally {
       if (mountedRef.current) setRtcLoading(false);
     }
@@ -310,31 +344,47 @@ export function BridgeAdmin({
       setCoredump(reply);
     } catch (err) {
       if (!mountedRef.current) return;
-      setFeedback({ severity: 'error', text: `Could not check bridge core dump: ${errorText(err)}`, offerStatus: true });
+      setFeedback({
+        severity: 'error',
+        text: `Could not check bridge core dump: ${errorText(err)}`,
+        offerStatus: true,
+      });
     } finally {
       if (mountedRef.current) setCoredumpLoading(false);
     }
   }, [bridge.id, phone]);
 
-  const loadAudit = useCallback(async (before?: number | null) => {
-    setAuditLoading(true);
-    try {
-      const reply = await client.getAudit(50, before);
-      if (!mountedRef.current) return;
-      setAuditEvents((prev) => (before !== undefined && before !== null && prev ? [...prev, ...reply.entries] : reply.entries));
-      setAuditNextBefore(reply.nextBefore);
-    } catch (err) {
-      if (!mountedRef.current) return;
-      setFeedback({ severity: 'error', text: `Could not load bridge audit log: ${errorText(err)}` });
-    } finally {
-      if (mountedRef.current) setAuditLoading(false);
-    }
-  }, [client]);
+  const loadAudit = useCallback(
+    async (before?: number | null) => {
+      setAuditLoading(true);
+      try {
+        const reply = await client.getAudit(50, before);
+        if (!mountedRef.current) return;
+        setAuditEvents((prev) =>
+          before !== undefined && before !== null && prev
+            ? [...prev, ...reply.entries]
+            : reply.entries,
+        );
+        setAuditNextBefore(reply.nextBefore);
+      } catch (err) {
+        if (!mountedRef.current) return;
+        setFeedback({
+          severity: 'error',
+          text: `Could not load bridge audit log: ${errorText(err)}`,
+        });
+      } finally {
+        if (mountedRef.current) setAuditLoading(false);
+      }
+    },
+    [client],
+  );
 
   const pollTrial = useCallback(async () => {
     if (!mountedRef.current) return;
     if (isPageHidden()) {
-      trialTimerRef.current = setTimeout(() => { void pollTrial(); }, 3000);
+      trialTimerRef.current = setTimeout(() => {
+        void pollTrial();
+      }, 3000);
       return;
     }
     try {
@@ -345,12 +395,18 @@ export function BridgeAdmin({
       if (next.status !== 'pending') {
         stopTrialPolling();
         if (next.status === 'committed') {
-          setFeedback({ severity: 'success', text: 'New network/server settings committed after bridge reconnect.' });
+          setFeedback({
+            severity: 'success',
+            text: 'New network/server settings committed after bridge reconnect.',
+          });
           onChangedRef.current?.();
           void loadStatus();
           void loadConfig();
         } else if (next.status === 'reverted' || next.status === 'timed_out') {
-          setFeedback({ severity: 'warning', text: 'Bridge did not confirm within 5 minutes and reverted to the previous settings.' });
+          setFeedback({
+            severity: 'warning',
+            text: 'Bridge did not confirm within 5 minutes and reverted to the previous settings.',
+          });
           onChangedRef.current?.();
           void loadStatus();
           void loadConfig();
@@ -362,12 +418,18 @@ export function BridgeAdmin({
       trialErrorsRef.current += 1;
       if (trialErrorsRef.current >= MAX_POLL_ERRORS) {
         stopTrialPolling();
-        setFeedback({ severity: 'error', text: `Stopped polling config trial after ${MAX_POLL_ERRORS} consecutive errors: ${errorText(err)}`, offerStatus: true });
+        setFeedback({
+          severity: 'error',
+          text: `Stopped polling config trial after ${MAX_POLL_ERRORS} consecutive errors: ${errorText(err)}`,
+          offerStatus: true,
+        });
         return;
       }
     }
     if (mountedRef.current) {
-      trialTimerRef.current = setTimeout(() => { void pollTrial(); }, 3000);
+      trialTimerRef.current = setTimeout(() => {
+        void pollTrial();
+      }, 3000);
     }
   }, [client, loadConfig, loadStatus, stopTrialPolling]);
 
@@ -394,10 +456,10 @@ export function BridgeAdmin({
     } else if (tab === 'network') {
       attemptedTabsRef.current.add(attemptKey);
       const needsBleStatus =
-        (effectiveBridge.features ?? []).includes('ble')
-        && (effectiveBridge.features ?? []).includes('device_admin')
-        && !status
-        && !statusLoading;
+        (effectiveBridge.features ?? []).includes('ble') &&
+        (effectiveBridge.features ?? []).includes('device_admin') &&
+        !status &&
+        !statusLoading;
       void (async () => {
         if (!config && !configLoading) await loadConfig();
         if (needsBleStatus) await loadStatus();
@@ -415,14 +477,45 @@ export function BridgeAdmin({
       void loadRadio();
     }
   }, [
-    adminState.readsDisabled, auditEvents, auditLoading, bridge.id, config, configLoading,
-    coredump, coredumpLoading, detectedRadio, effectiveBridge.features, loadAudit, loadConfig,
-    loadCoredump, loadLogs, loadOtaData, loadRadio, loadRtc, loadStatus, logs, logsLoading,
-    otaReleases, otaReleasesLoading, radioInfo, radioLoading, rtc, rtcLoading, status, statusLoading, tab,
+    adminState.readsDisabled,
+    auditEvents,
+    auditLoading,
+    bridge.id,
+    config,
+    configLoading,
+    coredump,
+    coredumpLoading,
+    detectedRadio,
+    effectiveBridge.features,
+    loadAudit,
+    loadConfig,
+    loadCoredump,
+    loadLogs,
+    loadOtaData,
+    loadRadio,
+    loadRtc,
+    loadStatus,
+    logs,
+    logsLoading,
+    otaReleases,
+    otaReleasesLoading,
+    radioInfo,
+    radioLoading,
+    rtc,
+    rtcLoading,
+    status,
+    statusLoading,
+    tab,
   ]);
 
-  const configErrors = useMemo(() => (configDraft ? validateBridgeConfigDraft(configDraft) : {}), [configDraft]);
-  const configDiff = useMemo(() => (config && configDraft ? buildBridgeConfigDiff(config, configDraft) : {}), [config, configDraft]);
+  const configErrors = useMemo(
+    () => (configDraft ? validateBridgeConfigDraft(configDraft) : {}),
+    [configDraft],
+  );
+  const configDiff = useMemo(
+    () => (config && configDraft ? buildBridgeConfigDiff(config, configDraft) : {}),
+    [config, configDraft],
+  );
   const configHasChanges = Object.keys(configDiff).length > 0;
   const configHasErrors = Object.keys(configErrors).length > 0;
   const configNeedsRestart = useMemo(() => configDiffNeedsRestart(configDiff), [configDiff]);
@@ -430,12 +523,17 @@ export function BridgeAdmin({
   const syslogDiff = useMemo<BridgeAdminConfigUpdate>(() => {
     if (!config || !configDraft) return {};
     const d: BridgeAdminConfigUpdate = {};
-    if (configDraft.syslogEnabled !== undefined && configDraft.syslogEnabled !== config.syslogEnabled) d.syslogEnabled = configDraft.syslogEnabled;
+    if (
+      configDraft.syslogEnabled !== undefined &&
+      configDraft.syslogEnabled !== config.syslogEnabled
+    )
+      d.syslogEnabled = configDraft.syslogEnabled;
     if (configDraft.syslogHost !== undefined) {
       const nextHost = configDraft.syslogHost.trim();
       if (nextHost !== (config.syslogHost ?? '').trim()) d.syslogHost = nextHost;
     }
-    if (configDraft.syslogPort !== undefined && configDraft.syslogPort !== config.syslogPort) d.syslogPort = configDraft.syslogPort;
+    if (configDraft.syslogPort !== undefined && configDraft.syslogPort !== config.syslogPort)
+      d.syslogPort = configDraft.syslogPort;
     return d;
   }, [config, configDraft]);
   const syslogHasChanges = Object.keys(syslogDiff).length > 0;
@@ -448,22 +546,38 @@ export function BridgeAdmin({
 
   const handleToggleBle = async (enabled: boolean) => {
     if (adminState.writesDisabled || bleBusy) return;
-    setBleBusy(true); setFeedback(null);
+    setBleBusy(true);
+    setFeedback(null);
     try {
       const reply = await setBridgeBle(phone, bridge.id, enabled);
       if (!mountedRef.current) return;
       const nextActive = reply.bleActive ?? enabled;
       setStatus((prev) => (prev ? { ...prev, bleActive: nextActive } : prev));
-      setFeedback({ severity: 'success', text: `Bluetooth provisioning (BLE) ${nextActive ? 'enabled' : 'disabled'}.` });
+      setFeedback({
+        severity: 'success',
+        text: `Bluetooth provisioning (BLE) ${nextActive ? 'enabled' : 'disabled'}.`,
+      });
     } catch (err) {
-      if (mountedRef.current) setFeedback({ severity: 'error', text: `Could not toggle BLE: ${errorText(err)}`, offerStatus: true });
+      if (mountedRef.current)
+        setFeedback({
+          severity: 'error',
+          text: `Could not toggle BLE: ${errorText(err)}`,
+          offerStatus: true,
+        });
     } finally {
       if (mountedRef.current) setBleBusy(false);
     }
   };
 
   const handleSaveConfig = async () => {
-    if (!configDraft || adminState.writesDisabled || configSaving || !configHasChanges || configHasErrors) return;
+    if (
+      !configDraft ||
+      adminState.writesDisabled ||
+      configSaving ||
+      !configHasChanges ||
+      configHasErrors
+    )
+      return;
     if (configNeedsRestart) {
       const ok = await confirm({
         title: `Save network & server settings for "${bridge.name}"?`,
@@ -472,12 +586,20 @@ export function BridgeAdmin({
       });
       if (!ok) return;
     }
-    setConfigSaving(true); setFeedback(null);
+    setConfigSaving(true);
+    setFeedback(null);
     try {
       const reply = await client.setConfig(configDiff);
       if (reply.restarting) {
-        setTrial({ status: 'pending', trialSeconds: reply.trialSeconds ?? 300, remainingS: reply.trialSeconds ?? 300 });
-        setFeedback({ severity: 'info', text: 'Waiting for the bridge to reconnect within 5 minutes…' });
+        setTrial({
+          status: 'pending',
+          trialSeconds: reply.trialSeconds ?? 300,
+          remainingS: reply.trialSeconds ?? 300,
+        });
+        setFeedback({
+          severity: 'info',
+          text: 'Waiting for the bridge to reconnect within 5 minutes…',
+        });
         stopTrialPolling();
         void pollTrial();
       } else {
@@ -486,7 +608,11 @@ export function BridgeAdmin({
       }
       onChanged?.();
     } catch (err) {
-      setFeedback({ severity: 'error', text: `Could not save config: ${errorText(err)}`, offerStatus: true });
+      setFeedback({
+        severity: 'error',
+        text: `Could not save config: ${errorText(err)}`,
+        offerStatus: true,
+      });
     } finally {
       setConfigSaving(false);
     }
@@ -494,14 +620,20 @@ export function BridgeAdmin({
 
   const handleSyncBrowserClock = async () => {
     if (adminState.writesDisabled || rtcBusy) return;
-    setRtcBusy(true); setFeedback(null);
+    setRtcBusy(true);
+    setFeedback(null);
     try {
       const reply = await setBridgeRtc(phone, bridge.id, Math.floor(Date.now() / 1000));
       if (!mountedRef.current) return;
       setRtc(reply);
       setFeedback({ severity: 'success', text: `Bridge clock synced to ${reply.iso}.` });
     } catch (err) {
-      if (mountedRef.current) setFeedback({ severity: 'error', text: `Could not sync bridge clock: ${errorText(err)}`, offerStatus: true });
+      if (mountedRef.current)
+        setFeedback({
+          severity: 'error',
+          text: `Could not sync bridge clock: ${errorText(err)}`,
+          offerStatus: true,
+        });
     } finally {
       if (mountedRef.current) setRtcBusy(false);
     }
@@ -518,17 +650,27 @@ export function BridgeAdmin({
       if (Number.isFinite(parsedMs)) epoch = Math.floor(parsedMs / 1000);
     }
     if (!Number.isInteger(epoch) || epoch <= 0) {
-      setFeedback({ severity: 'error', text: 'Enter a valid Unix epoch (seconds) or ISO-8601 date/time.' });
+      setFeedback({
+        severity: 'error',
+        text: 'Enter a valid Unix epoch (seconds) or ISO-8601 date/time.',
+      });
       return;
     }
-    setRtcBusy(true); setFeedback(null);
+    setRtcBusy(true);
+    setFeedback(null);
     try {
       const reply = await setBridgeRtc(phone, bridge.id, epoch);
       if (!mountedRef.current) return;
-      setRtc(reply); setRtcInput('');
+      setRtc(reply);
+      setRtcInput('');
       setFeedback({ severity: 'success', text: `Bridge clock set to ${reply.iso}.` });
     } catch (err) {
-      if (mountedRef.current) setFeedback({ severity: 'error', text: `Could not set bridge clock: ${errorText(err)}`, offerStatus: true });
+      if (mountedRef.current)
+        setFeedback({
+          severity: 'error',
+          text: `Could not set bridge clock: ${errorText(err)}`,
+          offerStatus: true,
+        });
     } finally {
       if (mountedRef.current) setRtcBusy(false);
     }
@@ -536,14 +678,21 @@ export function BridgeAdmin({
 
   const handleSaveSyslog = async () => {
     if (adminState.writesDisabled || syslogSaving || !syslogHasChanges || syslogHasErrors) return;
-    setSyslogSaving(true); setFeedback(null);
+    setSyslogSaving(true);
+    setFeedback(null);
     try {
       await client.setConfig(syslogDiff);
       if (!mountedRef.current) return;
       setFeedback({ severity: 'success', text: 'Syslog settings applied live (no reboot).' });
-      void loadConfig(); onChanged?.();
+      void loadConfig();
+      onChanged?.();
     } catch (err) {
-      if (mountedRef.current) setFeedback({ severity: 'error', text: `Could not save Syslog settings: ${errorText(err)}`, offerStatus: true });
+      if (mountedRef.current)
+        setFeedback({
+          severity: 'error',
+          text: `Could not save Syslog settings: ${errorText(err)}`,
+          offerStatus: true,
+        });
     } finally {
       if (mountedRef.current) setSyslogSaving(false);
     }
@@ -551,13 +700,27 @@ export function BridgeAdmin({
 
   const handleApplyLogLevel = async () => {
     if (adminState.writesDisabled || logLevelBusy) return;
-    setLogLevelBusy(true); setFeedback(null);
+    setLogLevelBusy(true);
+    setFeedback(null);
     try {
-      const reply = await setBridgeLogLevel(phone, bridge.id, logLevelTag.trim() || '*', logLevelValue);
+      const reply = await setBridgeLogLevel(
+        phone,
+        bridge.id,
+        logLevelTag.trim() || '*',
+        logLevelValue,
+      );
       if (!mountedRef.current) return;
-      setFeedback({ severity: 'success', text: `Log level for "${reply.tag}" set to ${reply.level}.` });
+      setFeedback({
+        severity: 'success',
+        text: `Log level for "${reply.tag}" set to ${reply.level}.`,
+      });
     } catch (err) {
-      if (mountedRef.current) setFeedback({ severity: 'error', text: `Could not set log level: ${errorText(err)}`, offerStatus: true });
+      if (mountedRef.current)
+        setFeedback({
+          severity: 'error',
+          text: `Could not set log level: ${errorText(err)}`,
+          offerStatus: true,
+        });
     } finally {
       if (mountedRef.current) setLogLevelBusy(false);
     }
@@ -565,13 +728,19 @@ export function BridgeAdmin({
 
   const handleDownloadCoredump = async () => {
     if (adminState.readsDisabled || coredumpBusy || !coredump?.present) return;
-    setCoredumpBusy(true); setFeedback(null);
+    setCoredumpBusy(true);
+    setFeedback(null);
     try {
       await downloadBridgeCoredump(phone, bridge.id);
       if (!mountedRef.current) return;
       setFeedback({ severity: 'success', text: `Downloaded coredump-${bridge.id}.elf.` });
     } catch (err) {
-      if (mountedRef.current) setFeedback({ severity: 'error', text: `Could not download core dump: ${errorText(err)}`, offerStatus: true });
+      if (mountedRef.current)
+        setFeedback({
+          severity: 'error',
+          text: `Could not download core dump: ${errorText(err)}`,
+          offerStatus: true,
+        });
     } finally {
       if (mountedRef.current) setCoredumpBusy(false);
     }
@@ -586,14 +755,20 @@ export function BridgeAdmin({
       color: 'red',
     });
     if (!ok) return;
-    setCoredumpBusy(true); setFeedback(null);
+    setCoredumpBusy(true);
+    setFeedback(null);
     try {
       await eraseBridgeCoredump(phone, bridge.id);
       if (!mountedRef.current) return;
       setCoredump({ present: false, totalBytes: 0, summary: null });
       setFeedback({ severity: 'success', text: 'Stored core dump erased.' });
     } catch (err) {
-      if (mountedRef.current) setFeedback({ severity: 'error', text: `Could not erase core dump: ${errorText(err)}`, offerStatus: true });
+      if (mountedRef.current)
+        setFeedback({
+          severity: 'error',
+          text: `Could not erase core dump: ${errorText(err)}`,
+          offerStatus: true,
+        });
     } finally {
       if (mountedRef.current) setCoredumpBusy(false);
     }
@@ -603,7 +778,9 @@ export function BridgeAdmin({
     try {
       await navigator.clipboard.writeText(text);
       setCopiedSecret(label);
-      setTimeout(() => { if (mountedRef.current) setCopiedSecret((cur) => (cur === label ? null : cur)); }, 2000);
+      setTimeout(() => {
+        if (mountedRef.current) setCopiedSecret((cur) => (cur === label ? null : cur));
+      }, 2000);
     } catch {
       setFeedback({ severity: 'error', text: 'Could not copy to clipboard.' });
     }
@@ -611,14 +788,22 @@ export function BridgeAdmin({
 
   const handleIssueGrant = async () => {
     if (grantBusy) return;
-    setGrantBusy(true); setFeedback(null);
+    setGrantBusy(true);
+    setFeedback(null);
     try {
       const reply = await client.issueLocalAuthGrant(grantTtlS);
       if (!mountedRef.current) return;
       setGrantResult(reply);
-      setFeedback({ severity: 'success', text: `Issued one-time Security 2 grant (${reply.ttlS}s TTL).` });
+      setFeedback({
+        severity: 'success',
+        text: `Issued one-time Security 2 grant (${reply.ttlS}s TTL).`,
+      });
     } catch (err) {
-      if (mountedRef.current) setFeedback({ severity: 'error', text: `Could not issue local sign-in grant: ${errorText(err)}` });
+      if (mountedRef.current)
+        setFeedback({
+          severity: 'error',
+          text: `Could not issue local sign-in grant: ${errorText(err)}`,
+        });
     } finally {
       if (mountedRef.current) setGrantBusy(false);
     }
@@ -632,21 +817,32 @@ export function BridgeAdmin({
       action: 'Reveal password',
     });
     if (!ok) return;
-    setBreakGlassBusy(true); setFeedback(null);
+    setBreakGlassBusy(true);
+    setFeedback(null);
     try {
       const reply = await client.revealLocalUser();
       if (!mountedRef.current) return;
       setBreakGlassResult(reply);
-      setFeedback({ severity: 'warning', text: 'Offline break-glass password revealed and audit-logged.' });
+      setFeedback({
+        severity: 'warning',
+        text: 'Offline break-glass password revealed and audit-logged.',
+      });
     } catch (err) {
-      if (mountedRef.current) setFeedback({ severity: 'error', text: `Could not reveal offline local user: ${errorText(err)}` });
+      if (mountedRef.current)
+        setFeedback({
+          severity: 'error',
+          text: `Could not reveal offline local user: ${errorText(err)}`,
+        });
     } finally {
       if (mountedRef.current) setBreakGlassBusy(false);
     }
   };
 
   const localAuthSupported = (effectiveBridge.features ?? []).includes('local_auth');
-  const statusDisplay = useMemo(() => (status ? getBridgeStatusDisplayModel(status) : null), [status]);
+  const statusDisplay = useMemo(
+    () => (status ? getBridgeStatusDisplayModel(status) : null),
+    [status],
+  );
   const activeBanner = adminState.readsDisabledReason ?? adminState.writesDisabledReason;
 
   return (
@@ -674,7 +870,9 @@ export function BridgeAdmin({
               aria-label="Bridge administration sections"
               className="dk-tablist"
               onKeyDown={(event: KeyboardEvent<HTMLDivElement>) => {
-                const enabledTabs = ADMIN_TAB_ITEMS.filter((item) => item.value !== 'radio' || Boolean(detectedRadio));
+                const enabledTabs = ADMIN_TAB_ITEMS.filter(
+                  (item) => item.value !== 'radio' || Boolean(detectedRadio),
+                );
                 const idx = enabledTabs.findIndex((item) => item.value === tab);
                 if (idx < 0) return;
                 const pickTab = (i: number) => {
@@ -703,7 +901,9 @@ export function BridgeAdmin({
                   'dk-tab',
                   isSelected ? 'dk-tab-active' : '',
                   isRadioDisabled ? 'dk-tab-disabled-error' : '',
-                ].filter(Boolean).join(' ');
+                ]
+                  .filter(Boolean)
+                  .join(' ');
                 return (
                   <button
                     key={item.value}
@@ -737,23 +937,43 @@ export function BridgeAdmin({
                 icon={ICON_SVG.refresh}
                 aria-label="Refresh status"
                 disabled={pageDisabled || adminState.readsDisabled || statusLoading}
-                onClick={() => { void loadStatus(); }}
+                onClick={() => {
+                  void loadStatus();
+                }}
               />
             </span>
             <Tooltip for={refreshTipId} text="Refresh status" position="top" />
-            {onClose && <Button size="s" variant="text" onClick={onClose}>Close</Button>}
+            {onClose && (
+              <Button size="s" variant="text" onClick={onClose}>
+                Close
+              </Button>
+            )}
           </Inline>
         </Inline>
 
-        {activeBanner && <Alert severity={adminState.offline || adminState.revoked ? 'warning' : 'info'}>{activeBanner}</Alert>}
+        {activeBanner && (
+          <Alert severity={adminState.offline || adminState.revoked ? 'warning' : 'info'}>
+            {activeBanner}
+          </Alert>
+        )}
         {feedback && (
           <Alert
             severity={feedback.severity}
-            action={feedback.offerStatus ? (
-              <Button size="s" variant="text" disabled={pageDisabled} onClick={() => { setTab('status'); void loadStatus(); }}>
-                Read status
-              </Button>
-            ) : undefined}
+            action={
+              feedback.offerStatus ? (
+                <Button
+                  size="s"
+                  variant="text"
+                  disabled={pageDisabled}
+                  onClick={() => {
+                    setTab('status');
+                    void loadStatus();
+                  }}
+                >
+                  Read status
+                </Button>
+              ) : undefined
+            }
           >
             {feedback.text}
           </Alert>
@@ -761,107 +981,255 @@ export function BridgeAdmin({
 
         {tab === 'status' && (
           <StatusTab
-            status={status} statusDisplay={statusDisplay} writesDisabled={adminState.writesDisabled}
-            localAuthSupported={localAuthSupported} bridgeOnline={effectiveBridge.online}
-            grantTtlS={grantTtlS} setGrantTtlS={setGrantTtlS} grantBusy={grantBusy} grantResult={grantResult}
-            onIssueGrant={() => { void handleIssueGrant(); }}
-            breakGlassBusy={breakGlassBusy} breakGlassResult={breakGlassResult}
-            onRevealBreakGlass={() => { void handleRevealBreakGlass(); }}
-            copiedSecret={copiedSecret} onCopyCredential={(label, text) => { void copyCredential(label, text); }}
+            status={status}
+            statusDisplay={statusDisplay}
+            writesDisabled={adminState.writesDisabled}
+            localAuthSupported={localAuthSupported}
+            bridgeOnline={effectiveBridge.online}
+            grantTtlS={grantTtlS}
+            setGrantTtlS={setGrantTtlS}
+            grantBusy={grantBusy}
+            grantResult={grantResult}
+            onIssueGrant={() => {
+              void handleIssueGrant();
+            }}
+            breakGlassBusy={breakGlassBusy}
+            breakGlassResult={breakGlassResult}
+            onRevealBreakGlass={() => {
+              void handleRevealBreakGlass();
+            }}
+            copiedSecret={copiedSecret}
+            onCopyCredential={(label, text) => {
+              void copyCredential(label, text);
+            }}
           />
         )}
         {tab === 'logs' && (
           <LogsTab
-            logs={logs} logsSince={logsSince} setLogsSince={setLogsSince} logsMax={logsMax} setLogsMax={setLogsMax}
-            logsLoading={logsLoading} readsDisabled={adminState.readsDisabled}
-            onRefresh={() => { void loadLogs(); }} onLoadNewer={(since) => { void loadLogs(since); }}
+            logs={logs}
+            logsSince={logsSince}
+            setLogsSince={setLogsSince}
+            logsMax={logsMax}
+            setLogsMax={setLogsMax}
+            logsLoading={logsLoading}
+            readsDisabled={adminState.readsDisabled}
+            onRefresh={() => {
+              void loadLogs();
+            }}
+            onLoadNewer={(since) => {
+              void loadLogs(since);
+            }}
           />
         )}
         {tab === 'network' && (
           <NetworkTab
-            trial={trial} configLoading={configLoading} configDraft={configDraft} setConfigDraft={setConfigDraft}
-            configErrors={configErrors} configSaving={configSaving} configHasChanges={configHasChanges}
-            configHasErrors={configHasErrors} configNeedsRestart={configNeedsRestart}
-            useMdnsOverride={useMdnsOverride} setUseMdnsOverride={setUseMdnsOverride}
-            readsDisabled={adminState.readsDisabled} writesDisabled={adminState.writesDisabled}
-            hasWifi={adminState.hasWifi} bleFeatureSupported={bleFeatureSupported}
-            bleActive={Boolean(status?.bleActive)} bleBusy={bleBusy}
-            onToggleBle={(enabled) => { void handleToggleBle(enabled); }}
-            onSaveConfig={() => { void handleSaveConfig(); }} onReloadConfig={() => { void loadConfig(); }}
+            trial={trial}
+            configLoading={configLoading}
+            configDraft={configDraft}
+            setConfigDraft={setConfigDraft}
+            configErrors={configErrors}
+            configSaving={configSaving}
+            configHasChanges={configHasChanges}
+            configHasErrors={configHasErrors}
+            configNeedsRestart={configNeedsRestart}
+            useMdnsOverride={useMdnsOverride}
+            setUseMdnsOverride={setUseMdnsOverride}
+            readsDisabled={adminState.readsDisabled}
+            writesDisabled={adminState.writesDisabled}
+            hasWifi={adminState.hasWifi}
+            bleFeatureSupported={bleFeatureSupported}
+            bleActive={Boolean(status?.bleActive)}
+            bleBusy={bleBusy}
+            onToggleBle={(enabled) => {
+              void handleToggleBle(enabled);
+            }}
+            onSaveConfig={() => {
+              void handleSaveConfig();
+            }}
+            onReloadConfig={() => {
+              void loadConfig();
+            }}
           />
         )}
         {tab === 'device' && (
           <DeviceTab
-            effectiveBridge={effectiveBridge} readsDisabled={adminState.readsDisabled} writesDisabled={adminState.writesDisabled}
-            rtc={rtc} rtcLoading={rtcLoading} rtcBusy={rtcBusy} rtcInput={rtcInput} setRtcInput={setRtcInput}
-            onRefreshRtc={() => { void loadRtc(); }} onSyncBrowserClock={() => { void handleSyncBrowserClock(); }}
-            onSetManualRtc={() => { void handleSetManualRtc(); }}
-            configLoading={configLoading} configDraft={configDraft} setConfigDraft={setConfigDraft}
-            configErrors={configErrors} syslogSaving={syslogSaving} syslogHasChanges={syslogHasChanges}
-            syslogHasErrors={syslogHasErrors} onSaveSyslog={() => { void handleSaveSyslog(); }}
-            logLevelTag={logLevelTag} setLogLevelTag={setLogLevelTag} logLevelValue={logLevelValue}
-            setLogLevelValue={setLogLevelValue} logLevelBusy={logLevelBusy}
-            onApplyLogLevel={() => { void handleApplyLogLevel(); }}
-            coredump={coredump} coredumpLoading={coredumpLoading} coredumpBusy={coredumpBusy}
-            onCheckCoredump={() => { void loadCoredump(); }} onDownloadCoredump={() => { void handleDownloadCoredump(); }}
-            onEraseCoredump={() => { void handleEraseCoredump(); }}
-            onRevoke={onRevoke} onForget={onForget} actionBusy={actionBusy}
-            forgetBlocked={forgetBlocked} forgetTitle={forgetTitle}
+            effectiveBridge={effectiveBridge}
+            readsDisabled={adminState.readsDisabled}
+            writesDisabled={adminState.writesDisabled}
+            rtc={rtc}
+            rtcLoading={rtcLoading}
+            rtcBusy={rtcBusy}
+            rtcInput={rtcInput}
+            setRtcInput={setRtcInput}
+            onRefreshRtc={() => {
+              void loadRtc();
+            }}
+            onSyncBrowserClock={() => {
+              void handleSyncBrowserClock();
+            }}
+            onSetManualRtc={() => {
+              void handleSetManualRtc();
+            }}
+            configLoading={configLoading}
+            configDraft={configDraft}
+            setConfigDraft={setConfigDraft}
+            configErrors={configErrors}
+            syslogSaving={syslogSaving}
+            syslogHasChanges={syslogHasChanges}
+            syslogHasErrors={syslogHasErrors}
+            onSaveSyslog={() => {
+              void handleSaveSyslog();
+            }}
+            logLevelTag={logLevelTag}
+            setLogLevelTag={setLogLevelTag}
+            logLevelValue={logLevelValue}
+            setLogLevelValue={setLogLevelValue}
+            logLevelBusy={logLevelBusy}
+            onApplyLogLevel={() => {
+              void handleApplyLogLevel();
+            }}
+            coredump={coredump}
+            coredumpLoading={coredumpLoading}
+            coredumpBusy={coredumpBusy}
+            onCheckCoredump={() => {
+              void loadCoredump();
+            }}
+            onDownloadCoredump={() => {
+              void handleDownloadCoredump();
+            }}
+            onEraseCoredump={() => {
+              void handleEraseCoredump();
+            }}
+            onRevoke={onRevoke}
+            onForget={onForget}
+            actionBusy={actionBusy}
+            forgetBlocked={forgetBlocked}
+            forgetTitle={forgetTitle}
           />
         )}
         {tab === 'radio' && (
           <RadioTab
-            detectedRadio={detectedRadio} e220Supported={radio.e220Supported} effectiveBridge={effectiveBridge}
-            readsDisabled={adminState.readsDisabled} writesDisabled={adminState.writesDisabled}
-            radioDisabled={adminState.radioDisabled} recoverDisabled={adminState.recoverDisabled}
-            radioDisabledReason={adminState.radioDisabledReason} readSupported={adminState.readSupported}
+            detectedRadio={detectedRadio}
+            e220Supported={radio.e220Supported}
+            effectiveBridge={effectiveBridge}
+            readsDisabled={adminState.readsDisabled}
+            writesDisabled={adminState.writesDisabled}
+            radioDisabled={adminState.radioDisabled}
+            recoverDisabled={adminState.recoverDisabled}
+            radioDisabledReason={adminState.radioDisabledReason}
+            readSupported={adminState.readSupported}
             readRadioDisabledReason={adminState.readRadioDisabledReason}
-            e220Config={radio.e220Config} e220Draft={radio.e220Draft} setE220Draft={radio.setE220Draft}
-            e220KeyText={radio.e220KeyText} setE220KeyText={radio.setE220KeyText}
-            e220Loading={radio.e220Loading} e220Saving={radio.e220Saving} e220Error={radio.e220Error}
-            e220Band={radio.e220Band} e220LiveFreqKhz={radio.e220LiveFreqKhz} e220Errors={radio.e220Errors}
-            hasE220Errors={radio.hasE220Errors} e220MatchesPreset={radio.e220MatchesPreset}
-            onReadE220={() => { void radio.handleReadE220(); }}
+            e220Config={radio.e220Config}
+            e220Draft={radio.e220Draft}
+            setE220Draft={radio.setE220Draft}
+            e220KeyText={radio.e220KeyText}
+            setE220KeyText={radio.setE220KeyText}
+            e220Loading={radio.e220Loading}
+            e220Saving={radio.e220Saving}
+            e220Error={radio.e220Error}
+            e220Band={radio.e220Band}
+            e220LiveFreqKhz={radio.e220LiveFreqKhz}
+            e220Errors={radio.e220Errors}
+            hasE220Errors={radio.hasE220Errors}
+            e220MatchesPreset={radio.e220MatchesPreset}
+            onReadE220={() => {
+              void radio.handleReadE220();
+            }}
             onApplyDoorkingPreset={radio.handleApplyDoorkingPreset}
-            onSaveE220={() => { void radio.handleSaveE220(); }}
-            radioInfo={radio.radioInfo} radioDraft={radio.radioDraft} setRadioDraft={radio.setRadioDraft}
-            radioLoading={radio.radioLoading} radioBusy={radio.radioBusy}
-            radioAck={radio.radioAck} setRadioAck={radio.setRadioAck}
-            radioDiffCount={radio.radioDiffResult.count} radioDiffTooMany={radio.radioDiffResult.tooMany}
-            radioRangeErrors={radio.radioRangeErrors} radioSubmitAllowed={radio.radioSubmitGate.allowed}
-            atText={radio.atText} setAtText={radio.setAtText} atAck={radio.atAck} setAtAck={radio.setAtAck}
-            atValid={radio.atValidation.valid} atListError={radio.atValidation.listError ?? null}
-            atFirstError={radio.atValidation.errors[0] ?? null} atValidCount={radio.atValidation.commands.length}
-            atSubmitAllowed={radio.atSubmitGate.allowed} atResults={radio.atResults}
-            onRecoverRadio={() => { void radio.handleRecoverRadio(); }}
-            onRefreshRadio={() => { void radio.loadRadio(); }}
-            onSaveRadio={() => { void radio.handleSaveRadio(); }}
-            onRunAt={() => { void radio.handleRunAt(); }}
+            onSaveE220={() => {
+              void radio.handleSaveE220();
+            }}
+            radioInfo={radio.radioInfo}
+            radioDraft={radio.radioDraft}
+            setRadioDraft={radio.setRadioDraft}
+            radioLoading={radio.radioLoading}
+            radioBusy={radio.radioBusy}
+            radioAck={radio.radioAck}
+            setRadioAck={radio.setRadioAck}
+            radioDiffCount={radio.radioDiffResult.count}
+            radioDiffTooMany={radio.radioDiffResult.tooMany}
+            radioRangeErrors={radio.radioRangeErrors}
+            radioSubmitAllowed={radio.radioSubmitGate.allowed}
+            atText={radio.atText}
+            setAtText={radio.setAtText}
+            atAck={radio.atAck}
+            setAtAck={radio.setAtAck}
+            atValid={radio.atValidation.valid}
+            atListError={radio.atValidation.listError ?? null}
+            atFirstError={radio.atValidation.errors[0] ?? null}
+            atValidCount={radio.atValidation.commands.length}
+            atSubmitAllowed={radio.atSubmitGate.allowed}
+            atResults={radio.atResults}
+            onRecoverRadio={() => {
+              void radio.handleRecoverRadio();
+            }}
+            onRefreshRadio={() => {
+              void radio.loadRadio();
+            }}
+            onSaveRadio={() => {
+              void radio.handleSaveRadio();
+            }}
+            onRunAt={() => {
+              void radio.handleRunAt();
+            }}
           />
         )}
         {tab === 'ota' && (
           <OtaTab
-            effectiveBridge={effectiveBridge} writesDisabled={adminState.writesDisabled}
-            otaSupported={ota.otaSupported} otaActive={ota.otaActive}
-            otaReleases={ota.otaReleases} otaReleasesLoading={ota.otaReleasesLoading}
-            selectedReleaseId={ota.selectedReleaseId} setSelectedReleaseId={ota.setSelectedReleaseId}
-            selectedRelease={ota.selectedRelease} otaStatus={ota.otaStatus} otaBusy={ota.otaBusy}
-            ghLatest={ota.ghLatest} ghLoading={ota.ghLoading} ghImporting={ota.ghImporting}
-            ghVariant={ota.ghVariant} ghDisplayVersion={ota.ghDisplayVersion} ghUpdateAvailable={ota.ghUpdateAvailable}
-            uploadVariant={ota.uploadVariant} setUploadVariant={ota.setUploadVariant}
-            uploadVersion={ota.uploadVersion} setUploadVersion={ota.setUploadVersion}
-            uploadNotes={ota.uploadNotes} setUploadNotes={ota.setUploadNotes}
-            uploadFile={ota.uploadFile} setUploadFile={ota.setUploadFile} uploadBusy={ota.uploadBusy}
-            onRefresh={() => { void Promise.all([loadOtaData(), loadGithubLatest(true, false)]); }}
-            onStartOta={() => { void ota.handleStartOta(); }} onAbortOta={() => { void ota.handleAbortOta(); }}
-            onImportGithubOta={() => { void ota.handleImportGithubOta(); }}
-            onUploadOtaRelease={(e) => { void ota.handleUploadOtaRelease(e); }}
+            effectiveBridge={effectiveBridge}
+            writesDisabled={adminState.writesDisabled}
+            otaSupported={ota.otaSupported}
+            otaActive={ota.otaActive}
+            otaReleases={ota.otaReleases}
+            otaReleasesLoading={ota.otaReleasesLoading}
+            selectedReleaseId={ota.selectedReleaseId}
+            setSelectedReleaseId={ota.setSelectedReleaseId}
+            selectedRelease={ota.selectedRelease}
+            otaStatus={ota.otaStatus}
+            otaBusy={ota.otaBusy}
+            ghLatest={ota.ghLatest}
+            ghLoading={ota.ghLoading}
+            ghImporting={ota.ghImporting}
+            ghVariant={ota.ghVariant}
+            ghDisplayVersion={ota.ghDisplayVersion}
+            ghUpdateAvailable={ota.ghUpdateAvailable}
+            uploadVariant={ota.uploadVariant}
+            setUploadVariant={ota.setUploadVariant}
+            uploadVersion={ota.uploadVersion}
+            setUploadVersion={ota.setUploadVersion}
+            uploadNotes={ota.uploadNotes}
+            setUploadNotes={ota.setUploadNotes}
+            uploadFile={ota.uploadFile}
+            setUploadFile={ota.setUploadFile}
+            uploadBusy={ota.uploadBusy}
+            onRefresh={() => {
+              void Promise.all([loadOtaData(), loadGithubLatest(true, false)]);
+            }}
+            onStartOta={() => {
+              void ota.handleStartOta();
+            }}
+            onAbortOta={() => {
+              void ota.handleAbortOta();
+            }}
+            onImportGithubOta={() => {
+              void ota.handleImportGithubOta();
+            }}
+            onUploadOtaRelease={(e) => {
+              void ota.handleUploadOtaRelease(e);
+            }}
           />
         )}
         {tab === 'audit' && (
           <AuditTab
-            auditEvents={auditEvents} auditNextBefore={auditNextBefore} auditLoading={auditLoading}
-            onRefresh={() => { void loadAudit(); }} onLoadOlder={(before) => { void loadAudit(before); }}
+            auditEvents={auditEvents}
+            auditNextBefore={auditNextBefore}
+            auditLoading={auditLoading}
+            onRefresh={() => {
+              void loadAudit();
+            }}
+            onLoadOlder={(before) => {
+              void loadAudit(before);
+            }}
           />
         )}
       </Stack>

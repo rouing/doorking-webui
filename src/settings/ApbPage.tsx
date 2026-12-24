@@ -18,19 +18,41 @@ import {
   Typography,
   usePageDisabled,
 } from '../ui/index.ts';
-import { cardTintStyle, GroupPage, Head, rowState, setBit, TimeBox, TogglePill, WeekdayRow } from './GroupPage.tsx';
+import {
+  cardTintStyle,
+  GroupPage,
+  Head,
+  rowState,
+  setBit,
+  TimeBox,
+  TogglePill,
+  WeekdayRow,
+} from './GroupPage.tsx';
 import { useGateSettings, type GateSettings } from './useGateSettings.ts';
 
 const MAX_RELAYS = 10;
 /** Values Clear sets (every setting on the page back to unset). */
 const CLEAR: Record<string, string> = {
-  apbMode: 'Off', apbRelaysIn: '', apbRelaysOut: '', apbCounterEvery: 'Off', apbCounterReset: '', apbResyncAll: 'No',
-  apbResyncList: '', apbScheduleEnabled: 'No', apbScheduleDays: '0000000', apbScheduleTime: '',
+  apbMode: 'Off',
+  apbRelaysIn: '',
+  apbRelaysOut: '',
+  apbCounterEvery: 'Off',
+  apbCounterReset: '',
+  apbResyncAll: 'No',
+  apbResyncList: '',
+  apbScheduleEnabled: 'No',
+  apbScheduleDays: '0000000',
+  apbScheduleTime: '',
 };
 /** "?" tip of each row (a key in HELP). */
 const ROW_HELP: Record<string, string> = {
-  'True Anti Passback': 'apbMode', 'Relays In': 'apbRelays', 'Relays Out': 'apbRelays', 'Record Facility Counter Every': 'apbCounter',
-  'Reset Facility Counter to': 'apbCounter', 'Re-Sync': 'apbResync', 'Enable Scheduled Re-Sync All': 'apbResync',
+  'True Anti Passback': 'apbMode',
+  'Relays In': 'apbRelays',
+  'Relays Out': 'apbRelays',
+  'Record Facility Counter Every': 'apbCounter',
+  'Reset Facility Counter to': 'apbCounter',
+  'Re-Sync': 'apbResync',
+  'Enable Scheduled Re-Sync All': 'apbResync',
 };
 
 interface GateChoiceProps {
@@ -51,7 +73,14 @@ interface GateChoiceProps {
  * @returns Rendered React element.
  */
 function GateChoice({ value, options, onChange, ariaLabel }: GateChoiceProps) {
-  return <Choice value={value} ariaLabel={ariaLabel} options={options.includes(value) ? options : [...options, value]} onChange={onChange} />;
+  return (
+    <Choice
+      value={value}
+      ariaLabel={ariaLabel}
+      options={options.includes(value) ? options : [...options, value]}
+      onChange={onChange}
+    />
+  );
 }
 
 interface RelayPicksProps {
@@ -122,7 +151,8 @@ function Resync({ settings, all, list }: ResyncProps) {
     <Stack gap={10}>
       <Inline gap={8} align="center" justify="space-between">
         <Typography variant="bodyMedium" tone="muted">
-          Clear in/out state on all devices (optional: restrict to up to 5 specific device IDs below)
+          Clear in/out state on all devices (optional: restrict to up to 5 specific device IDs
+          below)
         </Typography>
         <Switch
           checked={enabled}
@@ -211,103 +241,140 @@ export function ApbPage({ gapi, relayLabels, relays: shown }: ApbPageProps) {
     {
       label: 'True Anti Passback',
       fields: [modeField],
-      render: ([setting]) => setting ? (
-        <GateChoice value={settings.current(setting)} ariaLabel="True Anti Passback" options={['Off', 'Passive', 'Active', 'Trap']} onChange={(value) => settings.edit(setting, value)} />
-      ) : null,
+      render: ([setting]) =>
+        setting ? (
+          <GateChoice
+            value={settings.current(setting)}
+            ariaLabel="True Anti Passback"
+            options={['Off', 'Passive', 'Active', 'Trap']}
+            onChange={(value) => settings.edit(setting, value)}
+          />
+        ) : null,
       inline: true,
       visible: true,
     },
     {
       label: 'Relays In',
       fields: [settings.field('apbRelaysIn')],
-      render: ([setting]) => setting ? <RelayPicks settings={settings} setting={setting} name={name} shown={shown} /> : null,
+      render: ([setting]) =>
+        setting ? (
+          <RelayPicks settings={settings} setting={setting} name={name} shown={shown} />
+        ) : null,
       inline: false,
       visible: apbOn,
     },
     {
       label: 'Relays Out',
       fields: [settings.field('apbRelaysOut')],
-      render: ([setting]) => setting ? <RelayPicks settings={settings} setting={setting} name={name} shown={shown} /> : null,
+      render: ([setting]) =>
+        setting ? (
+          <RelayPicks settings={settings} setting={setting} name={name} shown={shown} />
+        ) : null,
       inline: false,
       visible: apbOn,
     },
     {
       label: 'Record Facility Counter Every',
       fields: [settings.field('apbCounterEvery')],
-      render: ([setting]) => setting ? (
-        <GateChoice value={settings.current(setting)} ariaLabel="Record Facility Counter Every" options={['Off', '15 Mins', '30 Mins', 'Hour']} onChange={(value) => settings.edit(setting, value)} />
-      ) : null,
+      render: ([setting]) =>
+        setting ? (
+          <GateChoice
+            value={settings.current(setting)}
+            ariaLabel="Record Facility Counter Every"
+            options={['Off', '15 Mins', '30 Mins', 'Hour']}
+            onChange={(value) => settings.edit(setting, value)}
+          />
+        ) : null,
       inline: true,
       visible: apbOn,
     },
     {
       label: 'Reset Facility Counter to',
       fields: [settings.field('apbCounterReset')],
-      render: ([setting]) => setting ? (
-        <NativeField
-          type="number"
-          min={0}
-          max={65535}
-          value={settings.current(setting)}
-          disabled={pageDisabled || undefined}
-          aria-label="Reset Facility Counter to"
-          wrapperStyle={{ width: '10ch' }}
-          style={{ fontVariantNumeric: 'tabular-nums' }}
-          onChange={(event) => settings.edit(setting, event.target.value.trim())}
-        />
-      ) : null,
+      render: ([setting]) =>
+        setting ? (
+          <NativeField
+            type="number"
+            min={0}
+            max={65535}
+            value={settings.current(setting)}
+            disabled={pageDisabled || undefined}
+            aria-label="Reset Facility Counter to"
+            wrapperStyle={{ width: '10ch' }}
+            style={{ fontVariantNumeric: 'tabular-nums' }}
+            onChange={(event) => settings.edit(setting, event.target.value.trim())}
+          />
+        ) : null,
       inline: true,
       visible: apbOn,
     },
     {
       label: 'Re-Sync',
       fields: [settings.field('apbResyncAll'), settings.field('apbResyncList')],
-      render: ([a, setting]) => (a && setting ? <Resync settings={settings} all={a} list={setting} /> : null),
+      render: ([a, setting]) =>
+        a && setting ? <Resync settings={settings} all={a} list={setting} /> : null,
       inline: false,
       visible: apbOn,
     },
     {
       label: 'Enable Scheduled Re-Sync All',
       fields: [schedEnabledField, schedTimeField, schedDaysField],
-      render: ([en, tm, dy]) => en && tm && dy ? (
-        <Stack gap={10}>
-          <Inline gap={8} align="center" justify="space-between">
-            <Typography variant="bodyMedium" tone="muted">
-              Automatically re-sync all devices on a recurring schedule
-            </Typography>
-            <Switch
-              checked={settings.current(en) === 'Yes'}
-              disabled={pageDisabled}
-              aria-label="Enable Scheduled Re-Sync All"
-              onChange={(event) => settings.edit(en, event.detail.checked ? 'Yes' : 'No')}
-            />
-          </Inline>
-          {schedOn && (
-            <Stack gap={10}>
-              <TimeBox label="Re-Sync time" fullWidth value={settings.current(tm)} ariaLabel="Scheduled Re-Sync All time" onChange={(value) => settings.edit(tm, value)} />
-              <WeekdayRow
-                bits={settings.current(dy)}
-                labelPrefix="Re-Sync"
-                onToggle={(i, on) => settings.edit(dy, setBit(settings.current(dy), i, on))}
+      render: ([en, tm, dy]) =>
+        en && tm && dy ? (
+          <Stack gap={10}>
+            <Inline gap={8} align="center" justify="space-between">
+              <Typography variant="bodyMedium" tone="muted">
+                Automatically re-sync all devices on a recurring schedule
+              </Typography>
+              <Switch
+                checked={settings.current(en) === 'Yes'}
+                disabled={pageDisabled}
+                aria-label="Enable Scheduled Re-Sync All"
+                onChange={(event) => settings.edit(en, event.detail.checked ? 'Yes' : 'No')}
               />
-            </Stack>
-          )}
-        </Stack>
-      ) : null,
+            </Inline>
+            {schedOn && (
+              <Stack gap={10}>
+                <TimeBox
+                  label="Re-Sync time"
+                  fullWidth
+                  value={settings.current(tm)}
+                  ariaLabel="Scheduled Re-Sync All time"
+                  onChange={(value) => settings.edit(tm, value)}
+                />
+                <WeekdayRow
+                  bits={settings.current(dy)}
+                  labelPrefix="Re-Sync"
+                  onToggle={(i, on) => settings.edit(dy, setBit(settings.current(dy), i, on))}
+                />
+              </Stack>
+            )}
+          </Stack>
+        ) : null,
       inline: false,
       visible: apbOn,
     },
   ];
   const rows = allRows.filter((entry) => entry.visible);
-  const intro = 'Set the anti-pass back mode, In/Out relays (up to 10 each), facility counter, one-time re-sync functions and the scheduled Re-Sync All. Anti-pass back applies only to cards in security levels 02–27; levels 01, 28, 29 and 30 are never limited by it. Clear sets every setting on this page back to unset. Edits go to the working copy (blue = unsaved, green = saved but not sent to the gate).';
+  const intro =
+    'Set the anti-pass back mode, In/Out relays (up to 10 each), facility counter, one-time re-sync functions and the scheduled Re-Sync All. Anti-pass back applies only to cards in security levels 02–27; levels 01, 28, 29 and 30 are never limited by it. Clear sets every setting on this page back to unset. Edits go to the working copy (blue = unsaved, green = saved but not sent to the gate).';
   if (phone) {
     return (
-      <GroupPage settings={settings} group="Anti-Pass Back" title="Anti-Pass Back" help="apb" bare clearValue={(setting) => CLEAR[setting.key]} intro={intro}>
+      <GroupPage
+        settings={settings}
+        group="Anti-Pass Back"
+        title="Anti-Pass Back"
+        help="apb"
+        bare
+        clearValue={(setting) => CLEAR[setting.key]}
+        intro={intro}
+      >
         <Stack gap={10} style={{ width: '100%' }}>
           {rows.map(({ label, fields, render, inline }) => {
             if (!allDefined(fields)) return null;
             const row = rowState(settings, fields, { pendingText: 'Not sent' });
-            const statusTone = row.status === 'unsaved' ? 'primary' : row.status ? 'success' : 'neutral';
+            const statusTone =
+              row.status === 'unsaved' ? 'primary' : row.status ? 'success' : 'neutral';
             return (
               <Surface
                 key={label}
@@ -318,23 +385,48 @@ export function ApbPage({ gapi, relayLabels, relays: shown }: ApbPageProps) {
               >
                 {inline ? (
                   <Inline gap={8} align="center" justify="space-between">
-                    <Typography variant="bodyMedium" as="div" style={{ fontWeight: 500, display: 'flex', alignItems: 'center', minWidth: 0 }}>
+                    <Typography
+                      variant="bodyMedium"
+                      as="div"
+                      style={{
+                        fontWeight: 500,
+                        display: 'flex',
+                        alignItems: 'center',
+                        minWidth: 0,
+                      }}
+                    >
                       <span>{label}</span>
                       {ROW_HELP[label] && <HelpTip of={ROW_HELP[label]} />}
                     </Typography>
                     <Inline gap={6} align="center" style={{ flexShrink: 0 }}>
-                      {row.status && <StatusChip size="sm" tone={statusTone} label={row.status === 'unsaved' ? 'Unsaved' : row.status} />}
+                      {row.status && (
+                        <StatusChip
+                          size="sm"
+                          tone={statusTone}
+                          label={row.status === 'unsaved' ? 'Unsaved' : row.status}
+                        />
+                      )}
                       {render(fields)}
                     </Inline>
                   </Inline>
                 ) : (
                   <Stack gap={6}>
                     <Inline gap={8} align="center" justify="space-between">
-                      <Typography variant="bodyMedium" as="div" style={{ fontWeight: 500, display: 'flex', alignItems: 'center' }}>
+                      <Typography
+                        variant="bodyMedium"
+                        as="div"
+                        style={{ fontWeight: 500, display: 'flex', alignItems: 'center' }}
+                      >
                         <span>{label}</span>
                         {ROW_HELP[label] && <HelpTip of={ROW_HELP[label]} />}
                       </Typography>
-                      {row.status && <StatusChip size="sm" tone={statusTone} label={row.status === 'unsaved' ? 'Unsaved' : row.status} />}
+                      {row.status && (
+                        <StatusChip
+                          size="sm"
+                          tone={statusTone}
+                          label={row.status === 'unsaved' ? 'Unsaved' : row.status}
+                        />
+                      )}
                     </Inline>
                     {render(fields)}
                   </Stack>
@@ -347,7 +439,14 @@ export function ApbPage({ gapi, relayLabels, relays: shown }: ApbPageProps) {
     );
   }
   return (
-    <GroupPage settings={settings} group="Anti-Pass Back" title="Anti-Pass Back" help="apb" clearValue={(setting) => CLEAR[setting.key]} intro={intro}>
+    <GroupPage
+      settings={settings}
+      group="Anti-Pass Back"
+      title="Anti-Pass Back"
+      help="apb"
+      clearValue={(setting) => CLEAR[setting.key]}
+      intro={intro}
+    >
       <Head cols={['Setting', 'Value', 'Status']} />
       <TableBody>
         {rows.map(({ label, fields, render }) => {
@@ -362,7 +461,11 @@ export function ApbPage({ gapi, relayLabels, relays: shown }: ApbPageProps) {
                 </span>
               </TableCell>
               <TableCell label="Value">{render(fields)}</TableCell>
-              <TableCell label="Status"><Typography variant="labelMedium" tone="muted">{row.status}</Typography></TableCell>
+              <TableCell label="Status">
+                <Typography variant="labelMedium" tone="muted">
+                  {row.status}
+                </Typography>
+              </TableCell>
             </TableRow>
           );
         })}

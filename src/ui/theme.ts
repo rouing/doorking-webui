@@ -301,5 +301,5 @@ export function cieLightness(hex: string): number {
   if (y > CIE_EPSILON) {
     return 116 * Math.cbrt(y) - 16;
   }
-  return (CIE_KAPPA * y);
+  return CIE_KAPPA * y;
 }

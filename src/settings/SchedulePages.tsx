@@ -17,7 +17,18 @@ import {
   Typography,
   usePageDisabled,
 } from '../ui/index.ts';
-import { Box, cardTintStyle, CLEAR_NOTE, GroupPage, Head, rowState, setBit, settingStatusPill, TimeBox, WeekdayRow } from './GroupPage.tsx';
+import {
+  Box,
+  cardTintStyle,
+  CLEAR_NOTE,
+  GroupPage,
+  Head,
+  rowState,
+  setBit,
+  settingStatusPill,
+  TimeBox,
+  WeekdayRow,
+} from './GroupPage.tsx';
 import { useGateSettings } from './useGateSettings.ts';
 import { HOL_FOR_SL } from './ListPages.tsx';
 
@@ -29,15 +40,19 @@ const EDITS_NOTE = 'Edits go to the working copy (use Gate → Save to working c
  * @param relays - `number[]` value.
  * @returns Computed result.
  */
-const relayRanges = (relays: number[]) => relays.reduce<number[][]>((ranges, relay) => {
-  const last = ranges[ranges.length - 1];
-  if (last && last[1] !== undefined && relay === last[1] + 1) {
-    last[1] = relay;
-    return ranges;
-  }
-  ranges.push([relay, relay]);
-  return ranges;
-}, []).map(([a, b]) => (a === b ? String(a) : `${a}–${b}`)).join(', ');
+const relayRanges = (relays: number[]) =>
+  relays
+    .reduce<number[][]>((ranges, relay) => {
+      const last = ranges[ranges.length - 1];
+      if (last && last[1] !== undefined && relay === last[1] + 1) {
+        last[1] = relay;
+        return ranges;
+      }
+      ranges.push([relay, relay]);
+      return ranges;
+    }, [])
+    .map(([a, b]) => (a === b ? String(a) : `${a}–${b}`))
+    .join(', ');
 
 /**
  * Hold Open unset: no times, no days, and the shown relays off for every row (hidden relays stay as they are).
@@ -72,16 +87,27 @@ export function HoldOpenPage({ gapi, relays: shown, relayLabels }: HoldOpenPageP
   const settings = useGateSettings(gapi);
   const relays = shown.map((relay) => settings.field(`holdOpenRelay${relay}`));
   return (
-    <GroupPage settings={settings} group="Hold Open" title="Hold Open" help="holdOpen" bare clearValue={holdOpenClear(shown)}
-      intro={`Set begin/end times and days for each schedule row (7 rows + the Holiday row), and which relays (${relayRanges(shown)}) it holds open. Leave a row's times blank to disable it. ${CLEAR_NOTE} ${EDITS_NOTE}`}>
+    <GroupPage
+      settings={settings}
+      group="Hold Open"
+      title="Hold Open"
+      help="holdOpen"
+      bare
+      clearValue={holdOpenClear(shown)}
+      intro={`Set begin/end times and days for each schedule row (7 rows + the Holiday row), and which relays (${relayRanges(shown)}) it holds open. Leave a row's times blank to disable it. ${CLEAR_NOTE} ${EDITS_NOTE}`}
+    >
       <Stack gap={10} style={{ width: '100%', maxWidth: 680 }}>
         {['1', '2', '3', '4', '5', '6', '7', 'Hol'].map((label, rowIndex) => {
           const begin = settings.field(`holdOpen${label}Begin`);
           const end = settings.field(`holdOpen${label}End`);
           const days = settings.field(`holdOpen${label}Days`);
           if (!begin || !end || !days) return null;
-          const relayEdited = relays.some((relay) => relay && settings.current(relay)[rowIndex] !== relay.value[rowIndex]);
-          const relayPending = relays.some((relay) => relay && relay.value[rowIndex] !== relay.gate[rowIndex]);
+          const relayEdited = relays.some(
+            (relay) => relay && settings.current(relay)[rowIndex] !== relay.value[rowIndex],
+          );
+          const relayPending = relays.some(
+            (relay) => relay && relay.value[rowIndex] !== relay.gate[rowIndex],
+          );
           const own = [begin, end, days];
           const edited = own.some((setting) => setting.key in settings.edits) || relayEdited;
           const pending = own.some((setting) => setting.value !== setting.gate) || relayPending;
@@ -105,12 +131,28 @@ export function HoldOpenPage({ gapi, relays: shown, relayLabels }: HoldOpenPageP
             >
               <Stack gap={10}>
                 <Inline align="center" justify="space-between">
-                  <StatusChip size="sm" tone={active ? 'primary' : 'neutral'} label={label === 'Hol' ? 'HOL' : `Row #${label}`} />
+                  <StatusChip
+                    size="sm"
+                    tone={active ? 'primary' : 'neutral'}
+                    label={label === 'Hol' ? 'HOL' : `Row #${label}`}
+                  />
                   <StatusChip size="sm" tone={pill.tone} label={pill.label} />
                 </Inline>
                 <Inline gap={8} align="center">
-                  <TimeBox label="Start" fullWidth value={curBegin} ariaLabel={`Row ${label} start time`} onChange={(value) => settings.edit(begin, value)} />
-                  <TimeBox label="End" fullWidth value={curEnd} ariaLabel={`Row ${label} end time`} onChange={(value) => settings.edit(end, value)} />
+                  <TimeBox
+                    label="Start"
+                    fullWidth
+                    value={curBegin}
+                    ariaLabel={`Row ${label} start time`}
+                    onChange={(value) => settings.edit(begin, value)}
+                  />
+                  <TimeBox
+                    label="End"
+                    fullWidth
+                    value={curEnd}
+                    ariaLabel={`Row ${label} end time`}
+                    onChange={(value) => settings.edit(end, value)}
+                  />
                 </Inline>
                 <WeekdayRow
                   bits={curDays}
@@ -118,18 +160,36 @@ export function HoldOpenPage({ gapi, relays: shown, relayLabels }: HoldOpenPageP
                   onToggle={(day, on) => settings.edit(days, setBit(curDays, day, on))}
                 />
                 <Inline gap={6} align="center" wrap>
-                  <Typography variant="labelMedium" tone="muted" as="span" style={{ fontWeight: 500, marginRight: 2 }}>
+                  <Typography
+                    variant="labelMedium"
+                    tone="muted"
+                    as="span"
+                    style={{ fontWeight: 500, marginRight: 2 }}
+                  >
                     Relays
                   </Typography>
-                  {relays.map((relay, i) => relay && shown[i] !== undefined && (
-                    <MobileFilterChip
-                      key={i}
-                      label={relayLabel(relayLabels, shown[i])}
-                      selected={settings.current(relay)[rowIndex] === '1'}
-                      showCheck
-                      onClick={() => settings.edit(relay, setBit(settings.current(relay), rowIndex, settings.current(relay)[rowIndex] !== '1'))}
-                    />
-                  ))}
+                  {relays.map(
+                    (relay, i) =>
+                      relay &&
+                      shown[i] !== undefined && (
+                        <MobileFilterChip
+                          key={i}
+                          label={relayLabel(relayLabels, shown[i])}
+                          selected={settings.current(relay)[rowIndex] === '1'}
+                          showCheck
+                          onClick={() =>
+                            settings.edit(
+                              relay,
+                              setBit(
+                                settings.current(relay),
+                                rowIndex,
+                                settings.current(relay)[rowIndex] !== '1',
+                              ),
+                            )
+                          }
+                        />
+                      ),
+                  )}
                 </Inline>
               </Stack>
             </Surface>
@@ -157,9 +217,22 @@ export function ElevatorPage({ gapi }: ElevatorPageProps) {
   const pageDisabled = usePageDisabled();
   const settings = useGateSettings(gapi);
   return (
-    <GroupPage settings={settings} group="Elevator" title="Elevator Reference" help="elevatorReference" clearValue={(setting) => (setting.key.endsWith('Elevators') ? '00000000' : '')}
-      intro={`When a resident lets a visitor in, the visitor can use only the elevators checked in the resident's Elevator reference row, and only the resident's floor button works, for the time set here (seconds, counted once the elevator reaches the ground floor). ${CLEAR_NOTE} ${EDITS_NOTE}`}>
-      <Head cols={['Reference', ...Array.from({ length: 8 }, (_, elevator) => String(elevator + 1)), 'Floor button (s)', 'Status']} />
+    <GroupPage
+      settings={settings}
+      group="Elevator"
+      title="Elevator Reference"
+      help="elevatorReference"
+      clearValue={(setting) => (setting.key.endsWith('Elevators') ? '00000000' : '')}
+      intro={`When a resident lets a visitor in, the visitor can use only the elevators checked in the resident's Elevator reference row, and only the resident's floor button works, for the time set here (seconds, counted once the elevator reaches the ground floor). ${CLEAR_NOTE} ${EDITS_NOTE}`}
+    >
+      <Head
+        cols={[
+          'Reference',
+          ...Array.from({ length: 8 }, (_, elevator) => String(elevator + 1)),
+          'Floor button (s)',
+          'Status',
+        ]}
+      />
       <TableBody>
         {Array.from({ length: 8 }, (_, i) => i + 1).map((reference) => {
           const elevs = settings.field(`elevator${reference}Elevators`);
@@ -168,13 +241,17 @@ export function ElevatorPage({ gapi }: ElevatorPageProps) {
           const row = rowState(settings, [elevs, time]);
           return (
             <TableRow key={reference} style={{ backgroundColor: row.style.background }}>
-              <TableCell header scope="row">ER{reference}</TableCell>
+              <TableCell header scope="row">
+                ER{reference}
+              </TableCell>
               {Array.from({ length: 8 }, (_, elevator) => (
                 <TableCell key={elevator} label={String(elevator + 1)}>
                   <Box
                     checked={settings.current(elevs)[elevator] === '1'}
                     ariaLabel={`ER${reference} elevator ${elevator + 1}`}
-                    onChange={(on) => settings.edit(elevs, setBit(settings.current(elevs), elevator, on))}
+                    onChange={(on) =>
+                      settings.edit(elevs, setBit(settings.current(elevs), elevator, on))
+                    }
                   />
                 </TableCell>
               ))}
@@ -191,7 +268,11 @@ export function ElevatorPage({ gapi }: ElevatorPageProps) {
                   onChange={(event) => settings.edit(time, event.target.value.trim())}
                 />
               </TableCell>
-              <TableCell label="Status"><Typography variant="labelMedium" tone="muted">{row.status}</Typography></TableCell>
+              <TableCell label="Status">
+                <Typography variant="labelMedium" tone="muted">
+                  {row.status}
+                </Typography>
+              </TableCell>
             </TableRow>
           );
         })}
@@ -219,10 +300,25 @@ export function RelayElevatorPage({ gapi, prefs }: RelayElevatorPageProps) {
   const settings = useGateSettings(gapi);
   const relays = trackerRelays(trackerOf(prefs), capabilities);
   return (
-    <GroupPage settings={settings} group="Relay Elevator" title="Relay / Elevator" help="relayElevator"
-      clearValue={(setting) => (relays.includes(Number(/^relay(\d+)Elevators$/.exec(setting.key)?.[1])) ? '00000000' : undefined)}
-      intro={`Check which elevators (1–8) each relay controls. Relays 3–18 show when their Tracker box is ticked on the Relays page. ${CLEAR_NOTE} ${EDITS_NOTE}`}>
-      <Head cols={['Relay', ...Array.from({ length: 8 }, (_, elevator) => String(elevator + 1)), 'Status']} />
+    <GroupPage
+      settings={settings}
+      group="Relay Elevator"
+      title="Relay / Elevator"
+      help="relayElevator"
+      clearValue={(setting) =>
+        relays.includes(Number(/^relay(\d+)Elevators$/.exec(setting.key)?.[1]))
+          ? '00000000'
+          : undefined
+      }
+      intro={`Check which elevators (1–8) each relay controls. Relays 3–18 show when their Tracker box is ticked on the Relays page. ${CLEAR_NOTE} ${EDITS_NOTE}`}
+    >
+      <Head
+        cols={[
+          'Relay',
+          ...Array.from({ length: 8 }, (_, elevator) => String(elevator + 1)),
+          'Status',
+        ]}
+      />
       <TableBody>
         {relays.map((relay) => {
           const elevs = settings.field(`relay${relay}Elevators`);
@@ -239,11 +335,17 @@ export function RelayElevatorPage({ gapi, prefs }: RelayElevatorPageProps) {
                   <Box
                     checked={settings.current(elevs)[elevator] === '1'}
                     ariaLabel={`Relay ${relay} elevator ${elevator + 1}`}
-                    onChange={(on) => settings.edit(elevs, setBit(settings.current(elevs), elevator, on))}
+                    onChange={(on) =>
+                      settings.edit(elevs, setBit(settings.current(elevs), elevator, on))
+                    }
                   />
                 </TableCell>
               ))}
-              <TableCell label="Status"><Typography variant="labelMedium" tone="muted">{row.status}</Typography></TableCell>
+              <TableCell label="Status">
+                <Typography variant="labelMedium" tone="muted">
+                  {row.status}
+                </Typography>
+              </TableCell>
             </TableRow>
           );
         })}
@@ -271,17 +373,26 @@ interface SecurityPageProps {
  * @param [props.relayLabels] - Configured relay labels.
  * @returns Rendered React element.
  */
-export function SecurityPage({ gapi, floors: showFloors, relays: shown, relayLabels }: SecurityPageProps) {
+export function SecurityPage({
+  gapi,
+  floors: showFloors,
+  relays: shown,
+  relayLabels,
+}: SecurityPageProps) {
   const phone = usePhone();
   const pageDisabled = usePageDisabled();
   const settings = useGateSettings(gapi);
   const hol = settings.field(HOL_FOR_SL)?.value === 'Yes';
-  const levels = [...new Set(settings.fields
-    .filter((setting) => setting.group === 'Security')
-    .flatMap((setting) => {
-      const match = /^sec(\d+)tz/.exec(setting.key);
-      return match ? [Number(match[1])] : [];
-    }))].sort((a, b) => a - b);
+  const levels = [
+    ...new Set(
+      settings.fields
+        .filter((setting) => setting.group === 'Security')
+        .flatMap((setting) => {
+          const match = /^sec(\d+)tz/.exec(setting.key);
+          return match ? [Number(match[1])] : [];
+        }),
+    ),
+  ].sort((a, b) => a - b);
   const [picked, setPicked] = useState(2);
   const level = levels.includes(picked) ? picked : levels[0];
   const levelLabel = (lvl: number) => {
@@ -309,11 +420,23 @@ export function SecurityPage({ gapi, floors: showFloors, relays: shown, relayLab
     </Select>
   );
   return (
-    <GroupPage settings={settings} group="Security" title="Security Levels" help="security" bare buttons={picker}
-      intro={`Pick a level (02–30) and edit each of its 4 time zones: begin/end times, days, ${showFloors
-        ? `relays (${relayRanges(shown)}) and floors (comma-separated, 1–64)` : `and relays (${relayRanges(shown)})`}. ${hol
-        ? 'Holidays for Security Levels is on (Holidays page), so TZ4 is the Holiday time zone (HOL): on a holiday it overrides the other time zones of the level. '
-        : ''}${EDITS_NOTE}`}>
+    <GroupPage
+      settings={settings}
+      group="Security"
+      title="Security Levels"
+      help="security"
+      bare
+      buttons={picker}
+      intro={`Pick a level (02–30) and edit each of its 4 time zones: begin/end times, days, ${
+        showFloors
+          ? `relays (${relayRanges(shown)}) and floors (comma-separated, 1–64)`
+          : `and relays (${relayRanges(shown)})`
+      }. ${
+        hol
+          ? 'Holidays for Security Levels is on (Holidays page), so TZ4 is the Holiday time zone (HOL): on a holiday it overrides the other time zones of the level. '
+          : ''
+      }${EDITS_NOTE}`}
+    >
       <Stack gap={10} style={{ width: '100%', maxWidth: 680 }}>
         {[1, 2, 3, 4].map((tz) => {
           const begin = settings.field(`sec${level}tz${tz}Begin`);
@@ -351,8 +474,20 @@ export function SecurityPage({ gapi, floors: showFloors, relays: shown, relayLab
                   <StatusChip size="sm" tone={pill.tone} label={pill.label} />
                 </Inline>
                 <Inline gap={8} align="center">
-                  <TimeBox label="Start" fullWidth value={curBegin} ariaLabel={`${tzLabel} start time`} onChange={(value) => settings.edit(begin, value)} />
-                  <TimeBox label="End" fullWidth value={curEnd} ariaLabel={`${tzLabel} end time`} onChange={(value) => settings.edit(end, value)} />
+                  <TimeBox
+                    label="Start"
+                    fullWidth
+                    value={curBegin}
+                    ariaLabel={`${tzLabel} start time`}
+                    onChange={(value) => settings.edit(begin, value)}
+                  />
+                  <TimeBox
+                    label="End"
+                    fullWidth
+                    value={curEnd}
+                    ariaLabel={`${tzLabel} end time`}
+                    onChange={(value) => settings.edit(end, value)}
+                  />
                 </Inline>
                 <WeekdayRow
                   bits={curDays}
@@ -360,7 +495,12 @@ export function SecurityPage({ gapi, floors: showFloors, relays: shown, relayLab
                   onToggle={(day, on) => settings.edit(days, setBit(curDays, day, on))}
                 />
                 <Inline gap={6} align="center" wrap>
-                  <Typography variant="labelMedium" tone="muted" as="span" style={{ fontWeight: 500, marginRight: 2 }}>
+                  <Typography
+                    variant="labelMedium"
+                    tone="muted"
+                    as="span"
+                    style={{ fontWeight: 500, marginRight: 2 }}
+                  >
                     Relays
                   </Typography>
                   {shown.map((relay) => (
@@ -369,7 +509,9 @@ export function SecurityPage({ gapi, floors: showFloors, relays: shown, relayLab
                       label={relayLabel(relayLabels, relay)}
                       selected={curRelays[relay] === '1'}
                       showCheck
-                      onClick={() => settings.edit(relays, setBit(curRelays, relay, curRelays[relay] !== '1'))}
+                      onClick={() =>
+                        settings.edit(relays, setBit(curRelays, relay, curRelays[relay] !== '1'))
+                      }
                     />
                   ))}
                   {showFloors && (

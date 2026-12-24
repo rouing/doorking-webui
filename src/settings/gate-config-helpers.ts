@@ -5,7 +5,10 @@ export const AREA_CODE_MODE_LABELS: Record<AreaCodeMode, string> = {
   255: '255 Area Codes',
 };
 
-const ALL_AREA_CODE_OPTIONS: readonly string[] = [AREA_CODE_MODE_LABELS[10], AREA_CODE_MODE_LABELS[255]];
+const ALL_AREA_CODE_OPTIONS: readonly string[] = [
+  AREA_CODE_MODE_LABELS[10],
+  AREA_CODE_MODE_LABELS[255],
+];
 
 export interface AreaCodeOptionsResult {
   options: string[];
@@ -32,7 +35,9 @@ export function areaCodeOptionsFor(
     return { options: [], locked: false, hidden: true };
   }
   const listed = [...new Set(modes.map((mode) => AREA_CODE_MODE_LABELS[mode]))];
-  const hasUnlistedStored = Boolean(allowStoredValue && currentValue && !listed.includes(currentValue));
+  const hasUnlistedStored = Boolean(
+    allowStoredValue && currentValue && !listed.includes(currentValue),
+  );
   if (hasUnlistedStored && currentValue) {
     return {
       options: [currentValue, ...listed],

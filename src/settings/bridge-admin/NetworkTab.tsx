@@ -80,7 +80,8 @@ export function NetworkTab({
         <Alert severity="info">
           <Stack gap={6}>
             <Typography variant="bodyMedium">
-              300 s auto-revert trial in progress{typeof trial.remainingS === 'number' ? ` (${trial.remainingS}s remaining)` : ''}…
+              300 s auto-revert trial in progress
+              {typeof trial.remainingS === 'number' ? ` (${trial.remainingS}s remaining)` : ''}…
             </Typography>
             <Progress
               key="indeterminate"
@@ -119,7 +120,10 @@ export function NetworkTab({
                   disabled={effectiveWritesDisabled || configSaving}
                   onChange={(e) => {
                     const next = e.detail.value;
-                    setConfigDraft({ ...configDraft, netMode: next === 'static' ? 'static' : 'dhcp' });
+                    setConfigDraft({
+                      ...configDraft,
+                      netMode: next === 'static' ? 'static' : 'dhcp',
+                    });
                   }}
                 >
                   <SelectOption value="dhcp" label="DHCP" />
@@ -168,7 +172,13 @@ export function NetworkTab({
           </Inline>
 
           {configDraft.netMode === 'static' && (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 12 }}>
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))',
+                gap: 12,
+              }}
+            >
               <Field label="IP address">
                 <TextField
                   variant="filled"
@@ -223,7 +233,9 @@ export function NetworkTab({
           <Divider />
 
           <Stack gap={10}>
-            <Typography as="span" variant="titleSmall">DNS</Typography>
+            <Typography as="span" variant="titleSmall">
+              DNS
+            </Typography>
             <Inline gap={12} wrap>
               <div style={{ flex: phone ? '1 1 100%' : '0 1 200px', minWidth: 0 }}>
                 <Field label="Primary DNS">
@@ -261,7 +273,9 @@ export function NetworkTab({
           <Divider />
 
           <Stack gap={10}>
-            <Typography as="span" variant="titleSmall">mDNS</Typography>
+            <Typography as="span" variant="titleSmall">
+              mDNS
+            </Typography>
             <Inline gap={16} align="center" wrap>
               <FieldRow
                 disabled={effectiveWritesDisabled || configSaving}
@@ -269,7 +283,9 @@ export function NetworkTab({
                   <Switch
                     checked={configDraft.mdnsEnabled ?? true}
                     disabled={effectiveWritesDisabled || configSaving}
-                    onChange={(e) => setConfigDraft({ ...configDraft, mdnsEnabled: e.detail.checked })}
+                    onChange={(e) =>
+                      setConfigDraft({ ...configDraft, mdnsEnabled: e.detail.checked })
+                    }
                   />
                 }
                 label="Enable mDNS"
@@ -304,7 +320,9 @@ export function NetworkTab({
                     error={Boolean(configErrors.mdnsHostname)}
                     supportingText={configErrors.mdnsHostname}
                     aria-label="mDNS hostname"
-                    onInput={(e) => setConfigDraft({ ...configDraft, mdnsHostname: e.detail.value })}
+                    onInput={(e) =>
+                      setConfigDraft({ ...configDraft, mdnsHostname: e.detail.value })
+                    }
                   />
                 </Field>
               </div>
@@ -314,7 +332,9 @@ export function NetworkTab({
           <Divider />
 
           <Stack gap={10}>
-            <Typography as="span" variant="titleSmall">NTP &amp; Timezone</Typography>
+            <Typography as="span" variant="titleSmall">
+              NTP &amp; Timezone
+            </Typography>
             <FieldRow
               disabled={effectiveWritesDisabled || configSaving}
               control={
@@ -351,7 +371,9 @@ export function NetworkTab({
                     value={configDraft.timezone ?? ''}
                     disabled={effectiveWritesDisabled || configSaving}
                     error={Boolean(configErrors.timezone)}
-                    supportingText={configErrors.timezone ?? 'IANA name (America/Chicago) or POSIX TZ'}
+                    supportingText={
+                      configErrors.timezone ?? 'IANA name (America/Chicago) or POSIX TZ'
+                    }
                     aria-label="Timezone"
                     onInput={(e) => setConfigDraft({ ...configDraft, timezone: e.detail.value })}
                   />
@@ -363,14 +385,18 @@ export function NetworkTab({
           <Divider />
 
           <Stack gap={10}>
-            <Typography as="span" variant="titleSmall">Network Watchdog</Typography>
+            <Typography as="span" variant="titleSmall">
+              Network Watchdog
+            </Typography>
             <FieldRow
               disabled={effectiveWritesDisabled || configSaving}
               control={
                 <Switch
                   checked={configDraft.watchdogEnabled ?? false}
                   disabled={effectiveWritesDisabled || configSaving}
-                  onChange={(e) => setConfigDraft({ ...configDraft, watchdogEnabled: e.detail.checked })}
+                  onChange={(e) =>
+                    setConfigDraft({ ...configDraft, watchdogEnabled: e.detail.checked })
+                  }
                 />
               }
               label="Enable Watchdog"
@@ -403,7 +429,9 @@ export function NetworkTab({
             <>
               <Divider />
               <Stack gap={8}>
-                <Typography as="span" variant="titleSmall">Bluetooth (BLE)</Typography>
+                <Typography as="span" variant="titleSmall">
+                  Bluetooth (BLE)
+                </Typography>
                 <Inline gap={12} align="center">
                   <FieldRow
                     disabled={effectiveWritesDisabled || bleBusy}
@@ -426,7 +454,8 @@ export function NetworkTab({
             <Surface level={3} radius="lg" pad={12}>
               <Stack gap={4}>
                 <Typography variant="bodyMedium">
-                  Wi-Fi SSID (read-only): <strong>{configDraft.wifiSsid || 'Not configured'}</strong>
+                  Wi-Fi SSID (read-only):{' '}
+                  <strong>{configDraft.wifiSsid || 'Not configured'}</strong>
                 </Typography>
                 <Typography variant="bodySmall" tone="muted">
                   {BRIDGE_ADMIN_MESSAGES.wifiReadOnlyHint}
@@ -439,7 +468,9 @@ export function NetworkTab({
             <Button
               size="s"
               variant="filled"
-              disabled={effectiveWritesDisabled || configSaving || !configHasChanges || configHasErrors}
+              disabled={
+                effectiveWritesDisabled || configSaving || !configHasChanges || configHasErrors
+              }
               onClick={onSaveConfig}
             >
               {configNeedsRestart ? 'Save & test (300s auto-revert)' : 'Save live settings'}

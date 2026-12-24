@@ -82,7 +82,12 @@ function BridgeLabelCard({
               size="sm"
               tone="neutral"
               label={formatBoardVariant(bridge.boardVariant)}
-              style={{ color: '#111', backgroundColor: '#fff', border: '1px solid #666', padding: '3px 12px' }}
+              style={{
+                color: '#111',
+                backgroundColor: '#fff',
+                border: '1px solid #666',
+                padding: '3px 12px',
+              }}
             />
           </div>
           {gatePhone && (
@@ -147,7 +152,9 @@ export function BridgeLabelDialog({ bridge, gatePhone, onClose }: BridgeLabelDia
           onClose={onClose}
           actions={
             <>
-              <Button variant="text" onClick={onClose}>Close</Button>
+              <Button variant="text" onClick={onClose}>
+                Close
+              </Button>
               <Button
                 variant="filled"
                 icon={ICON_SVG.print}
@@ -162,19 +169,23 @@ export function BridgeLabelDialog({ bridge, gatePhone, onClose }: BridgeLabelDia
           {bridge && (
             <Stack gap={16}>
               <Typography variant="bodyMedium" tone="muted">
-                Permanent hardware label for this registered bridge. Claim codes are temporary and are never printed.
+                Permanent hardware label for this registered bridge. Claim codes are temporary and
+                are never printed.
               </Typography>
               <BridgeLabelCard bridge={bridge} gatePhone={gatePhone} onCanvas={setPreviewCanvas} />
             </Stack>
           )}
         </Dialog>
       </OverlayHost>
-      {open && bridge && typeof document !== 'undefined' && createPortal(
-        <div className="bridge-print-only">
-          <BridgeLabelCard bridge={bridge} gatePhone={gatePhone} onCanvas={setPrintCanvas} />
-        </div>,
-        document.body,
-      )}
+      {open &&
+        bridge &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div className="bridge-print-only">
+            <BridgeLabelCard bridge={bridge} gatePhone={gatePhone} onCanvas={setPrintCanvas} />
+          </div>,
+          document.body,
+        )}
     </>
   );
 }

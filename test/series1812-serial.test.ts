@@ -60,10 +60,22 @@ interface MockBoardConfig {
   tail?: Uint8Array;
   busyPollsPerBlock?: number;
   onChecksum?: (ctx: { addr: number; opCount: number; lastBlock: Uint8Array }) => number | null;
-  onReadBlock?: (ctx: { addr: number; phase: string; opCount: number; seq: number }) => 'ok' | 'nak' | 'bad_len';
+  onReadBlock?: (ctx: {
+    addr: number;
+    phase: string;
+    opCount: number;
+    seq: number;
+  }) => 'ok' | 'nak' | 'bad_len';
   onWriteBlock?: (ctx: { addr: number; opCount: number; payload: Uint8Array }) => 'ok' | 'nak';
-  onQueryAddr?: (ctx: { addr: number; mode: 'none' | 'data' | 'tx' | 'send'; opCount: number }) => number;
-  onSetClock?: (ctx: { payload: Uint8Array; attempt: number }) => number | { replyOp: number; advanceMs?: number };
+  onQueryAddr?: (ctx: {
+    addr: number;
+    mode: 'none' | 'data' | 'tx' | 'send';
+    opCount: number;
+  }) => number;
+  onSetClock?: (ctx: {
+    payload: Uint8Array;
+    attempt: number;
+  }) => number | { replyOp: number; advanceMs?: number };
   onReset?: (ctx: { resetAttempt: number }) => 'ok' | 'timeout' | 'bad_len' | 'stray_byte';
   onAdvanceClock?: (ms: number) => void;
 }
@@ -84,11 +96,17 @@ interface MockBoardState {
 function createMock1812SerialPort(cfg: MockBoardConfig = {}): MockBoardState {
   const boardAscii = cfg.boardAscii ?? '1971015AA';
   const masterCode = cfg.masterCode ?? 1234;
-  const dataImage = cfg.dataImage ? new Uint8Array(cfg.dataImage) : new Uint8Array(DATA1812_SIZE).fill(0xff);
+  const dataImage = cfg.dataImage
+    ? new Uint8Array(cfg.dataImage)
+    : new Uint8Array(DATA1812_SIZE).fill(0xff);
   dataImage[0] = masterCode & 0xff;
   dataImage[1] = (masterCode >> 8) & 0xff;
-  const txImage = cfg.txImage ? new Uint8Array(cfg.txImage) : new Uint8Array(S1812_TX_SIZE).fill(0xff);
-  const tail = cfg.tail ? new Uint8Array(cfg.tail) : new Uint8Array(TROUBLESHOOTING_SIZE).fill(0x42);
+  const txImage = cfg.txImage
+    ? new Uint8Array(cfg.txImage)
+    : new Uint8Array(S1812_TX_SIZE).fill(0xff);
+  const tail = cfg.tail
+    ? new Uint8Array(cfg.tail)
+    : new Uint8Array(TROUBLESHOOTING_SIZE).fill(0x42);
 
   const commands: Array<{ op: number; seq: number; payload: Uint8Array }> = [];
   const clockPayloads: Uint8Array[] = [];
@@ -103,7 +121,8 @@ function createMock1812SerialPort(cfg: MockBoardConfig = {}): MockBoardState {
   let txQueue = new Uint8Array(0);
 
   let addr = 0;
-  let phase: 'handshake' | 'auth_seek' | 'auth_mode' | 'auth_read' | 'auth_trailing' | 'ready' = 'handshake';
+  let phase: 'handshake' | 'auth_seek' | 'auth_mode' | 'auth_read' | 'auth_trailing' | 'ready' =
+    'handshake';
   let authBlockLen = S1812_AUTH_BLOCK_NETWORK;
   let mode: 'none' | 'data' | 'tx' | 'send' = 'none';
   let lastBlock: Uint8Array = new Uint8Array(DATA1812_BLOCK_SIZE);
@@ -165,7 +184,11 @@ function createMock1812SerialPort(cfg: MockBoardConfig = {}): MockBoardState {
 
     if (op === S1812.HANDSHAKE) {
       phase = 'auth_seek';
-      pushFrame(seq, S1812.HANDSHAKE, Array.from(boardAscii, (ch) => ch.charCodeAt(0)));
+      pushFrame(
+        seq,
+        S1812.HANDSHAKE,
+        Array.from(boardAscii, (ch) => ch.charCodeAt(0)),
+      );
       return;
     }
     if (op === S1812.SET_ADDR) {
@@ -209,13 +232,17 @@ function createMock1812SerialPort(cfg: MockBoardConfig = {}): MockBoardState {
     }
     if (op === S1812.QUERY_ADDR) {
       queryCalls++;
-      const reported = cfg.onQueryAddr ? cfg.onQueryAddr({ addr, mode, opCount: queryCalls }) : addr;
+      const reported = cfg.onQueryAddr
+        ? cfg.onQueryAddr({ addr, mode, opCount: queryCalls })
+        : addr;
       pushFrame(seq, S1812.QUERY_ADDR, [(reported >> 8) & 0xff, reported & 0xff]);
       return;
     }
     if (op === S1812.READ_BLOCK) {
       readCalls++;
-      const fault = cfg.onReadBlock ? cfg.onReadBlock({ addr, phase, opCount: readCalls, seq }) : 'ok';
+      const fault = cfg.onReadBlock
+        ? cfg.onReadBlock({ addr, phase, opCount: readCalls, seq })
+        : 'ok';
       if (fault === 'nak') {
         pushFrame(seq, S1812.NAK);
         return;
@@ -236,7 +263,9 @@ function createMock1812SerialPort(cfg: MockBoardConfig = {}): MockBoardState {
     }
     if (op === S1812.WRITE_BLOCK) {
       writeCalls++;
-      const fault = cfg.onWriteBlock ? cfg.onWriteBlock({ addr, opCount: writeCalls, payload }) : 'ok';
+      const fault = cfg.onWriteBlock
+        ? cfg.onWriteBlock({ addr, opCount: writeCalls, payload })
+        : 'ok';
       if (fault === 'nak') {
         pushFrame(seq, S1812.NAK);
         return;
@@ -248,7 +277,9 @@ function createMock1812SerialPort(cfg: MockBoardConfig = {}): MockBoardState {
     }
     if (op === S1812.CHECKSUM) {
       checksumCalls++;
-      const override = cfg.onChecksum ? cfg.onChecksum({ addr, opCount: checksumCalls, lastBlock }) : null;
+      const override = cfg.onChecksum
+        ? cfg.onChecksum({ addr, opCount: checksumCalls, lastBlock })
+        : null;
       const sum = override ?? checksum1812(lastBlock);
       pushFrame(seq, S1812.CHECKSUM, [(sum >> 8) & 0xff, sum & 0xff]);
       return;
@@ -276,7 +307,9 @@ function createMock1812SerialPort(cfg: MockBoardConfig = {}): MockBoardState {
     if (op === S1812.SET_CLOCK) {
       clockAttempts++;
       clockPayloads.push(new Uint8Array([op, ...payload]));
-      const outcome = cfg.onSetClock ? cfg.onSetClock({ payload, attempt: clockAttempts }) : S1812.CLOCK_ACK;
+      const outcome = cfg.onSetClock
+        ? cfg.onSetClock({ payload, attempt: clockAttempts })
+        : S1812.CLOCK_ACK;
       const replyOp = typeof outcome === 'number' ? outcome : outcome.replyOp;
       const advanceMs = typeof outcome === 'number' ? 0 : (outcome.advanceMs ?? 0);
       if (advanceMs > 0) cfg.onAdvanceClock?.(advanceMs);
@@ -285,7 +318,11 @@ function createMock1812SerialPort(cfg: MockBoardConfig = {}): MockBoardState {
       return;
     }
     if (op === S1812.FINALIZE) {
-      assert.equal(clockAccepted, true, '0x21 finalize must only be sent AFTER 0x07 Set Clock gets 0x0B');
+      assert.equal(
+        clockAccepted,
+        true,
+        '0x21 finalize must only be sent AFTER 0x07 Set Clock gets 0x0B',
+      );
       pushFrame(seq, S1812.FINALIZE);
       return;
     }
@@ -304,9 +341,15 @@ function createMock1812SerialPort(cfg: MockBoardConfig = {}): MockBoardState {
   const port: SerialPort = {
     onconnect: null,
     ondisconnect: null,
-    get readable() { return readable; },
-    get writable() { return writable; },
-    getInfo() { return { usbVendorId: 0x0403, usbProductId: 0x6001 }; },
+    get readable() {
+      return readable;
+    },
+    get writable() {
+      return writable;
+    },
+    getInfo() {
+      return { usbVendorId: 0x0403, usbProductId: 0x6001 };
+    },
     addEventListener: events.addEventListener.bind(events),
     removeEventListener: events.removeEventListener.bind(events),
     dispatchEvent: events.dispatchEvent.bind(events),
@@ -314,8 +357,12 @@ function createMock1812SerialPort(cfg: MockBoardConfig = {}): MockBoardState {
       openCalls.push(options);
       txQueue = new Uint8Array(0);
       readable = new ReadableStream<Uint8Array>({
-        start(controller) { rxController = controller; },
-        cancel() { rxController = null; },
+        start(controller) {
+          rxController = controller;
+        },
+        cancel() {
+          rxController = null;
+        },
       });
       writable = new WritableStream<Uint8Array>({
         write(chunk) {
@@ -342,16 +389,25 @@ function createMock1812SerialPort(cfg: MockBoardConfig = {}): MockBoardState {
       rxController = null;
       return Promise.resolve();
     },
-    setSignals() { return Promise.resolve(); },
+    setSignals() {
+      return Promise.resolve();
+    },
     getSignals() {
-      return Promise.resolve({ dataCarrierDetect: false, clearToSend: true, ringIndicator: false, dataSetReady: true });
+      return Promise.resolve({
+        dataCarrierDetect: false,
+        clearToSend: true,
+        ringIndicator: false,
+        dataSetReady: true,
+      });
     },
   };
 
   state.handle = {
     port,
     openCalls,
-    get closeCalls() { return closeCalls; },
+    get closeCalls() {
+      return closeCalls;
+    },
   };
   return state;
 }
@@ -371,7 +427,10 @@ function jsonResponse(body: unknown, status = 200): Response {
 
 test('encodeFrame1812, checksum1812, and series1812VerifyIgnore match API vectors', () => {
   assert.deepEqual([...encodeFrame1812(1, S1812.HANDSHAKE)], [0x01, 0x17, 0x03]);
-  assert.deepEqual([...encodeFrame1812(2, S1812.SET_ADDR, Uint8Array.of(0x33, 0x00))], [0x02, 0x09, 0x05, 0x33, 0x00]);
+  assert.deepEqual(
+    [...encodeFrame1812(2, S1812.SET_ADDR, Uint8Array.of(0x33, 0x00))],
+    [0x02, 0x09, 0x05, 0x33, 0x00],
+  );
   const block64 = new Uint8Array(64).fill(0xab);
   const frame67 = encodeFrame1812(0xfe, S1812.WRITE_BLOCK, block64);
   assert.equal(frame67.length, 67);
@@ -383,16 +442,33 @@ test('encodeFrame1812, checksum1812, and series1812VerifyIgnore match API vector
 });
 
 test('encodeClock1812 produces exact 8-byte vectors for hour=0, hour=12, and PM hour', () => {
-  assert.deepEqual([...encodeClock1812(new Date(2026, 2, 1, 0, 5, 0))], [0x07, 0x00, 0x05, 0x00, 3, 1, 26, 1]);
-  assert.deepEqual([...encodeClock1812(new Date(2026, 6, 4, 12, 34, 0))], [0x07, 0x12, 0x34, 0x01, 7, 4, 26, 7]);
-  assert.deepEqual([...encodeClock1812(new Date(2026, 11, 19, 15, 59, 0))], [0x07, 0x03, 0x59, 0x01, 12, 19, 26, 7]);
+  assert.deepEqual(
+    [...encodeClock1812(new Date(2026, 2, 1, 0, 5, 0))],
+    [0x07, 0x00, 0x05, 0x00, 3, 1, 26, 1],
+  );
+  assert.deepEqual(
+    [...encodeClock1812(new Date(2026, 6, 4, 12, 34, 0))],
+    [0x07, 0x12, 0x34, 0x01, 7, 4, 26, 7],
+  );
+  assert.deepEqual(
+    [...encodeClock1812(new Date(2026, 11, 19, 15, 59, 0))],
+    [0x07, 0x03, 0x59, 0x01, 12, 19, 26, 7],
+  );
 });
 
 test('handshake1812 over mock SerialPort uses flowControl none (rtscts false), 64 B serial / 72 B network auth blocks, and wire seq >= 2', async () => {
   const serBoard = createMock1812SerialPort({ boardAscii: '1974021AA', masterCode: 7 });
-  const serSession = await openWebSerialSession(serBoard.handle.port, { baudRate: 19200, flowControl: 'none', softCloseDelayMs: 0 });
+  const serSession = await openWebSerialSession(serBoard.handle.port, {
+    baudRate: 19200,
+    flowControl: 'none',
+    softCloseDelayMs: 0,
+  });
   try {
-    const info = await handshake1812(await serSession.connect(), { masterCode: '0007', mode: 'serial', timing: FAST });
+    const info = await handshake1812(await serSession.connect(), {
+      masterCode: '0007',
+      mode: 'serial',
+      timing: FAST,
+    });
     assert.deepEqual(info, { boardId: 1974, fwRev: 21, compatSuffix: 'AA' });
   } finally {
     await serSession.closeSession();
@@ -401,14 +477,32 @@ test('handshake1812 over mock SerialPort uses flowControl none (rtscts false), 6
   assert.deepEqual(serBoard.authReadSizes, [S1812_AUTH_BLOCK_SERIAL]);
   assert.deepEqual(
     serBoard.commands.map((c) => c.op),
-    [S1812.HANDSHAKE, S1812.SET_ADDR, S1812.SERIAL_AUTH, S1812.READ_BLOCK, S1812.CHECKSUM, S1812.SERIAL_AUTH],
+    [
+      S1812.HANDSHAKE,
+      S1812.SET_ADDR,
+      S1812.SERIAL_AUTH,
+      S1812.READ_BLOCK,
+      S1812.CHECKSUM,
+      S1812.SERIAL_AUTH,
+    ],
   );
-  assert.deepEqual(serBoard.commands.map((c) => c.seq), [2, 3, 4, 5, 6, 7]);
+  assert.deepEqual(
+    serBoard.commands.map((c) => c.seq),
+    [2, 3, 4, 5, 6, 7],
+  );
 
   const netBoard = createMock1812SerialPort({ boardAscii: '1971012AA', masterCode: 4321 });
-  const netSession = await openWebSerialSession(netBoard.handle.port, { baudRate: 19200, flowControl: 'none', softCloseDelayMs: 0 });
+  const netSession = await openWebSerialSession(netBoard.handle.port, {
+    baudRate: 19200,
+    flowControl: 'none',
+    softCloseDelayMs: 0,
+  });
   try {
-    const info = await handshake1812(await netSession.connect(), { masterCode: '4321', mode: 'network', timing: FAST });
+    const info = await handshake1812(await netSession.connect(), {
+      masterCode: '4321',
+      mode: 'network',
+      timing: FAST,
+    });
     assert.deepEqual(info, { boardId: 1971, fwRev: 12, compatSuffix: 'AA' });
   } finally {
     await netSession.closeSession();
@@ -416,7 +510,14 @@ test('handshake1812 over mock SerialPort uses flowControl none (rtscts false), 6
   assert.deepEqual(netBoard.authReadSizes, [S1812_AUTH_BLOCK_NETWORK]);
   assert.deepEqual(
     netBoard.commands.map((c) => c.op),
-    [S1812.HANDSHAKE, S1812.SET_ADDR, S1812.NETWORK_AUTH, S1812.READ_BLOCK, S1812.CHECKSUM, S1812.SERIAL_AUTH],
+    [
+      S1812.HANDSHAKE,
+      S1812.SET_ADDR,
+      S1812.NETWORK_AUTH,
+      S1812.READ_BLOCK,
+      S1812.CHECKSUM,
+      S1812.SERIAL_AUTH,
+    ],
   );
 });
 
@@ -430,8 +531,16 @@ test('parseHandshake1812 rejects system IDs below 1000 such as 0971 and accepts 
     return out;
   };
   assert.throws(() => parseHandshake1812(mkReply('0971015AA')), /Invalid 1812 system ID "0971"/);
-  assert.deepEqual(parseHandshake1812(mkReply('1000015AA')), { boardId: 1000, fwRev: 15, compatSuffix: 'AA' });
-  assert.deepEqual(parseHandshake1812(mkReply('1971015AA')), { boardId: 1971, fwRev: 15, compatSuffix: 'AA' });
+  assert.deepEqual(parseHandshake1812(mkReply('1000015AA')), {
+    boardId: 1000,
+    fwRev: 15,
+    compatSuffix: 'AA',
+  });
+  assert.deepEqual(parseHandshake1812(mkReply('1971015AA')), {
+    boardId: 1971,
+    fwRev: 15,
+    compatSuffix: 'AA',
+  });
 });
 
 test('pullResidents1812 and pullTransactions1812 over SerialPort return 6,144 B (+ 0x19 tail) and 6,528 B with 0x07 -> 0x21 -> 0x0C', async () => {
@@ -440,7 +549,11 @@ test('pullResidents1812 and pullTransactions1812 over SerialPort return 6,144 B 
   image[1] = 0x04;
   const tail = makePatternBuffer(TROUBLESHOOTING_SIZE, 99);
   const resBoard = createMock1812SerialPort({ dataImage: image, tail, masterCode: 1234 });
-  const resSession = await openWebSerialSession(resBoard.handle.port, { baudRate: 19200, flowControl: 'none', softCloseDelayMs: 0 });
+  const resSession = await openWebSerialSession(resBoard.handle.port, {
+    baudRate: 19200,
+    flowControl: 'none',
+    softCloseDelayMs: 0,
+  });
   const pulled = await pullResidents1812(resSession.connect, {
     masterCode: '1234',
     mode: 'serial',
@@ -456,7 +569,11 @@ test('pullResidents1812 and pullTransactions1812 over SerialPort return 6,144 B 
 
   const txImage = makePatternBuffer(S1812_TX_SIZE, 77);
   const txBoard = createMock1812SerialPort({ txImage, masterCode: 1234 });
-  const txSession = await openWebSerialSession(txBoard.handle.port, { baudRate: 19200, flowControl: 'none', softCloseDelayMs: 0 });
+  const txSession = await openWebSerialSession(txBoard.handle.port, {
+    baudRate: 19200,
+    flowControl: 'none',
+    softCloseDelayMs: 0,
+  });
   const txPulled = await pullTransactions1812(txSession.connect, {
     masterCode: '1234',
     mode: 'serial',
@@ -490,9 +607,16 @@ test('10-block rewind, 6-/2-block end rewind, [0F,0F,0F] resync, checksum skip, 
       return addr;
     },
   });
-  const pullSession = await openWebSerialSession(pullBoard.handle.port, { baudRate: 19200, flowControl: 'none', softCloseDelayMs: 0 });
-  await pullResidents1812(pullSession.connect, { masterCode: '1234', mode: 'serial', timing: FAST })
-    .finally(() => pullSession.closeSession());
+  const pullSession = await openWebSerialSession(pullBoard.handle.port, {
+    baudRate: 19200,
+    flowControl: 'none',
+    softCloseDelayMs: 0,
+  });
+  await pullResidents1812(pullSession.connect, {
+    masterCode: '1234',
+    mode: 'serial',
+    timing: FAST,
+  }).finally(() => pullSession.closeSession());
   assert.equal(dropped10Once, true);
   assert.equal(droppedEndOnce, true);
   assert.ok(pullBoard.addrSeeks.includes(0x0000));
@@ -511,9 +635,16 @@ test('10-block rewind, 6-/2-block end rewind, [0F,0F,0F] resync, checksum skip, 
       return addr;
     },
   });
-  const txSession = await openWebSerialSession(txBoard.handle.port, { baudRate: 19200, flowControl: 'none', softCloseDelayMs: 0 });
-  await pullTransactions1812(txSession.connect, { masterCode: '1234', mode: 'serial', timing: FAST })
-    .finally(() => txSession.closeSession());
+  const txSession = await openWebSerialSession(txBoard.handle.port, {
+    baudRate: 19200,
+    flowControl: 'none',
+    softCloseDelayMs: 0,
+  });
+  await pullTransactions1812(txSession.connect, {
+    masterCode: '1234',
+    mode: 'serial',
+    timing: FAST,
+  }).finally(() => txSession.closeSession());
   assert.equal(txEndMissed, true);
   assert.ok(txBoard.addrSeeks.includes(S1812_TX_BASE_ADDR + 100 * DATA1812_BLOCK_SIZE));
 
@@ -533,9 +664,16 @@ test('10-block rewind, 6-/2-block end rewind, [0F,0F,0F] resync, checksum skip, 
     },
     onReset: ({ resetAttempt }) => (resetAttempt === 1 ? 'bad_len' : 'stray_byte'),
   });
-  const sendSession = await openWebSerialSession(sendBoard.handle.port, { baudRate: 19200, flowControl: 'none', softCloseDelayMs: 0 });
-  const sent = await sendResidents1812(sendSession.connect, sendImage, { masterCode: '1234', mode: 'serial', timing: FAST })
-    .finally(() => sendSession.closeSession());
+  const sendSession = await openWebSerialSession(sendBoard.handle.port, {
+    baudRate: 19200,
+    flowControl: 'none',
+    softCloseDelayMs: 0,
+  });
+  const sent = await sendResidents1812(sendSession.connect, sendImage, {
+    masterCode: '1234',
+    mode: 'serial',
+    timing: FAST,
+  }).finally(() => sendSession.closeSession());
 
   assert.equal(sent.outcome, 'sent');
   assert.equal(sendBoard.committedBlocks, 96);
@@ -555,7 +693,9 @@ test('0x07 Set Clock retries on non-0x0B and late 0x0B, and AbortSignal cancels 
   try {
     const board = createMock1812SerialPort({
       masterCode: 1234,
-      onAdvanceClock: (ms) => { fakeNow += ms; },
+      onAdvanceClock: (ms) => {
+        fakeNow += ms;
+      },
       onSetClock: ({ attempt }) => {
         attempts = attempt;
         if (attempt === 1) return { replyOp: S1812.CLOCK_ACK, advanceMs: 1100 };
@@ -563,7 +703,11 @@ test('0x07 Set Clock retries on non-0x0B and late 0x0B, and AbortSignal cancels 
         return { replyOp: S1812.CLOCK_ACK, advanceMs: 10 };
       },
     });
-    const session = await openWebSerialSession(board.handle.port, { baudRate: 19200, flowControl: 'none', softCloseDelayMs: 0 });
+    const session = await openWebSerialSession(board.handle.port, {
+      baudRate: 19200,
+      flowControl: 'none',
+      softCloseDelayMs: 0,
+    });
     await pullTransactions1812(session.connect, {
       masterCode: '1234',
       mode: 'serial',
@@ -590,10 +734,15 @@ test('0x07 Set Clock retries on non-0x0B and late 0x0B, and AbortSignal cancels 
     softCloseDelayMs: 0,
   });
   await assert.rejects(
-    pullResidents1812(abortSession.connect, { masterCode: '1234', mode: 'serial', timing: FAST, signal: controller.signal }),
+    pullResidents1812(abortSession.connect, {
+      masterCode: '1234',
+      mode: 'serial',
+      timing: FAST,
+      signal: controller.signal,
+    }),
     (err: unknown) =>
-      (err instanceof Series1812Error && !err.retryable && /abort/i.test(err.message))
-      || (err instanceof Error && /Operation cancelled/i.test(err.message)),
+      (err instanceof Series1812Error && !err.retryable && /abort/i.test(err.message)) ||
+      (err instanceof Error && /Operation cancelled/i.test(err.message)),
   );
   await abortSession.closeSession();
 });
@@ -606,26 +755,36 @@ test('runWebSerialPull and runWebSerialSend dispatch on begin.systemFamily === s
   const calls: Array<{ method: string; url: string; body: Record<string, unknown> }> = [];
 
   globalThis.fetch = (input: string | URL | Request, init?: RequestInit) => {
-    const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    const url =
+      typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
     const method = (init?.method ?? 'GET').toUpperCase();
-    const body = typeof init?.body === 'string' ? JSON.parse(init.body) as Record<string, unknown> : {};
+    const body =
+      typeof init?.body === 'string' ? (JSON.parse(init.body) as Record<string, unknown>) : {};
     calls.push({ method, url, body });
 
     if (url.endsWith('/local-sync/begin')) {
       const what = String(body.what);
-      return Promise.resolve(jsonResponse({
-        leaseId: `lease-${what}`,
-        what,
-        systemFamily: 'series1812',
-        imageSizeBytes: DATA1812_SIZE,
-        expiresAt: '2026-12-19T12:00:00.000Z',
-        masterCode: '1234',
-        serialBaud: 19200,
-        ...(what === 'send' ? { sendImageB64: Buffer.from(image).toString('base64'), changedBlocks: { 'data1812.bin': [0, 1] } } : {}),
-      }));
+      return Promise.resolve(
+        jsonResponse({
+          leaseId: `lease-${what}`,
+          what,
+          systemFamily: 'series1812',
+          imageSizeBytes: DATA1812_SIZE,
+          expiresAt: '2026-12-19T12:00:00.000Z',
+          masterCode: '1234',
+          serialBaud: 19200,
+          ...(what === 'send'
+            ? {
+                sendImageB64: Buffer.from(image).toString('base64'),
+                changedBlocks: { 'data1812.bin': [0, 1] },
+              }
+            : {}),
+        }),
+      );
     }
     if (url.endsWith('/heartbeat')) return Promise.resolve(jsonResponse({ ok: true }));
-    if (url.endsWith('/complete')) return Promise.resolve(jsonResponse({ ok: true, summary: 'Synced 1812', log: [] }));
+    if (url.endsWith('/complete'))
+      return Promise.resolve(jsonResponse({ ok: true, summary: 'Synced 1812', log: [] }));
     return Promise.resolve(jsonResponse({ ok: true }));
   };
 
@@ -673,9 +832,11 @@ test('runWebSerialLoginVerify pulls 6144-byte data1812.bin with flowControl none
   const calls: Array<{ method: string; url: string; body: Record<string, unknown> }> = [];
 
   globalThis.fetch = (input: string | URL | Request, init?: RequestInit) => {
-    const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    const url =
+      typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
     const method = (init?.method ?? 'GET').toUpperCase();
-    const body = typeof init?.body === 'string' ? JSON.parse(init.body) as Record<string, unknown> : {};
+    const body =
+      typeof init?.body === 'string' ? (JSON.parse(init.body) as Record<string, unknown>) : {};
     calls.push({ method, url, body });
     return Promise.resolve(jsonResponse({ ok: true, changed: true, checking: false }));
   };
@@ -692,13 +853,14 @@ test('runWebSerialLoginVerify pulls 6144-byte data1812.bin with flowControl none
     });
     assert.equal(reply.changed, true);
     assert.equal(must(board.handle.openCalls[0]).flowControl, 'none');
-    const verifyCall = calls.find((c) => c.method === 'POST' && c.url.endsWith('/login/local-serial'));
+    const verifyCall = calls.find(
+      (c) => c.method === 'POST' && c.url.endsWith('/login/local-serial'),
+    );
     assert.ok(verifyCall, 'expected POST /login/local-serial');
     assert.equal(verifyCall.body.masterCode, '1234');
     assert.equal(verifyCall.body.serialBaud, 19200);
     assert.equal(base64ToBytes(String(verifyCall.body.verifiedImageB64)).length, DATA1812_SIZE);
     assert.deepEqual(verifyCall.body.boardInfo, { boardId: 1971, fwRev: 15, compatSuffix: 'AA' });
-
   } finally {
     globalThis.fetch = origFetch;
   }

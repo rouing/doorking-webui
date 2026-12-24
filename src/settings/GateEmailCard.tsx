@@ -55,12 +55,12 @@ const ALNUM_CHAR_RE = /^[a-z0-9]$/i;
 
 function isValidSmtpHostname(value: string): boolean {
   return (
-    value.length >= 1
-    && value.length <= MAX_HOST_LEN
-    && !value.includes('..')
-    && ALNUM_CHAR_RE.test(value[0] ?? '')
-    && ALNUM_CHAR_RE.test(value.at(-1) ?? '')
-    && HOSTNAME_CHARS_RE.test(value)
+    value.length >= 1 &&
+    value.length <= MAX_HOST_LEN &&
+    !value.includes('..') &&
+    ALNUM_CHAR_RE.test(value[0] ?? '') &&
+    ALNUM_CHAR_RE.test(value.at(-1) ?? '') &&
+    HOSTNAME_CHARS_RE.test(value)
   );
 }
 const IPV4_OCTET_RE = /^(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)$/;
@@ -95,7 +95,10 @@ export interface GateEmailCardProps {
 
 function sanitizeMessage(raw: string | null | undefined, fallback: string): string {
   if (!raw) return fallback;
-  const cleaned = raw.replace(/[\r\n\t]+/g, ' ').replace(/\s{2,}/g, ' ').trim();
+  const cleaned = raw
+    .replace(/[\r\n\t]+/g, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
   if (!cleaned) return fallback;
   return cleaned.length > 300 ? `${cleaned.slice(0, 297)}…` : cleaned;
 }
@@ -115,12 +118,16 @@ function formatTestedDate(iso: string): string {
   if (diffMs >= 0 && diffMs < 60_000) return 'just now';
   if (diffMs >= 60_000 && diffMs < 3_600_000) return `${Math.floor(diffMs / 60_000)}m ago`;
   if (diffMs >= 3_600_000 && diffMs < 86_400_000) return `${Math.floor(diffMs / 3_600_000)}h ago`;
-  if (diffMs >= 86_400_000 && diffMs < 7 * 86_400_000) return `${Math.floor(diffMs / 86_400_000)}d ago`;
+  if (diffMs >= 86_400_000 && diffMs < 7 * 86_400_000)
+    return `${Math.floor(diffMs / 86_400_000)}d ago`;
   const d = new Date(ts);
   const sameYear = d.getFullYear() === new Date().getFullYear();
-  return d.toLocaleDateString('en-US', sameYear
-    ? { month: 'short', day: 'numeric' }
-    : { month: 'short', day: 'numeric', year: 'numeric' });
+  return d.toLocaleDateString(
+    'en-US',
+    sameYear
+      ? { month: 'short', day: 'numeric' }
+      : { month: 'short', day: 'numeric', year: 'numeric' },
+  );
 }
 
 function validateOptionalEmail(raw: string): string {
@@ -186,18 +193,18 @@ function isValidIpv6Literal(value: string): boolean {
 function validateSmtpHost(raw: string): string {
   const trimmed = raw.trim();
   if (!trimmed) return 'SMTP host is required.';
-  if (
-    /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed)
-    || trimmed.includes('/')
-    || /\s/.test(trimmed)
-  ) {
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed) || trimmed.includes('/') || /\s/.test(trimmed)) {
     return 'Enter a hostname or IP address without protocol, port, or path (for example smtp.gmail.com).';
   }
   if (trimmed.startsWith('[') || trimmed.endsWith(']')) {
     if (trimmed.includes(']:')) {
       return 'Enter a hostname or IP address without protocol, port, or path (for example smtp.gmail.com).';
     }
-    if (!trimmed.startsWith('[') || !trimmed.endsWith(']') || !isValidIpv6Literal(trimmed.slice(1, -1))) {
+    if (
+      !trimmed.startsWith('[') ||
+      !trimmed.endsWith(']') ||
+      !isValidIpv6Literal(trimmed.slice(1, -1))
+    ) {
       return 'Enter a valid SMTP hostname or IPv6 address.';
     }
     return '';
@@ -244,8 +251,13 @@ export function GateEmailCard({ gapi, gate, siteName, onChanged }: GateEmailCard
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
   const [resetting, setResetting] = useState(false);
-  const [feedback, setFeedback] = useState<{ severity: 'success' | 'error'; text: string } | null>(null);
-  const [testFeedback, setTestFeedback] = useState<{ severity: 'success' | 'error'; text: string } | null>(null);
+  const [feedback, setFeedback] = useState<{ severity: 'success' | 'error'; text: string } | null>(
+    null,
+  );
+  const [testFeedback, setTestFeedback] = useState<{
+    severity: 'success' | 'error';
+    text: string;
+  } | null>(null);
 
   const reqId = useRef(0);
   const [dialog, confirm] = useConfirm();
@@ -274,7 +286,8 @@ export function GateEmailCard({ gapi, gate, siteName, onChanged }: GateEmailCard
       if (reqId.current !== id) return;
       applyServerState(info);
     } catch (err) {
-      if (reqId.current === id) setLoadError(sanitizeMessage(errorText(err), 'Could not load outbound email settings.'));
+      if (reqId.current === id)
+        setLoadError(sanitizeMessage(errorText(err), 'Could not load outbound email settings.'));
     } finally {
       if (reqId.current === id) setLoading(false);
     }
@@ -288,7 +301,9 @@ export function GateEmailCard({ gapi, gate, siteName, onChanged }: GateEmailCard
     setSubmitted(false);
     setShowPassword(false);
     void load();
-    return () => { reqId.current += 1; };
+    return () => {
+      reqId.current += 1;
+    };
   }, [gapi, gate.phoneNumber, load]);
 
   const displayNamePlaceholder = siteName.trim() || gate.siteName.trim() || 'DoorKing Gate Manager';
@@ -321,32 +336,30 @@ export function GateEmailCard({ gapi, gate, siteName, onChanged }: GateEmailCard
   const currentHost = host.trim().toLowerCase();
   const currentUsername = username.trim();
   const hasSavedPassword = Boolean(savedSmtp?.hasPassword);
-  const credentialsIdentityChanged = savedSmtp !== null && (
-    currentHost !== savedHost
-    || port !== savedSmtp.port
-    || security !== savedSmtp.security
-    || currentUsername !== savedUsername
-  );
+  const credentialsIdentityChanged =
+    savedSmtp !== null &&
+    (currentHost !== savedHost ||
+      port !== savedSmtp.port ||
+      security !== savedSmtp.security ||
+      currentUsername !== savedUsername);
   const canKeepSavedPassword = hasSavedPassword && !credentialsIdentityChanged;
-  const needsReenterPassword = hasSavedPassword && credentialsIdentityChanged && currentUsername.length > 0;
+  const needsReenterPassword =
+    hasSavedPassword && credentialsIdentityChanged && currentUsername.length > 0;
 
   const replyToError = validateOptionalEmail(replyTo);
   const hostError = mode === 'smtp' ? validateSmtpHost(host) : '';
   const fromAddressError = mode === 'smtp' ? validateRequiredEmail(fromAddress) : '';
-  const passwordError = (
-    mode === 'smtp'
-    && currentUsername.length > 0
-    && password.length === 0
-    && !canKeepSavedPassword
-  )
-    ? (needsReenterPassword
-      ? 'Re-enter the SMTP password when changing the host, port, security mode, or username.'
-      : 'SMTP password is required when a username is set.')
-    : '';
+  const passwordError =
+    mode === 'smtp' && currentUsername.length > 0 && password.length === 0 && !canKeepSavedPassword
+      ? needsReenterPassword
+        ? 'Re-enter the SMTP password when changing the host, port, security mode, or username.'
+        : 'SMTP password is required when a username is set.'
+      : '';
 
   const showReplyToError = Boolean(replyToError) && (submitted || replyTo.trim().length > 0);
   const showHostError = Boolean(hostError) && (submitted || host.trim().length > 0);
-  const showFromAddressError = Boolean(fromAddressError) && (submitted || fromAddress.trim().length > 0);
+  const showFromAddressError =
+    Boolean(fromAddressError) && (submitted || fromAddress.trim().length > 0);
   const showPasswordError = Boolean(passwordError) && submitted;
   const passwordHelperText = showPasswordError
     ? passwordError
@@ -356,7 +369,9 @@ export function GateEmailCard({ gapi, gate, siteName, onChanged }: GateEmailCard
         ? 'Password saved — leave blank to keep current password.'
         : undefined;
 
-  const portOptions: number[] = STANDARD_SMTP_PORTS.includes(port as (typeof STANDARD_SMTP_PORTS)[number])
+  const portOptions: number[] = STANDARD_SMTP_PORTS.includes(
+    port as (typeof STANDARD_SMTP_PORTS)[number],
+  )
     ? [...STANDARD_SMTP_PORTS]
     : [port, ...STANDARD_SMTP_PORTS];
 
@@ -364,7 +379,7 @@ export function GateEmailCard({ gapi, gate, siteName, onChanged }: GateEmailCard
     ? ''
     : isDirty
       ? 'Save your changes before sending a test email.'
-      : (mode === 'default' && !saved.platformEmailEnabled)
+      : mode === 'default' && !saved.platformEmailEnabled
         ? 'Platform email delivery is disabled on this server.'
         : '';
 
@@ -382,11 +397,11 @@ export function GateEmailCard({ gapi, gate, siteName, onChanged }: GateEmailCard
     setTestFeedback(null);
 
     if (
-      fromName.trim().length > MAX_DISPLAY_NAME
-      || replyToError
-      || hostError
-      || fromAddressError
-      || passwordError
+      fromName.trim().length > MAX_DISPLAY_NAME ||
+      replyToError ||
+      hostError ||
+      fromAddressError ||
+      passwordError
     ) {
       setFeedback({ severity: 'error', text: 'Fix the highlighted fields before saving.' });
       return;
@@ -398,15 +413,15 @@ export function GateEmailCard({ gapi, gate, siteName, onChanged }: GateEmailCard
       replyTo: replyTo.trim(),
       ...(mode === 'smtp'
         ? {
-          smtp: {
-            host: host.trim().toLowerCase(),
-            port,
-            security,
-            username: username.trim(),
-            ...(password.length > 0 ? { password } : {}),
-            fromAddress: fromAddress.trim(),
-          },
-        }
+            smtp: {
+              host: host.trim().toLowerCase(),
+              port,
+              security,
+              username: username.trim(),
+              ...(password.length > 0 ? { password } : {}),
+              fromAddress: fromAddress.trim(),
+            },
+          }
         : {}),
     };
 
@@ -417,7 +432,10 @@ export function GateEmailCard({ gapi, gate, siteName, onChanged }: GateEmailCard
       await onChanged?.();
       setFeedback({ severity: 'success', text: 'Outbound email settings saved.' });
     } catch (err) {
-      setFeedback({ severity: 'error', text: `Not saved: ${actionErrorText(err, 'Could not save outbound email settings.')}` });
+      setFeedback({
+        severity: 'error',
+        text: `Not saved: ${actionErrorText(err, 'Could not save outbound email settings.')}`,
+      });
     } finally {
       setSaving(false);
     }
@@ -456,7 +474,7 @@ export function GateEmailCard({ gapi, gate, siteName, onChanged }: GateEmailCard
     if (!saved || !hasSavedCustomSettings || busy) return;
     const confirmed = await confirm({
       title: 'Reset outbound email to platform default?',
-      body: 'This removes this gate\'s custom SMTP settings, display name, and reply-to address. Gate emails will use the platform default sender.',
+      body: "This removes this gate's custom SMTP settings, display name, and reply-to address. Gate emails will use the platform default sender.",
       action: 'Reset to Default',
       color: 'red',
     });
@@ -471,7 +489,10 @@ export function GateEmailCard({ gapi, gate, siteName, onChanged }: GateEmailCard
       await onChanged?.();
       setFeedback({ severity: 'success', text: 'Outbound email reset to platform default.' });
     } catch (err) {
-      setFeedback({ severity: 'error', text: `Could not reset: ${actionErrorText(err, 'Failed to reset outbound email settings.')}` });
+      setFeedback({
+        severity: 'error',
+        text: `Could not reset: ${actionErrorText(err, 'Failed to reset outbound email settings.')}`,
+      });
     } finally {
       setResetting(false);
     }
@@ -483,12 +504,19 @@ export function GateEmailCard({ gapi, gate, siteName, onChanged }: GateEmailCard
       <Inline gap={12} align="flex-start" justify="space-between" wrap>
         <div style={{ flex: '1 1 18rem', minWidth: 0 }}>
           <Inline gap={8} align="center">
-            <Icon name="emailOutlined" size={20} style={{ color: 'var(--mtrl-sys-color-primary)' }} />
-            <Typography variant="titleSmall" as="h3" style={{ fontWeight: 600 }}>Outbound Email</Typography>
+            <Icon
+              name="emailOutlined"
+              size={20}
+              style={{ color: 'var(--mtrl-sys-color-primary)' }}
+            />
+            <Typography variant="titleSmall" as="h3" style={{ fontWeight: 600 }}>
+              Outbound Email
+            </Typography>
           </Inline>
           <Typography variant="bodyMedium" tone="muted" style={{ marginTop: 4 }}>
-            Account-level security emails (password resets, email verification) always use the platform sender.
-            Gate invites, alerts, welcome messages, and resident updates use this gate&apos;s sender.
+            Account-level security emails (password resets, email verification) always use the
+            platform sender. Gate invites, alerts, welcome messages, and resident updates use this
+            gate&apos;s sender.
           </Typography>
         </div>
 
@@ -536,7 +564,13 @@ export function GateEmailCard({ gapi, gate, siteName, onChanged }: GateEmailCard
           severity="error"
           role="alert"
           action={
-            <Button size="s" variant="text" onClick={() => { void load(); }}>
+            <Button
+              size="s"
+              variant="text"
+              onClick={() => {
+                void load();
+              }}
+            >
               Retry
             </Button>
           }
@@ -546,10 +580,19 @@ export function GateEmailCard({ gapi, gate, siteName, onChanged }: GateEmailCard
       )}
 
       {saved && (
-        <form onSubmit={(event) => { void handleSave(event); }} noValidate>
+        <form
+          onSubmit={(event) => {
+            void handleSave(event);
+          }}
+          noValidate
+        >
           <HiddenFormSubmit disabled={!isDirty || busy} />
           <Stack gap={20}>
-            {loadError && <Alert severity="error" role="alert">{loadError}</Alert>}
+            {loadError && (
+              <Alert severity="error" role="alert">
+                {loadError}
+              </Alert>
+            )}
 
             {/* Mode selector */}
             <Stack gap={10}>
@@ -575,14 +618,15 @@ export function GateEmailCard({ gapi, gate, siteName, onChanged }: GateEmailCard
                 </ButtonGroup>
               </div>
 
-              {mode === 'default' && (
-                saved.platformEmailEnabled ? (
+              {mode === 'default' &&
+                (saved.platformEmailEnabled ? (
                   <Surface level={2} radius="md" pad={14}>
                     <Typography variant="bodyMedium" tone="muted">
                       Using the server&apos;s default email service
                       {saved.platformFromAddress ? (
                         <>
-                          {' '}as{' '}
+                          {' '}
+                          as{' '}
                           <span
                             style={{
                               fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
@@ -599,15 +643,21 @@ export function GateEmailCard({ gapi, gate, siteName, onChanged }: GateEmailCard
                   </Surface>
                 ) : (
                   <Alert severity="warning">
-                    Platform email is not configured on this server. Gate emails will not be delivered in Platform
-                    default mode — switch to Custom SMTP (BYO) to send emails from your own mail server.
+                    Platform email is not configured on this server. Gate emails will not be
+                    delivered in Platform default mode — switch to Custom SMTP (BYO) to send emails
+                    from your own mail server.
                   </Alert>
-                )
-              )}
+                ))}
             </Stack>
 
             {/* Shared sender fields */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))', gap: 16 }}>
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))',
+                gap: 16,
+              }}
+            >
               <Field label="Display Name">
                 <TextField
                   variant="filled"
@@ -630,7 +680,9 @@ export function GateEmailCard({ gapi, gate, siteName, onChanged }: GateEmailCard
                   placeholder="office@yourcommunity.org"
                   value={replyTo}
                   error={showReplyToError}
-                  supportingText={showReplyToError ? replyToError : 'Where replies from residents and staff go'}
+                  supportingText={
+                    showReplyToError ? replyToError : 'Where replies from residents and staff go'
+                  }
                   maxlength={MAX_EMAIL_LEN}
                   aria-label="Reply-To Email"
                   style={{ width: '100%' }}
@@ -647,7 +699,9 @@ export function GateEmailCard({ gapi, gate, siteName, onChanged }: GateEmailCard
                   <div
                     style={{
                       display: 'grid',
-                      gridTemplateColumns: isPhone ? '1fr' : 'minmax(0, 1.5fr) minmax(0, 0.7fr) minmax(0, 1fr)',
+                      gridTemplateColumns: isPhone
+                        ? '1fr'
+                        : 'minmax(0, 1.5fr) minmax(0, 0.7fr) minmax(0, 1fr)',
                       gap: 16,
                     }}
                   >
@@ -660,7 +714,9 @@ export function GateEmailCard({ gapi, gate, siteName, onChanged }: GateEmailCard
                         placeholder="smtp.gmail.com"
                         value={host}
                         error={showHostError}
-                        supportingText={showHostError ? hostError : 'e.g. smtp.gmail.com or mail.privateemail.com'}
+                        supportingText={
+                          showHostError ? hostError : 'e.g. smtp.gmail.com or mail.privateemail.com'
+                        }
                         maxlength={MAX_HOST_LEN}
                         aria-label="SMTP Host"
                         style={{ width: '100%' }}
@@ -695,7 +751,8 @@ export function GateEmailCard({ gapi, gate, siteName, onChanged }: GateEmailCard
                         ariaLabel="SMTP Security"
                         onChange={(e) => {
                           const next = e.detail.value;
-                          if (next === 'starttls' || next === 'smtps' || next === 'auto') setSecurity(next);
+                          if (next === 'starttls' || next === 'smtps' || next === 'auto')
+                            setSecurity(next);
                         }}
                       >
                         {SECURITY_OPTIONS.map((opt) => (
@@ -723,7 +780,13 @@ export function GateEmailCard({ gapi, gate, siteName, onChanged }: GateEmailCard
                     />
                   </Field>
 
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))', gap: 16 }}>
+                  <div
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))',
+                      gap: 16,
+                    }}
+                  >
                     <Field label="SMTP Username (optional)">
                       <TextField
                         variant="filled"
@@ -744,7 +807,11 @@ export function GateEmailCard({ gapi, gate, siteName, onChanged }: GateEmailCard
                         type={showPassword ? 'text' : 'password'}
                         fullWidth
                         disabled={busy}
-                        placeholder={canKeepSavedPassword ? 'Saved — leave blank to keep existing' : 'Enter SMTP password'}
+                        placeholder={
+                          canKeepSavedPassword
+                            ? 'Saved — leave blank to keep existing'
+                            : 'Enter SMTP password'
+                        }
                         value={password}
                         error={showPasswordError}
                         supportingText={passwordHelperText}
@@ -774,12 +841,7 @@ export function GateEmailCard({ gapi, gate, siteName, onChanged }: GateEmailCard
             {/* Action row */}
             <Inline gap={12} align="center" justify="space-between" wrap>
               <Inline gap={10} align="center" wrap>
-                <Button
-                  type="submit"
-                  variant="filled"
-                  disabled={!isDirty || busy}
-                  loading={saving}
-                >
+                <Button type="submit" variant="filled" disabled={!isDirty || busy} loading={saving}>
                   Save
                 </Button>
 
@@ -787,14 +849,20 @@ export function GateEmailCard({ gapi, gate, siteName, onChanged }: GateEmailCard
                   <Button
                     variant="tonal"
                     icon={ICON_SVG.sendOutlined}
-                    disabled={isDirty || busy || (mode === 'default' && !saved.platformEmailEnabled)}
+                    disabled={
+                      isDirty || busy || (mode === 'default' && !saved.platformEmailEnabled)
+                    }
                     loading={testing}
-                    onClick={() => { void handleSendTest(); }}
+                    onClick={() => {
+                      void handleSendTest();
+                    }}
                   >
                     Send Test Email
                   </Button>
                 </span>
-                {testDisabledReason && <Tooltip for={testBtnTipId} text={testDisabledReason} position="top" />}
+                {testDisabledReason && (
+                  <Tooltip for={testBtnTipId} text={testDisabledReason} position="top" />
+                )}
               </Inline>
 
               {hasSavedCustomSettings && (
@@ -804,7 +872,9 @@ export function GateEmailCard({ gapi, gate, siteName, onChanged }: GateEmailCard
                   icon={ICON_SVG.restartAlt}
                   disabled={busy}
                   loading={resetting}
-                  onClick={() => { void handleReset(); }}
+                  onClick={() => {
+                    void handleReset();
+                  }}
                 >
                   Reset to Default
                 </Button>
@@ -839,7 +909,8 @@ export function GateEmailCard({ gapi, gate, siteName, onChanged }: GateEmailCard
 
             {saved.updatedAt && (
               <Typography variant="labelSmall" tone="muted">
-                Last updated {fmtTime(saved.updatedAt)}{saved.updatedBy ? ` by ${saved.updatedBy}` : ''}.
+                Last updated {fmtTime(saved.updatedAt)}
+                {saved.updatedBy ? ` by ${saved.updatedBy}` : ''}.
               </Typography>
             )}
           </Stack>

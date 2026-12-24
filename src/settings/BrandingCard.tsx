@@ -1,6 +1,15 @@
 // Admin-only System Settings section for Gate Branding v2 (icon + banner slots, opt-in dark variants, dual Light/Dark previews, and custom-domain/hub links).
 import { useEffect, useId, useRef, useState, type ChangeEvent } from 'react';
-import { Button, Divider, IconButton, Radio, Radios, Switch, TextField, Tooltip } from 'material/react';
+import {
+  Button,
+  Divider,
+  IconButton,
+  Radio,
+  Radios,
+  Switch,
+  TextField,
+  Tooltip,
+} from 'material/react';
 import type { GateInfo, GateLogoReply, LogoMode, LogoSlot } from '../types.ts';
 import { errorText, type GateApi } from '../api.ts';
 import { GateBrandHeader } from '../components/GateBrandHeader.tsx';
@@ -89,7 +98,9 @@ function urlsFromGate(gate: GateInfo): SlotUrls {
 }
 
 function hasSlotFields(reply: Partial<GateLogoReply>): boolean {
-  return 'logoUrl' in reply || 'logoDarkUrl' in reply || 'bannerUrl' in reply || 'bannerDarkUrl' in reply;
+  return (
+    'logoUrl' in reply || 'logoDarkUrl' in reply || 'bannerUrl' in reply || 'bannerDarkUrl' in reply
+  );
 }
 
 interface LinkCopyRowProps {
@@ -108,7 +119,11 @@ function LinkCopyRow({ label, url, copyKey, copiedKey, disabled, onCopy }: LinkC
     <Surface level={2} radius="md" pad="6px 12px">
       <Inline gap={8} align="center">
         <div style={{ flex: 1, minWidth: 0 }}>
-          <Typography variant="labelSmall" tone="muted" style={{ display: 'block', fontWeight: 600 }}>
+          <Typography
+            variant="labelSmall"
+            tone="muted"
+            style={{ display: 'block', fontWeight: 600 }}
+          >
             {label}
           </Typography>
           <Typography
@@ -224,16 +239,31 @@ function AssetSlotControl({
                 }}
               />
             ) : (
-              <Typography as="span" variant="labelSmall" style={{ color: palette.onSurfaceVariant, fontSize: '0.7rem' }}>
+              <Typography
+                as="span"
+                variant="labelSmall"
+                style={{ color: palette.onSurfaceVariant, fontSize: '0.7rem' }}
+              >
                 None
               </Typography>
             )}
           </div>
           <div style={{ minWidth: 0 }}>
-            <Typography variant="bodyMedium" style={{ fontWeight: 500 }}>{title}</Typography>
+            <Typography variant="bodyMedium" style={{ fontWeight: 500 }}>
+              {title}
+            </Typography>
             {pending ? (
-              <Typography as="span" variant="labelSmall" tone="primary" style={{ display: 'block' }}>
-                Ready: {pending.width}×{pending.height} PNG ({pending.byteLength < 1024 ? `${pending.byteLength} B` : `${Math.max(1, Math.round(pending.byteLength / 1024))} KB`}). Click Upload to save.
+              <Typography
+                as="span"
+                variant="labelSmall"
+                tone="primary"
+                style={{ display: 'block' }}
+              >
+                Ready: {pending.width}×{pending.height} PNG (
+                {pending.byteLength < 1024
+                  ? `${pending.byteLength} B`
+                  : `${Math.max(1, Math.round(pending.byteLength / 1024))} KB`}
+                ). Click Upload to save.
               </Typography>
             ) : (
               <Typography as="span" variant="labelSmall" tone="muted" style={{ display: 'block' }}>
@@ -265,12 +295,7 @@ function AssetSlotControl({
               >
                 Upload
               </Button>
-              <Button
-                size="s"
-                variant="text"
-                disabled={busy}
-                onClick={() => onCancelPending(slot)}
-              >
+              <Button size="s" variant="text" disabled={busy} onClick={() => onCancelPending(slot)}>
                 Cancel
               </Button>
             </>
@@ -311,17 +336,28 @@ export function BrandingCard({
   const [logoMode, setLogoMode] = useState<LogoMode>(gate.logoMode ?? 'with_name');
   const [slugInput, setSlugInput] = useState<string>(gate.logoSlug ?? '');
   const [pending, setPending] = useState<PendingSlotMap>(EMPTY_PENDING);
-  const [separateDarkIcon, setSeparateDarkIcon] = useState<boolean>(() => Boolean(gate.logoDarkUrl));
-  const [separateDarkBanner, setSeparateDarkBanner] = useState<boolean>(() => Boolean(gate.bannerDarkUrl));
+  const [separateDarkIcon, setSeparateDarkIcon] = useState<boolean>(() =>
+    Boolean(gate.logoDarkUrl),
+  );
+  const [separateDarkBanner, setSeparateDarkBanner] = useState<boolean>(() =>
+    Boolean(gate.bannerDarkUrl),
+  );
 
   const [resizingSlot, setResizingSlot] = useState<LogoSlot | null>(null);
   const [busyAction, setBusyAction] = useState<BusyAction>(null);
-  const [feedback, setFeedback] = useState<{ severity: 'success' | 'error'; text: string } | null>(null);
+  const [feedback, setFeedback] = useState<{ severity: 'success' | 'error'; text: string } | null>(
+    null,
+  );
   const [copiedKey, setCopiedKey] = useState<string>('');
   const copiedTimer = useRef<number | undefined>(undefined);
   const [dialog, confirm] = useConfirm();
 
-  useEffect(() => () => { window.clearTimeout(copiedTimer.current); }, []);
+  useEffect(
+    () => () => {
+      window.clearTimeout(copiedTimer.current);
+    },
+    [],
+  );
 
   const prevPhoneRef = useRef(gate.phoneNumber);
   useEffect(() => {
@@ -348,7 +384,15 @@ export function BrandingCard({
     setSavedSlug(nextSlug);
     setLogoMode(nextMode);
     setSlugInput(nextSlug);
-  }, [gate.phoneNumber, gate.logoUrl, gate.logoDarkUrl, gate.bannerUrl, gate.bannerDarkUrl, gate.logoMode, gate.logoSlug]);
+  }, [
+    gate.phoneNumber,
+    gate.logoUrl,
+    gate.logoDarkUrl,
+    gate.bannerUrl,
+    gate.bannerDarkUrl,
+    gate.logoMode,
+    gate.logoSlug,
+  ]);
 
   const busy = busyAction !== null || pageDisabled;
   const siteName = gateLabel(gate);
@@ -363,15 +407,20 @@ export function BrandingCard({
   });
 
   const previewIconUrl = pending.icon?.previewUrl ?? savedUrls.icon;
-  const previewIconDarkUrl = separateDarkIcon ? (pending.icon_dark?.previewUrl ?? savedUrls.icon_dark) : null;
+  const previewIconDarkUrl = separateDarkIcon
+    ? (pending.icon_dark?.previewUrl ?? savedUrls.icon_dark)
+    : null;
   const previewBannerUrl = pending.banner?.previewUrl ?? savedUrls.banner;
-  const previewBannerDarkUrl = separateDarkBanner ? (pending.banner_dark?.previewUrl ?? savedUrls.banner_dark) : null;
+  const previewBannerDarkUrl = separateDarkBanner
+    ? (pending.banner_dark?.previewUrl ?? savedUrls.banner_dark)
+    : null;
 
   const savedSlotCount = Object.values(savedUrls).filter(Boolean).length;
   const hasAnySavedAsset = savedSlotCount > 0;
   const normalizedSavedSlug = savedSlug || null;
   const slugValid = directContext.hideHubSlug || slugValidation.valid;
-  const slugChanged = !directContext.hideHubSlug && slugValidation.normalized !== normalizedSavedSlug;
+  const slugChanged =
+    !directContext.hideHubSlug && slugValidation.normalized !== normalizedSavedSlug;
   const settingsChanged = logoMode !== savedLogoMode || slugChanged;
 
   const applyLogoReply = (reply: GateLogoReply) => {
@@ -460,7 +509,10 @@ export function BrandingCard({
     setBusyAction(slot);
     setFeedback(null);
     try {
-      const reply = await gapi<Partial<GateLogoReply> & { ok?: boolean }>('DELETE', `/logo?slot=${encodeURIComponent(slot)}`);
+      const reply = await gapi<Partial<GateLogoReply> & { ok?: boolean }>(
+        'DELETE',
+        `/logo?slot=${encodeURIComponent(slot)}`,
+      );
       setPending((prev) => ({ ...prev, [slot]: null }));
       applySlotDeleteReply(slot, reply);
       if (collapseDarkToggle && slot === 'icon_dark') setSeparateDarkIcon(false);
@@ -479,11 +531,12 @@ export function BrandingCard({
     const label = SLOT_LABELS[slot].toLowerCase();
     const confirmed = await confirm({
       title: `Remove ${label}?`,
-      body: slot === 'icon_dark'
-        ? 'Dark mode will reuse your default icon (or banner if no icon is set).'
-        : slot === 'banner_dark'
-          ? 'Dark mode will reuse your default banner (or icon if no banner is set).'
-          : 'This image will be removed from headers, the resident portal, and sign-in screens.',
+      body:
+        slot === 'icon_dark'
+          ? 'Dark mode will reuse your default icon (or banner if no icon is set).'
+          : slot === 'banner_dark'
+            ? 'Dark mode will reuse your default banner (or icon if no banner is set).'
+            : 'This image will be removed from headers, the resident portal, and sign-in screens.',
       action: `Remove ${isBannerSlot(slot) ? 'banner' : 'icon'}`,
       color: 'red',
     });
@@ -582,12 +635,17 @@ export function BrandingCard({
     <Stack gap={20}>
       {dialog}
       <Typography variant="bodyMedium" tone="muted">
-        Upload a compact icon and/or wide banner (PNG, JPEG, or WebP) with optional dark-mode variants.
-        Transparent PNGs render directly on light and dark surfaces without a background box.
+        Upload a compact icon and/or wide banner (PNG, JPEG, or WebP) with optional dark-mode
+        variants. Transparent PNGs render directly on light and dark surfaces without a background
+        box.
       </Typography>
 
       <div>
-        <Typography variant="labelSmall" tone="muted" style={{ fontWeight: 600, display: 'block', marginBottom: 8 }}>
+        <Typography
+          variant="labelSmall"
+          tone="muted"
+          style={{ fontWeight: 600, display: 'block', marginBottom: 8 }}
+        >
           Live light &amp; dark preview
         </Typography>
         <div
@@ -610,12 +668,25 @@ export function BrandingCard({
               }}
             >
               <Stack gap={10}>
-                <Typography variant="labelSmall" style={{ fontWeight: 700, color: panel.mutedFg, letterSpacing: '0.02em' }}>
+                <Typography
+                  variant="labelSmall"
+                  style={{ fontWeight: 700, color: panel.mutedFg, letterSpacing: '0.02em' }}
+                >
                   {panel.label}
                 </Typography>
 
-                <div style={{ padding: 12, borderRadius: 'var(--mtrl-sys-shape-corner-small)', backgroundColor: panel.innerBg, minHeight: 76 }}>
-                  <Typography variant="labelSmall" style={{ display: 'block', marginBottom: 6, color: panel.mutedFg }}>
+                <div
+                  style={{
+                    padding: 12,
+                    borderRadius: 'var(--mtrl-sys-shape-corner-small)',
+                    backgroundColor: panel.innerBg,
+                    minHeight: 76,
+                  }}
+                >
+                  <Typography
+                    variant="labelSmall"
+                    style={{ display: 'block', marginBottom: 6, color: panel.mutedFg }}
+                  >
                     Sign-in / Banner preview
                   </Typography>
                   <GateBrandHeader
@@ -634,8 +705,18 @@ export function BrandingCard({
                   />
                 </div>
 
-                <div style={{ padding: '8px 12px', borderRadius: 'var(--mtrl-sys-shape-corner-small)', backgroundColor: panel.innerBg, minHeight: 54 }}>
-                  <Typography variant="labelSmall" style={{ display: 'block', marginBottom: 4, color: panel.mutedFg }}>
+                <div
+                  style={{
+                    padding: '8px 12px',
+                    borderRadius: 'var(--mtrl-sys-shape-corner-small)',
+                    backgroundColor: panel.innerBg,
+                    minHeight: 54,
+                  }}
+                >
+                  <Typography
+                    variant="labelSmall"
+                    style={{ display: 'block', marginBottom: 4, color: panel.mutedFg }}
+                  >
                     Header preview
                   </Typography>
                   <GateBrandHeader
@@ -664,9 +745,12 @@ export function BrandingCard({
 
       <Stack gap={12}>
         <div>
-          <Typography variant="titleSmall" style={{ fontWeight: 600 }}>Icon</Typography>
+          <Typography variant="titleSmall" style={{ fontWeight: 600 }}>
+            Icon
+          </Typography>
           <Typography variant="bodyMedium" tone="muted">
-            Compact mark for headers, gate switcher, gate picker, and fallback. Resized to ≤256×256 PNG (max 512 KB).
+            Compact mark for headers, gate switcher, gate picker, and fallback. Resized to ≤256×256
+            PNG (max 512 KB).
           </Typography>
         </div>
         <AssetSlotControl
@@ -679,10 +763,19 @@ export function BrandingCard({
           busy={busy}
           uploading={busyAction === 'icon'}
           canUpload={slugValid}
-          onPickFile={(s, file) => { void handlePickFile(s, file); }}
-          onUpload={(s) => { void handleUploadSlot(s); }}
-          onCancelPending={(s) => { setPending((prev) => ({ ...prev, [s]: null })); setFeedback(null); }}
-          onRemove={(s) => { void handleRemoveSlot(s); }}
+          onPickFile={(s, file) => {
+            void handlePickFile(s, file);
+          }}
+          onUpload={(s) => {
+            void handleUploadSlot(s);
+          }}
+          onCancelPending={(s) => {
+            setPending((prev) => ({ ...prev, [s]: null }));
+            setFeedback(null);
+          }}
+          onRemove={(s) => {
+            void handleRemoveSlot(s);
+          }}
         />
         <Inline gap={16} align="center" justify="space-between" wrap>
           <Stack gap={2} style={{ flex: '1 1 18rem' }}>
@@ -697,7 +790,9 @@ export function BrandingCard({
             checked={separateDarkIcon}
             disabled={busy}
             aria-label="Separate dark-mode icon"
-            onChange={(event) => { void handleToggleDarkVariant('icon', event.detail.checked); }}
+            onChange={(event) => {
+              void handleToggleDarkVariant('icon', event.detail.checked);
+            }}
           />
         </Inline>
         {separateDarkIcon && (
@@ -711,10 +806,19 @@ export function BrandingCard({
             busy={busy}
             uploading={busyAction === 'icon_dark'}
             canUpload={slugValid}
-            onPickFile={(s, file) => { void handlePickFile(s, file); }}
-            onUpload={(s) => { void handleUploadSlot(s); }}
-            onCancelPending={(s) => { setPending((prev) => ({ ...prev, [s]: null })); setFeedback(null); }}
-            onRemove={(s) => { void handleRemoveSlot(s); }}
+            onPickFile={(s, file) => {
+              void handlePickFile(s, file);
+            }}
+            onUpload={(s) => {
+              void handleUploadSlot(s);
+            }}
+            onCancelPending={(s) => {
+              setPending((prev) => ({ ...prev, [s]: null }));
+              setFeedback(null);
+            }}
+            onRemove={(s) => {
+              void handleRemoveSlot(s);
+            }}
           />
         )}
       </Stack>
@@ -723,9 +827,13 @@ export function BrandingCard({
 
       <Stack gap={12}>
         <div>
-          <Typography variant="titleSmall" style={{ fontWeight: 600 }}>Banner</Typography>
+          <Typography variant="titleSmall" style={{ fontWeight: 600 }}>
+            Banner
+          </Typography>
           <Typography variant="bodyMedium" tone="muted">
-            Wide lockup for sign-in screens, the Open App page, emails, and headers in &ldquo;Logo replaces gate name&rdquo; mode (or when no icon is uploaded). Resized to ≤1024×256 PNG (max 1 MB).
+            Wide lockup for sign-in screens, the Open App page, emails, and headers in &ldquo;Logo
+            replaces gate name&rdquo; mode (or when no icon is uploaded). Resized to ≤1024×256 PNG
+            (max 1 MB).
           </Typography>
         </div>
         <AssetSlotControl
@@ -738,10 +846,19 @@ export function BrandingCard({
           busy={busy}
           uploading={busyAction === 'banner'}
           canUpload={slugValid}
-          onPickFile={(s, file) => { void handlePickFile(s, file); }}
-          onUpload={(s) => { void handleUploadSlot(s); }}
-          onCancelPending={(s) => { setPending((prev) => ({ ...prev, [s]: null })); setFeedback(null); }}
-          onRemove={(s) => { void handleRemoveSlot(s); }}
+          onPickFile={(s, file) => {
+            void handlePickFile(s, file);
+          }}
+          onUpload={(s) => {
+            void handleUploadSlot(s);
+          }}
+          onCancelPending={(s) => {
+            setPending((prev) => ({ ...prev, [s]: null }));
+            setFeedback(null);
+          }}
+          onRemove={(s) => {
+            void handleRemoveSlot(s);
+          }}
         />
         <Inline gap={16} align="center" justify="space-between" wrap>
           <Stack gap={2} style={{ flex: '1 1 18rem' }}>
@@ -756,7 +873,9 @@ export function BrandingCard({
             checked={separateDarkBanner}
             disabled={busy}
             aria-label="Separate dark-mode banner"
-            onChange={(event) => { void handleToggleDarkVariant('banner', event.detail.checked); }}
+            onChange={(event) => {
+              void handleToggleDarkVariant('banner', event.detail.checked);
+            }}
           />
         </Inline>
         {separateDarkBanner && (
@@ -770,10 +889,19 @@ export function BrandingCard({
             busy={busy}
             uploading={busyAction === 'banner_dark'}
             canUpload={slugValid}
-            onPickFile={(s, file) => { void handlePickFile(s, file); }}
-            onUpload={(s) => { void handleUploadSlot(s); }}
-            onCancelPending={(s) => { setPending((prev) => ({ ...prev, [s]: null })); setFeedback(null); }}
-            onRemove={(s) => { void handleRemoveSlot(s); }}
+            onPickFile={(s, file) => {
+              void handlePickFile(s, file);
+            }}
+            onUpload={(s) => {
+              void handleUploadSlot(s);
+            }}
+            onCancelPending={(s) => {
+              setPending((prev) => ({ ...prev, [s]: null }));
+              setFeedback(null);
+            }}
+            onRemove={(s) => {
+              void handleRemoveSlot(s);
+            }}
           />
         )}
       </Stack>
@@ -782,9 +910,12 @@ export function BrandingCard({
 
       <Stack gap={8}>
         <div>
-          <Typography variant="titleSmall" style={{ fontWeight: 600 }}>Display mode</Typography>
+          <Typography variant="titleSmall" style={{ fontWeight: 600 }}>
+            Display mode
+          </Typography>
           <Typography variant="bodyMedium" tone="muted">
-            Choose how headers and gate lists display your logo. Banners always replace the gate name automatically.
+            Choose how headers and gate lists display your logo. Banners always replace the gate
+            name automatically.
           </Typography>
         </div>
         <Radios
@@ -797,7 +928,11 @@ export function BrandingCard({
           }}
         >
           <Radio value="with_name" label="Icon with gate name" disabled={busy} />
-          <Radio value="replace_name" label="Logo replaces gate name (uses banner in headers)" disabled={busy} />
+          <Radio
+            value="replace_name"
+            label="Logo replaces gate name (uses banner in headers)"
+            disabled={busy}
+          />
         </Radios>
         <Typography variant="labelSmall" tone="muted">
           {logoMode === 'with_name'
@@ -819,7 +954,9 @@ export function BrandingCard({
                 copyKey="domain-web"
                 copiedKey={copiedKey}
                 disabled={pageDisabled}
-                onCopy={(k, url) => { void copyUrl(k, url); }}
+                onCopy={(k, url) => {
+                  void copyUrl(k, url);
+                }}
               />
               <LinkCopyRow
                 label="Open-app link"
@@ -827,14 +964,22 @@ export function BrandingCard({
                 copyKey="domain-openApp"
                 copiedKey={copiedKey}
                 disabled={pageDisabled}
-                onCopy={(k, url) => { void copyUrl(k, url); }}
+                onCopy={(k, url) => {
+                  void copyUrl(k, url);
+                }}
               />
             </Stack>
           )}
 
           {!directContext.hideHubSlug && (
             <Stack gap={8}>
-              <Field label={directContext.verifiedDomain ? 'Shared hub sign-in slug (optional)' : 'Direct sign-in URL slug (optional)'}>
+              <Field
+                label={
+                  directContext.verifiedDomain
+                    ? 'Shared hub sign-in slug (optional)'
+                    : 'Direct sign-in URL slug (optional)'
+                }
+              >
                 <TextField
                   variant="filled"
                   density={isPhone ? 'default' : 'compact'}
@@ -844,8 +989,8 @@ export function BrandingCard({
                   disabled={busy}
                   error={!slugValidation.valid}
                   supportingText={
-                    slugValidation.error
-                    || (directContext.verifiedDomain
+                    slugValidation.error ||
+                    (directContext.verifiedDomain
                       ? 'Optional branded link on the shared hub URL for multi-gate deployments. Leave blank to clear.'
                       : 'Give residents a branded sign-in link for this gate. Leave blank to clear.')
                   }
@@ -858,20 +1003,28 @@ export function BrandingCard({
               {directContext.hubSlugUrls && (
                 <Stack gap={6}>
                   <LinkCopyRow
-                    label={directContext.verifiedDomain ? 'Shared hub web sign-in' : 'Web sign-in link'}
+                    label={
+                      directContext.verifiedDomain ? 'Shared hub web sign-in' : 'Web sign-in link'
+                    }
                     url={directContext.hubSlugUrls.webUrl}
                     copyKey="hub-web"
                     copiedKey={copiedKey}
                     disabled={pageDisabled}
-                    onCopy={(k, url) => { void copyUrl(k, url); }}
+                    onCopy={(k, url) => {
+                      void copyUrl(k, url);
+                    }}
                   />
                   <LinkCopyRow
-                    label={directContext.verifiedDomain ? 'Shared hub open-app link' : 'Open-app link'}
+                    label={
+                      directContext.verifiedDomain ? 'Shared hub open-app link' : 'Open-app link'
+                    }
                     url={directContext.hubSlugUrls.openAppUrl}
                     copyKey="hub-openApp"
                     copiedKey={copiedKey}
                     disabled={pageDisabled}
-                    onCopy={(k, url) => { void copyUrl(k, url); }}
+                    onCopy={(k, url) => {
+                      void copyUrl(k, url);
+                    }}
                   />
                 </Stack>
               )}
@@ -886,7 +1039,9 @@ export function BrandingCard({
             variant="filled"
             disabled={busy || !settingsChanged || !slugValid}
             loading={busyAction === 'settings'}
-            onClick={() => { void handleSaveSettings(); }}
+            onClick={() => {
+              void handleSaveSettings();
+            }}
           >
             Save settings
           </Button>
@@ -897,7 +1052,9 @@ export function BrandingCard({
               icon={ICON_SVG.deleteOutlined}
               disabled={busy}
               loading={busyAction === 'remove_all'}
-              onClick={() => { void handleRemoveAll(); }}
+              onClick={() => {
+                void handleRemoveAll();
+              }}
             >
               Remove all images
             </Button>

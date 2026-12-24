@@ -23,7 +23,15 @@ const HIDDEN_SUBMIT_STYLE: CSSProperties = {
  * submits via native HTML implicit submission when the visible submit button is a custom element.
  */
 export function HiddenFormSubmit({ disabled }: { disabled?: boolean }) {
-  return <button type="submit" disabled={disabled} tabIndex={-1} aria-hidden="true" style={HIDDEN_SUBMIT_STYLE} />;
+  return (
+    <button
+      type="submit"
+      disabled={disabled}
+      tabIndex={-1}
+      aria-hidden="true"
+      style={HIDDEN_SUBMIT_STYLE}
+    />
+  );
 }
 
 /**
@@ -33,8 +41,12 @@ export function HiddenFormSubmit({ disabled }: { disabled?: boolean }) {
  * @param again - Repeated password value.
  * @returns Error message, or `''` when valid.
  */
-export const passwordProblem = (password: string, again: string) => (password.length < PASSWORD_MIN ? `The password must be at least ${PASSWORD_MIN} characters.`
-  : password !== again ? 'The two passwords differ.' : '');
+export const passwordProblem = (password: string, again: string) =>
+  password.length < PASSWORD_MIN
+    ? `The password must be at least ${PASSWORD_MIN} characters.`
+    : password !== again
+      ? 'The two passwords differ.'
+      : '';
 
 export interface PasswordFieldProps {
   label: string;
@@ -128,20 +140,32 @@ export function PasswordForm({ onChanged, submitLabel }: PasswordFormProps) {
   const [current, setCurrent] = useState('');
   const [password, setPassword] = useState('');
   const [again, setAgain] = useState('');
-  const [feedback, setFeedback] = useState<{ severity: 'success' | 'error'; text: string } | null>(null);
+  const [feedback, setFeedback] = useState<{ severity: 'success' | 'error'; text: string } | null>(
+    null,
+  );
   const [busy, setBusy] = useState(false);
   async function submit(event: FormEvent) {
     event.preventDefault();
     const problem = passwordProblem(password, again);
-    if (problem) { setFeedback({ severity: 'error', text: problem }); return; }
+    if (problem) {
+      setFeedback({ severity: 'error', text: problem });
+      return;
+    }
     setBusy(true);
     setFeedback(null);
     try {
       await api('PUT', '/api/me/password', { current, password });
-      setCurrent(''); setPassword(''); setAgain('');
-      setFeedback({ severity: 'success', text: 'Password changed. You were signed out everywhere else.' });
+      setCurrent('');
+      setPassword('');
+      setAgain('');
+      setFeedback({
+        severity: 'success',
+        text: 'Password changed. You were signed out everywhere else.',
+      });
       onChanged();
-    } catch (err) { setFeedback({ severity: 'error', text: errorText(err) }); }
+    } catch (err) {
+      setFeedback({ severity: 'error', text: errorText(err) });
+    }
     setBusy(false);
   }
   return (
@@ -179,7 +203,10 @@ export function PasswordForm({ onChanged, submitLabel }: PasswordFormProps) {
           </Button>
         </Inline>
         {feedback && (
-          <Alert severity={feedback.severity} role={feedback.severity === 'error' ? 'alert' : 'status'}>
+          <Alert
+            severity={feedback.severity}
+            role={feedback.severity === 'error' ? 'alert' : 'status'}
+          >
             {feedback.text}
           </Alert>
         )}

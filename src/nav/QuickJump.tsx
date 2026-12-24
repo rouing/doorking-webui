@@ -53,7 +53,15 @@ const KIND_BADGE: Record<QuickJumpHit['kind'], { label: string; tone: StatusChip
  * @returns Rendered React element.
  */
 export function QuickJump({
-  open, onOpenChange, residents, transactions, elevators, capabilities, onGoPage, onOpenResident, onOpenTransaction,
+  open,
+  onOpenChange,
+  residents,
+  transactions,
+  elevators,
+  capabilities,
+  onGoPage,
+  onOpenResident,
+  onOpenTransaction,
 }: QuickJumpProps) {
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState(0);
@@ -87,7 +95,9 @@ export function QuickJump({
     [query, residents, transactions, elevators, capabilities],
   );
 
-  useEffect(() => { setSelected(0); }, [query]);
+  useEffect(() => {
+    setSelected(0);
+  }, [query]);
 
   useEffect(() => {
     if (!scrollOnSelect.current) return;
@@ -141,7 +151,9 @@ export function QuickJump({
       >
         <Stack gap={12}>
           <TextField
-            ref={(el) => { inputRef.current = el; }}
+            ref={(el) => {
+              inputRef.current = el;
+            }}
             variant="filled"
             placeholder="Search residents, cards, entry codes, phones, notes, or pages…"
             value={query}
@@ -151,7 +163,9 @@ export function QuickJump({
           />
           <div style={{ maxHeight: 360, overflowY: 'auto' }}>
             {hits.length === 0 ? (
-              <Typography variant="bodyMedium" tone="muted" style={{ paddingBlock: 8 }}>No matches.</Typography>
+              <Typography variant="bodyMedium" tone="muted" style={{ paddingBlock: 8 }}>
+                No matches.
+              </Typography>
             ) : (
               <Stack role="listbox" aria-label="Search results" gap={2}>
                 {hits.map((hit, index) => {
@@ -160,7 +174,9 @@ export function QuickJump({
                   return (
                     <InteractiveRow
                       key={hit.id}
-                      ref={(el) => { itemRefs.current[index] = el; }}
+                      ref={(el) => {
+                        itemRefs.current[index] = el;
+                      }}
                       role="option"
                       aria-selected={active}
                       onMouseEnter={() => setSelected(index)}
@@ -169,21 +185,46 @@ export function QuickJump({
                         borderRadius: 10,
                         padding: '8px 12px',
                         gap: 12,
-                        backgroundColor: active ? 'var(--mtrl-sys-color-secondary-container)' : undefined,
+                        backgroundColor: active
+                          ? 'var(--mtrl-sys-color-secondary-container)'
+                          : undefined,
                         color: active ? 'var(--mtrl-sys-color-on-secondary-container)' : undefined,
                       }}
                     >
-                      <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
-                        <Typography variant="bodyMedium" as="span" noWrap style={{ fontWeight: 500 }}>
+                      <span
+                        style={{
+                          flex: 1,
+                          minWidth: 0,
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: 2,
+                        }}
+                      >
+                        <Typography
+                          variant="bodyMedium"
+                          as="span"
+                          noWrap
+                          style={{ fontWeight: 500 }}
+                        >
                           {hit.title}
                         </Typography>
                         {hit.subtitle && (
-                          <Typography variant="bodySmall" as="span" noWrap tone={active ? undefined : 'muted'}>
+                          <Typography
+                            variant="bodySmall"
+                            as="span"
+                            noWrap
+                            tone={active ? undefined : 'muted'}
+                          >
                             {hit.subtitle}
                           </Typography>
                         )}
                       </span>
-                      <StatusChip size="sm" tone={badge.tone} label={badge.label} style={{ flexShrink: 0 }} />
+                      <StatusChip
+                        size="sm"
+                        tone={badge.tone}
+                        label={badge.label}
+                        style={{ flexShrink: 0 }}
+                      />
                     </InteractiveRow>
                   );
                 })}

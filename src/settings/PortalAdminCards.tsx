@@ -6,7 +6,17 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button, ButtonGroup, ButtonGroupItem, LoadingIndicator, Switch } from 'material/react';
-import type { BoardRevision, ConnType, GateCapabilities, GatePrefs, LoginAuditEntry, ResidentPortalPrefs, ResidentRequest, SuspiciousReport, SystemFamily } from '../types.ts';
+import type {
+  BoardRevision,
+  ConnType,
+  GateCapabilities,
+  GatePrefs,
+  LoginAuditEntry,
+  ResidentPortalPrefs,
+  ResidentRequest,
+  SuspiciousReport,
+  SystemFamily,
+} from '../types.ts';
 import { DEFAULT_RESIDENT_PORTAL_PREFS, liveRelaysUnavailableNote } from '../lib/shared.ts';
 import { errorText, useIsAdmin, useReadOnly, type GateApi } from '../api.ts';
 import { fmtTime, relayLabel } from '../format.ts';
@@ -56,7 +66,10 @@ export function ResidentPortalSettingsCard({
 }: ResidentPortalSettingsCardProps) {
   const pageDisabled = usePageDisabled();
   const portalJson = JSON.stringify(prefs.residentPortal || {});
-  const initial: ResidentPortalPrefs = { ...DEFAULT_RESIDENT_PORTAL_PREFS, ...(prefs.residentPortal || {}) };
+  const initial: ResidentPortalPrefs = {
+    ...DEFAULT_RESIDENT_PORTAL_PREFS,
+    ...(prefs.residentPortal || {}),
+  };
   const [cfg, setCfg] = useState<ResidentPortalPrefs>(initial);
   const [pulseText, setPulseText] = useState(String(initial.pulseSeconds));
   const [rerollsText, setRerollsText] = useState(String(initial.maxRerollsPerDay));
@@ -71,16 +84,23 @@ export function ResidentPortalSettingsCard({
   useEffect(() => {
     if (prevPortalJson.current === portalJson) return;
     prevPortalJson.current = portalJson;
-    const next: ResidentPortalPrefs = { ...DEFAULT_RESIDENT_PORTAL_PREFS, ...(prefs.residentPortal || {}) };
+    const next: ResidentPortalPrefs = {
+      ...DEFAULT_RESIDENT_PORTAL_PREFS,
+      ...(prefs.residentPortal || {}),
+    };
     setCfg(next);
     setPulseText(String(next.pulseSeconds));
     setRerollsText(String(next.maxRerollsPerDay));
   }, [portalJson, prefs.residentPortal]);
 
   const parsedPulse = pulseText.trim() === '' ? NaN : Number(pulseText);
-  const pulseInvalid = cfg.enabled && cfg.buzzEnabled && (!Number.isInteger(parsedPulse) || parsedPulse < 2 || parsedPulse > 15);
+  const pulseInvalid =
+    cfg.enabled &&
+    cfg.buzzEnabled &&
+    (!Number.isInteger(parsedPulse) || parsedPulse < 2 || parsedPulse > 15);
   const parsedRerolls = rerollsText.trim() === '' ? NaN : Number(rerollsText);
-  const rerollsInvalid = cfg.enabled && (!Number.isInteger(parsedRerolls) || parsedRerolls < 0 || parsedRerolls > 10);
+  const rerollsInvalid =
+    cfg.enabled && (!Number.isInteger(parsedRerolls) || parsedRerolls < 0 || parsedRerolls > 10);
 
   const toggleRelay = (relay: number, checked: boolean) => {
     const next = checked
@@ -91,8 +111,14 @@ export function ResidentPortalSettingsCard({
 
   const buildPayload = (base: ResidentPortalPrefs): ResidentPortalPrefs => ({
     ...base,
-    pulseSeconds: Number.isInteger(parsedPulse) && parsedPulse >= 2 && parsedPulse <= 15 ? parsedPulse : base.pulseSeconds,
-    maxRerollsPerDay: Number.isInteger(parsedRerolls) && parsedRerolls >= 0 && parsedRerolls <= 10 ? parsedRerolls : base.maxRerollsPerDay,
+    pulseSeconds:
+      Number.isInteger(parsedPulse) && parsedPulse >= 2 && parsedPulse <= 15
+        ? parsedPulse
+        : base.pulseSeconds,
+    maxRerollsPerDay:
+      Number.isInteger(parsedRerolls) && parsedRerolls >= 0 && parsedRerolls <= 10
+        ? parsedRerolls
+        : base.maxRerollsPerDay,
   });
 
   const toggleEnabled = async (enabled: boolean) => {
@@ -105,7 +131,11 @@ export function ResidentPortalSettingsCard({
     try {
       await gapi('PUT', '/prefs', { residentPortal: next });
       await onSaved();
-      setInfo(enabled ? 'Resident Self-Service Portal enabled.' : 'Resident Self-Service Portal disabled.');
+      setInfo(
+        enabled
+          ? 'Resident Self-Service Portal enabled.'
+          : 'Resident Self-Service Portal disabled.',
+      );
     } catch (err) {
       setCfg(prev);
       setInfo('');
@@ -145,17 +175,23 @@ export function ResidentPortalSettingsCard({
     <Stack gap={16}>
       <Inline gap={16} align="center" justify="space-between" wrap>
         <Stack gap={4} style={{ flex: '1 1 20rem' }}>
-          <Typography variant="titleSmall" as="h3" style={{ fontWeight: 600 }}>Resident Self-Service Portal</Typography>
+          <Typography variant="titleSmall" as="h3" style={{ fontWeight: 600 }}>
+            Resident Self-Service Portal
+          </Typography>
           <Typography variant="bodyMedium" tone="muted">
-            Lets enabled residents sign in by email (password, passkey, or enabled social login; no staff SSO) to view their own gate access, reroll
-            their {caps.entryCodeDigits}-digit code, inspect their own activity, report suspicious opens, and optionally buzz the gate open.
+            Lets enabled residents sign in by email (password, passkey, or enabled social login; no
+            staff SSO) to view their own gate access, reroll their {caps.entryCodeDigits}-digit
+            code, inspect their own activity, report suspicious opens, and optionally buzz the gate
+            open.
           </Typography>
         </Stack>
         <Switch
           checked={cfg.enabled}
           disabled={disabled}
           aria-label="Enable Resident Self-Service Portal"
-          onChange={(event) => { void toggleEnabled(event.detail.checked); }}
+          onChange={(event) => {
+            void toggleEnabled(event.detail.checked);
+          }}
         />
       </Inline>
       {cfg.enabled && (
@@ -203,7 +239,9 @@ export function ResidentPortalSettingsCard({
                   })}
                 </Inline>
                 <Inline gap={8} align="center">
-                  <Typography as="span" variant="bodyMedium" tone="muted">Pulse (sec):</Typography>
+                  <Typography as="span" variant="bodyMedium" tone="muted">
+                    Pulse (sec):
+                  </Typography>
                   <NativeField
                     type="number"
                     min={2}
@@ -223,7 +261,9 @@ export function ResidentPortalSettingsCard({
                     <Switch
                       checked={cfg.requirePasskeyForBuzz}
                       disabled={disabled}
-                      onChange={(event) => setCfg({ ...cfg, requirePasskeyForBuzz: event.detail.checked })}
+                      onChange={(event) =>
+                        setCfg({ ...cfg, requirePasskeyForBuzz: event.detail.checked })
+                      }
                     />
                   }
                   label="Require passkey confirmation to buzz"
@@ -244,11 +284,13 @@ export function ResidentPortalSettingsCard({
               />
               {!serverInitiated ? (
                 <Typography variant="labelSmall" tone="muted" style={{ paddingLeft: 36 }}>
-                  Unavailable on Local RS-232 gates — resident code rerolls stay staged in the working copy until the next Local RS-232 sync.
+                  Unavailable on Local RS-232 gates — resident code rerolls stay staged in the
+                  working copy until the next Local RS-232 sync.
                 </Typography>
               ) : is1812 && !caps.writesEnabled ? (
                 <Typography variant="labelSmall" tone="muted" style={{ paddingLeft: 36 }}>
-                  Writes to this 1812 gate are currently disabled — resident code rerolls stay staged in the working copy until writes are enabled.
+                  Writes to this 1812 gate are currently disabled — resident code rerolls stay
+                  staged in the working copy until writes are enabled.
                 </Typography>
               ) : null}
             </Stack>
@@ -260,14 +302,17 @@ export function ResidentPortalSettingsCard({
                     <Switch
                       disabled={disabled || !serverInitiated}
                       checked={serverInitiated && Boolean(cfg.autoSendVisibility)}
-                      onChange={(event) => setCfg({ ...cfg, autoSendVisibility: event.detail.checked })}
+                      onChange={(event) =>
+                        setCfg({ ...cfg, autoSendVisibility: event.detail.checked })
+                      }
                     />
                   }
                   label="Auto-send to gate immediately when a resident hides or unhides themselves"
                 />
                 {!serverInitiated && (
                   <Typography variant="labelSmall" tone="muted" style={{ paddingLeft: 36 }}>
-                    Unavailable on Local RS-232 gates — directory visibility changes stay staged in the working copy until the next Local RS-232 sync.
+                    Unavailable on Local RS-232 gates — directory visibility changes stay staged in
+                    the working copy until the next Local RS-232 sync.
                   </Typography>
                 )}
               </Stack>
@@ -307,14 +352,22 @@ export function ResidentPortalSettingsCard({
                 label="Allow resident social sign-in"
               />
               <Typography variant="labelSmall" tone="muted" style={{ paddingLeft: 36 }}>
-                Let residents sign in to this gate&apos;s Resident Portal with server-configured social providers
-                (Google, Microsoft, Apple, Facebook, LinkedIn). Staff and admins can never access gate management
-                via social login.
-                {socialConfigured === false && ' No social providers are currently configured on this server.'}
+                Let residents sign in to this gate&apos;s Resident Portal with server-configured
+                social providers (Google, Microsoft, Apple, Facebook, LinkedIn). Staff and admins
+                can never access gate management via social login.
+                {socialConfigured === false &&
+                  ' No social providers are currently configured on this server.'}
               </Typography>
             </Stack>
           </Stack>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))', gap: 16, maxWidth: 420 }}>
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))',
+              gap: 16,
+              maxWidth: 420,
+            }}
+          >
             <Field label="Max entry code rerolls per 24h (0 = off)">
               <NativeField
                 type="number"
@@ -333,10 +386,20 @@ export function ResidentPortalSettingsCard({
         </>
       )}
       <Inline gap={16} align="center" wrap>
-        <Button variant="filled" disabled={disabled || pulseInvalid || rerollsInvalid} onClick={() => { void save(); }}>
+        <Button
+          variant="filled"
+          disabled={disabled || pulseInvalid || rerollsInvalid}
+          onClick={() => {
+            void save();
+          }}
+        >
           Save portal settings
         </Button>
-        {info && <Typography variant="bodyMedium" tone="muted">{info}</Typography>}
+        {info && (
+          <Typography variant="bodyMedium" tone="muted">
+            {info}
+          </Typography>
+        )}
       </Inline>
       {error && <Alert severity="error">{error}</Alert>}
     </Stack>
@@ -382,9 +445,11 @@ export function PortalReviewsSection({ gapi, onReload }: PortalReviewsSectionPro
       if (reqId.current !== id) return;
       const warnings: string[] = [];
       if (repsRes.status === 'fulfilled') setReports(repsRes.value.reports);
-      if (repsRes.status !== 'fulfilled') warnings.push(`Suspicious reports unavailable: ${errorText(repsRes.reason)}`);
+      if (repsRes.status !== 'fulfilled')
+        warnings.push(`Suspicious reports unavailable: ${errorText(repsRes.reason)}`);
       if (reqsRes.status === 'fulfilled') setRequests(reqsRes.value.requests);
-      if (reqsRes.status !== 'fulfilled') warnings.push(`Resident requests unavailable: ${errorText(reqsRes.reason)}`);
+      if (reqsRes.status !== 'fulfilled')
+        warnings.push(`Resident requests unavailable: ${errorText(reqsRes.reason)}`);
       if (warnings.length === 2) setError(warnings.join(' · '));
       if (warnings.length === 1 && warnings[0]) setPartialWarning(warnings[0]);
     } catch (err) {
@@ -397,7 +462,9 @@ export function PortalReviewsSection({ gapi, onReload }: PortalReviewsSectionPro
 
   useEffect(() => {
     void load();
-    return () => { reqId.current += 1; };
+    return () => {
+      reqId.current += 1;
+    };
   }, [load]);
 
   const resolveReport = async (id: number) => {
@@ -422,7 +489,10 @@ export function PortalReviewsSection({ gapi, onReload }: PortalReviewsSectionPro
     setActionBusy(true);
     setError('');
     try {
-      await gapi('POST', `/resident-requests/${id}/review`, { decision, apply: decision === 'approved' });
+      await gapi('POST', `/resident-requests/${id}/review`, {
+        decision,
+        apply: decision === 'approved',
+      });
       await load();
       if (decision === 'approved') await onReload?.();
     } catch (err) {
@@ -436,10 +506,15 @@ export function PortalReviewsSection({ gapi, onReload }: PortalReviewsSectionPro
   return (
     <Stack gap={16}>
       <Inline gap={12} align="center" justify="flex-end">
-        {loading && (
-          <LoadingIndicator size={24} aria-label="Loading reports and requests" />
-        )}
-        <Button size="s" variant="tonal" disabled={pageDisabled || loading || actionBusy} onClick={() => { void load(); }}>
+        {loading && <LoadingIndicator size={24} aria-label="Loading reports and requests" />}
+        <Button
+          size="s"
+          variant="tonal"
+          disabled={pageDisabled || loading || actionBusy}
+          onClick={() => {
+            void load();
+          }}
+        >
           Refresh reports &amp; requests
         </Button>
       </Inline>
@@ -453,7 +528,9 @@ export function PortalReviewsSection({ gapi, onReload }: PortalReviewsSectionPro
             phone={phone}
             showEmpty
             cardLevel={2}
-            onResolve={(id) => { void resolveReport(id); }}
+            onResolve={(id) => {
+              void resolveReport(id);
+            }}
           />
           <ResidentRequestsSection
             requests={requests}
@@ -461,7 +538,9 @@ export function PortalReviewsSection({ gapi, onReload }: PortalReviewsSectionPro
             phone={phone}
             showEmpty
             cardLevel={2}
-            onReview={(id, decision) => { void reviewRequest(id, decision); }}
+            onReview={(id, decision) => {
+              void reviewRequest(id, decision);
+            }}
           />
         </Stack>
       </DisabledFieldset>
@@ -497,7 +576,10 @@ export function LoginAuditCard({ gapi }: LoginAuditCardProps) {
     setLoading(true);
     setError('');
     try {
-      const reply = await gapi<{ entries: LoginAuditEntry[] }>('GET', `/login-audit?limit=200${filter === 'failed' ? '&outcome=failed' : ''}`);
+      const reply = await gapi<{ entries: LoginAuditEntry[] }>(
+        'GET',
+        `/login-audit?limit=200${filter === 'failed' ? '&outcome=failed' : ''}`,
+      );
       if (reqId.current === id) setEntries(reply.entries);
     } catch (err) {
       if (reqId.current === id) setError(errorText(err));
@@ -545,17 +627,30 @@ export function LoginAuditCard({ gapi }: LoginAuditCardProps) {
               <ButtonGroupItem value="all" label="All" />
               <ButtonGroupItem value="failed" label="Failures" />
             </ButtonGroup>
-            <Button size="s" variant="tonal" disabled={pageDisabled || loading} onClick={() => { void load(); }}>Refresh</Button>
+            <Button
+              size="s"
+              variant="tonal"
+              disabled={pageDisabled || loading}
+              onClick={() => {
+                void load();
+              }}
+            >
+              Refresh
+            </Button>
           </Inline>
         </Inline>
         {error && <Alert severity="error">{error}</Alert>}
         {loading && !entries.length ? (
           <Inline gap={12} align="center">
             <LoadingIndicator size={24} aria-label="Loading login events" />
-            <Typography variant="bodyMedium" tone="muted">Loading login events…</Typography>
+            <Typography variant="bodyMedium" tone="muted">
+              Loading login events…
+            </Typography>
           </Inline>
         ) : !entries.length ? (
-          <Typography variant="bodyMedium" tone="muted">No login events recorded yet.</Typography>
+          <Typography variant="bodyMedium" tone="muted">
+            No login events recorded yet.
+          </Typography>
         ) : (
           <Stack gap={8}>
             {visible.map((entry) => (
@@ -563,7 +658,9 @@ export function LoginAuditCard({ gapi }: LoginAuditCardProps) {
                 <Stack gap={4}>
                   <Inline gap={8} align="center" justify="space-between" wrap>
                     <Inline gap={6} align="center" wrap>
-                      <Typography variant="titleSmall" style={{ fontWeight: 600 }}>{entry.username || entry.identifier}</Typography>
+                      <Typography variant="titleSmall" style={{ fontWeight: 600 }}>
+                        {entry.username || entry.identifier}
+                      </Typography>
                       {entry.role && (
                         <StatusChip
                           size="sm"
@@ -577,7 +674,13 @@ export function LoginAuditCard({ gapi }: LoginAuditCardProps) {
                       <StatusChip
                         size="sm"
                         label={entry.outcome}
-                        tone={entry.outcome === 'success' ? 'success' : entry.outcome === 'rate_limited' ? 'warning' : 'error'}
+                        tone={
+                          entry.outcome === 'success'
+                            ? 'success'
+                            : entry.outcome === 'rate_limited'
+                              ? 'warning'
+                              : 'error'
+                        }
                       />
                     </Inline>
                   </Inline>
@@ -585,7 +688,9 @@ export function LoginAuditCard({ gapi }: LoginAuditCardProps) {
                     {fmtTime(entry.createdAt)} · {entry.ip}
                   </Typography>
                   {entry.reason && (
-                    <Typography variant="labelSmall" tone="error">{entry.reason}</Typography>
+                    <Typography variant="labelSmall" tone="error">
+                      {entry.reason}
+                    </Typography>
                   )}
                 </Stack>
               </Surface>

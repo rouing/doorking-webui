@@ -55,7 +55,15 @@ export function HourlyActivityChart({ byHour, days, phone }: HourlyActivityChart
         <Typography variant="titleMedium" style={{ fontWeight: 500, marginBottom: 12 }}>
           Activity by Hour (0–23)
         </Typography>
-        <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'flex-end', height: 88, gap: 3 }}>
+        <div
+          style={{
+            display: 'flex',
+            flexDirection: 'row',
+            alignItems: 'flex-end',
+            height: 88,
+            gap: 3,
+          }}
+        >
           {byHour.map((count, hour) => (
             <div
               key={hour}
@@ -63,9 +71,10 @@ export function HourlyActivityChart({ byHour, days, phone }: HourlyActivityChart
               style={{
                 flex: 1,
                 height: `${Math.max(6, Math.round((count / maxHour) * 100))}%`,
-                backgroundColor: count === 0
-                  ? 'var(--mtrl-sys-color-surface-container-highest)'
-                  : 'var(--mtrl-sys-color-primary)',
+                backgroundColor:
+                  count === 0
+                    ? 'var(--mtrl-sys-color-surface-container-highest)'
+                    : 'var(--mtrl-sys-color-primary)',
                 borderRadius: '4px 4px 0 0',
               }}
             />
@@ -114,9 +123,10 @@ export function HourlyActivityChart({ byHour, days, phone }: HourlyActivityChart
                 style={{
                   width: '100%',
                   height: count > 0 ? Math.max(4, Math.round((count / maxHour) * 100)) : 2,
-                  backgroundColor: count > 0
-                    ? 'var(--mtrl-sys-color-primary)'
-                    : 'var(--mtrl-sys-color-surface-container-highest)',
+                  backgroundColor:
+                    count > 0
+                      ? 'var(--mtrl-sys-color-primary)'
+                      : 'var(--mtrl-sys-color-surface-container-highest)',
                   borderRadius: '3px 3px 0 0',
                 }}
               />
@@ -167,7 +177,13 @@ interface SuspiciousReportsSectionProps {
 
 /** Suspicious activity reports section for both phone and desktop admin views. */
 export function SuspiciousReportsSection({
-  reports, isAdmin, phone, showEmpty = false, cardLevel = 1, onOpenByCode, onResolve,
+  reports,
+  isAdmin,
+  phone,
+  showEmpty = false,
+  cardLevel = 1,
+  onOpenByCode,
+  onResolve,
 }: SuspiciousReportsSectionProps) {
   const pageDisabled = usePageDisabled();
   const openCount = reports.filter((r) => r.status === 'open').length;
@@ -180,7 +196,9 @@ export function SuspiciousReportsSection({
             Suspicious Activity Reports
           </Typography>
           <Surface level={cardLevel} radius="md" pad={16}>
-            <Typography variant="bodyMedium" tone="muted">No suspicious activity reports.</Typography>
+            <Typography variant="bodyMedium" tone="muted">
+              No suspicious activity reports.
+            </Typography>
           </Surface>
         </Stack>
       );
@@ -191,16 +209,25 @@ export function SuspiciousReportsSection({
           <Typography as="h2" variant="titleMedium" style={{ fontWeight: 600 }}>
             Suspicious Activity Reports
           </Typography>
-          <StatusChip size="sm" tone={openCount > 0 ? 'error' : 'neutral'} label={`${openCount} open`} />
+          <StatusChip
+            size="sm"
+            tone={openCount > 0 ? 'error' : 'neutral'}
+            label={`${openCount} open`}
+          />
         </Inline>
         {reports.slice(0, 20).map((rep) => (
           <Surface key={rep.id} level={cardLevel} radius="md" pad={14}>
             <Stack gap={6}>
               <Inline gap={8} align="center" justify="space-between">
                 <Typography variant="titleSmall" style={{ fontWeight: 600 }}>
-                  Unit {rep.directoryCode}{rep.residentName ? ` · ${rep.residentName}` : ''}
+                  Unit {rep.directoryCode}
+                  {rep.residentName ? ` · ${rep.residentName}` : ''}
                 </Typography>
-                <StatusChip size="sm" tone={rep.status === 'open' ? 'error' : 'success'} label={rep.status} />
+                <StatusChip
+                  size="sm"
+                  tone={rep.status === 'open' ? 'error' : 'success'}
+                  label={rep.status}
+                />
               </Inline>
               <Typography variant="bodySmall" tone="muted">
                 {fmtTime(rep.createdAt)} · {rep.txSummary}
@@ -208,7 +235,12 @@ export function SuspiciousReportsSection({
               {rep.note && <Typography variant="bodySmall">{rep.note}</Typography>}
               {isAdmin && rep.status === 'open' && (
                 <div style={{ alignSelf: 'flex-start' }}>
-                  <Button size="s" variant="tonal" disabled={pageDisabled} onClick={() => onResolve(rep.id)}>
+                  <Button
+                    size="s"
+                    variant="tonal"
+                    disabled={pageDisabled}
+                    onClick={() => onResolve(rep.id)}
+                  >
                     Resolve
                   </Button>
                 </div>
@@ -224,11 +256,15 @@ export function SuspiciousReportsSection({
     return (
       <Stack gap={8}>
         <Inline gap={8} align="center">
-          <Typography as="h2" variant="titleLarge">Suspicious activity reports</Typography>
+          <Typography as="h2" variant="titleLarge">
+            Suspicious activity reports
+          </Typography>
           <StatusChip size="sm" label="0 open" />
         </Inline>
         <Surface level={cardLevel} radius="md" pad={16}>
-          <Typography variant="bodyMedium" tone="muted">No suspicious activity reports.</Typography>
+          <Typography variant="bodyMedium" tone="muted">
+            No suspicious activity reports.
+          </Typography>
         </Surface>
       </Stack>
     );
@@ -236,8 +272,14 @@ export function SuspiciousReportsSection({
   return (
     <Stack gap={12}>
       <Inline gap={8} align="center">
-        <Typography as="h2" variant="titleLarge">Suspicious activity reports</Typography>
-        <StatusChip size="sm" tone={openCount > 0 ? 'error' : 'neutral'} label={`${openCount} open`} />
+        <Typography as="h2" variant="titleLarge">
+          Suspicious activity reports
+        </Typography>
+        <StatusChip
+          size="sm"
+          tone={openCount > 0 ? 'error' : 'neutral'}
+          label={`${openCount} open`}
+        />
       </Inline>
       <TableContainer embedded={cardLevel === 2}>
         <DataTable>
@@ -258,20 +300,33 @@ export function SuspiciousReportsSection({
                 <TableCell label="Unit">
                   {onOpenByCode ? (
                     <Link onClick={() => onOpenByCode(rep.directoryCode)}>
-                      {rep.directoryCode}{rep.residentName ? ` · ${rep.residentName}` : ''}
+                      {rep.directoryCode}
+                      {rep.residentName ? ` · ${rep.residentName}` : ''}
                     </Link>
                   ) : (
-                    <>{rep.directoryCode}{rep.residentName ? ` · ${rep.residentName}` : ''}</>
+                    <>
+                      {rep.directoryCode}
+                      {rep.residentName ? ` · ${rep.residentName}` : ''}
+                    </>
                   )}
                 </TableCell>
                 <TableCell label="Transaction">{rep.txSummary}</TableCell>
                 <TableCell label="Note">{rep.note || '—'}</TableCell>
                 <TableCell label="Status">
-                  <StatusChip size="sm" tone={rep.status === 'open' ? 'error' : 'success'} label={rep.status} />
+                  <StatusChip
+                    size="sm"
+                    tone={rep.status === 'open' ? 'error' : 'success'}
+                    label={rep.status}
+                  />
                 </TableCell>
                 <TableCell>
                   {isAdmin && rep.status === 'open' && (
-                    <Button size="s" variant="tonal" disabled={pageDisabled} onClick={() => onResolve(rep.id)}>
+                    <Button
+                      size="s"
+                      variant="tonal"
+                      disabled={pageDisabled}
+                      onClick={() => onResolve(rep.id)}
+                    >
                       Resolve
                     </Button>
                   )}
@@ -297,7 +352,13 @@ interface ResidentRequestsSectionProps {
 
 /** Resident change requests section for both phone and desktop admin views. */
 export function ResidentRequestsSection({
-  requests, readOnly, phone, showEmpty = false, cardLevel = 1, onOpenByCode, onReview,
+  requests,
+  readOnly,
+  phone,
+  showEmpty = false,
+  cardLevel = 1,
+  onOpenByCode,
+  onReview,
 }: ResidentRequestsSectionProps) {
   const pageDisabled = usePageDisabled();
   const pendingCount = requests.filter((r) => r.status === 'pending').length;
@@ -310,7 +371,9 @@ export function ResidentRequestsSection({
             Resident Requests
           </Typography>
           <Surface level={cardLevel} radius="md" pad={16}>
-            <Typography variant="bodyMedium" tone="muted">No resident change requests.</Typography>
+            <Typography variant="bodyMedium" tone="muted">
+              No resident change requests.
+            </Typography>
           </Surface>
         </Stack>
       );
@@ -321,22 +384,33 @@ export function ResidentRequestsSection({
           <Typography as="h2" variant="titleMedium" style={{ fontWeight: 600 }}>
             Resident Requests
           </Typography>
-          <StatusChip size="sm" tone={pendingCount > 0 ? 'warning' : 'neutral'} label={`${pendingCount} pending`} />
+          <StatusChip
+            size="sm"
+            tone={pendingCount > 0 ? 'warning' : 'neutral'}
+            label={`${pendingCount} pending`}
+          />
         </Inline>
         {requests.slice(0, 20).map((req) => (
           <Surface key={req.id} level={cardLevel} radius="md" pad={14}>
             <Stack gap={6}>
               <Inline gap={8} align="center" justify="space-between">
                 <Typography variant="titleSmall" style={{ fontWeight: 600 }}>
-                  Unit {req.directoryCode}{req.residentName ? ` · ${req.residentName}` : ''} · {req.kind}
+                  Unit {req.directoryCode}
+                  {req.residentName ? ` · ${req.residentName}` : ''} · {req.kind}
                 </Typography>
                 <StatusChip size="sm" tone={REQUEST_STATUS_TONE[req.status]} label={req.status} />
               </Inline>
               <Typography variant="bodySmall" tone="muted">
                 {fmtTime(req.createdAt)}
-                {typeof req.payload?.phone === 'string' && req.payload.phone ? ` · Phone: ${req.payload.phone}` : ''}
+                {typeof req.payload?.phone === 'string' && req.payload.phone
+                  ? ` · Phone: ${req.payload.phone}`
+                  : ''}
               </Typography>
-              {req.note && <Typography variant="bodySmall" tone="muted">{req.note}</Typography>}
+              {req.note && (
+                <Typography variant="bodySmall" tone="muted">
+                  {req.note}
+                </Typography>
+              )}
               {!readOnly && req.status === 'pending' && (
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
                   <Button
@@ -370,11 +444,15 @@ export function ResidentRequestsSection({
     return (
       <Stack gap={8}>
         <Inline gap={8} align="center">
-          <Typography as="h2" variant="titleLarge">Resident change requests</Typography>
+          <Typography as="h2" variant="titleLarge">
+            Resident change requests
+          </Typography>
           <StatusChip size="sm" label="0 pending" />
         </Inline>
         <Surface level={cardLevel} radius="md" pad={16}>
-          <Typography variant="bodyMedium" tone="muted">No resident change requests.</Typography>
+          <Typography variant="bodyMedium" tone="muted">
+            No resident change requests.
+          </Typography>
         </Surface>
       </Stack>
     );
@@ -382,8 +460,14 @@ export function ResidentRequestsSection({
   return (
     <Stack gap={12}>
       <Inline gap={8} align="center">
-        <Typography as="h2" variant="titleLarge">Resident change requests</Typography>
-        <StatusChip size="sm" tone={pendingCount > 0 ? 'warning' : 'neutral'} label={`${pendingCount} pending`} />
+        <Typography as="h2" variant="titleLarge">
+          Resident change requests
+        </Typography>
+        <StatusChip
+          size="sm"
+          tone={pendingCount > 0 ? 'warning' : 'neutral'}
+          label={`${pendingCount} pending`}
+        />
       </Inline>
       <TableContainer embedded={cardLevel === 2}>
         <DataTable>
@@ -404,15 +488,23 @@ export function ResidentRequestsSection({
                 <TableCell label="Unit">
                   {onOpenByCode ? (
                     <Link onClick={() => onOpenByCode(req.directoryCode)}>
-                      {req.directoryCode}{req.residentName ? ` · ${req.residentName}` : ''}
+                      {req.directoryCode}
+                      {req.residentName ? ` · ${req.residentName}` : ''}
                     </Link>
                   ) : (
-                    <>{req.directoryCode}{req.residentName ? ` · ${req.residentName}` : ''}</>
+                    <>
+                      {req.directoryCode}
+                      {req.residentName ? ` · ${req.residentName}` : ''}
+                    </>
                   )}
                 </TableCell>
-                <TableCell label="Request"><StatusChip size="sm" label={req.kind} /></TableCell>
+                <TableCell label="Request">
+                  <StatusChip size="sm" label={req.kind} />
+                </TableCell>
                 <TableCell label="Details">
-                  {typeof req.payload?.phone === 'string' && req.payload.phone ? `Phone: ${req.payload.phone} ` : ''}
+                  {typeof req.payload?.phone === 'string' && req.payload.phone
+                    ? `Phone: ${req.payload.phone} `
+                    : ''}
                   {req.note || '—'}
                 </TableCell>
                 <TableCell label="Status">

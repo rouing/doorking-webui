@@ -31,12 +31,12 @@ import {
 
 function isBridgeLogLevel(value: string): value is BridgeLogLevel {
   return (
-    value === 'none'
-    || value === 'error'
-    || value === 'warn'
-    || value === 'info'
-    || value === 'debug'
-    || value === 'verbose'
+    value === 'none' ||
+    value === 'error' ||
+    value === 'warn' ||
+    value === 'info' ||
+    value === 'debug' ||
+    value === 'verbose'
   );
 }
 
@@ -127,12 +127,21 @@ export function DeviceTab({
 
   return (
     <Stack gap={16}>
-      <Surface level={3} radius="lg" pad={cardPad} style={{ minWidth: 0, maxWidth: '100%', overflow: 'hidden' }}>
+      <Surface
+        level={3}
+        radius="lg"
+        pad={cardPad}
+        style={{ minWidth: 0, maxWidth: '100%', overflow: 'hidden' }}
+      >
         <Stack gap={12}>
           <Inline gap={8} align="center" justify="space-between" wrap>
-            <Typography as="span" variant="titleSmall">RTC / Hardware Clock</Typography>
+            <Typography as="span" variant="titleSmall">
+              RTC / Hardware Clock
+            </Typography>
             <Inline gap={8} align="center" wrap>
-              {(rtcLoading || rtcBusy) && <LoadingIndicator size={16} aria-label="Updating clock" />}
+              {(rtcLoading || rtcBusy) && (
+                <LoadingIndicator size={16} aria-label="Updating clock" />
+              )}
               <Button
                 size="s"
                 variant="tonal"
@@ -189,9 +198,16 @@ export function DeviceTab({
         </Stack>
       </Surface>
 
-      <Surface level={3} radius="lg" pad={cardPad} style={{ minWidth: 0, maxWidth: '100%', overflow: 'hidden' }}>
+      <Surface
+        level={3}
+        radius="lg"
+        pad={cardPad}
+        style={{ minWidth: 0, maxWidth: '100%', overflow: 'hidden' }}
+      >
         <Stack gap={12}>
-          <Typography as="span" variant="titleSmall">Syslog (UDP)</Typography>
+          <Typography as="span" variant="titleSmall">
+            Syslog (UDP)
+          </Typography>
           {configLoading && <LoadingIndicator size={16} aria-label="Loading Syslog config" />}
           {configDraft && (
             <>
@@ -201,7 +217,9 @@ export function DeviceTab({
                   <Switch
                     checked={configDraft.syslogEnabled ?? false}
                     disabled={effectiveWritesDisabled || syslogSaving}
-                    onChange={(e) => setConfigDraft({ ...configDraft, syslogEnabled: e.detail.checked })}
+                    onChange={(e) =>
+                      setConfigDraft({ ...configDraft, syslogEnabled: e.detail.checked })
+                    }
                   />
                 }
                 label="Enable Syslog"
@@ -218,7 +236,9 @@ export function DeviceTab({
                       error={Boolean(configErrors.syslogHost)}
                       supportingText={configErrors.syslogHost}
                       aria-label="Syslog Host"
-                      onInput={(e) => setConfigDraft({ ...configDraft, syslogHost: e.detail.value })}
+                      onInput={(e) =>
+                        setConfigDraft({ ...configDraft, syslogHost: e.detail.value })
+                      }
                     />
                   </Field>
                 </div>
@@ -249,7 +269,9 @@ export function DeviceTab({
                 <Button
                   size="s"
                   variant="filled"
-                  disabled={effectiveWritesDisabled || syslogSaving || !syslogHasChanges || syslogHasErrors}
+                  disabled={
+                    effectiveWritesDisabled || syslogSaving || !syslogHasChanges || syslogHasErrors
+                  }
                   onClick={onSaveSyslog}
                 >
                   Save Syslog
@@ -260,24 +282,33 @@ export function DeviceTab({
         </Stack>
       </Surface>
 
-      <Surface level={3} radius="lg" pad={cardPad} style={{ minWidth: 0, maxWidth: '100%', overflow: 'hidden' }}>
+      <Surface
+        level={3}
+        radius="lg"
+        pad={cardPad}
+        style={{ minWidth: 0, maxWidth: '100%', overflow: 'hidden' }}
+      >
         <Stack gap={12}>
-          <Typography as="span" variant="titleSmall">Runtime Log Level</Typography>
+          <Typography as="span" variant="titleSmall">
+            Runtime Log Level
+          </Typography>
           <Inline gap={8} wrap>
-            {(['*', 'ws_link', 'ota_mgr', 'wifi_mgr', 'eh_host_feat_rpc'] as const).map((tagChip) => {
-              const selected = logLevelTag.trim() === tagChip;
-              return (
-                <Button
-                  key={tagChip}
-                  size="s"
-                  variant={selected ? 'filled' : 'tonal'}
-                  disabled={pageDisabled || logLevelBusy}
-                  onClick={() => setLogLevelTag(tagChip)}
-                >
-                  {tagChip}
-                </Button>
-              );
-            })}
+            {(['*', 'ws_link', 'ota_mgr', 'wifi_mgr', 'eh_host_feat_rpc'] as const).map(
+              (tagChip) => {
+                const selected = logLevelTag.trim() === tagChip;
+                return (
+                  <Button
+                    key={tagChip}
+                    size="s"
+                    variant={selected ? 'filled' : 'tonal'}
+                    disabled={pageDisabled || logLevelBusy}
+                    onClick={() => setLogLevelTag(tagChip)}
+                  >
+                    {tagChip}
+                  </Button>
+                );
+              },
+            )}
           </Inline>
           <Inline gap={12} align="flex-end" wrap>
             <div style={{ flex: phone ? '1 1 100%' : '0 1 180px', minWidth: 0 }}>
@@ -328,11 +359,20 @@ export function DeviceTab({
         </Stack>
       </Surface>
 
-      <Surface level={3} radius="lg" pad={cardPad} style={{ minWidth: 0, maxWidth: '100%', overflow: 'hidden' }}>
+      <Surface
+        level={3}
+        radius="lg"
+        pad={cardPad}
+        style={{ minWidth: 0, maxWidth: '100%', overflow: 'hidden' }}
+      >
         <Stack gap={12}>
           <Inline gap={8} align="center" wrap>
-            <Typography as="span" variant="titleSmall">Crash / Core Dump</Typography>
-            {(coredumpLoading || coredumpBusy) && <LoadingIndicator size={16} aria-label="Loading core dump status" />}
+            <Typography as="span" variant="titleSmall">
+              Crash / Core Dump
+            </Typography>
+            {(coredumpLoading || coredumpBusy) && (
+              <LoadingIndicator size={16} aria-label="Loading core dump status" />
+            )}
           </Inline>
           <Typography variant="bodyMedium" tone="muted" style={{ overflowWrap: 'anywhere' }}>
             {coredump === null
@@ -353,7 +393,9 @@ export function DeviceTab({
             <Button
               size="s"
               variant="filled"
-              disabled={effectiveReadsDisabled || coredumpLoading || coredumpBusy || !coredump?.present}
+              disabled={
+                effectiveReadsDisabled || coredumpLoading || coredumpBusy || !coredump?.present
+              }
               onClick={onDownloadCoredump}
             >
               Download Core Dump (.elf)
@@ -362,7 +404,9 @@ export function DeviceTab({
               size="s"
               variant="tonal"
               className="dk-tone-error"
-              disabled={effectiveWritesDisabled || coredumpLoading || coredumpBusy || !coredump?.present}
+              disabled={
+                effectiveWritesDisabled || coredumpLoading || coredumpBusy || !coredump?.present
+              }
               onClick={onEraseCoredump}
             >
               Erase Core Dump
@@ -384,13 +428,18 @@ export function DeviceTab({
           }}
         >
           <Stack gap={12}>
-            <Typography as="span" variant="titleSmall" tone="error">Bridge Registration</Typography>
+            <Typography as="span" variant="titleSmall" tone="error">
+              Bridge Registration
+            </Typography>
             {onRevoke && (
               <Inline gap={12} align={phone ? 'flex-start' : 'center'} justify="space-between" wrap>
                 <div style={{ minWidth: 0, flex: '1 1 240px' }}>
-                  <Typography variant="bodyMedium" style={{ fontWeight: 600 }}>Revoke bridge</Typography>
+                  <Typography variant="bodyMedium" style={{ fontWeight: 600 }}>
+                    Revoke bridge
+                  </Typography>
                   <Typography variant="bodySmall" tone="muted">
-                    Immediately disconnects this bridge, stops any running job, and blocks it from reconnecting until it is forgotten and re-claimed.
+                    Immediately disconnects this bridge, stops any running job, and blocks it from
+                    reconnecting until it is forgotten and re-claimed.
                   </Typography>
                 </div>
                 <Button
@@ -398,7 +447,12 @@ export function DeviceTab({
                   variant="tonal"
                   className="dk-tone-error"
                   style={{ flexShrink: 0 }}
-                  disabled={pageDisabled || actionBusy || effectiveBridge.state === 'revoked' || effectiveBridge.revokedAt !== null}
+                  disabled={
+                    pageDisabled ||
+                    actionBusy ||
+                    effectiveBridge.state === 'revoked' ||
+                    effectiveBridge.revokedAt !== null
+                  }
                   onClick={onRevoke}
                 >
                   Revoke
@@ -409,9 +463,12 @@ export function DeviceTab({
             {onForget && (
               <Inline gap={12} align={phone ? 'flex-start' : 'center'} justify="space-between" wrap>
                 <div style={{ minWidth: 0, flex: '1 1 240px' }}>
-                  <Typography variant="bodyMedium" style={{ fontWeight: 600 }}>Forget bridge</Typography>
+                  <Typography variant="bodyMedium" style={{ fontWeight: 600 }}>
+                    Forget bridge
+                  </Typography>
                   <Typography variant="bodySmall" tone="muted">
-                    Permanently removes this bridge registration from this gate. Active bridges must be revoked or switched to another bridge first.
+                    Permanently removes this bridge registration from this gate. Active bridges must
+                    be revoked or switched to another bridge first.
                   </Typography>
                 </div>
                 <span id={forgetTipId} style={{ flexShrink: 0, display: 'inline-flex' }}>

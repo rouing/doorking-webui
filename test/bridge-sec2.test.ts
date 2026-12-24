@@ -68,7 +68,11 @@ function encodeEnumField(fieldNum: number, value: number): Uint8Array {
   return concatBytes(encodeVarint(fieldNum << 3), encodeVarint(value));
 }
 
-function encodeSec2Resp0(status: number, devicePubkey: Uint8Array, deviceSalt: Uint8Array): Uint8Array {
+function encodeSec2Resp0(
+  status: number,
+  devicePubkey: Uint8Array,
+  deviceSalt: Uint8Array,
+): Uint8Array {
   const sr0 = concatBytes(
     encodeEnumField(1, status),
     encodeBytesField(2, devicePubkey),
@@ -78,7 +82,11 @@ function encodeSec2Resp0(status: number, devicePubkey: Uint8Array, deviceSalt: U
   return concatBytes(encodeEnumField(2, 2), encodeBytesField(12, sec2));
 }
 
-function encodeSec2Resp1(status: number, deviceProof: Uint8Array, deviceNonce: Uint8Array): Uint8Array {
+function encodeSec2Resp1(
+  status: number,
+  deviceProof: Uint8Array,
+  deviceNonce: Uint8Array,
+): Uint8Array {
   const sr1 = concatBytes(
     encodeEnumField(1, status),
     encodeBytesField(2, deviceProof),
@@ -95,12 +103,16 @@ function computeSrpVerifier(username: string, password: string, salt: Uint8Array
   return bigIntToBytes(v, SRP_BYTE_LEN);
 }
 
-function makeServerSrp(username: string, password: string, fixed?: { salt: Uint8Array; b: bigint; nonce: Uint8Array }) {
+function makeServerSrp(
+  username: string,
+  password: string,
+  fixed?: { salt: Uint8Array; b: bigint; nonce: Uint8Array },
+) {
   const salt = fixed?.salt ?? crypto.randomBytes(16);
   const inner = nodeSha512(`${username}:${password}`);
   const x = bytesToBigInt(nodeSha512(salt, inner));
   const v = modPow(SRP_G_3072, x, SRP_N_3072);
-  const b = fixed?.b ?? (bytesToBigInt(crypto.randomBytes(32)) % SRP_N_3072);
+  const b = fixed?.b ?? bytesToBigInt(crypto.randomBytes(32)) % SRP_N_3072;
   const k = bytesToBigInt(
     nodeSha512(bigIntToBytes(SRP_N_3072, SRP_BYTE_LEN), bigIntToBytes(SRP_G_3072, SRP_BYTE_LEN)),
   );
@@ -206,16 +218,24 @@ test('ESP_NG_3072 SRP6a uses unpadded minimal S bytes when S < 2^3064 (leading z
   const salt = Buffer.alloc(16, 0x42);
   const clientPrivateA = 0x123456789abcdef0123456789abcdef0n;
   const serverPrivateB = 531n;
-  const nonce = Buffer.from([0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x00, 0x00, 0x00, 0x01]);
+  const nonce = Buffer.from([
+    0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x00, 0x00, 0x00, 0x01,
+  ]);
   const srv = makeServerSrp('vec_user', 'vec_password', { salt, b: serverPrivateB, nonce });
 
   const hs = createSec2ClientHandshake('vec_user', 'vec_password', { clientPrivateA });
   const cmd0 = decodeSec2SessionMessage(hs.buildCmd0());
   assert.equal(cmd0.kind, 'cmd0');
 
-  const u = bytesToBigInt(nodeSha512(bigIntToBytes(bytesToBigInt(cmd0.clientPubkey), SRP_BYTE_LEN), srv.BBuf));
-  const S = modPow((bytesToBigInt(cmd0.clientPubkey) * modPow(srv.v, u, SRP_N_3072)) % SRP_N_3072, srv.b, SRP_N_3072);
-  assert.ok(S < (1n << 3064n), 'deterministic vector must have S < 2^3064');
+  const u = bytesToBigInt(
+    nodeSha512(bigIntToBytes(bytesToBigInt(cmd0.clientPubkey), SRP_BYTE_LEN), srv.BBuf),
+  );
+  const S = modPow(
+    (bytesToBigInt(cmd0.clientPubkey) * modPow(srv.v, u, SRP_N_3072)) % SRP_N_3072,
+    srv.b,
+    SRP_N_3072,
+  );
+  assert.ok(S < 1n << 3064n, 'deterministic vector must have S < 2^3064');
   assert.equal(bigIntToBytes(S, 0).byteLength, 383);
 
   const cmd1Bytes = await hs.processResp0(encodeSec2Resp0(0, srv.BBuf, srv.salt));
@@ -233,11 +253,15 @@ test('ESP_NG_3072 SRP6a uses unpadded minimal S bytes when S < 2^3064 (leading z
 });
 
 test('Sec2 nonce counter rejects 0 and wrap-around to 0', () => {
-  const zeroNonce = Buffer.from([0x10, 0x20, 0x30, 0x40, 0x50, 0x60, 0x70, 0x80, 0x00, 0x00, 0x00, 0x00]);
+  const zeroNonce = Buffer.from([
+    0x10, 0x20, 0x30, 0x40, 0x50, 0x60, 0x70, 0x80, 0x00, 0x00, 0x00, 0x00,
+  ]);
   assert.throws(() => takeAndIncrementSec2Nonce(new Uint8Array(zeroNonce)), /must not be 0/);
   assert.throws(() => new Sec2Cipher(crypto.randomBytes(32), zeroNonce), /must not be 0/);
 
-  const maxNonce = new Uint8Array([0x10, 0x20, 0x30, 0x40, 0x50, 0x60, 0x70, 0x80, 0xff, 0xff, 0xff, 0xff]);
+  const maxNonce = new Uint8Array([
+    0x10, 0x20, 0x30, 0x40, 0x50, 0x60, 0x70, 0x80, 0xff, 0xff, 0xff, 0xff,
+  ]);
   const used = takeAndIncrementSec2Nonce(maxNonce);
   assert.deepEqual(Buffer.from(used.subarray(8, 12)), Buffer.from([0xff, 0xff, 0xff, 0xff]));
   assert.throws(() => takeAndIncrementSec2Nonce(maxNonce), /must not be 0/);
@@ -274,7 +298,9 @@ test('ESP_NG_3072 SRP6a rejects wrong password and bad M2', async () => {
 
 test('AES-256-GCM patch_ver = 1 12-byte nonce counter encrypt/decrypt round-trip', async () => {
   const key = crypto.randomBytes(32);
-  const initialNonce = Buffer.from([0x10, 0x20, 0x30, 0x40, 0x50, 0x60, 0x70, 0x80, 0x00, 0x00, 0x00, 0xfe]);
+  const initialNonce = Buffer.from([
+    0x10, 0x20, 0x30, 0x40, 0x50, 0x60, 0x70, 0x80, 0x00, 0x00, 0x00, 0xfe,
+  ]);
 
   const ivTracker = new Uint8Array(initialNonce);
   const n0 = takeAndIncrementSec2Nonce(ivTracker);
@@ -287,7 +313,11 @@ test('AES-256-GCM patch_ver = 1 12-byte nonce counter encrypt/decrypt round-trip
   const sender = new Sec2Cipher(key, initialNonce);
   const receiver = new Sec2Cipher(key, initialNonce);
 
-  for (const text of ['{"op":"info"}', '{"op":"configure","wifiSsid":"GateNet"}', '{"op":"identify","seconds":5}']) {
+  for (const text of [
+    '{"op":"info"}',
+    '{"op":"configure","wifiSsid":"GateNet"}',
+    '{"op":"identify","seconds":5}',
+  ]) {
     const ct = await sender.encrypt(new TextEncoder().encode(text));
     const pt = await receiver.decrypt(ct);
     assert.equal(new TextDecoder().decode(pt), text);
@@ -346,9 +376,10 @@ test('BLE Security 2 framing and post-link Web Bluetooth session handshake + con
     },
     dispatchEvent: () => true,
     writeValue: (val: BufferSource) => {
-      const bytes = val instanceof ArrayBuffer
-        ? new Uint8Array(val)
-        : new Uint8Array(val.buffer, val.byteOffset, val.byteLength);
+      const bytes =
+        val instanceof ArrayBuffer
+          ? new Uint8Array(val)
+          : new Uint8Array(val.buffer, val.byteOffset, val.byteLength);
       const frames = rxReassembler.push(bytes);
       for (const frame of frames) {
         let replyBytes: Uint8Array;
@@ -382,9 +413,10 @@ test('BLE Security 2 framing and post-link Web Bluetooth session handshake + con
           decipher.setAuthTag(tag);
           const pt = Buffer.concat([decipher.update(ct), decipher.final()]);
           const req = JSON.parse(pt.toString('utf8')) as { op: string };
-          const respJson = req.op === 'configure'
-            ? JSON.stringify({ ok: true, restart: true })
-            : JSON.stringify({ ok: true });
+          const respJson =
+            req.op === 'configure'
+              ? JSON.stringify({ ok: true, restart: true })
+              : JSON.stringify({ ok: true });
           const ivReply = takeAndIncrementSec2Nonce(must(srvState.iv));
           const cipher = crypto.createCipheriv('aes-256-gcm', must(srvState.sessionKey), ivReply);
           const replyCt = Buffer.concat([
@@ -397,7 +429,9 @@ test('BLE Security 2 framing and post-link Web Bluetooth session handshake + con
 
         queueMicrotask(() => {
           for (const chunk of chunkBleBytes(replyBytes, 20)) {
-            const view = new DataView(chunk.buffer.slice(chunk.byteOffset, chunk.byteOffset + chunk.byteLength));
+            const view = new DataView(
+              chunk.buffer.slice(chunk.byteOffset, chunk.byteOffset + chunk.byteLength),
+            );
             (controlChar as { value?: DataView }).value = view;
             for (const cb of listeners.get('characteristicvaluechanged') ?? []) {
               cb({ target: controlChar } as unknown as Event);
@@ -413,7 +447,9 @@ test('BLE Security 2 framing and post-link Web Bluetooth session handshake + con
     uuid: BRIDGE_BLE_INFO_CHAR_UUID,
     readValue: () => {
       const bytes = new TextEncoder().encode(infoPayload);
-      return Promise.resolve(new DataView(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)));
+      return Promise.resolve(
+        new DataView(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)),
+      );
     },
     writeValue: () => Promise.resolve(),
     startNotifications: () => Promise.resolve(infoChar),

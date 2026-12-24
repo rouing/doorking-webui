@@ -85,12 +85,26 @@ test('NDJSON encoders, CP-5 carrier rules, baudRate refusal, and wifiClear suppo
   // Refuses baudRate and removed serverUrl on every carrier
   for (const carrier of ['ble', 'serial', 'lan', 'lan_sec2'] as const) {
     assert.throws(
-      () => encodeConfigureRequest({ serverHost: 'gate.example.com', baudRate: 19200 }, carrier, ['wifi']),
-      (err: unknown) => err instanceof BridgeProvisioningError && err.code === 'field_not_allowed' && err.field === 'baudRate',
+      () =>
+        encodeConfigureRequest({ serverHost: 'gate.example.com', baudRate: 19200 }, carrier, [
+          'wifi',
+        ]),
+      (err: unknown) =>
+        err instanceof BridgeProvisioningError &&
+        err.code === 'field_not_allowed' &&
+        err.field === 'baudRate',
     );
     assert.throws(
-      () => encodeConfigureRequest({ serverUrl: 'wss://gate.example.com/api/bridge/v1' } as Record<string, unknown>, carrier, ['wifi']),
-      (err: unknown) => err instanceof BridgeProvisioningError && err.code === 'field_not_allowed' && err.field === 'serverUrl',
+      () =>
+        encodeConfigureRequest(
+          { serverUrl: 'wss://gate.example.com/api/bridge/v1' } as Record<string, unknown>,
+          carrier,
+          ['wifi'],
+        ),
+      (err: unknown) =>
+        err instanceof BridgeProvisioningError &&
+        err.code === 'field_not_allowed' &&
+        err.field === 'serverUrl',
     );
   }
 
@@ -108,12 +122,19 @@ test('NDJSON encoders, CP-5 carrier rules, baudRate refusal, and wifiClear suppo
 
   // Refuses Wi-Fi fields on plain LAN HTTP even on p4-wifi6
   assert.throws(
-    () => encodeConfigureRequest({ wifiSsid: 'SiteWifi', wifiPass: 'supersecret' }, 'lan', ['wifi']),
-    (err: unknown) => err instanceof BridgeProvisioningError && err.code === 'field_not_allowed' && err.field === 'wifiSsid',
+    () =>
+      encodeConfigureRequest({ wifiSsid: 'SiteWifi', wifiPass: 'supersecret' }, 'lan', ['wifi']),
+    (err: unknown) =>
+      err instanceof BridgeProvisioningError &&
+      err.code === 'field_not_allowed' &&
+      err.field === 'wifiSsid',
   );
 
   // Allows wifiSsid, wifiPass, wifiClear on p4-wifi6 over ble, serial, and lan_sec2
-  const wifiClearBle = encodeConfigureRequest({ wifiClear: true, hostname: 'gate-north' }, 'ble', ['wifi', 'ble']);
+  const wifiClearBle = encodeConfigureRequest({ wifiClear: true, hostname: 'gate-north' }, 'ble', [
+    'wifi',
+    'ble',
+  ]);
   assert.equal(wifiClearBle, '{"op":"configure","wifiClear":true,"hostname":"gate-north"}\n');
 
   const wifiSerial = encodeConfigureRequest(
@@ -137,18 +158,20 @@ test('PC-5 / DC-27 info parser handles p4-eth, p4-wifi6, linked vs unlinked clai
   assert.equal(ethUnlinked.claimCode, 'A2B3-C4D5');
   assert.equal(ethUnlinked.serialReady, true);
 
-  const wifiLinked = parseBridgeInfoResponse(makeInfoSample({
-    boardVariant: 'p4-wifi6',
-    keySource: 'nvs_sw',
-    configured: true,
-    linked: true,
-    sec2Required: true,
-    bleReason: 'offline',
-    claimCode: 'SHOULD-BE-IGNORED',
-    features: ['wifi', 'ble', 'local_setup_page'],
-    network: { link: 'wifi', ipv4Mode: 'static', hostname: 'gate-wifi' },
-    server: { host: 'gate.example.com', stage: 'connected', state: 'assigned' },
-  }));
+  const wifiLinked = parseBridgeInfoResponse(
+    makeInfoSample({
+      boardVariant: 'p4-wifi6',
+      keySource: 'nvs_sw',
+      configured: true,
+      linked: true,
+      sec2Required: true,
+      bleReason: 'offline',
+      claimCode: 'SHOULD-BE-IGNORED',
+      features: ['wifi', 'ble', 'local_setup_page'],
+      network: { link: 'wifi', ipv4Mode: 'static', hostname: 'gate-wifi' },
+      server: { host: 'gate.example.com', stage: 'connected', state: 'assigned' },
+    }),
+  );
   assert.equal(wifiLinked.boardVariant, 'p4-wifi6');
   assert.equal(wifiLinked.keySource, 'nvs_sw');
   assert.equal(wifiLinked.linked, true);
@@ -158,7 +181,13 @@ test('PC-5 / DC-27 info parser handles p4-eth, p4-wifi6, linked vs unlinked clai
   assert.equal(wifiLinked.network.link, 'wifi');
   assert.equal(wifiLinked.server.state, 'assigned');
 
-  const cfg = parseConfigureResponse({ ok: true, op: 'configure', configured: true, restart: true, extra: 1 });
+  const cfg = parseConfigureResponse({
+    ok: true,
+    op: 'configure',
+    configured: true,
+    restart: true,
+    extra: 1,
+  });
   assert.equal(cfg.configured, true);
   assert.equal(cfg.restart, true);
 });
@@ -175,12 +204,16 @@ test('Every PC-15 error code maps to its CP-7 human-readable text and BridgeProv
     save_failed: 'The bridge could not save the setting.',
     request_too_large: 'The request is too large.',
     internal_error: 'The bridge reported an internal error.',
-    session_open: 'The gate is being read or written through this bridge right now. Try again when that has finished.',
+    session_open:
+      'The gate is being read or written through this bridge right now. Try again when that has finished.',
     busy: 'The bridge is busy with a radio command or is about to restart. Try again in a moment.',
-    auth_required: 'This bridge is linked to a server. Sign in with a one-time grant or the offline local user first.',
+    auth_required:
+      'This bridge is linked to a server. Sign in with a one-time grant or the offline local user first.',
     auth_locked_out: 'Too many failed local sign-in attempts. Wait a minute and try again.',
-    sec2_auth_failed: 'Local sign-in failed. Check that the grant or offline local user is current and try again.',
-    sec2_session_expired: 'The local sign-in session timed out after 5 minutes of inactivity. Start a new session.',
+    sec2_auth_failed:
+      'Local sign-in failed. Check that the grant or offline local user is current and try again.',
+    sec2_session_expired:
+      'The local sign-in session timed out after 5 minutes of inactivity. Start a new session.',
     sec2_invalid_payload: 'The bridge could not read the encrypted request. Sign in again.',
     host_not_allowed: 'The bridge refused the request (host_not_allowed).',
     origin_not_allowed: 'The bridge refused the request (origin_not_allowed).',
@@ -194,19 +227,19 @@ test('Every PC-15 error code maps to its CP-7 human-readable text and BridgeProv
     assert.throws(
       () => parseBridgeInfoResponse({ ok: false, error: code }),
       (err: unknown) =>
-        err instanceof BridgeProvisioningError
-        && err.code === code
-        && err.message === expected[code],
+        err instanceof BridgeProvisioningError &&
+        err.code === code &&
+        err.message === expected[code],
     );
   }
 
   assert.throws(
     () => parseConfigureResponse({ ok: false, error: 'field_not_allowed', field: 'wifiPass' }),
     (err: unknown) =>
-      err instanceof BridgeProvisioningError
-      && err.code === 'field_not_allowed'
-      && err.field === 'wifiPass'
-      && err.message === 'wifiPass cannot be set this way.',
+      err instanceof BridgeProvisioningError &&
+      err.code === 'field_not_allowed' &&
+      err.field === 'wifiPass' &&
+      err.message === 'wifiPass cannot be set this way.',
   );
 });
 
@@ -262,7 +295,15 @@ test('buildLocalSetupHandoffUrl validates IPv4 / .local / LAN hosts and DC-1 bri
     'http://192.168.1.50/?serverHost=gate.example.com',
   );
 
-  for (const badHost of ['', 'http://192.168.1.50', '192.168.1.999', '999.1.2.3', 'bad host', 'host/path', 'user@192.168.1.1']) {
+  for (const badHost of [
+    '',
+    'http://192.168.1.50',
+    '192.168.1.999',
+    '999.1.2.3',
+    'bad host',
+    'host/path',
+    'user@192.168.1.1',
+  ]) {
     assert.throws(
       () => buildLocalSetupHandoffUrl(badHost, 'gate.example.com'),
       (err: unknown) => err instanceof BridgeProvisioningError,
@@ -270,10 +311,20 @@ test('buildLocalSetupHandoffUrl validates IPv4 / .local / LAN hosts and DC-1 bri
     );
   }
 
-  for (const badServerHost of ['', 'wss://gate.example.com/api/bridge/v1', 'https://gate.example.com', 'gate.example.com:8443', 'gate.example.com/path', 'user@gate.example.com', 'a'.repeat(128), `${'a'.repeat(127)}.:443`]) {
+  for (const badServerHost of [
+    '',
+    'wss://gate.example.com/api/bridge/v1',
+    'https://gate.example.com',
+    'gate.example.com:8443',
+    'gate.example.com/path',
+    'user@gate.example.com',
+    'a'.repeat(128),
+    `${'a'.repeat(127)}.:443`,
+  ]) {
     assert.throws(
       () => buildLocalSetupHandoffUrl('192.168.1.50', badServerHost),
-      (err: unknown) => err instanceof BridgeProvisioningError && err.code === 'invalid_server_host',
+      (err: unknown) =>
+        err instanceof BridgeProvisioningError && err.code === 'invalid_server_host',
       `Expected bad bridgeHost "${badServerHost}" to be rejected`,
     );
   }
@@ -293,7 +344,11 @@ test('serverHostError rejects full URLs and invalid authorities while allowing e
     'gate.example.com/path',
     'user@gate.example.com',
   ]) {
-    assert.equal(serverHostError(invalid), SERVER_HOST_ERROR, `Expected "${invalid}" to be rejected`);
+    assert.equal(
+      serverHostError(invalid),
+      SERVER_HOST_ERROR,
+      `Expected "${invalid}" to be rejected`,
+    );
   }
 });
 
@@ -309,7 +364,13 @@ test('chunkBlePlainWrite splits into <= 20-byte chunks with trailing newline and
   // Verify requestBridgeBluetoothDevice calls navigator.bluetooth.requestDevice synchronously with CP-2 filter
   const origBluetooth = (navigator as { bluetooth?: Bluetooth }).bluetooth;
   let capturedRequestOpts: RequestDeviceOptions | undefined;
-  const fakeDeviceStub = { id: 'dev-1', name: 'DKS-Bridge-CDEF', addEventListener() {}, removeEventListener() {}, dispatchEvent: () => true };
+  const fakeDeviceStub = {
+    id: 'dev-1',
+    name: 'DKS-Bridge-CDEF',
+    addEventListener() {},
+    removeEventListener() {},
+    dispatchEvent: () => true,
+  };
   Object.defineProperty(navigator, 'bluetooth', {
     configurable: true,
     value: {
@@ -331,7 +392,10 @@ test('chunkBlePlainWrite splits into <= 20-byte chunks with trailing newline and
   }
 
   // Mock BluetoothDevice for connectBridgeBluetooth (unlinked -> configure; linked -> sec2Required)
-  const makeMockBleDevice = (infoPayload: Record<string, unknown>, failWithPairingError = false) => {
+  const makeMockBleDevice = (
+    infoPayload: Record<string, unknown>,
+    failWithPairingError = false,
+  ) => {
     const deviceEvents = new EventTarget();
     const charEvents = new EventTarget();
     const writtenChunks: Uint8Array[] = [];
@@ -361,9 +425,17 @@ test('chunkBlePlainWrite splits into <= 20-byte chunks with trailing newline and
       addEventListener: charEvents.addEventListener.bind(charEvents),
       removeEventListener: charEvents.removeEventListener.bind(charEvents),
       dispatchEvent: charEvents.dispatchEvent.bind(charEvents),
-      readValue() { return Promise.resolve(new DataView(new ArrayBuffer(0))); },
-      startNotifications() { notificationsStarted = true; return Promise.resolve(char); },
-      stopNotifications() { notificationsStarted = false; return Promise.resolve(char); },
+      readValue() {
+        return Promise.resolve(new DataView(new ArrayBuffer(0)));
+      },
+      startNotifications() {
+        notificationsStarted = true;
+        return Promise.resolve(char);
+      },
+      stopNotifications() {
+        notificationsStarted = false;
+        return Promise.resolve(char);
+      },
       async writeValue(val: BufferSource) {
         if (char.writeValueWithResponse) await char.writeValueWithResponse(val);
       },
@@ -373,7 +445,11 @@ test('chunkBlePlainWrite splits into <= 20-byte chunks with trailing newline and
           err.name = 'NotAllowedError';
           return Promise.reject(err);
         }
-        assert.equal(notificationsStarted, true, 'startNotifications must be called before writing');
+        assert.equal(
+          notificationsStarted,
+          true,
+          'startNotifications must be called before writing',
+        );
         const view = ArrayBuffer.isView(val)
           ? new Uint8Array(val.buffer, val.byteOffset, val.byteLength)
           : new Uint8Array(val);
@@ -386,7 +462,9 @@ test('chunkBlePlainWrite splits into <= 20-byte chunks with trailing newline and
           if (req.op === 'info') {
             emitNotifyChunks(JSON.stringify(infoPayload));
           } else if (req.op === 'configure') {
-            emitNotifyChunks(JSON.stringify({ ok: true, op: 'configure', configured: true, restart: true }));
+            emitNotifyChunks(
+              JSON.stringify({ ok: true, op: 'configure', configured: true, restart: true }),
+            );
           }
         }
         return Promise.resolve();
@@ -394,10 +472,19 @@ test('chunkBlePlainWrite splits into <= 20-byte chunks with trailing newline and
     };
 
     const gatt: BluetoothRemoteGATTServer = {
-      get device() { return device; },
-      get connected() { return connected; },
-      connect() { connected = true; return Promise.resolve(gatt); },
-      disconnect() { connected = false; },
+      get device() {
+        return device;
+      },
+      get connected() {
+        return connected;
+      },
+      connect() {
+        connected = true;
+        return Promise.resolve(gatt);
+      },
+      disconnect() {
+        connected = false;
+      },
       getPrimaryService(uuid: string) {
         assert.equal(uuid, BRIDGE_BLE_SERVICE_UUID);
         return Promise.resolve({
@@ -423,11 +510,13 @@ test('chunkBlePlainWrite splits into <= 20-byte chunks with trailing newline and
   };
 
   // Unlinked p4-wifi6 BLE session
-  const unlinked = makeMockBleDevice(makeInfoSample({
-    boardVariant: 'p4-wifi6',
-    features: ['wifi', 'ble', 'local_setup_page'],
-    bleReason: 'unlinked',
-  }));
+  const unlinked = makeMockBleDevice(
+    makeInfoSample({
+      boardVariant: 'p4-wifi6',
+      features: ['wifi', 'ble', 'local_setup_page'],
+      bleReason: 'unlinked',
+    }),
+  );
   const session = await connectBridgeBluetooth(unlinked.device, { commandTimeoutMs: 1000 });
   assert.equal(session.sec2Required, false);
   assert.equal(session.info.claimCode, 'A2B3-C4D5');
@@ -436,13 +525,15 @@ test('chunkBlePlainWrite splits into <= 20-byte chunks with trailing newline and
   await session.close();
 
   // Linked p4-wifi6 BLE session surfaces sec2Required cleanly
-  const linked = makeMockBleDevice(makeInfoSample({
-    boardVariant: 'p4-wifi6',
-    linked: true,
-    sec2Required: true,
-    claimCode: undefined,
-    features: ['wifi', 'ble', 'local_setup_page'],
-  }));
+  const linked = makeMockBleDevice(
+    makeInfoSample({
+      boardVariant: 'p4-wifi6',
+      linked: true,
+      sec2Required: true,
+      claimCode: undefined,
+      features: ['wifi', 'ble', 'local_setup_page'],
+    }),
+  );
   const linkedSession = await connectBridgeBluetooth(linked.device, { commandTimeoutMs: 1000 });
   assert.equal(linkedSession.sec2Required, true);
   assert.equal(linkedSession.info.claimCode, undefined);
@@ -491,7 +582,9 @@ test('web-serial-prov opens 115200 8N1, de-asserts DTR/RTS before any read/write
       opLog.push('get_writable');
       return writable;
     },
-    getInfo() { return { usbVendorId: 0x1a86, usbProductId: 0x55d3 }; },
+    getInfo() {
+      return { usbVendorId: 0x1a86, usbProductId: 0x55d3 };
+    },
     addEventListener: events.addEventListener.bind(events),
     removeEventListener: events.removeEventListener.bind(events),
     dispatchEvent: events.dispatchEvent.bind(events),
@@ -499,13 +592,17 @@ test('web-serial-prov opens 115200 8N1, de-asserts DTR/RTS before any read/write
       opLog.push('open');
       openCalls.push(opts);
       const rawReadable = new ReadableStream<Uint8Array>({
-        start(ctrl) { rxController = ctrl; },
+        start(ctrl) {
+          rxController = ctrl;
+        },
       });
       const origGetReader = rawReadable.getReader.bind(rawReadable);
       rawReadable.getReader = ((...args: unknown[]) => {
         opLog.push('getReader');
         readerLocked = true;
-        const reader = (origGetReader as (...a: unknown[]) => ReadableStreamDefaultReader<Uint8Array>)(...args);
+        const reader = (
+          origGetReader as (...a: unknown[]) => ReadableStreamDefaultReader<Uint8Array>
+        )(...args);
         const origRelease = reader.releaseLock.bind(reader);
         reader.releaseLock = () => {
           readerLocked = false;
@@ -526,13 +623,19 @@ test('web-serial-prov opens 115200 8N1, de-asserts DTR/RTS before any read/write
               infoAttempts++;
               if (infoAttempts === 1) {
                 // Simulate boot banner / garbage on first attempt
-                pushText('ESP-ROM:esp32p4-2024\r\nI (12) boot: loading...\r\n{corrupt-boot-garbage}\n');
+                pushText(
+                  'ESP-ROM:esp32p4-2024\r\nI (12) boot: loading...\r\n{corrupt-boot-garbage}\n',
+                );
               } else {
                 pushText('I (145) prov: ready\r\ndks> ');
-                pushText(`${JSON.stringify(makeInfoSample({ boardVariant: 'p4-eth', claimCode: '9X8Y-7Z6W' }))}\n`);
+                pushText(
+                  `${JSON.stringify(makeInfoSample({ boardVariant: 'p4-eth', claimCode: '9X8Y-7Z6W' }))}\n`,
+                );
               }
             } else if (req.op === 'configure') {
-              pushText(`${JSON.stringify({ ok: true, op: 'configure', configured: true, restart: true })}\n`);
+              pushText(
+                `${JSON.stringify({ ok: true, op: 'configure', configured: true, restart: true })}\n`,
+              );
             } else if (req.op === 'identify') {
               pushText(`${JSON.stringify({ ok: true, op: 'identify' })}\n`);
             }
@@ -560,7 +663,12 @@ test('web-serial-prov opens 115200 8N1, de-asserts DTR/RTS before any read/write
       return Promise.resolve();
     },
     getSignals() {
-      return Promise.resolve({ dataCarrierDetect: false, clearToSend: false, ringIndicator: false, dataSetReady: false });
+      return Promise.resolve({
+        dataCarrierDetect: false,
+        clearToSend: false,
+        ringIndicator: false,
+        dataSetReady: false,
+      });
     },
     close() {
       opLog.push('close');
@@ -657,15 +765,27 @@ test('BLE GATT OTA streams uint32_le offset packets, awaits 16KB window acks, an
       if (type === 'characteristicvaluechanged' && typeof fn === 'function') ctrlListeners.add(fn);
     },
     removeEventListener(type: string, fn: EventListenerOrEventListenerObject) {
-      if (type === 'characteristicvaluechanged' && typeof fn === 'function') ctrlListeners.delete(fn);
+      if (type === 'characteristicvaluechanged' && typeof fn === 'function')
+        ctrlListeners.delete(fn);
     },
     dispatchEvent: () => true,
-    startNotifications() { return Promise.resolve(controlChar); },
-    stopNotifications() { return Promise.resolve(controlChar); },
-    readValue() { return Promise.resolve(new DataView(new ArrayBuffer(0))); },
-    writeValue() { return Promise.resolve(); },
+    startNotifications() {
+      return Promise.resolve(controlChar);
+    },
+    stopNotifications() {
+      return Promise.resolve(controlChar);
+    },
+    readValue() {
+      return Promise.resolve(new DataView(new ArrayBuffer(0)));
+    },
+    writeValue() {
+      return Promise.resolve();
+    },
     writeValueWithResponse(buf: BufferSource) {
-      const u8 = buf instanceof ArrayBuffer ? new Uint8Array(buf) : new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
+      const u8 =
+        buf instanceof ArrayBuffer
+          ? new Uint8Array(buf)
+          : new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
       ctrlRx += td.decode(u8);
       if (ctrlRx.endsWith('\n')) {
         const cmd = JSON.parse(ctrlRx.trim()) as Record<string, unknown>;
@@ -695,17 +815,32 @@ test('BLE GATT OTA streams uint32_le offset packets, awaits 16KB window acks, an
       if (type === 'characteristicvaluechanged' && typeof fn === 'function') otaListeners.add(fn);
     },
     removeEventListener(type: string, fn: EventListenerOrEventListenerObject) {
-      if (type === 'characteristicvaluechanged' && typeof fn === 'function') otaListeners.delete(fn);
+      if (type === 'characteristicvaluechanged' && typeof fn === 'function')
+        otaListeners.delete(fn);
     },
     dispatchEvent: () => true,
-    startNotifications() { otaNotificationsStarted = true; return Promise.resolve(otaChar); },
-    stopNotifications() { otaNotificationsStarted = false; return Promise.resolve(otaChar); },
-    readValue() { return Promise.resolve(new DataView(new ArrayBuffer(0))); },
-    writeValue() { return Promise.resolve(); },
+    startNotifications() {
+      otaNotificationsStarted = true;
+      return Promise.resolve(otaChar);
+    },
+    stopNotifications() {
+      otaNotificationsStarted = false;
+      return Promise.resolve(otaChar);
+    },
+    readValue() {
+      return Promise.resolve(new DataView(new ArrayBuffer(0)));
+    },
+    writeValue() {
+      return Promise.resolve();
+    },
     writeValueWithoutResponse(buf: BufferSource) {
-      const u8 = buf instanceof ArrayBuffer ? new Uint8Array(buf) : new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
+      const u8 =
+        buf instanceof ArrayBuffer
+          ? new Uint8Array(buf)
+          : new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
       otaPackets.push(new Uint8Array(u8));
-      const offset = (must(u8[0]) | (must(u8[1]) << 8) | (must(u8[2]) << 16) | (must(u8[3]) << 24)) >>> 0;
+      const offset =
+        (must(u8[0]) | (must(u8[1]) << 8) | (must(u8[2]) << 16) | (must(u8[3]) << 24)) >>> 0;
       assert.equal(offset, receivedBytes);
       receivedBytes += u8.byteLength - 4;
       const nextWindow = Math.floor(receivedBytes / BLE_OTA_WINDOW_BYTES);
@@ -720,7 +855,9 @@ test('BLE GATT OTA streams uint32_le offset packets, awaits 16KB window acks, an
   const gattServer: BluetoothRemoteGATTServer = {
     device: null as unknown as BluetoothDevice,
     connected: true,
-    connect() { return Promise.resolve(gattServer); },
+    connect() {
+      return Promise.resolve(gattServer);
+    },
     disconnect() {},
     getPrimaryService() {
       return Promise.resolve({
@@ -774,20 +911,22 @@ test('buildPayloadFromDraft and hasConfigChanges normalize equivalent DC-1 serve
     root,
     server: { middlewareMode: true, watch: null, ws: false },
     ssr: { noExternal: ['material'] },
-    plugins: [{
-      name: 'test-viewport',
-      load(id) {
-        if (id === join(root, 'src/phone.ts')) {
-          return 'export const usePhone = () => false;';
-        }
-        return undefined;
+    plugins: [
+      {
+        name: 'test-viewport',
+        load(id) {
+          if (id === join(root, 'src/phone.ts')) {
+            return 'export const usePhone = () => false;';
+          }
+          return undefined;
+        },
       },
-    }],
+    ],
   });
   t.after(() => server.close());
-  const { buildPayloadFromDraft, hasConfigChanges } = await server.ssrLoadModule(
+  const { buildPayloadFromDraft, hasConfigChanges } = (await server.ssrLoadModule(
     '/src/settings/bridge-provision/shared.tsx',
-  ) as typeof ProvisionShared;
+  )) as typeof ProvisionShared;
 
   const info: Parameters<typeof hasConfigChanges>[1] = {
     deviceId: 'p4-test',
@@ -820,6 +959,10 @@ test('buildPayloadFromDraft and hasConfigChanges normalize equivalent DC-1 serve
   assert.equal(buildPayloadFromDraft(draft, false).serverHost, 'bridge.example.test');
   assert.throws(
     () => buildPayloadFromDraft({ ...draft, serverHost: 'https://bad.example.test' }, false),
-    (err: unknown) => err instanceof Error && err.name === 'BridgeProvisioningError' && 'code' in err && err.code === 'invalid_server_host',
+    (err: unknown) =>
+      err instanceof Error &&
+      err.name === 'BridgeProvisioningError' &&
+      'code' in err &&
+      err.code === 'invalid_server_host',
   );
 });

@@ -31,7 +31,12 @@ interface WebhooksCardProps {
   gapi: GateApi;
 }
 
-const DEFAULT_EVENTS: WebhookEvent[] = ['send.completed', 'send.failed', 'relay.changed', 'pull.completed'];
+const DEFAULT_EVENTS: WebhookEvent[] = [
+  'send.completed',
+  'send.failed',
+  'relay.changed',
+  'pull.completed',
+];
 
 function deliveryTone(status: WebhookDelivery['status']): StatusChipTone {
   if (status === 'sent') return 'success';
@@ -65,7 +70,11 @@ export function WebhooksCard({ gapi }: WebhooksCardProps) {
   const load = useCallback(async () => {
     const id = ++reqId.current;
     try {
-      const reply = await gapi<{ webhooks: WebhookInfo[]; deliveries: WebhookDelivery[]; availableEvents: WebhookEvent[] }>('GET', '/webhooks');
+      const reply = await gapi<{
+        webhooks: WebhookInfo[];
+        deliveries: WebhookDelivery[];
+        availableEvents: WebhookEvent[];
+      }>('GET', '/webhooks');
       if (reqId.current !== id) return;
       setWebhooks(reply.webhooks);
       setDeliveries(reply.deliveries);
@@ -77,7 +86,9 @@ export function WebhooksCard({ gapi }: WebhooksCardProps) {
   }, [gapi]);
   useEffect(() => {
     void load();
-    return () => { reqId.current += 1; };
+    return () => {
+      reqId.current += 1;
+    };
   }, [load]);
 
   const toggleEvent = (event: WebhookEvent) => {
@@ -91,7 +102,11 @@ export function WebhooksCard({ gapi }: WebhooksCardProps) {
     setError('');
     setNewSecret('');
     try {
-      const reply = await gapi<{ webhook: WebhookInfo; secret: string }>('POST', '/webhooks', { name, url, events });
+      const reply = await gapi<{ webhook: WebhookInfo; secret: string }>('POST', '/webhooks', {
+        name,
+        url,
+        events,
+      });
       setNewSecret(reply.secret);
       setName('');
       setUrl('');
@@ -119,7 +134,11 @@ export function WebhooksCard({ gapi }: WebhooksCardProps) {
     setError('');
     setInfo(`Testing "${hook.name}"…`);
     try {
-      const res = await gapi<{ ok: boolean; status: number; error?: string }>('POST', `/webhooks/${encodeURIComponent(hook.id)}/test`, {});
+      const res = await gapi<{ ok: boolean; status: number; error?: string }>(
+        'POST',
+        `/webhooks/${encodeURIComponent(hook.id)}/test`,
+        {},
+      );
       setInfo(`Test "${hook.name}": HTTP ${res.status} OK`);
     } catch (err) {
       setInfo('');
@@ -129,12 +148,15 @@ export function WebhooksCard({ gapi }: WebhooksCardProps) {
   }
 
   async function remove(hook: WebhookInfo) {
-    if (!await confirm({
-      title: `Delete webhook "${hook.name}"?`,
-      action: 'Delete',
-      color: 'red',
-      body: 'Stops sending events to this URL and deletes its delivery log.',
-    })) return;
+    if (
+      !(await confirm({
+        title: `Delete webhook "${hook.name}"?`,
+        action: 'Delete',
+        color: 'red',
+        body: 'Stops sending events to this URL and deletes its delivery log.',
+      }))
+    )
+      return;
     setBusy(true);
     setError('');
     try {
@@ -161,10 +183,12 @@ export function WebhooksCard({ gapi }: WebhooksCardProps) {
   return (
     <Stack gap={16}>
       {dialog}
-      <Typography variant="titleSmall" as="h3" style={{ fontWeight: 600 }}>Outbound webhooks</Typography>
+      <Typography variant="titleSmall" as="h3" style={{ fontWeight: 600 }}>
+        Outbound webhooks
+      </Typography>
       <Typography variant="bodyMedium" tone="muted">
-        Send HMAC-SHA256 signed JSON notifications (<code>X-DoorKing-Signature</code>) to Slack, Home Assistant, or
-        your own HTTPS endpoint when pulls, sends, or live relay changes happen.
+        Send HMAC-SHA256 signed JSON notifications (<code>X-DoorKing-Signature</code>) to Slack,
+        Home Assistant, or your own HTTPS endpoint when pulls, sends, or live relay changes happen.
       </Typography>
       {newSecret && (
         <Alert severity="success">
@@ -172,17 +196,39 @@ export function WebhooksCard({ gapi }: WebhooksCardProps) {
             <Typography variant="bodyMedium">
               Webhook signing secret (shown once — copy it now):
             </Typography>
-            <code style={{ display: 'block', wordBreak: 'break-all', userSelect: 'all', fontFamily: 'monospace' }}>
+            <code
+              style={{
+                display: 'block',
+                wordBreak: 'break-all',
+                userSelect: 'all',
+                fontFamily: 'monospace',
+              }}
+            >
               {newSecret}
             </code>
             <Inline gap={8}>
-              <Button size="s" variant="filled" disabled={pageDisabled} onClick={() => { void copySecret(); }}>Copy</Button>
-              <Button size="s" variant="tonal" onClick={() => setNewSecret('')}>Dismiss</Button>
+              <Button
+                size="s"
+                variant="filled"
+                disabled={pageDisabled}
+                onClick={() => {
+                  void copySecret();
+                }}
+              >
+                Copy
+              </Button>
+              <Button size="s" variant="tonal" onClick={() => setNewSecret('')}>
+                Dismiss
+              </Button>
             </Inline>
           </Stack>
         </Alert>
       )}
-      {info && <Typography variant="bodyMedium" tone="muted">{info}</Typography>}
+      {info && (
+        <Typography variant="bodyMedium" tone="muted">
+          {info}
+        </Typography>
+      )}
       {error && <Alert severity="error">{error}</Alert>}
       {webhooks.length > 0 && (
         <TableContainer embedded>
@@ -201,21 +247,53 @@ export function WebhooksCard({ gapi }: WebhooksCardProps) {
                 <TableRow key={hook.id}>
                   <TableCell label="Name">{hook.name}</TableCell>
                   <TableCell label="URL">
-                    <Typography as="span" variant="labelSmall" style={{ wordBreak: 'break-all' }}>{hook.url}</Typography>
+                    <Typography as="span" variant="labelSmall" style={{ wordBreak: 'break-all' }}>
+                      {hook.url}
+                    </Typography>
                   </TableCell>
                   <TableCell label="Events">
-                    <Typography as="span" variant="labelSmall">{hook.events.join(', ')}</Typography>
+                    <Typography as="span" variant="labelSmall">
+                      {hook.events.join(', ')}
+                    </Typography>
                   </TableCell>
                   <TableCell label="Status">
-                    <StatusChip size="sm" label={hook.enabled ? 'On' : 'Off'} tone={hook.enabled ? 'success' : 'neutral'} />
+                    <StatusChip
+                      size="sm"
+                      label={hook.enabled ? 'On' : 'Off'}
+                      tone={hook.enabled ? 'success' : 'neutral'}
+                    />
                   </TableCell>
                   <TableCell>
                     <Inline gap={8} wrap>
-                      <Button size="s" variant="tonal" disabled={disabled} onClick={() => { void testHook(hook); }}>Test</Button>
-                      <Button size="s" variant="tonal" disabled={disabled} onClick={() => { void toggleEnabled(hook); }}>
+                      <Button
+                        size="s"
+                        variant="tonal"
+                        disabled={disabled}
+                        onClick={() => {
+                          void testHook(hook);
+                        }}
+                      >
+                        Test
+                      </Button>
+                      <Button
+                        size="s"
+                        variant="tonal"
+                        disabled={disabled}
+                        onClick={() => {
+                          void toggleEnabled(hook);
+                        }}
+                      >
                         {hook.enabled ? 'Pause' : 'Enable'}
                       </Button>
-                      <Button size="s" variant="tonal" className="dk-tone-error" disabled={disabled} onClick={() => { void remove(hook); }}>
+                      <Button
+                        size="s"
+                        variant="tonal"
+                        className="dk-tone-error"
+                        disabled={disabled}
+                        onClick={() => {
+                          void remove(hook);
+                        }}
+                      >
                         Delete
                       </Button>
                     </Inline>
@@ -226,7 +304,11 @@ export function WebhooksCard({ gapi }: WebhooksCardProps) {
           </DataTable>
         </TableContainer>
       )}
-      <form onSubmit={(event) => { void add(event); }}>
+      <form
+        onSubmit={(event) => {
+          void add(event);
+        }}
+      >
         <Stack gap={12}>
           <Inline gap={12} wrap align="center">
             <TextField
@@ -251,7 +333,9 @@ export function WebhooksCard({ gapi }: WebhooksCardProps) {
               onInput={(e) => setUrl(e.detail.value)}
               style={{ flex: '2 1 280px' }}
             />
-            <Button type="submit" variant="filled" disabled={disabled || !events.length}>Add webhook</Button>
+            <Button type="submit" variant="filled" disabled={disabled || !events.length}>
+              Add webhook
+            </Button>
           </Inline>
           <Inline gap={16} wrap>
             {available.map((event) => (
@@ -273,7 +357,9 @@ export function WebhooksCard({ gapi }: WebhooksCardProps) {
       </form>
       {deliveries.length > 0 && (
         <Stack gap={8}>
-          <Typography variant="bodyMedium" style={{ fontWeight: 500 }}>Recent deliveries</Typography>
+          <Typography variant="bodyMedium" style={{ fontWeight: 500 }}>
+            Recent deliveries
+          </Typography>
           <TableContainer embedded>
             <DataTable>
               <TableHead>

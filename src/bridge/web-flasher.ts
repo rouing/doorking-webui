@@ -25,7 +25,10 @@ export function isEsp32P4Chip(chipName: string): boolean {
   return /esp32-?p4/i.test(chipName.trim());
 }
 
-function validateImageSize(bytes: Uint8Array, tooSmallError: string): { ok: true } | { ok: false; error: string } {
+function validateImageSize(
+  bytes: Uint8Array,
+  tooSmallError: string,
+): { ok: true } | { ok: false; error: string } {
   if (!bytes || bytes.byteLength === 0) return { ok: false, error: 'Firmware image is empty.' };
   if (bytes.byteLength < MIN_MERGED_IMAGE_BYTES) return { ok: false, error: tooSmallError };
   if (bytes.byteLength > MAX_MERGED_IMAGE_BYTES) {
@@ -35,8 +38,13 @@ function validateImageSize(bytes: Uint8Array, tooSmallError: string): { ok: true
 }
 
 /** Validates that a buffer looks like a full merged flash image (`64 KB .. 16 MB`). */
-export function validateMergedImage(bytes: Uint8Array): { ok: true } | { ok: false; error: string } {
-  return validateImageSize(bytes, 'Firmware image is smaller than 64 KB. Select a full *-merged.bin image, not an app-only binary.');
+export function validateMergedImage(
+  bytes: Uint8Array,
+): { ok: true } | { ok: false; error: string } {
+  return validateImageSize(
+    bytes,
+    'Firmware image is smaller than 64 KB. Select a full *-merged.bin image, not an app-only binary.',
+  );
 }
 
 /** Validates that a buffer looks like an app-only `.bin` image (`64 KB .. 16 MB`). */
@@ -87,13 +95,16 @@ export async function flashEsp32P4OverWebSerial(
     }
   }
 
-  const validation = mode === 'app' ? validateAppImage(opts.image) : validateMergedImage(opts.image);
+  const validation =
+    mode === 'app' ? validateAppImage(opts.image) : validateMergedImage(opts.image);
   if (!validation.ok) {
     throw new Error(validation.error);
   }
 
   if (!isWebSerialSupported() || !navigator.serial) {
-    throw new Error('Web Serial is not supported in this browser. Use Chrome, Edge, or Opera on desktop over HTTPS.');
+    throw new Error(
+      'Web Serial is not supported in this browser. Use Chrome, Edge, or Opera on desktop over HTTPS.',
+    );
   }
 
   throwIfAborted(opts.signal);
@@ -101,7 +112,7 @@ export async function flashEsp32P4OverWebSerial(
   const { ESPLoader, Transport } = await import('esptool-js');
 
   throwIfAborted(opts.signal);
-  const port = opts.port ?? await navigator.serial.requestPort();
+  const port = opts.port ?? (await navigator.serial.requestPort());
 
   const emitLog = (text: string) => {
     for (const line of text.split(/\r?\n/)) {

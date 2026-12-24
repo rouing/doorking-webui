@@ -4,7 +4,11 @@
  * Service worker for the DoorKing Gate Manager PWA: precaches static assets via Workbox, handles prompt-to-reload
  * updates (`SKIP_WAITING`), and renders incoming Web Push alerts with click-to-focus navigation.
  */
-import { cleanupOutdatedCaches, createHandlerBoundToURL, precacheAndRoute } from 'workbox-precaching';
+import {
+  cleanupOutdatedCaches,
+  createHandlerBoundToURL,
+  precacheAndRoute,
+} from 'workbox-precaching';
 import { NavigationRoute, registerRoute } from 'workbox-routing';
 
 interface SwClient {
@@ -46,23 +50,25 @@ const manifest = (self as unknown as { __WB_MANIFEST: SwScope['__WB_MANIFEST'] }
 
 cleanupOutdatedCaches();
 precacheAndRoute(manifest);
-registerRoute(new NavigationRoute(createHandlerBoundToURL('index.html'), {
-  // Note: Workbox tests `denylist` against `url.pathname + url.search`, so `(?:\/|\?|$)` is required
-  // to match routes invoked with query strings (such as `/authorize?response_type=code&...`).
-  denylist: [
-    /^\/api(?:\/|\?|$)/,
-    /^\/help(?:\/|\?|$)/,
-    /^\/privacy(?:\/|\?|$)/,
-    /^\/download(?:\/|\?|$)/,
-    /^\/\.well-known(?:\/|\?|$)/,
-    /^\/mcp(?:\/|\?|$)/,
-    /^\/authorize(?:\/|\?|$)/,
-    /^\/token(?:\/|\?|$)/,
-    /^\/register(?:\/|\?|$)/,
-    /^\/revoke(?:\/|\?|$)/,
-    /^\/oauth(?:\/|\?|$)/,
-  ],
-}));
+registerRoute(
+  new NavigationRoute(createHandlerBoundToURL('index.html'), {
+    // Note: Workbox tests `denylist` against `url.pathname + url.search`, so `(?:\/|\?|$)` is required
+    // to match routes invoked with query strings (such as `/authorize?response_type=code&...`).
+    denylist: [
+      /^\/api(?:\/|\?|$)/,
+      /^\/help(?:\/|\?|$)/,
+      /^\/privacy(?:\/|\?|$)/,
+      /^\/download(?:\/|\?|$)/,
+      /^\/\.well-known(?:\/|\?|$)/,
+      /^\/mcp(?:\/|\?|$)/,
+      /^\/authorize(?:\/|\?|$)/,
+      /^\/token(?:\/|\?|$)/,
+      /^\/register(?:\/|\?|$)/,
+      /^\/revoke(?:\/|\?|$)/,
+      /^\/oauth(?:\/|\?|$)/,
+    ],
+  }),
+);
 
 sw.addEventListener('message', (event) => {
   if (event.data && (event.data as { type?: string }).type === 'SKIP_WAITING') {
@@ -82,13 +88,15 @@ sw.addEventListener('push', (event) => {
   const title = payload.title || 'DoorKing Gate Manager';
   const body = payload.body || 'Gate alert';
   const url = payload.url || '/';
-  event.waitUntil(sw.registration.showNotification(title, {
-    body,
-    icon: '/pwa-192x192.png',
-    badge: '/pwa-64x64.png',
-    tag: payload.tag || 'doorking-alert',
-    data: { url },
-  }));
+  event.waitUntil(
+    sw.registration.showNotification(title, {
+      body,
+      icon: '/pwa-192x192.png',
+      badge: '/pwa-64x64.png',
+      tag: payload.tag || 'doorking-alert',
+      data: { url },
+    }),
+  );
 });
 
 sw.addEventListener('notificationclick', (event) => {
@@ -103,15 +111,17 @@ sw.addEventListener('notificationclick', (event) => {
   } catch {
     target = fallbackHref;
   }
-  event.waitUntil((async () => {
-    const windows = await sw.clients.matchAll({ type: 'window', includeUncontrolled: true });
-    for (const win of windows) {
-      if (win.url.startsWith(sw.location.origin)) {
-        if (win.navigate && win.url !== target) await win.navigate(target).catch(() => {});
-        await win.focus();
-        return;
+  event.waitUntil(
+    (async () => {
+      const windows = await sw.clients.matchAll({ type: 'window', includeUncontrolled: true });
+      for (const win of windows) {
+        if (win.url.startsWith(sw.location.origin)) {
+          if (win.navigate && win.url !== target) await win.navigate(target).catch(() => {});
+          await win.focus();
+          return;
+        }
       }
-    }
-    await sw.clients.openWindow(target);
-  })());
+      await sw.clients.openWindow(target);
+    })(),
+  );
 });

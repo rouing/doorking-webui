@@ -15,7 +15,12 @@ export const MAX_DEVICE_CARD_TX_1812 = 65535;
 export const MAX_DEVICE_CODE_OTHER_1812 = 16777214;
 export const DEFAULT_ENTRY_CODE_DIGITS_1812 = 5;
 
-export const DEV_TYPES_1812: readonly DevType1812[] = ['card', 'transmitter', 'access_code', 'other'];
+export const DEV_TYPES_1812: readonly DevType1812[] = [
+  'card',
+  'transmitter',
+  'access_code',
+  'other',
+];
 export const DEV_TYPE_LABELS_1812: Record<DevType1812, string> = {
   card: 'Card',
   transmitter: 'Transmitter',
@@ -56,11 +61,14 @@ export function parseSlotKey1812(raw: string | number): number | null {
     if (!Number.isInteger(raw) || raw < 0 || raw >= RESIDENT_SLOT_COUNT_1812) return null;
     return raw;
   }
-  const text = String(raw ?? '').trim().toLowerCase();
+  const text = String(raw ?? '')
+    .trim()
+    .toLowerCase();
   const devMatch = /^dev-(\d{1,3})$/.exec(text);
   if (devMatch) {
     const number = Number(devMatch[1]);
-    if (number >= RESIDENT_DIR_SLOTS_1812 + 1 && number <= RESIDENT_SLOT_COUNT_1812) return number - 1;
+    if (number >= RESIDENT_DIR_SLOTS_1812 + 1 && number <= RESIDENT_SLOT_COUNT_1812)
+      return number - 1;
     return null;
   }
   const dirMatch = /^(\d{1,2})$/.exec(text);
@@ -85,7 +93,8 @@ export function phoneAllowedForSlot1812(slotOrKey: string | number): boolean {
 
 // Validates a 1812 resident/device name, mirroring `api/src/residents-1812.ts`.
 export function validateName1812(name: string, deviceOnly: boolean): string | null {
-  if (name.length > NAME_MAX_LENGTH_1812) return `Name must be at most ${NAME_MAX_LENGTH_1812} characters.`;
+  if (name.length > NAME_MAX_LENGTH_1812)
+    return `Name must be at most ${NAME_MAX_LENGTH_1812} characters.`;
   if (!deviceOnly && !name.trim()) return 'A name is required.';
   return null;
 }
@@ -95,19 +104,25 @@ export function validatePhone1812(phone: string, slotOrKey: string | number): st
   const trimmed = phone.trim();
   if (!trimmed) return null;
   const slot = parseSlotKey1812(slotOrKey);
-  if (slot === null) return `Invalid 1812 directory code "${slotOrKey}". Use 01..50 or dev-51..dev-100.`;
-  if (slot >= RESIDENT_DIR_SLOTS_1812) return `Device-only slot ${slotKey1812(slot)} cannot store a phone number.`;
+  if (slot === null)
+    return `Invalid 1812 directory code "${slotOrKey}". Use 01..50 or dev-51..dev-100.`;
+  if (slot >= RESIDENT_DIR_SLOTS_1812)
+    return `Device-only slot ${slotKey1812(slot)} cannot store a phone number.`;
   if (slot < PHONE_MIN_SLOT_1812) {
     return `Phone numbers are only supported on directory codes ${PHONE_MIN_DIR_CODE_1812}..${RESIDENT_DIR_SLOTS_1812} (slot ${slotKey1812(slot)} cannot have a phone number).`;
   }
-  if (trimmed.length > PHONE_MAX_LENGTH_1812) return `Phone number must be at most ${PHONE_MAX_LENGTH_1812} characters.`;
-  if (!PHONE_PATTERN_1812.test(trimmed)) return 'Phone number may only contain digits and * # , - ( ).';
+  if (trimmed.length > PHONE_MAX_LENGTH_1812)
+    return `Phone number must be at most ${PHONE_MAX_LENGTH_1812} characters.`;
+  if (!PHONE_PATTERN_1812.test(trimmed))
+    return 'Phone number may only contain digits and * # , - ( ).';
   return null;
 }
 
 // Maximum numeric value allowed for a 1812 device type.
 export function deviceNumberMax1812(devType: DevType1812): number {
-  return devType === 'card' || devType === 'transmitter' ? MAX_DEVICE_CARD_TX_1812 : MAX_DEVICE_CODE_OTHER_1812;
+  return devType === 'card' || devType === 'transmitter'
+    ? MAX_DEVICE_CARD_TX_1812
+    : MAX_DEVICE_CODE_OTHER_1812;
 }
 
 // Validates a 1812 device number string against its `devType` range, mirroring `parseDeviceNumber1812`.
@@ -131,7 +146,8 @@ export function formatDeviceNumber1812(
 ): string {
   const trimmed = raw.trim();
   if (!devType || !trimmed || !/^\d+$/.test(trimmed)) return trimmed;
-  if (devType === 'access_code' || devType === 'other') return trimmed.padStart(entryCodeDigits, '0');
+  if (devType === 'access_code' || devType === 'other')
+    return trimmed.padStart(entryCodeDigits, '0');
   return String(Number(trimmed));
 }
 
@@ -139,7 +155,8 @@ export function formatDeviceNumber1812(
 export function validateTimeZones1812(timeZones: readonly number[]): string | null {
   const seen = new Set<number>();
   for (const tz of timeZones) {
-    if (!Number.isInteger(tz) || tz < 0 || tz > 6) return `Time zone index must be 0..6 (got ${tz}).`;
+    if (!Number.isInteger(tz) || tz < 0 || tz > 6)
+      return `Time zone index must be 0..6 (got ${tz}).`;
     if (seen.has(tz)) return `Duplicate time zone index T${tz}.`;
     seen.add(tz);
   }
@@ -155,20 +172,33 @@ export function toggleTimeZone1812(current: readonly number[], tz: number): numb
   if (current.includes(tz)) return current.filter((item) => item !== tz).sort((a, b) => a - b);
   if (tz === 0) return [0];
   if (tz === 1 || tz === 2) {
-    return [...new Set([...current.filter((item) => item === 1 || item === 2), tz])].sort((a, b) => a - b);
+    return [...new Set([...current.filter((item) => item === 1 || item === 2), tz])].sort(
+      (a, b) => a - b,
+    );
   }
-  return [...new Set([...current.filter((item) => item >= 3 && item <= 6), tz])].sort((a, b) => a - b);
+  return [...new Set([...current.filter((item) => item >= 3 && item <= 6), tz])].sort(
+    (a, b) => a - b,
+  );
 }
 
 // True when a populated resident slot's raw DirCode byte does not match `slotIndex + 1`.
-export function hasDirCodeAnomaly1812(row: Pick<ResidentRow, 'slotIndex' | 'dirCodeByte' | 'deviceOnly'>): boolean {
+export function hasDirCodeAnomaly1812(
+  row: Pick<ResidentRow, 'slotIndex' | 'dirCodeByte' | 'deviceOnly'>,
+): boolean {
   if (row.deviceOnly || row.slotIndex === undefined || row.dirCodeByte === undefined) return false;
   return row.dirCodeByte !== row.slotIndex + 1;
 }
 
 // True when an 1812 resident/device row is empty (device-only transmitters/other devices are populated).
 export function isEmptySlot1812Row(row: ResidentRow): boolean {
-  return !row.name && !row.phone && !row.entryCode && !row.devType && !row.deviceNumber && !(row.cards && row.cards.length);
+  return (
+    !row.name &&
+    !row.phone &&
+    !row.entryCode &&
+    !row.devType &&
+    !row.deviceNumber &&
+    !(row.cards && row.cards.length)
+  );
 }
 
 // Parses a `T0,T1` or `0 1 2` time-zone cell from CSV. Returns `{ value, error }`.
@@ -188,9 +218,13 @@ export function parseTimeZonesCell1812(raw: string): { value: number[]; error: s
 }
 
 function normalizeDevTypeCell(raw: string): DevType1812 | '' | null {
-  const clean = raw.trim().toLowerCase().replace(/[\s-]+/g, '_');
+  const clean = raw
+    .trim()
+    .toLowerCase()
+    .replace(/[\s-]+/g, '_');
   if (!clean) return '';
-  if (clean === 'card' || clean === 'transmitter' || clean === 'access_code' || clean === 'other') return clean;
+  if (clean === 'card' || clean === 'transmitter' || clean === 'access_code' || clean === 'other')
+    return clean;
   if (clean === 'accesscode' || clean === 'code' || clean === 'entry_code') return 'access_code';
   if (clean === 'tx' || clean === 'remote') return 'transmitter';
   return null;
@@ -230,9 +264,15 @@ export function parseImportCsv1812(text: string): ImportRow1812[] {
     if (!directoryCode && !name && !rawDevNumber && !rawEntryCode) continue;
 
     const deviceOnlyText = deviceOnlyCol >= 0 ? (cells[deviceOnlyCol] || '').toLowerCase() : '';
-    const deviceOnly = deviceOnlyText === 'y' || deviceOnlyText === 'yes' || deviceOnlyText === 'true' || deviceOnlyText === '1'
-      ? true
-      : (directoryCode ? isDeviceOnlySlot1812(directoryCode) : false);
+    const deviceOnly =
+      deviceOnlyText === 'y' ||
+      deviceOnlyText === 'yes' ||
+      deviceOnlyText === 'true' ||
+      deviceOnlyText === '1'
+        ? true
+        : directoryCode
+          ? isDeviceOnlySlot1812(directoryCode)
+          : false;
 
     const rawDevType = devTypeCol >= 0 ? cells[devTypeCol] || '' : '';
     const normalizedType = rawDevType ? normalizeDevTypeCell(rawDevType) : '';
@@ -248,9 +288,8 @@ export function parseImportCsv1812(text: string): ImportRow1812[] {
     const tzParsed = parseTimeZonesCell1812(rawTimeZones);
     const rawRelayMode = modeCol >= 0 ? cells[modeCol] || '' : '';
     const relayModeLower = rawRelayMode.trim().toLowerCase();
-    const relayMode: RelayMode1812 | undefined = relayModeLower === 'momentary' || relayModeLower === 'hold'
-      ? relayModeLower
-      : undefined;
+    const relayMode: RelayMode1812 | undefined =
+      relayModeLower === 'momentary' || relayModeLower === 'hold' ? relayModeLower : undefined;
 
     out.push({
       ...(directoryCode && { directoryCode }),
@@ -275,7 +314,8 @@ export function validateImportRow1812(row: ImportRow1812): string | null {
   let slot: number | null = null;
   if (row.directoryCode) {
     slot = parseSlotKey1812(row.directoryCode);
-    if (slot === null) return `Invalid 1812 directory code "${row.directoryCode}". Use 01..50 or dev-51..dev-100.`;
+    if (slot === null)
+      return `Invalid 1812 directory code "${row.directoryCode}". Use 01..50 or dev-51..dev-100.`;
   }
   const deviceOnly = slot !== null ? slot >= RESIDENT_DIR_SLOTS_1812 : Boolean(row.deviceOnly);
   if (row.name !== undefined || !deviceOnly) {
@@ -331,22 +371,34 @@ export function toApiImportRow1812(row: ImportRow1812): Record<string, unknown> 
 
 // Serializes 1812 resident and device rows into RFC 4180 CSV matching `parseImportCsv1812`.
 export function exportCsv1812(rows: readonly ResidentRow[]): string {
-  const header = ['directoryCode', 'name', 'phone', 'devType', 'deviceNumber', 'timeZones', 'relayMode', 'note'];
-  const ordered = [...rows].sort((a, b) => (
-    (a.slotIndex ?? parseSlotKey1812(a.directoryCode) ?? Infinity)
-    - (b.slotIndex ?? parseSlotKey1812(b.directoryCode) ?? Infinity)
-    || a.directoryCode.localeCompare(b.directoryCode)
-  ));
-  const data = ordered.map((row) => [
-    row.directoryCode ?? '',
-    row.name ?? '',
-    row.phone ?? '',
-    row.devType ?? '',
-    row.deviceNumber ?? '',
-    row.timeZones?.length ? row.timeZones.map((tz) => `T${tz}`).join(' ') : '',
-    row.relayMode ?? '',
-    row.note ?? '',
-  ].map(sanitizeCsvCell));
+  const header = [
+    'directoryCode',
+    'name',
+    'phone',
+    'devType',
+    'deviceNumber',
+    'timeZones',
+    'relayMode',
+    'note',
+  ];
+  const ordered = [...rows].sort(
+    (a, b) =>
+      (a.slotIndex ?? parseSlotKey1812(a.directoryCode) ?? Infinity) -
+        (b.slotIndex ?? parseSlotKey1812(b.directoryCode) ?? Infinity) ||
+      a.directoryCode.localeCompare(b.directoryCode),
+  );
+  const data = ordered.map((row) =>
+    [
+      row.directoryCode ?? '',
+      row.name ?? '',
+      row.phone ?? '',
+      row.devType ?? '',
+      row.deviceNumber ?? '',
+      row.timeZones?.length ? row.timeZones.map((tz) => `T${tz}`).join(' ') : '',
+      row.relayMode ?? '',
+      row.note ?? '',
+    ].map(sanitizeCsvCell),
+  );
 
   return `${Papa.unparse([header, ...data], { newline: '\r\n' })}\r\n`;
 }
@@ -378,9 +430,18 @@ export function indexDuplicates(duplicates: readonly DuplicateEntry[] | undefine
   const card = new Set<string>();
   const device = new Set<string>();
   for (const duplicate of duplicates || []) {
-    if (duplicate.kind === 'directoryCode') { directoryCode.add(duplicate.value); continue; }
-    if (duplicate.kind === 'entryCode') { entryCode.add(duplicate.value); continue; }
-    if (duplicate.kind === 'card') { card.add(duplicate.value); continue; }
+    if (duplicate.kind === 'directoryCode') {
+      directoryCode.add(duplicate.value);
+      continue;
+    }
+    if (duplicate.kind === 'entryCode') {
+      entryCode.add(duplicate.value);
+      continue;
+    }
+    if (duplicate.kind === 'card') {
+      card.add(duplicate.value);
+      continue;
+    }
     if (duplicate.kind === 'device' && duplicate.devType) {
       const key = deviceDuplicateKey1812(duplicate.devType, duplicate.value);
       if (key) device.add(key);

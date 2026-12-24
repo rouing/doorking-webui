@@ -1,4 +1,11 @@
-import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type PointerEvent as ReactPointerEvent,
+  type RefObject,
+} from 'react';
 import { Button, Divider, IconButton } from 'material/react';
 import type { DeviceRange, ResidentRow, TransactionRow } from '../../types.ts';
 import { cardKind, phoneFull } from '../../format.ts';
@@ -121,15 +128,18 @@ export function DirectoryMobileCards({
 
   const handleCopyCard = (cardNum: string) => {
     if (!navigator.clipboard?.writeText) return;
-    void navigator.clipboard.writeText(cardNum).then(() => {
-      if (!mountedRef.current) return;
-      setCopiedCard(cardNum);
-      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
-      copyTimerRef.current = window.setTimeout(() => {
-        copyTimerRef.current = null;
-        setCopiedCard((cur) => (cur === cardNum ? null : cur));
-      }, 2000);
-    }, () => {});
+    void navigator.clipboard.writeText(cardNum).then(
+      () => {
+        if (!mountedRef.current) return;
+        setCopiedCard(cardNum);
+        if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = window.setTimeout(() => {
+          copyTimerRef.current = null;
+          setCopiedCard((cur) => (cur === cardNum ? null : cur));
+        }, 2000);
+      },
+      () => {},
+    );
   };
 
   return (
@@ -142,12 +152,17 @@ export function DirectoryMobileCards({
         const isSelected = !readOnly && selected.has(resident.directoryCode);
         const isOpen = !isSelecting && open === resident.directoryCode;
         const phoneText = !vendor ? phoneFull(resident) : '';
-        const hasDup = dupCell(resident, 'directoryCode') || dupCell(resident, 'entryCode') || dupCell(resident, 'cards') || dupCell(resident, 'deviceNumber');
-        const surfaceBg = isSelected || resident.directoryCode === highlight
-          ? 'color-mix(in srgb, var(--mtrl-sys-color-primary) 14%, var(--mtrl-sys-color-surface-container-low))'
-          : hasDup
-            ? 'color-mix(in srgb, var(--mtrl-sys-color-error) 10%, var(--mtrl-sys-color-surface-container-low))'
-            : undefined;
+        const hasDup =
+          dupCell(resident, 'directoryCode') ||
+          dupCell(resident, 'entryCode') ||
+          dupCell(resident, 'cards') ||
+          dupCell(resident, 'deviceNumber');
+        const surfaceBg =
+          isSelected || resident.directoryCode === highlight
+            ? 'color-mix(in srgb, var(--mtrl-sys-color-primary) 14%, var(--mtrl-sys-color-surface-container-low))'
+            : hasDup
+              ? 'color-mix(in srgb, var(--mtrl-sys-color-error) 10%, var(--mtrl-sys-color-surface-container-low))'
+              : undefined;
         return (
           <Surface
             key={resident.directoryCode}
@@ -160,7 +175,8 @@ export function DirectoryMobileCards({
               backgroundColor: surfaceBg,
               outline: isSelected ? '2px solid var(--mtrl-sys-color-primary)' : undefined,
               outlineOffset: isSelected ? -2 : undefined,
-              color: resident.hidden && !vendor ? 'var(--mtrl-sys-color-on-surface-variant)' : undefined,
+              color:
+                resident.hidden && !vendor ? 'var(--mtrl-sys-color-on-surface-variant)' : undefined,
             }}
           >
             <Stack gap={8}>
@@ -175,9 +191,14 @@ export function DirectoryMobileCards({
                 onPointerUp={clearLongPress}
                 onPointerCancel={clearLongPress}
                 onPointerLeave={clearLongPress}
-                onContextMenu={(event) => { if (!readOnly) event.preventDefault(); }}
+                onContextMenu={(event) => {
+                  if (!readOnly) event.preventDefault();
+                }}
                 onClick={() => {
-                  if (longPressRef.current.triggered && longPressRef.current.code === resident.directoryCode) {
+                  if (
+                    longPressRef.current.triggered &&
+                    longPressRef.current.code === resident.directoryCode
+                  ) {
                     longPressRef.current.triggered = false;
                     return;
                   }
@@ -220,7 +241,9 @@ export function DirectoryMobileCards({
                     <StatusChip
                       size="sm"
                       tone="primary"
-                      label={vendor ? `#${resident.directoryCode}` : `Unit ${resident.directoryCode}`}
+                      label={
+                        vendor ? `#${resident.directoryCode}` : `Unit ${resident.directoryCode}`
+                      }
                     />
                     {!isSelecting && (
                       <Icon
@@ -238,9 +261,7 @@ export function DirectoryMobileCards({
                         label={`#${resident.entryCode}`}
                       />
                     )}
-                    {phoneText && (
-                      <StatusChip size="sm" label={phoneText} />
-                    )}
+                    {phoneText && <StatusChip size="sm" label={phoneText} />}
                     {resident.cards.length > 0 && (
                       <StatusChip
                         size="sm"
@@ -250,9 +271,7 @@ export function DirectoryMobileCards({
                     {resident.portalEnabled && !vendor && (
                       <StatusChip size="sm" tone="success" label="Portal" />
                     )}
-                    {vendor && (
-                      <StatusChip size="sm" label="Vendor" />
-                    )}
+                    {vendor && <StatusChip size="sm" label="Vendor" />}
                     {resident.hidden && !vendor && (
                       <StatusChip size="sm" tone="warning" label="Hidden" />
                     )}
@@ -269,9 +288,7 @@ export function DirectoryMobileCards({
                     {is1812 && hasDirCodeAnomaly1812(resident) && (
                       <StatusChip size="sm" tone="warning" label="DirCode mismatch" />
                     )}
-                    {hasDup && (
-                      <StatusChip size="sm" tone="error" label="Duplicate" />
-                    )}
+                    {hasDup && <StatusChip size="sm" tone="error" label="Duplicate" />}
                   </Inline>
                 </Stack>
               </InteractiveRow>
@@ -303,8 +320,12 @@ export function DirectoryMobileCards({
                               style={{
                                 padding: '8px 12px',
                                 borderRadius: `${topR} ${topR} ${botR} ${botR}`,
-                                backgroundColor: isDupCard ? 'var(--mtrl-sys-color-error-container)' : undefined,
-                                color: isDupCard ? 'var(--mtrl-sys-color-on-error-container)' : undefined,
+                                backgroundColor: isDupCard
+                                  ? 'var(--mtrl-sys-color-error-container)'
+                                  : undefined,
+                                color: isDupCard
+                                  ? 'var(--mtrl-sys-color-on-error-container)'
+                                  : undefined,
                               }}
                             >
                               <Inline gap={10} align="center">
@@ -338,17 +359,24 @@ export function DirectoryMobileCards({
                                 <IconButton
                                   variant="standard"
                                   size="xs"
-                                  ariaLabel={isCopied ? `Copied card ${cardNum}` : `Copy card ${cardNum}`}
+                                  ariaLabel={
+                                    isCopied ? `Copied card ${cardNum}` : `Copy card ${cardNum}`
+                                  }
                                   icon={isCopied ? ICON_SVG.check : ICON_SVG.contentCopyOutlined}
                                   className={isCopied ? 'dk-tone-success' : undefined}
                                   onClick={(event) => {
                                     event.stopPropagation();
                                     handleCopyCard(cardNum);
                                   }}
-                                  style={isCopied || !isDupCard ? undefined : {
-                                    color: 'var(--mtrl-sys-color-on-error-container)',
-                                    '--mtrl-sys-color-on-surface-variant': 'var(--mtrl-sys-color-on-error-container)',
-                                  } as CSSProperties}
+                                  style={
+                                    isCopied || !isDupCard
+                                      ? undefined
+                                      : ({
+                                          color: 'var(--mtrl-sys-color-on-error-container)',
+                                          '--mtrl-sys-color-on-surface-variant':
+                                            'var(--mtrl-sys-color-on-error-container)',
+                                        } as CSSProperties)
+                                  }
                                 />
                               </Inline>
                             </Surface>
@@ -362,14 +390,15 @@ export function DirectoryMobileCards({
                       Note: {resident.note}
                     </Typography>
                   )}
-                  <MobileRecentTransactions resident={resident} tx={tx} snaps={snaps} onOpenSnap={onOpenSnap} />
+                  <MobileRecentTransactions
+                    resident={resident}
+                    tx={tx}
+                    snaps={snaps}
+                    onOpenSnap={onOpenSnap}
+                  />
                   <Inline gap={8} align="center">
                     {!readOnly && (
-                      <Button
-                        variant="filled"
-                        onClick={() => onEdit(resident)}
-                        style={{ flex: 1 }}
-                      >
+                      <Button variant="filled" onClick={() => onEdit(resident)} style={{ flex: 1 }}>
                         <Inline gap={6} align="center" as="span">
                           <Icon name="editOutlined" size={18} />
                           <span>Edit</span>
@@ -395,14 +424,20 @@ export function DirectoryMobileCards({
                         icon={ICON_SVG.deleteOutlined}
                         aria-label={`Delete ${resident.name || resident.directoryCode}`}
                         onClick={async () => {
-                          if (!await confirm({
-                            title: `Delete ${resident.name || resident.directoryCode}?`,
-                            body: 'Removes this entry in the working copy. Nothing touches the physical gate until you Send to gate.',
-                            action: 'Delete',
-                            color: 'red',
-                          })) return;
+                          if (
+                            !(await confirm({
+                              title: `Delete ${resident.name || resident.directoryCode}?`,
+                              body: 'Removes this entry in the working copy. Nothing touches the physical gate until you Send to gate.',
+                              action: 'Delete',
+                              color: 'red',
+                            }))
+                          )
+                            return;
                           try {
-                            await gapi('DELETE', `/residents/${encodeURIComponent(resident.directoryCode)}`);
+                            await gapi(
+                              'DELETE',
+                              `/residents/${encodeURIComponent(resident.directoryCode)}`,
+                            );
                             setOpen(null);
                             await onReload();
                           } catch (err) {

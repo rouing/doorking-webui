@@ -29,7 +29,11 @@ export function ConflictList({ conflicts, gapi, onDecided }: ConflictListProps) 
   if (!conflicts.length) return null;
   const decide = async (conflict: ConflictView, choice: 'mine' | 'gate') => {
     try {
-      await gapi('POST', '/working-copy/conflicts', { kind: conflict.kind, key: conflict.key, choice });
+      await gapi('POST', '/working-copy/conflicts', {
+        kind: conflict.kind,
+        key: conflict.key,
+        choice,
+      });
       setError('');
       await onDecided();
     } catch (err) {
@@ -40,8 +44,11 @@ export function ConflictList({ conflicts, gapi, onDecided }: ConflictListProps) 
     <Alert severity="error" role="alert">
       <Stack gap={8}>
         <Typography variant="bodyMedium">
-          <strong>{conflicts.length} change{conflicts.length === 1 ? '' : 's'} to decide before sending.</strong> Since your last pull,
-          these were changed at the gate and differently here. Your change is kept until you choose.
+          <strong>
+            {conflicts.length} change{conflicts.length === 1 ? '' : 's'} to decide before sending.
+          </strong>{' '}
+          Since your last pull, these were changed at the gate and differently here. Your change is
+          kept until you choose.
         </Typography>
         {conflicts.map((conflict) => (
           <Inline key={`${conflict.kind}-${conflict.key}`} gap={12} align="center" wrap>
@@ -49,14 +56,32 @@ export function ConflictList({ conflicts, gapi, onDecided }: ConflictListProps) 
               <strong>{conflict.label}</strong>: at the gate {conflict.gate}; yours {conflict.mine}
             </Typography>
             {!readOnly && (
-              <Button size="xs" variant="tonal" className="dk-tone-error" onClick={() => decide(conflict, 'mine')}>Keep Mine</Button>
+              <Button
+                size="xs"
+                variant="tonal"
+                className="dk-tone-error"
+                onClick={() => decide(conflict, 'mine')}
+              >
+                Keep Mine
+              </Button>
             )}
             {!readOnly && (
-              <Button size="xs" variant="text" className="dk-tone-error" onClick={() => decide(conflict, 'gate')}>Keep Gate&apos;s</Button>
+              <Button
+                size="xs"
+                variant="text"
+                className="dk-tone-error"
+                onClick={() => decide(conflict, 'gate')}
+              >
+                Keep Gate&apos;s
+              </Button>
             )}
           </Inline>
         ))}
-        {error && <Alert severity="error" style={{ paddingBlock: 4 }}>{error}</Alert>}
+        {error && (
+          <Alert severity="error" style={{ paddingBlock: 4 }}>
+            {error}
+          </Alert>
+        )}
       </Stack>
     </Alert>
   );
@@ -79,9 +104,16 @@ export interface WorkingCopyState {
 export function workingCopyState(cache: ResidentsReply['cache'] | null): WorkingCopyState {
   const edited = Boolean(cache && cache.edited);
   const conflicts = cache ? cache.conflicts : [];
-  const [label, color] = !cache ? ['no working copy', 'gray'] as const
-    : conflicts.length ? [`${conflicts.length} conflict${conflicts.length === 1 ? '' : 's'} to decide`, 'red'] as const
-      : edited ? ['changes not sent to the gate', 'amber'] as const : ['matches the gate', 'green'] as const;
+  const [label, color] = !cache
+    ? (['no working copy', 'gray'] as const)
+    : conflicts.length
+      ? ([
+          `${conflicts.length} conflict${conflicts.length === 1 ? '' : 's'} to decide`,
+          'red',
+        ] as const)
+      : edited
+        ? (['changes not sent to the gate', 'amber'] as const)
+        : (['matches the gate', 'green'] as const);
   return { edited, conflicts, label, color };
 }
 
@@ -97,9 +129,7 @@ export function OverwriteConfirmBody() {
       <Typography variant="bodyMedium">
         Overwriting sends this app&apos;s copy over what is on the board.
       </Typography>
-      <Typography variant="bodyMedium">
-        This override is recorded in History.
-      </Typography>
+      <Typography variant="bodyMedium">This override is recorded in History.</Typography>
       <Typography variant="bodyMedium" tone="muted">
         Use Pull instead if you want to keep the changes made from the other PC.
       </Typography>
@@ -119,7 +149,8 @@ export interface GateActionsOptions {
   systemFamily: SystemFamily;
 }
 
-const SEND_NOTE = 'Only changes saved to the working copy are sent; unsaved edits on a page stay there.';
+const SEND_NOTE =
+  'Only changes saved to the working copy are sent; unsaved edits on a page stay there.';
 
 export interface GateActions {
   dialog: ReactNode;
@@ -145,51 +176,86 @@ export interface GateActions {
  * @param [options.fullImageSync] - Whether sends move the whole board image (adds a note to the send confirmation).
  * @returns Operation result.
  */
-export function useGateActions({ gapi, workingCopy, hasWorkingCopy, running, onReset, onJobStarted, onNotify, fullImageSync = false, systemFamily }: GateActionsOptions): GateActions {
+export function useGateActions({
+  gapi,
+  workingCopy,
+  hasWorkingCopy,
+  running,
+  onReset,
+  onJobStarted,
+  onNotify,
+  fullImageSync = false,
+  systemFamily,
+}: GateActionsOptions): GateActions {
   const [dialog, confirm] = useConfirm();
-  const imageSyncNote = systemFamily === 'series1812' ? FULL_IMAGE_SYNC_1812_NOTE : FULL_IMAGE_SYNC_NOTE;
+  const imageSyncNote =
+    systemFamily === 'series1812' ? FULL_IMAGE_SYNC_1812_NOTE : FULL_IMAGE_SYNC_NOTE;
   const sendLines = fullImageSync ? [SEND_NOTE, imageSyncNote] : [SEND_NOTE];
 
   async function reset() {
-    if (!await confirm({
-      title: 'Reset to Gate?', action: 'Reset', color: 'red',
-      body: 'Throw away every change not sent to the gate (on every page), so the working copy matches what the gate holds (as of the last pull)?',
-    })) return;
+    if (
+      !(await confirm({
+        title: 'Reset to Gate?',
+        action: 'Reset',
+        color: 'red',
+        body: 'Throw away every change not sent to the gate (on every page), so the working copy matches what the gate holds (as of the last pull)?',
+      }))
+    )
+      return;
     onNotify('Resetting…');
     try {
       await gapi('DELETE', '/working-copy');
       await onReset();
       onNotify('Working copy reset to the gate.');
-    } catch (err) { onNotify(errorText(err)); }
+    } catch (err) {
+      onNotify(errorText(err));
+    }
   }
 
   async function send() {
     let preview: SendPreview;
-    try { preview = await gapi<SendPreview>('GET', '/send'); } catch (err) { onNotify(errorText(err)); return; }
-    if (!await confirm({
-      title: 'Send the working copy to the gate?', action: 'Send to gate', maxWidth: '680px',
-      actionDisabled: Boolean(preview.bridgeUnsafeSection || preview.profileBlockers?.length),
-      body: <SendSummary preview={preview} lines={sendLines} systemFamily={systemFamily} />,
-    })) return;
+    try {
+      preview = await gapi<SendPreview>('GET', '/send');
+    } catch (err) {
+      onNotify(errorText(err));
+      return;
+    }
+    if (
+      !(await confirm({
+        title: 'Send the working copy to the gate?',
+        action: 'Send to gate',
+        maxWidth: '680px',
+        actionDisabled: Boolean(preview.bridgeUnsafeSection || preview.profileBlockers?.length),
+        body: <SendSummary preview={preview} lines={sendLines} systemFamily={systemFamily} />,
+      }))
+    )
+      return;
     try {
       await gapi('POST', '/send', { confirm: true });
       onNotify('Sending to the gate; see the progress window.');
       onJobStarted();
-    } catch (err) { onNotify(errorText(err)); }
+    } catch (err) {
+      onNotify(errorText(err));
+    }
   }
 
   async function overwrite() {
-    if (!await confirm({
-      title: 'Overwrite changes on the gate?',
-      action: 'Overwrite anyway',
-      color: 'red',
-      body: <OverwriteConfirmBody />,
-    })) return;
+    if (
+      !(await confirm({
+        title: 'Overwrite changes on the gate?',
+        action: 'Overwrite anyway',
+        color: 'red',
+        body: <OverwriteConfirmBody />,
+      }))
+    )
+      return;
     try {
       await gapi('POST', '/send', { confirm: true, forceOverwrite: true });
       onNotify('Sending to the gate; see the progress window.');
       onJobStarted();
-    } catch (err) { onNotify(errorText(err)); }
+    } catch (err) {
+      onNotify(errorText(err));
+    }
   }
 
   const conflicts = workingCopy.conflicts.length > 0;
@@ -203,7 +269,11 @@ export function useGateActions({ gapi, workingCopy, hasWorkingCopy, running, onR
   };
 }
 
-interface SendSummaryProps { preview: SendPreview; lines: string[]; systemFamily: SystemFamily }
+interface SendSummaryProps {
+  preview: SendPreview;
+  lines: string[];
+  systemFamily: SystemFamily;
+}
 
 /**
  * What a send changes, for its confirmation dialog: human-readable From -> To changes plus changed block summary.
@@ -221,27 +291,41 @@ function SendSummary({ preview, lines, systemFamily }: SendSummaryProps) {
     <Stack gap={12}>
       {preview.bridgeUnsafeSection && (
         <Alert severity="error">
-          This directory contains a byte sequence that switches the gate&apos;s radio link into command mode (in the {preview.bridgeUnsafeSection} section), so it cannot be sent over the bridge. Change the entry that contains it, or send on site over Web Serial.
+          This directory contains a byte sequence that switches the gate&apos;s radio link into
+          command mode (in the {preview.bridgeUnsafeSection} section), so it cannot be sent over the
+          bridge. Change the entry that contains it, or send on site over Web Serial.
         </Alert>
       )}
       {preview.profileBlockers && preview.profileBlockers.length > 0 && (
         <Alert severity="error">
           <Stack gap={6}>
             <Typography variant="bodyMedium">
-              <strong>Sending is blocked by this gate&apos;s board profile.</strong> There is no override; undo the blocked changes below or fix the board profile in System Settings.
+              <strong>Sending is blocked by this gate&apos;s board profile.</strong> There is no
+              override; undo the blocked changes below or fix the board profile in System Settings.
             </Typography>
-            <ChangesDiffTable changes={preview.profileBlockers} fromLabel="Gate" toLabel="New" maxHeight={200} />
+            <ChangesDiffTable
+              changes={preview.profileBlockers}
+              fromLabel="Gate"
+              toLabel="New"
+              maxHeight={200}
+            />
           </Stack>
         </Alert>
       )}
       <Typography variant="bodyLarge">This changes the physical gate.</Typography>
-      {lines.map((line) => <Typography key={line} variant="bodyMedium" tone="muted">{line}</Typography>)}
+      {lines.map((line) => (
+        <Typography key={line} variant="bodyMedium" tone="muted">
+          {line}
+        </Typography>
+      ))}
       {changes.length > 0 && (
         <ChangesDiffTable changes={changes} fromLabel="Gate" toLabel="New" maxHeight={280} />
       )}
       <Stack gap={4}>
         {blocks.map(([file, changed]) => (
-          <Typography key={file} variant="bodySmall" tone="muted">{file}: block(s) {changed.join(', ')}</Typography>
+          <Typography key={file} variant="bodySmall" tone="muted">
+            {file}: block(s) {changed.join(', ')}
+          </Typography>
         ))}
         <Typography variant="bodySmall" tone="muted">
           {is1812
@@ -273,5 +357,7 @@ interface WorkingCopyBarProps {
  * @returns Rendered React element.
  */
 export function WorkingCopyBar({ cache, gapi, onReload }: WorkingCopyBarProps) {
-  return <ConflictList conflicts={workingCopyState(cache).conflicts} gapi={gapi} onDecided={onReload} />;
+  return (
+    <ConflictList conflicts={workingCopyState(cache).conflicts} gapi={gapi} onDecided={onReload} />
+  );
 }

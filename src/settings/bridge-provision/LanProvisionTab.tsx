@@ -48,9 +48,9 @@ export function LanProvisionTab({
   return (
     <Stack gap={16}>
       <Typography variant="bodyMedium" tone="muted">
-        Open the bridge&apos;s built-in Local Setup Page over HTTP on your LAN. This works in every browser
-        (including iOS Safari and Firefox) with zero Mixed Content, and runs pure-JS Security 2 on{' '}
-        <code>http://</code> when the bridge is already linked.
+        Open the bridge&apos;s built-in Local Setup Page over HTTP on your LAN. This works in every
+        browser (including iOS Safari and Firefox) with zero Mixed Content, and runs pure-JS
+        Security 2 on <code>http://</code> when the bridge is already linked.
       </Typography>
 
       {effectiveBridgeHost ? (
@@ -69,7 +69,9 @@ export function LanProvisionTab({
             size="s"
             variant="tonal"
             icon={ICON_SVG.contentCopy}
-            onClick={() => { onCopy('bridgeHost', effectiveBridgeHost); }}
+            onClick={() => {
+              onCopy('bridgeHost', effectiveBridgeHost);
+            }}
             style={{ flexShrink: 0 }}
           >
             {copiedLabel === 'bridgeHost' ? 'Copied' : 'Copy'}
@@ -77,7 +79,8 @@ export function LanProvisionTab({
         </Inline>
       ) : (
         <Alert severity="warning">
-          This server does not have a public Bridge hostname configured (<code>transports.bridgeHost</code>).
+          This server does not have a public Bridge hostname configured (
+          <code>transports.bridgeHost</code>).
         </Alert>
       )}
 
@@ -90,7 +93,9 @@ export function LanProvisionTab({
             placeholder="192.168.1.50 or dks-bridge-1234.local"
             value={lanHost}
             error={Boolean(lanHandoff.error)}
-            supportingText={lanHandoff.error || 'Enter the bridge LAN IPv4 address or <hostname>.local.'}
+            supportingText={
+              lanHandoff.error || 'Enter the bridge LAN IPv4 address or <hostname>.local.'
+            }
             onInput={(e) => setLanHost(e.detail.value)}
           />
         </div>
@@ -114,7 +119,9 @@ export function LanProvisionTab({
             variant="tonal"
             icon={ICON_SVG.contentCopy}
             disabled={!lanHandoff.url}
-            onClick={() => { onCopy('handoff', lanHandoff.url); }}
+            onClick={() => {
+              onCopy('handoff', lanHandoff.url);
+            }}
           >
             {copiedLabel === 'handoff' ? 'Copied' : 'Copy link'}
           </Button>
@@ -125,7 +132,9 @@ export function LanProvisionTab({
 
       <form onSubmit={onSubmitClaim} autoComplete="off">
         <Stack gap={12}>
-          <Typography as="span" variant="titleSmall">Register bridge to this gate</Typography>
+          <Typography as="span" variant="titleSmall">
+            Register bridge to this gate
+          </Typography>
           <Inline gap={12} align="flex-end" wrap>
             <div style={{ flex: phone ? '1 1 100%' : '0 1 190px', minWidth: 0 }}>
               <Field label="Device ID (16 hex)">
@@ -169,21 +178,13 @@ export function LanProvisionTab({
                 />
               </Field>
             </div>
-            <Button
-              type="submit"
-              variant="filled"
-              loading={lanClaiming}
-              disabled={lanClaiming}
-            >
+            <Button type="submit" variant="filled" loading={lanClaiming} disabled={lanClaiming}>
               Register bridge
             </Button>
           </Inline>
           <FieldRow
             control={
-              <Checkbox
-                checked={lanAssign}
-                onChange={(e) => setLanAssign(e.detail.checked)}
-              />
+              <Checkbox checked={lanAssign} onChange={(e) => setLanAssign(e.detail.checked)} />
             }
             label="Switch gate to Serial Bridge after registering"
           />

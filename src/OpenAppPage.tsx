@@ -12,7 +12,15 @@ import { api, lsSet } from './api.ts';
 import { GateBrandHeader } from './components/GateBrandHeader.tsx';
 import { buildSessionUrl, hasAnyBrandAsset } from './lib/branding.ts';
 import {
-  Container, ICON_SVG, Icon, Inline, Stack, StatusChip, Surface, Typography, type IconName,
+  Container,
+  ICON_SVG,
+  Icon,
+  Inline,
+  Stack,
+  StatusChip,
+  Surface,
+  Typography,
+  type IconName,
 } from './ui/index.ts';
 import {
   buildAndroidIntentUri,
@@ -80,7 +88,13 @@ interface DownloadLinkButtonProps {
   emphasis?: 'primary' | 'secondary';
 }
 
-function DownloadLinkButton({ href, origin, label, icon, emphasis = 'primary' }: DownloadLinkButtonProps) {
+function DownloadLinkButton({
+  href,
+  origin,
+  label,
+  icon,
+  emphasis = 'primary',
+}: DownloadLinkButtonProps) {
   const external = isExternalUrl(href, origin);
   const variantClass = emphasis === 'primary' ? 'dk-link-btn-filled' : 'dk-link-btn-tonal';
   return (
@@ -100,21 +114,31 @@ function IosInstallCard() {
   return (
     <Surface level={2} radius="md" pad={16}>
       <Stack gap={10}>
-        <Typography variant="titleSmall" as="h2">Add DoorKing to your Home Screen</Typography>
+        <Typography variant="titleSmall" as="h2">
+          Add DoorKing to your Home Screen
+        </Typography>
         <Typography variant="bodyMedium" tone="muted">
           Install the web app in Safari for quick one-tap access on iPhone or iPad:
         </Typography>
         <Stack gap={8}>
           <Inline gap={10}>
             <span style={STEP_BADGE_STYLE}>1</span>
-            <Icon name="iosShareOutlined" size={20} style={{ color: 'var(--mtrl-sys-color-primary)' }} />
+            <Icon
+              name="iosShareOutlined"
+              size={20}
+              style={{ color: 'var(--mtrl-sys-color-primary)' }}
+            />
             <Typography variant="bodyMedium">
               Tap <strong>Share</strong> in Safari&apos;s toolbar.
             </Typography>
           </Inline>
           <Inline gap={10}>
             <span style={STEP_BADGE_STYLE}>2</span>
-            <Icon name="addBoxOutlined" size={20} style={{ color: 'var(--mtrl-sys-color-primary)' }} />
+            <Icon
+              name="addBoxOutlined"
+              size={20}
+              style={{ color: 'var(--mtrl-sys-color-primary)' }}
+            />
             <Typography variant="bodyMedium">
               Choose <strong>Add to Home Screen</strong>, then tap <strong>Add</strong>.
             </Typography>
@@ -292,7 +316,9 @@ export function OpenAppPage({ onDarkChange }: OpenAppPageProps) {
       .catch(() => {
         // Fall back to default `/download` links when offline or unreachable.
       });
-    return () => { active = false; };
+    return () => {
+      active = false;
+    };
   }, [onDarkChange, params.gateSlug]);
 
   const origin = window.location.origin;
@@ -300,9 +326,10 @@ export function OpenAppPage({ onDarkChange }: OpenAppPageProps) {
   const platform = detectClientPlatform(navigator.userAgent || '', navigator.maxTouchPoints || 0);
   const webContinuePath = buildWebContinuePath(params.inviteToken, params.gateSlug);
   const androidFallbackUrl = resolveAndroidFallbackUrl(origin, apps, params.inviteToken);
-  const openAppHref = platform === 'android'
-    ? buildAndroidIntentUri(origin, params, androidFallbackUrl)
-    : buildDoorkingDeepLink(origin, params);
+  const openAppHref =
+    platform === 'android'
+      ? buildAndroidIntentUri(origin, params, androidFallbackUrl)
+      : buildDoorkingDeepLink(origin, params);
 
   const downloads: ResolvedDownloads = {
     androidPlay: resolveAppUrl(origin, apps.androidPlayUrl),

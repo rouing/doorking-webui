@@ -23,7 +23,12 @@ interface AddGateUserCardProps {
 export function AddGateUserCard({ gapi, emailEnabled, onChanged }: AddGateUserCardProps) {
   const phone = usePhone();
   const pageDisabled = usePageDisabled();
-  const [create, setCreate] = useState({ username: '', password: '', email: '', role: 'readonly' as GateRole });
+  const [create, setCreate] = useState({
+    username: '',
+    password: '',
+    email: '',
+    role: 'readonly' as GateRole,
+  });
   const [createInfo, setCreateInfo] = useState('');
   const [createError, setCreateError] = useState('');
   const [exists, setExists] = useState('');
@@ -32,7 +37,12 @@ export function AddGateUserCard({ gapi, emailEnabled, onChanged }: AddGateUserCa
   const [shareError, setShareError] = useState('');
   const [busy, setBusy] = useState(false);
 
-  const shareWith = async (username: string, role: GateRole, setOk: (text: string) => void, setErr: (text: string) => void) => {
+  const shareWith = async (
+    username: string,
+    role: GateRole,
+    setOk: (text: string) => void,
+    setErr: (text: string) => void,
+  ) => {
     if (busy) return false;
     setBusy(true);
     setErr('');
@@ -68,7 +78,8 @@ export function AddGateUserCard({ gapi, emailEnabled, onChanged }: AddGateUserCa
     } catch (err) {
       setCreateInfo('');
       setCreateError(errorText(err));
-      if (err instanceof ApiError && err.body.exists) setExists(create.username.trim().toLowerCase());
+      if (err instanceof ApiError && err.body.exists)
+        setExists(create.username.trim().toLowerCase());
       if (err instanceof ApiError && Array.isArray(err.body.users)) onChanged();
     } finally {
       setBusy(false);
@@ -80,13 +91,21 @@ export function AddGateUserCard({ gapi, emailEnabled, onChanged }: AddGateUserCa
   return (
     <Stack gap={20}>
       <Stack gap={12}>
-        <Typography variant="titleSmall" as="h3" style={{ fontWeight: 600 }}>Create an account for this gate</Typography>
+        <Typography variant="titleSmall" as="h3" style={{ fontWeight: 600 }}>
+          Create an account for this gate
+        </Typography>
         <Typography variant="bodyMedium" tone="muted">
           {emailEnabled
             ? 'With an email and no password, they get an invitation link to choose their own password. Without an email, set a temporary password; they choose their own at their first sign-in.'
             : 'Set a temporary password; they choose their own at their first sign-in. (Email invitations need email set up on the server.)'}
         </Typography>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(180px, 100%), 1fr))', gap: 16 }}>
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(min(180px, 100%), 1fr))',
+            gap: 16,
+          }}
+        >
           <Field label="Username">
             <TextField
               variant="filled"
@@ -98,7 +117,13 @@ export function AddGateUserCard({ gapi, emailEnabled, onChanged }: AddGateUserCa
               onInput={(event) => setCreate({ ...create, username: event.detail.value })}
             />
           </Field>
-          <Field label={emailEnabled ? 'Temporary password (only without an invitation)' : 'Temporary password (12+ characters)'}>
+          <Field
+            label={
+              emailEnabled
+                ? 'Temporary password (only without an invitation)'
+                : 'Temporary password (12+ characters)'
+            }
+          >
             <NativeField
               type="password"
               fullWidth
@@ -121,31 +146,51 @@ export function AddGateUserCard({ gapi, emailEnabled, onChanged }: AddGateUserCa
             />
           </Field>
           <Field label="Role">
-            <RoleSelect value={create.role} ariaLabel="New account role" disabled={disabled} onChange={(role) => setCreate({ ...create, role })} />
+            <RoleSelect
+              value={create.role}
+              ariaLabel="New account role"
+              disabled={disabled}
+              onChange={(role) => setCreate({ ...create, role })}
+            />
           </Field>
         </div>
         <Inline gap={16} align="center" wrap>
-          <Button variant="filled" disabled={disabled} onClick={() => { void createUser(); }}>Create account</Button>
+          <Button
+            variant="filled"
+            disabled={disabled}
+            onClick={() => {
+              void createUser();
+            }}
+          >
+            Create account
+          </Button>
           {exists && (
             <Button
               variant="tonal"
               disabled={disabled}
               onClick={() => {
                 void (async () => {
-                  if (await shareWith(exists, create.role, setCreateInfo, setCreateError)) setExists('');
+                  if (await shareWith(exists, create.role, setCreateInfo, setCreateError))
+                    setExists('');
                 })();
               }}
             >
               Share this gate with {exists} instead
             </Button>
           )}
-          {createInfo && <Typography variant="bodyMedium" tone="muted">{createInfo}</Typography>}
+          {createInfo && (
+            <Typography variant="bodyMedium" tone="muted">
+              {createInfo}
+            </Typography>
+          )}
         </Inline>
         {createError && <Alert severity="error">{createError}</Alert>}
       </Stack>
 
       <Stack gap={12}>
-        <Typography variant="titleSmall" as="h3" style={{ fontWeight: 600 }}>Share with an existing account</Typography>
+        <Typography variant="titleSmall" as="h3" style={{ fontWeight: 600 }}>
+          Share with an existing account
+        </Typography>
         <Inline gap={16} align="flex-end" wrap>
           <Field label="Username or email">
             <TextField
@@ -160,7 +205,12 @@ export function AddGateUserCard({ gapi, emailEnabled, onChanged }: AddGateUserCa
             />
           </Field>
           <Field label="Role">
-            <RoleSelect value={share.role} ariaLabel="Shared account role" disabled={disabled} onChange={(role) => setShare({ ...share, role })} />
+            <RoleSelect
+              value={share.role}
+              ariaLabel="Shared account role"
+              disabled={disabled}
+              onChange={(role) => setShare({ ...share, role })}
+            />
           </Field>
           <Button
             variant="filled"
@@ -175,7 +225,11 @@ export function AddGateUserCard({ gapi, emailEnabled, onChanged }: AddGateUserCa
           >
             Share
           </Button>
-          {shareInfo && <Typography variant="bodyMedium" tone="muted">{shareInfo}</Typography>}
+          {shareInfo && (
+            <Typography variant="bodyMedium" tone="muted">
+              {shareInfo}
+            </Typography>
+          )}
         </Inline>
         {shareError && <Alert severity="error">{shareError}</Alert>}
       </Stack>

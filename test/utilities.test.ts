@@ -5,11 +5,30 @@ import type { FirebasePerformance, PerformanceTrace } from 'firebase/performance
 import { createBackController, type BackHistory } from '../src/back.ts';
 import { doorKingCsv, parseImportCsv, sanitizeCsvCell } from '../src/csv.ts';
 import {
-  createWebTraceManager, DIAGNOSTICS_OPT_OUT_KEY, initWebFirebase, isWebDiagnosticsEnabled,
-  isWebFirebaseConfigured, logWebEvent, sanitizeWebEventParams, sanitizeWebTraceToken,
-  sendWebTestDiagnostic, setWebDiagnosticsEnabled, startWebTrace,
+  createWebTraceManager,
+  DIAGNOSTICS_OPT_OUT_KEY,
+  initWebFirebase,
+  isWebDiagnosticsEnabled,
+  isWebFirebaseConfigured,
+  logWebEvent,
+  sanitizeWebEventParams,
+  sanitizeWebTraceToken,
+  sendWebTestDiagnostic,
+  setWebDiagnosticsEnabled,
+  startWebTrace,
 } from '../src/firebase.ts';
-import { fmtDate, fmtIntlPhone, formatPhoneDigits, hidePortalHoldNoise, isEmptySlot, jobLabel, phoneFull, residentFinder, trackerRelays, trackerToggleBody } from '../src/format.ts';
+import {
+  fmtDate,
+  fmtIntlPhone,
+  formatPhoneDigits,
+  hidePortalHoldNoise,
+  isEmptySlot,
+  jobLabel,
+  phoneFull,
+  residentFinder,
+  trackerRelays,
+  trackerToggleBody,
+} from '../src/format.ts';
 import { pageShown } from '../src/nav/pages.ts';
 import { filterSettingsByCapabilities } from '../src/settings/useGateSettings.ts';
 import { CARD_RANGE_ERROR, validateCardNumber } from '../src/panes/card-validation.ts';
@@ -23,13 +42,49 @@ import { validateRelayEntryCodeRanges } from '../src/settings/relay-ranges.ts';
 import { extractJobPayload, openVisibilitySse, parsePortalStatus } from '../src/gate-data.ts';
 import { channelsForTransaction, snapFiles, transactionRelays } from '../src/camera/snapshots.ts';
 import {
-  addGatePayload, channelsForRelays, CLIENT_CONN_TYPES, CONN_TYPE_HELP, CONN_TYPE_LABELS, CONN_TYPES, connTypeOptions,
-  DEFAULT_CONN_TYPE, DEFAULT_DEVICE_ASSOCIATION, DEFAULT_NET_PORT, DEFAULT_NET_PORT_1812, defaultNetPortFor, detectUsbRadioKind, DIRECT_CONN_TYPES, EMPTY_GATE_LINK_FORM,
-  fmtPhone, formatBoardVariant, formatClaimCode, formatKeySource, fullImageSync, FULL_IMAGE_SYNC_1812_NOTE, gateLoginPayload,
-  isDirectConnType, isSeries1812, liveRelaysSupported, liveRelaysUnavailableNote, parseNanpPhone, residentBuzzUnavailableNote, resolveAlertPrefs,
-  serialBaudChoices, SOAP_CONN_TYPES, SYSTEM_FAMILY_BADGES, SYSTEM_FAMILY_LABELS,
+  addGatePayload,
+  channelsForRelays,
+  CLIENT_CONN_TYPES,
+  CONN_TYPE_HELP,
+  CONN_TYPE_LABELS,
+  CONN_TYPES,
+  connTypeOptions,
+  DEFAULT_CONN_TYPE,
+  DEFAULT_DEVICE_ASSOCIATION,
+  DEFAULT_NET_PORT,
+  DEFAULT_NET_PORT_1812,
+  defaultNetPortFor,
+  detectUsbRadioKind,
+  DIRECT_CONN_TYPES,
+  EMPTY_GATE_LINK_FORM,
+  fmtPhone,
+  formatBoardVariant,
+  formatClaimCode,
+  formatKeySource,
+  fullImageSync,
+  FULL_IMAGE_SYNC_1812_NOTE,
+  gateLoginPayload,
+  isDirectConnType,
+  isSeries1812,
+  liveRelaysSupported,
+  liveRelaysUnavailableNote,
+  parseNanpPhone,
+  residentBuzzUnavailableNote,
+  resolveAlertPrefs,
+  serialBaudChoices,
+  SOAP_CONN_TYPES,
+  SYSTEM_FAMILY_BADGES,
+  SYSTEM_FAMILY_LABELS,
 } from '../src/lib/shared.ts';
-import type { CameraChannel, CameraSettings, GateConfig, GateSettingRow, ResidentRow, SnapshotMinute, TransactionRow } from '../src/types.ts';
+import type {
+  CameraChannel,
+  CameraSettings,
+  GateConfig,
+  GateSettingRow,
+  ResidentRow,
+  SnapshotMinute,
+  TransactionRow,
+} from '../src/types.ts';
 
 function sampleResident(overrides: Partial<ResidentRow> = {}): ResidentRow {
   return {
@@ -52,7 +107,10 @@ function sampleResident(overrides: Partial<ResidentRow> = {}): ResidentRow {
   };
 }
 
-function sampleTx(overrides: Partial<TransactionRow> & Pick<TransactionRow, 'ts' | 'minute' | 'date' | 'time' | 'eventType' | 'access' | 'raw'>): TransactionRow {
+function sampleTx(
+  overrides: Partial<TransactionRow> &
+    Pick<TransactionRow, 'ts' | 'minute' | 'date' | 'time' | 'eventType' | 'access' | 'raw'>,
+): TransactionRow {
   return {
     number: null,
     lookup: null,
@@ -78,9 +136,11 @@ test('doorKingCsv escapes quotes, sorts cards ascending, and marks hidden reside
 });
 
 test('doorKingCsv attaches unassignedCards to directory code 000', () => {
-  const csv = doorKingCsv('Oakridge', [
-    sampleResident({ directoryCode: '000', name: '', entryCode: '', cards: [] }),
-  ], ['777']);
+  const csv = doorKingCsv(
+    'Oakridge',
+    [sampleResident({ directoryCode: '000', name: '', entryCode: '', cards: [] })],
+    ['777'],
+  );
   assert.ok(csv.includes('000,,1,00777'));
 });
 
@@ -104,8 +164,24 @@ test('parseImportCsv handles simple CSV with comma-separated cards and DoorKing 
   });
 
   const exported = doorKingCsv('Oakridge', [
-    sampleResident({ directoryCode: '101', name: 'Alice, "A"', hidden: false, floor: 3, elevatorRef: 2, cards: ['19910', '00042'], note: 'Main floor' }),
-    sampleResident({ directoryCode: '102', name: 'Hidden User', hidden: true, floor: 5, elevatorRef: 4, cards: ['500'], note: '' }),
+    sampleResident({
+      directoryCode: '101',
+      name: 'Alice, "A"',
+      hidden: false,
+      floor: 3,
+      elevatorRef: 2,
+      cards: ['19910', '00042'],
+      note: 'Main floor',
+    }),
+    sampleResident({
+      directoryCode: '102',
+      name: 'Hidden User',
+      hidden: true,
+      floor: 5,
+      elevatorRef: 4,
+      cards: ['500'],
+      note: '',
+    }),
   ]);
   const roundTripped = parseImportCsv(exported, false);
   assert.equal(roundTripped.length, 2);
@@ -141,11 +217,64 @@ test('parseImportCsv handles simple CSV with comma-separated cards and DoorKing 
 test('hidePortalHoldNoise hides paired Hold Begin/End for Portal Open and keeps real holds', () => {
   const baseTs = 1795542936000;
   const rows: TransactionRow[] = [
-    sampleTx({ ts: baseTs, date: '2026-11-24', time: '11:55 AM', minute: '20261124-1155', eventType: 'Portal Open', access: 'Admit', name: 'Alice', directoryCode: '101', relay: 'Entry', number: '101', raw: 'p1', source: 'portal' }),
-    sampleTx({ ts: baseTs - 36_000, date: '2026-11-24', time: '11:55 AM', minute: '20261124-1155', eventType: 'Hold End', access: 'Rels', relay: 'Entry', number: '', raw: 'h1' }),
-    sampleTx({ ts: baseTs - 36_000, date: '2026-11-24', time: '11:55 AM', minute: '20261124-1155', eventType: 'Hold Begin', access: 'Hold', relay: 'Entry', number: '', raw: 'h2' }),
-    sampleTx({ ts: baseTs - 3_600_000, date: '2026-11-24', time: '10:55 AM', minute: '20261124-1055', eventType: 'Hold End', access: 'Rels', relay: 'Entry', number: '', raw: 'h3' }),
-    sampleTx({ ts: baseTs - 5_400_000, date: '2026-11-24', time: '10:25 AM', minute: '20261124-1025', eventType: 'Hold Begin', access: 'Hold', relay: 'Entry', number: '', raw: 'h4' }),
+    sampleTx({
+      ts: baseTs,
+      date: '2026-11-24',
+      time: '11:55 AM',
+      minute: '20261124-1155',
+      eventType: 'Portal Open',
+      access: 'Admit',
+      name: 'Alice',
+      directoryCode: '101',
+      relay: 'Entry',
+      number: '101',
+      raw: 'p1',
+      source: 'portal',
+    }),
+    sampleTx({
+      ts: baseTs - 36_000,
+      date: '2026-11-24',
+      time: '11:55 AM',
+      minute: '20261124-1155',
+      eventType: 'Hold End',
+      access: 'Rels',
+      relay: 'Entry',
+      number: '',
+      raw: 'h1',
+    }),
+    sampleTx({
+      ts: baseTs - 36_000,
+      date: '2026-11-24',
+      time: '11:55 AM',
+      minute: '20261124-1155',
+      eventType: 'Hold Begin',
+      access: 'Hold',
+      relay: 'Entry',
+      number: '',
+      raw: 'h2',
+    }),
+    sampleTx({
+      ts: baseTs - 3_600_000,
+      date: '2026-11-24',
+      time: '10:55 AM',
+      minute: '20261124-1055',
+      eventType: 'Hold End',
+      access: 'Rels',
+      relay: 'Entry',
+      number: '',
+      raw: 'h3',
+    }),
+    sampleTx({
+      ts: baseTs - 5_400_000,
+      date: '2026-11-24',
+      time: '10:25 AM',
+      minute: '20261124-1025',
+      eventType: 'Hold Begin',
+      access: 'Hold',
+      relay: 'Entry',
+      number: '',
+      raw: 'h4',
+    }),
   ];
   const out = hidePortalHoldNoise(rows);
   assert.equal(out.length, 3);
@@ -156,7 +285,10 @@ test('hidePortalHoldNoise hides paired Hold Begin/End for Portal Open and keeps 
 
 test('libphonenumber-js phone parsing & formatting covers NANP, local 7-digit, and international E.164', () => {
   assert.deepEqual(parseNanpPhone('(214) 555-0100'), { areaCode: '214', phone: '5550100' });
-  assert.deepEqual(parseNanpPhone('+1 214 555 0100', { keepLeadingOne: true }), { areaCode: '1214', phone: '5550100' });
+  assert.deepEqual(parseNanpPhone('+1 214 555 0100', { keepLeadingOne: true }), {
+    areaCode: '1214',
+    phone: '5550100',
+  });
   assert.deepEqual(parseNanpPhone('555-0100'), { areaCode: '', phone: '5550100' });
   assert.equal(parseNanpPhone('12345'), null);
 
@@ -172,11 +304,26 @@ test('libphonenumber-js phone parsing & formatting covers NANP, local 7-digit, a
 
 test('jobLabel returns compact status labels without job type prefix', () => {
   assert.equal(jobLabel(null), '');
-  assert.equal(jobLabel({ state: 'idle', what: 'residents', log: [], percent: null, phase: null }), '');
-  assert.equal(jobLabel({ state: 'running', what: 'transactions', log: [], percent: null, phase: null }), 'Running');
-  assert.equal(jobLabel({ state: 'running', what: 'residents', log: [], percent: null, phase: null }), 'Running');
-  assert.equal(jobLabel({ state: 'done', what: 'send', log: [], percent: null, phase: null }), 'Done');
-  assert.equal(jobLabel({ state: 'failed', what: 'transactions', log: [], percent: null, phase: null }), 'Failed');
+  assert.equal(
+    jobLabel({ state: 'idle', what: 'residents', log: [], percent: null, phase: null }),
+    '',
+  );
+  assert.equal(
+    jobLabel({ state: 'running', what: 'transactions', log: [], percent: null, phase: null }),
+    'Running',
+  );
+  assert.equal(
+    jobLabel({ state: 'running', what: 'residents', log: [], percent: null, phase: null }),
+    'Running',
+  );
+  assert.equal(
+    jobLabel({ state: 'done', what: 'send', log: [], percent: null, phase: null }),
+    'Done',
+  );
+  assert.equal(
+    jobLabel({ state: 'failed', what: 'transactions', log: [], percent: null, phase: null }),
+    'Failed',
+  );
 });
 
 test('createBackController clamps history.go to pushedDepth and never cascades history.back on empty stack', async () => {
@@ -184,22 +331,43 @@ test('createBackController clamps history.go to pushedDepth and never cascades h
   let state: unknown = null;
   let pendingPop = 0;
   const hist: BackHistory = {
-    get state() { return state; },
-    pushState(data) { state = data; calls.push(`push:${JSON.stringify(data)}`); },
-    replaceState(data) { state = data; calls.push(`replace:${JSON.stringify(data)}`); },
-    go(delta) { calls.push(`go:${delta}`); pendingPop++; },
-    back() { calls.push('back'); },
+    get state() {
+      return state;
+    },
+    pushState(data) {
+      state = data;
+      calls.push(`push:${JSON.stringify(data)}`);
+    },
+    replaceState(data) {
+      state = data;
+      calls.push(`replace:${JSON.stringify(data)}`);
+    },
+    go(delta) {
+      calls.push(`go:${delta}`);
+      pendingPop++;
+    },
+    back() {
+      calls.push('back');
+    },
   };
   const ctrl = createBackController(hist);
 
   // Portal toggle: GateApp unmounts its layer and ResidentPortal mounts its back-to-staff layer in one commit.
   let closedGate = false;
   let closedPortal = false;
-  const cleanupGate = ctrl.push({ close: () => { closedGate = true; } });
+  const cleanupGate = ctrl.push({
+    close: () => {
+      closedGate = true;
+    },
+  });
   assert.equal(ctrl.depth, 1);
 
   cleanupGate();
-  const cleanupPortal = ctrl.push({ close: () => { closedPortal = true; } });
+  const cleanupPortal = ctrl.push({
+    close: () => {
+      closedPortal = true;
+    },
+  });
   await Promise.resolve(); // flush queueMicrotask
   assert.equal(pendingPop, 1);
   assert.equal(calls.at(-1), 'go:-1');
@@ -233,7 +401,9 @@ test('createBackController sends Escape to the topmost layer that opts in', asyn
     state: null,
     pushState() {},
     replaceState() {},
-    go(delta) { historyMoves.push(delta); },
+    go(delta) {
+      historyMoves.push(delta);
+    },
     back() {},
   });
   const closed: string[] = [];
@@ -256,9 +426,15 @@ test('createBackController sends Escape to the topmost layer that opts in', asyn
 test('createBackController keeps a multi-step layer armed while close() returns true', () => {
   let state: unknown = null;
   const hist: BackHistory = {
-    get state() { return state; },
-    pushState(data) { state = data; },
-    replaceState(data) { state = data; },
+    get state() {
+      return state;
+    },
+    pushState(data) {
+      state = data;
+    },
+    replaceState(data) {
+      state = data;
+    },
     go() {},
     back() {},
   };
@@ -266,7 +442,11 @@ test('createBackController keeps a multi-step layer armed while close() returns 
 
   let exited = false;
   const pages = ['residents', 'vendors', 'transactions'];
-  ctrl.push({ close: () => { exited = true; } });
+  ctrl.push({
+    close: () => {
+      exited = true;
+    },
+  });
   const cleanupNav = ctrl.push({
     close: () => {
       pages.pop();
@@ -299,18 +479,36 @@ test('createBackController keeps a multi-step layer armed while close() returns 
 });
 
 test('extractJobPayload and parsePortalStatus handle wrapped and raw SSE payloads', () => {
-  const wrapped = extractJobPayload({ job: { state: 'running', what: 'residents', log: ['line 1'] } });
+  const wrapped = extractJobPayload({
+    job: { state: 'running', what: 'residents', log: ['line 1'] },
+  });
   assert.equal(wrapped?.state, 'running');
   assert.deepEqual(wrapped?.log, ['line 1']);
 
-  const raw = extractJobPayload({ state: 'done', what: 'send', finishedAt: '2026-11-30T12:00:00Z' });
+  const raw = extractJobPayload({
+    state: 'done',
+    what: 'send',
+    finishedAt: '2026-11-30T12:00:00Z',
+  });
   assert.equal(raw?.state, 'done');
   assert.deepEqual(raw?.log, []);
   assert.equal(extractJobPayload({ unrelated: true }), null);
   assert.equal(extractJobPayload({ state: 'unknown', log: [] }), null);
 
-  const portalStatus = parsePortalStatus({ available: false, busyReason: 'pulling', percent: 45, phase: 'Reading', cooldownSeconds: 12 });
-  assert.deepEqual(portalStatus, { available: false, busyReason: 'pulling', percent: 45, phase: 'Reading', cooldownSeconds: 12 });
+  const portalStatus = parsePortalStatus({
+    available: false,
+    busyReason: 'pulling',
+    percent: 45,
+    phase: 'Reading',
+    cooldownSeconds: 12,
+  });
+  assert.deepEqual(portalStatus, {
+    available: false,
+    busyReason: 'pulling',
+    percent: 45,
+    phase: 'Reading',
+    cooldownSeconds: 12,
+  });
 
   const staffStatus = parsePortalStatus({ available: true, percent: null });
   assert.deepEqual(staffStatus, { available: true, percent: null, cooldownSeconds: 0 });
@@ -363,7 +561,9 @@ test('openVisibilitySse manages visibility lifecycle and error-only fallback pol
   let visibilityState: DocumentVisibilityState = 'visible';
   const docListeners = new Set<() => void>();
   const fakeDoc = {
-    get visibilityState() { return visibilityState; },
+    get visibilityState() {
+      return visibilityState;
+    },
     addEventListener(_type: string, fn: EventListenerOrEventListenerObject) {
       if (typeof fn === 'function') docListeners.add(fn as () => void);
     },
@@ -381,7 +581,9 @@ test('openVisibilitySse manages visibility lifecycle and error-only fallback pol
   const handle = openVisibilitySse({
     url: '/api/portal/gates/5551234567/events',
     events: { status: (d) => receivedStatuses.push(d) },
-    onFallbackPoll: () => { fallbackPolls++; },
+    onFallbackPoll: () => {
+      fallbackPolls++;
+    },
     fallbackIntervalMs: 20,
     EventSourceCtor: FakeEventSource as unknown as new (url: string) => EventSource,
     doc: fakeDoc,
@@ -471,7 +673,9 @@ test('openVisibilitySse reconnects with backoff after EventSource closes (readyS
   let visibilityState: DocumentVisibilityState = 'visible';
   const docListeners = new Set<() => void>();
   const fakeDoc = {
-    get visibilityState() { return visibilityState; },
+    get visibilityState() {
+      return visibilityState;
+    },
     addEventListener(_type: string, fn: EventListenerOrEventListenerObject) {
       if (typeof fn === 'function') docListeners.add(fn as () => void);
     },
@@ -488,7 +692,9 @@ test('openVisibilitySse reconnects with backoff after EventSource closes (readyS
   const handle = openVisibilitySse({
     url: '/api/gates/5551234567/events',
     events: {},
-    onFallbackPoll: () => { fallbackPolls++; },
+    onFallbackPoll: () => {
+      fallbackPolls++;
+    },
     fallbackIntervalMs: 15,
     reconnectDelaysMs: [20, 40, 60],
     EventSourceCtor: FakeEventSource as unknown as new (url: string) => EventSource,
@@ -576,16 +782,32 @@ test('sanitizeWebEventParams enforces strict zero-PII event and parameter allowl
 test('isWebDiagnosticsEnabled and setWebDiagnosticsEnabled manage opt-out storage and no-op cleanly when unconfigured', async () => {
   const store = new Map<string, string>();
   const mockStorage = {
-    get length() { return store.size; },
-    clear() { store.clear(); },
-    getItem(key: string) { return store.get(key) ?? null; },
-    key(index: number) { return [...store.keys()][index] ?? null; },
-    removeItem(key: string) { store.delete(key); },
-    setItem(key: string, value: string) { store.set(key, String(value)); },
+    get length() {
+      return store.size;
+    },
+    clear() {
+      store.clear();
+    },
+    getItem(key: string) {
+      return store.get(key) ?? null;
+    },
+    key(index: number) {
+      return [...store.keys()][index] ?? null;
+    },
+    removeItem(key: string) {
+      store.delete(key);
+    },
+    setItem(key: string, value: string) {
+      store.set(key, String(value));
+    },
   } as Storage;
 
   const prevDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
-  Object.defineProperty(globalThis, 'localStorage', { value: mockStorage, configurable: true, writable: true });
+  Object.defineProperty(globalThis, 'localStorage', {
+    value: mockStorage,
+    configurable: true,
+    writable: true,
+  });
   try {
     // Unconfigured in Node (no import.meta.env): config check is false and SDK entrypoints cleanly no-op.
     assert.equal(isWebFirebaseConfigured(), false);
@@ -637,16 +859,33 @@ test('createWebTraceManager buffers pre-init traces and flushes via trace.record
   const fakeTraceFn = (_perf: FirebasePerformance, name: string): PerformanceTrace => {
     const live: LiveTraceCall = { name, started: false, stopped: 0, attributes: {}, metrics: {} };
     return {
-      start() { live.started = true; liveTraces.push(live); },
-      stop() { live.stopped++; },
-      record(startTime, duration, options) { recorded.push({ name, startTime, duration, options }); },
-      putAttribute(k, v) { live.attributes[k] = v; },
-      putMetric(m, n) { live.metrics[m] = n; },
+      start() {
+        live.started = true;
+        liveTraces.push(live);
+      },
+      stop() {
+        live.stopped++;
+      },
+      record(startTime, duration, options) {
+        recorded.push({ name, startTime, duration, options });
+      },
+      putAttribute(k, v) {
+        live.attributes[k] = v;
+      },
+      putMetric(m, n) {
+        live.metrics[m] = n;
+      },
       incrementMetric() {},
-      getMetric() { return 0; },
-      getAttribute() { return undefined; },
+      getMetric() {
+        return 0;
+      },
+      getAttribute() {
+        return undefined;
+      },
       removeAttribute() {},
-      getAttributes() { return live.attributes; },
+      getAttributes() {
+        return live.attributes;
+      },
     };
   };
 
@@ -757,20 +996,31 @@ test('createWebTraceManager drops buffered/in-flight traces on opt-out, unavaila
   const fakeTraceFn = (_perf: FirebasePerformance, name: string): PerformanceTrace => ({
     start() {},
     stop() {},
-    record() { recorded.push(name); },
+    record() {
+      recorded.push(name);
+    },
     putAttribute() {},
     putMetric() {},
     incrementMetric() {},
-    getMetric() { return 0; },
-    getAttribute() { return undefined; },
+    getMetric() {
+      return 0;
+    },
+    getAttribute() {
+      return undefined;
+    },
     removeAttribute() {},
-    getAttributes() { return {}; },
+    getAttributes() {
+      return {};
+    },
   });
 
   let monoMs = 10;
   const manager = createWebTraceManager({
     isEnabled: () => true,
-    now: () => { monoMs += 5; return monoMs; },
+    now: () => {
+      monoMs += 5;
+      return monoMs;
+    },
     epochNow: () => 1_760_000_000_000,
     maxBuffered: 2,
   });
@@ -801,7 +1051,10 @@ test('createWebTraceManager drops buffered/in-flight traces on opt-out, unavaila
   assert.deepEqual(recorded, ['trace_six']);
 });
 
-function sampleCameraSettings(channels: CameraChannel[], mode: 'video' | 'snapshots' = 'video'): CameraSettings {
+function sampleCameraSettings(
+  channels: CameraChannel[],
+  mode: 'video' | 'snapshots' = 'video',
+): CameraSettings {
   return {
     enabled: true,
     serial: 'NVR-1',
@@ -837,32 +1090,53 @@ test('channelsForRelays filters channels by relay mapping and handles denied/unm
     { channel: 1, name: 'Main Gate', relays: [0] },
     { channel: 2, name: 'Side Gate', relays: [1] },
   ];
-  assert.deepEqual(channelsForRelays(mapped, new Set([0])).map((c) => c.channel), [1]);
-  assert.deepEqual(channelsForRelays(mapped, new Set([1])).map((c) => c.channel), [2]);
-  assert.deepEqual(channelsForRelays(mapped, new Set([2])).map((c) => c.channel), []);
-  assert.deepEqual(channelsForRelays(mapped, new Set([0, 1])).map((c) => c.channel), [1, 2]);
-  assert.deepEqual(channelsForRelays(mapped, new Set()).map((c) => c.channel), [1, 2]);
+  assert.deepEqual(
+    channelsForRelays(mapped, new Set([0])).map((c) => c.channel),
+    [1],
+  );
+  assert.deepEqual(
+    channelsForRelays(mapped, new Set([1])).map((c) => c.channel),
+    [2],
+  );
+  assert.deepEqual(
+    channelsForRelays(mapped, new Set([2])).map((c) => c.channel),
+    [],
+  );
+  assert.deepEqual(
+    channelsForRelays(mapped, new Set([0, 1])).map((c) => c.channel),
+    [1, 2],
+  );
+  assert.deepEqual(
+    channelsForRelays(mapped, new Set()).map((c) => c.channel),
+    [1, 2],
+  );
 
   // Denied event (null) matches relay 0 camera + unmapped cameras, excluding relay 1-only camera.
-  const withUnmapped: CameraChannel[] = [
-    ...mapped,
-    { channel: 3, name: 'Overview' },
-  ];
-  assert.deepEqual(channelsForRelays(withUnmapped, new Set([null])).map((c) => c.channel), [1, 3]);
+  const withUnmapped: CameraChannel[] = [...mapped, { channel: 3, name: 'Overview' }];
+  assert.deepEqual(
+    channelsForRelays(withUnmapped, new Set([null])).map((c) => c.channel),
+    [1, 3],
+  );
 
   // Denied event falls back to the lowest mapped relay when relay 0 has no camera mapped (e.g. Relay 1 = Entry, Relay 2 = Exit).
   const noRelayZero: CameraChannel[] = [
     { channel: 2, name: 'Side Gate', relays: [1] },
     { channel: 4, name: 'Back Gate', relays: [2] },
   ];
-  assert.deepEqual(channelsForRelays(noRelayZero, new Set([null])).map((c) => c.channel), [2]);
+  assert.deepEqual(
+    channelsForRelays(noRelayZero, new Set([null])).map((c) => c.channel),
+    [2],
+  );
 
   // Unmapped cameras (no relays on any channel) return all channels.
   const allUnmapped: CameraChannel[] = [
     { channel: 1, name: 'Cam 1' },
     { channel: 2, name: 'Cam 2' },
   ];
-  assert.deepEqual(channelsForRelays(allUnmapped, new Set([2])).map((c) => c.channel), [1, 2]);
+  assert.deepEqual(
+    channelsForRelays(allUnmapped, new Set([2])).map((c) => c.channel),
+    [1, 2],
+  );
 });
 
 test('transactionRelays prefers numeric relays array and falls back to explicit Relay/Tracker labels', () => {
@@ -887,12 +1161,24 @@ test('channelsForTransaction and snapFiles only return files for cameras mapped 
   const snapshot = sampleSnapshotMinute(['ch1.mp4', 'ch1.jpg', 'ch2.mp4', 'ch2.jpg']);
 
   // Relay 0 tx -> only ch1.mp4 (no ch2.mp4 ?/empty card).
-  assert.deepEqual(channelsForTransaction(settings, { relays: [0], relay: 'Relay 0' }).map((c) => c.channel), [1]);
-  assert.deepEqual(snapFiles(settings, sampleSnapshotMinute(['ch1.mp4', 'ch1.jpg']), { relays: [0], relay: 'Relay 0' }), ['ch1.mp4']);
+  assert.deepEqual(
+    channelsForTransaction(settings, { relays: [0], relay: 'Relay 0' }).map((c) => c.channel),
+    [1],
+  );
+  assert.deepEqual(
+    snapFiles(settings, sampleSnapshotMinute(['ch1.mp4', 'ch1.jpg']), {
+      relays: [0],
+      relay: 'Relay 0',
+    }),
+    ['ch1.mp4'],
+  );
   assert.deepEqual(snapFiles(settings, snapshot, { relays: [0], relay: 'Relay 0' }), ['ch1.mp4']);
 
   // Relay 1 tx -> only ch2.mp4 even if ch1.mp4 also exists in the same minute.
-  assert.deepEqual(channelsForTransaction(settings, { relays: [1], relay: 'Relay 1' }).map((c) => c.channel), [2]);
+  assert.deepEqual(
+    channelsForTransaction(settings, { relays: [1], relay: 'Relay 1' }).map((c) => c.channel),
+    [2],
+  );
   assert.deepEqual(snapFiles(settings, snapshot, { relays: [1], relay: 'Relay 1' }), ['ch2.mp4']);
 
   // Relay 2 tx -> [] (no camera attached).
@@ -905,9 +1191,15 @@ test('channelsForTransaction and snapFiles only return files for cameras mapped 
     { channel: 2, name: 'Side', relays: [1] },
     { channel: 3, name: 'Overview' },
   ]);
-  assert.deepEqual(channelsForTransaction(mixedSettings, { relays: [], relay: '' }).map((c) => c.channel), [1, 3]);
   assert.deepEqual(
-    snapFiles(mixedSettings, sampleSnapshotMinute(['ch1.mp4', 'ch1.jpg', 'ch2.mp4', 'ch2.jpg']), { relays: [], relay: '' }),
+    channelsForTransaction(mixedSettings, { relays: [], relay: '' }).map((c) => c.channel),
+    [1, 3],
+  );
+  assert.deepEqual(
+    snapFiles(mixedSettings, sampleSnapshotMinute(['ch1.mp4', 'ch1.jpg', 'ch2.mp4', 'ch2.jpg']), {
+      relays: [],
+      relay: '',
+    }),
     ['ch1.mp4', 'ch3.mp4'],
   );
 
@@ -916,12 +1208,23 @@ test('channelsForTransaction and snapFiles only return files for cameras mapped 
     { channel: 1, name: 'Cam 1' },
     { channel: 2, name: 'Cam 2' },
   ]);
-  assert.deepEqual(channelsForTransaction(unmappedSettings, { relays: [2], relay: 'Relay 2' }).map((c) => c.channel), [1, 2]);
-  assert.deepEqual(snapFiles(unmappedSettings, snapshot, { relays: [2], relay: 'Relay 2' }), ['ch1.mp4', 'ch2.mp4']);
+  assert.deepEqual(
+    channelsForTransaction(unmappedSettings, { relays: [2], relay: 'Relay 2' }).map(
+      (c) => c.channel,
+    ),
+    [1, 2],
+  );
+  assert.deepEqual(snapFiles(unmappedSettings, snapshot, { relays: [2], relay: 'Relay 2' }), [
+    'ch1.mp4',
+    'ch2.mp4',
+  ]);
 
   // Null settings returns [] for channelsForTransaction and still returns saved files if no settings.
   assert.deepEqual(channelsForTransaction(null, { relays: [0], relay: 'Relay 0' }), []);
-  assert.deepEqual(channelsForTransaction(settings, null).map((c) => c.channel), [1, 2]);
+  assert.deepEqual(
+    channelsForTransaction(settings, null).map((c) => c.channel),
+    [1, 2],
+  );
 });
 
 test('resolveAlertPrefs defaults adminAudit off and inherits notifyAlerts for the other 5 categories', () => {
@@ -964,10 +1267,16 @@ test('resolveAlertPrefs defaults adminAudit off and inherits notifyAlerts for th
 });
 
 test('connection type options and capability helpers default to DKS Cellular behaviour', () => {
-  assert.deepEqual([...SOAP_CONN_TYPES], ['dks_cellular', 'dks_data_ip', 'dks_voip', 'im_server_modem']);
+  assert.deepEqual(
+    [...SOAP_CONN_TYPES],
+    ['dks_cellular', 'dks_data_ip', 'dks_voip', 'im_server_modem'],
+  );
   assert.deepEqual([...DIRECT_CONN_TYPES], ['network_tcp', 'rs232', 'serial_bridge']);
   assert.deepEqual([...CLIENT_CONN_TYPES], ['local_serial']);
-  assert.deepEqual([...CONN_TYPES], [...SOAP_CONN_TYPES, ...DIRECT_CONN_TYPES, ...CLIENT_CONN_TYPES]);
+  assert.deepEqual(
+    [...CONN_TYPES],
+    [...SOAP_CONN_TYPES, ...DIRECT_CONN_TYPES, ...CLIENT_CONN_TYPES],
+  );
   assert.equal(DEFAULT_CONN_TYPE, 'dks_cellular');
   assert.equal(CONN_TYPE_LABELS.dks_voip, 'DKS VoIP Voice + Data');
   assert.equal(CONN_TYPE_LABELS.im_server_modem, 'IM Server Modem');
@@ -976,18 +1285,44 @@ test('connection type options and capability helpers default to DKS Cellular beh
   assert.equal(liveRelaysSupported(undefined), true);
   assert.equal(liveRelaysSupported(null), true);
   assert.equal(liveRelaysSupported({}), true);
-  assert.equal(liveRelaysSupported({ capabilities: { liveRelays: true, fullImageSync: false, incrementalTransactions: false } }), true);
-  assert.equal(liveRelaysSupported({ capabilities: { liveRelays: false, fullImageSync: false, incrementalTransactions: true } }), false);
+  assert.equal(
+    liveRelaysSupported({
+      capabilities: { liveRelays: true, fullImageSync: false, incrementalTransactions: false },
+    }),
+    true,
+  );
+  assert.equal(
+    liveRelaysSupported({
+      capabilities: { liveRelays: false, fullImageSync: false, incrementalTransactions: true },
+    }),
+    false,
+  );
 
   assert.equal(fullImageSync(undefined), false);
   assert.equal(fullImageSync({}), false);
-  assert.equal(fullImageSync({ capabilities: { liveRelays: true, fullImageSync: true, incrementalTransactions: false } }), true);
+  assert.equal(
+    fullImageSync({
+      capabilities: { liveRelays: true, fullImageSync: true, incrementalTransactions: false },
+    }),
+    true,
+  );
 });
 
 test('parsePortalStatus keeps liveRelaysSupported only when it is a boolean', () => {
-  assert.equal(parsePortalStatus({ available: true, liveRelaysSupported: false })?.liveRelaysSupported, false);
-  assert.equal(parsePortalStatus({ available: true, liveRelaysSupported: true })?.liveRelaysSupported, true);
-  assert.ok(!('liveRelaysSupported' in (parsePortalStatus({ available: true, liveRelaysSupported: 'no' }) ?? {})));
+  assert.equal(
+    parsePortalStatus({ available: true, liveRelaysSupported: false })?.liveRelaysSupported,
+    false,
+  );
+  assert.equal(
+    parsePortalStatus({ available: true, liveRelaysSupported: true })?.liveRelaysSupported,
+    true,
+  );
+  assert.ok(
+    !(
+      'liveRelaysSupported' in
+      (parsePortalStatus({ available: true, liveRelaysSupported: 'no' }) ?? {})
+    ),
+  );
   assert.ok(!('liveRelaysSupported' in (parsePortalStatus({ available: true }) ?? {})));
 });
 
@@ -1006,19 +1341,85 @@ test('direct connection types: metadata and isDirectConnType', () => {
 });
 
 test('connTypeOptions consumes server-published allowedConnTypes, transports, and current type', () => {
-  assert.deepEqual(connTypeOptions(undefined, null, true, CONN_TYPES), [...SOAP_CONN_TYPES, ...CLIENT_CONN_TYPES]);
-  assert.deepEqual(connTypeOptions({ networkEnabled: true, allowedPorts: [1040], serialEnabled: false }, null, true, CONN_TYPES), [...SOAP_CONN_TYPES, 'network_tcp', ...CLIENT_CONN_TYPES]);
-  assert.deepEqual(connTypeOptions({ networkEnabled: false, allowedPorts: [], serialEnabled: true }, null, true, CONN_TYPES), [...SOAP_CONN_TYPES, 'rs232', ...CLIENT_CONN_TYPES]);
-  assert.deepEqual(connTypeOptions({ networkEnabled: false, allowedPorts: [], serialEnabled: false, bridgeEnabled: true }, null, true, CONN_TYPES), [...SOAP_CONN_TYPES, 'serial_bridge', ...CLIENT_CONN_TYPES]);
-  assert.deepEqual(connTypeOptions({ networkEnabled: true, allowedPorts: [], serialEnabled: true, bridgeEnabled: true }, null, true, CONN_TYPES), [...CONN_TYPES]);
-  assert.deepEqual(connTypeOptions({ networkEnabled: false, allowedPorts: [], serialEnabled: false, bridgeEnabled: false }, 'serial_bridge', true, CONN_TYPES), [...SOAP_CONN_TYPES, 'serial_bridge', ...CLIENT_CONN_TYPES]);
-  assert.deepEqual(connTypeOptions({ networkEnabled: false, allowedPorts: [], serialEnabled: false }, 'rs232', true, CONN_TYPES), [...SOAP_CONN_TYPES, 'rs232', ...CLIENT_CONN_TYPES]);
-  assert.deepEqual(connTypeOptions(null, 'dks_voip', true, CONN_TYPES), [...SOAP_CONN_TYPES, ...CLIENT_CONN_TYPES]);
+  assert.deepEqual(connTypeOptions(undefined, null, true, CONN_TYPES), [
+    ...SOAP_CONN_TYPES,
+    ...CLIENT_CONN_TYPES,
+  ]);
   assert.deepEqual(
-    connTypeOptions({ networkEnabled: true, allowedPorts: [1500], serialEnabled: false }, null, true, ['dks_cellular', 'network_tcp']),
+    connTypeOptions(
+      { networkEnabled: true, allowedPorts: [1040], serialEnabled: false },
+      null,
+      true,
+      CONN_TYPES,
+    ),
+    [...SOAP_CONN_TYPES, 'network_tcp', ...CLIENT_CONN_TYPES],
+  );
+  assert.deepEqual(
+    connTypeOptions(
+      { networkEnabled: false, allowedPorts: [], serialEnabled: true },
+      null,
+      true,
+      CONN_TYPES,
+    ),
+    [...SOAP_CONN_TYPES, 'rs232', ...CLIENT_CONN_TYPES],
+  );
+  assert.deepEqual(
+    connTypeOptions(
+      { networkEnabled: false, allowedPorts: [], serialEnabled: false, bridgeEnabled: true },
+      null,
+      true,
+      CONN_TYPES,
+    ),
+    [...SOAP_CONN_TYPES, 'serial_bridge', ...CLIENT_CONN_TYPES],
+  );
+  assert.deepEqual(
+    connTypeOptions(
+      { networkEnabled: true, allowedPorts: [], serialEnabled: true, bridgeEnabled: true },
+      null,
+      true,
+      CONN_TYPES,
+    ),
+    [...CONN_TYPES],
+  );
+  assert.deepEqual(
+    connTypeOptions(
+      { networkEnabled: false, allowedPorts: [], serialEnabled: false, bridgeEnabled: false },
+      'serial_bridge',
+      true,
+      CONN_TYPES,
+    ),
+    [...SOAP_CONN_TYPES, 'serial_bridge', ...CLIENT_CONN_TYPES],
+  );
+  assert.deepEqual(
+    connTypeOptions(
+      { networkEnabled: false, allowedPorts: [], serialEnabled: false },
+      'rs232',
+      true,
+      CONN_TYPES,
+    ),
+    [...SOAP_CONN_TYPES, 'rs232', ...CLIENT_CONN_TYPES],
+  );
+  assert.deepEqual(connTypeOptions(null, 'dks_voip', true, CONN_TYPES), [
+    ...SOAP_CONN_TYPES,
+    ...CLIENT_CONN_TYPES,
+  ]);
+  assert.deepEqual(
+    connTypeOptions(
+      { networkEnabled: true, allowedPorts: [1500], serialEnabled: false },
+      null,
+      true,
+      ['dks_cellular', 'network_tcp'],
+    ),
     ['dks_cellular', 'network_tcp'],
   );
-  assert.deepEqual(connTypeOptions({ networkEnabled: true, allowedPorts: [1500], serialEnabled: true }, null, true), []);
+  assert.deepEqual(
+    connTypeOptions(
+      { networkEnabled: true, allowedPorts: [1500], serialEnabled: true },
+      null,
+      true,
+    ),
+    [],
+  );
 });
 
 test('1812 helpers: defaultNetPortFor and isSeries1812', () => {
@@ -1064,39 +1465,127 @@ test('isEmptySlot and residentFinder support unnamed 1812 transmitter/other devi
 
   const find = residentFinder([txRow, otherRow]);
   assert.equal(
-    find(sampleTx({ ts: 1, minute: '20261201-0900', date: '2026-12-01', time: '9:00 AM', eventType: 'Card', access: 'Admit', raw: '01', lookup: 'card', number: '421' }))?.directoryCode,
+    find(
+      sampleTx({
+        ts: 1,
+        minute: '20261201-0900',
+        date: '2026-12-01',
+        time: '9:00 AM',
+        eventType: 'Card',
+        access: 'Admit',
+        raw: '01',
+        lookup: 'card',
+        number: '421',
+      }),
+    )?.directoryCode,
     'dev-51',
   );
   assert.equal(
-    find(sampleTx({ ts: 2, minute: '20261201-0901', date: '2026-12-01', time: '9:01 AM', eventType: 'Card', access: 'Admit', raw: '02', lookup: 'card', number: '8888' }))?.directoryCode,
+    find(
+      sampleTx({
+        ts: 2,
+        minute: '20261201-0901',
+        date: '2026-12-01',
+        time: '9:01 AM',
+        eventType: 'Card',
+        access: 'Admit',
+        raw: '02',
+        lookup: 'card',
+        number: '8888',
+      }),
+    )?.directoryCode,
     'dev-52',
   );
 });
 
-test('addGatePayload sends only the chosen connection type\'s link fields', () => {
+test("addGatePayload sends only the chosen connection type's link fields", () => {
   const form = {
-    ...EMPTY_GATE_LINK_FORM, phoneNumber: '', masterCode: '1234', dksUser: ' user ', dksPassword: 'secret',
-    netHost: ' 192.0.2.10 ', netPort: '1041', serialDevice: ' /dev/ttyUSB0 ', bridgeDevice: ' 0123456789abcdef ',
+    ...EMPTY_GATE_LINK_FORM,
+    phoneNumber: '',
+    masterCode: '1234',
+    dksUser: ' user ',
+    dksPassword: 'secret',
+    netHost: ' 192.0.2.10 ',
+    netPort: '1041',
+    serialDevice: ' /dev/ttyUSB0 ',
+    bridgeDevice: ' 0123456789abcdef ',
   };
   const cfg = { siteName: 'Front' };
-  assert.deepEqual(addGatePayload(form, 'network_tcp', cfg, 'series30'), { masterCode: '1234', connType: 'network_tcp', systemFamily: 'series30', netHost: '192.0.2.10', netPort: 1041, gateConfig: cfg });
-  assert.deepEqual(addGatePayload({ ...form, netPort: '' }, 'network_tcp', cfg, 'series30'),
-    { masterCode: '1234', connType: 'network_tcp', systemFamily: 'series30', netHost: '192.0.2.10', gateConfig: cfg });
-  assert.deepEqual(addGatePayload({ ...form, serialBaud: '9600' }, 'rs232', cfg, 'series30'),
-    { masterCode: '1234', connType: 'rs232', systemFamily: 'series30', serialDevice: '/dev/ttyUSB0', serialBaud: 9600, gateConfig: cfg });
+  assert.deepEqual(addGatePayload(form, 'network_tcp', cfg, 'series30'), {
+    masterCode: '1234',
+    connType: 'network_tcp',
+    systemFamily: 'series30',
+    netHost: '192.0.2.10',
+    netPort: 1041,
+    gateConfig: cfg,
+  });
+  assert.deepEqual(addGatePayload({ ...form, netPort: '' }, 'network_tcp', cfg, 'series30'), {
+    masterCode: '1234',
+    connType: 'network_tcp',
+    systemFamily: 'series30',
+    netHost: '192.0.2.10',
+    gateConfig: cfg,
+  });
+  assert.deepEqual(addGatePayload({ ...form, serialBaud: '9600' }, 'rs232', cfg, 'series30'), {
+    masterCode: '1234',
+    connType: 'rs232',
+    systemFamily: 'series30',
+    serialDevice: '/dev/ttyUSB0',
+    serialBaud: 9600,
+    gateConfig: cfg,
+  });
   assert.deepEqual(addGatePayload(form, 'rs232', cfg, 'series30').serialBaud, 19200);
-  assert.deepEqual(addGatePayload(form, 'serial_bridge', cfg, 'series30'),
-    { masterCode: '1234', connType: 'serial_bridge', systemFamily: 'series30', bridgeDevice: '0123456789abcdef', gateConfig: cfg });
-  assert.deepEqual(addGatePayload({ ...form, bridgeClaimCode: ' ABCD-1234 ', bridgeName: ' Main Gate ' }, 'serial_bridge', cfg, 'series30'),
-    { masterCode: '1234', connType: 'serial_bridge', systemFamily: 'series30', bridgeDevice: '0123456789abcdef', bridgeClaimCode: 'ABCD-1234', bridgeName: 'Main Gate', gateConfig: cfg });
-  assert.deepEqual(addGatePayload({ ...form, phoneNumber: ' 5550100 ' }, 'dks_cellular', cfg, 'series30'),
-    { phoneNumber: '5550100', masterCode: '1234', connType: 'dks_cellular', systemFamily: 'series30', dksUser: 'user', dksPassword: 'secret', gateConfig: cfg });
-  assert.equal(addGatePayload({ ...form, dksPhone: ' 5550199 ' }, 'dks_data_ip', cfg, 'series30').dksPhone, '5550199');
+  assert.deepEqual(addGatePayload(form, 'serial_bridge', cfg, 'series30'), {
+    masterCode: '1234',
+    connType: 'serial_bridge',
+    systemFamily: 'series30',
+    bridgeDevice: '0123456789abcdef',
+    gateConfig: cfg,
+  });
+  assert.deepEqual(
+    addGatePayload(
+      { ...form, bridgeClaimCode: ' ABCD-1234 ', bridgeName: ' Main Gate ' },
+      'serial_bridge',
+      cfg,
+      'series30',
+    ),
+    {
+      masterCode: '1234',
+      connType: 'serial_bridge',
+      systemFamily: 'series30',
+      bridgeDevice: '0123456789abcdef',
+      bridgeClaimCode: 'ABCD-1234',
+      bridgeName: 'Main Gate',
+      gateConfig: cfg,
+    },
+  );
+  assert.deepEqual(
+    addGatePayload({ ...form, phoneNumber: ' 5550100 ' }, 'dks_cellular', cfg, 'series30'),
+    {
+      phoneNumber: '5550100',
+      masterCode: '1234',
+      connType: 'dks_cellular',
+      systemFamily: 'series30',
+      dksUser: 'user',
+      dksPassword: 'secret',
+      gateConfig: cfg,
+    },
+  );
+  assert.equal(
+    addGatePayload({ ...form, dksPhone: ' 5550199 ' }, 'dks_data_ip', cfg, 'series30').dksPhone,
+    '5550199',
+  );
   assert.equal(addGatePayload(form, 'network_tcp', cfg, 'series1812').systemFamily, 'series1812');
 });
 
 test('addGatePayload places board profile fields at top level, gates memPlus, and forces antiPassBack N when unsupported', () => {
-  const form = { ...EMPTY_GATE_LINK_FORM, phoneNumber: '', masterCode: '1234', dksUser: 'user', dksPassword: 'secret' };
+  const form = {
+    ...EMPTY_GATE_LINK_FORM,
+    phoneNumber: '',
+    masterCode: '1234',
+    dksUser: 'user',
+    dksPassword: 'secret',
+  };
   const cfg = { siteName: 'North', areaCodes: '10 Area Codes', antiPassBack: 'Y' };
   const payload4e = addGatePayload(form, 'im_server_modem', cfg, 'series4e', {
     boardModel: '1803PC',
@@ -1108,7 +1597,11 @@ test('addGatePayload places board profile fields at top level, gates memPlus, an
   assert.equal(payload4e.boardModel, '1803PC');
   assert.equal(payload4e.boardRevision, 'C');
   assert.equal(payload4e.memPlus, 'Y');
-  assert.deepEqual(payload4e.gateConfig, { siteName: 'North', areaCodes: '10 Area Codes', antiPassBack: 'N' });
+  assert.deepEqual(payload4e.gateConfig, {
+    siteName: 'North',
+    areaCodes: '10 Area Codes',
+    antiPassBack: 'N',
+  });
 
   const payload30 = addGatePayload(form, 'dks_cellular', cfg, 'series30', {
     boardModel: '1834',
@@ -1137,17 +1630,48 @@ test('addGatePayload places board profile fields at top level, gates memPlus, an
 });
 
 test('gateLoginPayload keeps blanks out, sends connType only when changed and clears dksPhone when blanked', () => {
-  const form = { ...EMPTY_GATE_LINK_FORM, masterCode: '', dksUser: 'user', netHost: 'gate.local', serialDevice: 'COM3', bridgeDevice: 'fedcba9876543210' };
-  assert.deepEqual(gateLoginPayload(form, 'dks_cellular', undefined), { dksUser: 'user', dksPassword: '', dksPhone: '' });
-  assert.deepEqual(gateLoginPayload({ ...form, masterCode: '4321' }, 'network_tcp', 'dks_cellular'),
-    { masterCode: '4321', connType: 'network_tcp', netHost: 'gate.local', netPort: 1040 });
-  assert.deepEqual(gateLoginPayload(form, 'rs232', 'rs232'), { serialDevice: 'COM3', serialBaud: 19200 });
-  assert.deepEqual(gateLoginPayload(form, 'serial_bridge', 'dks_cellular'),
-    { connType: 'serial_bridge', bridgeDevice: 'fedcba9876543210' });
-  assert.deepEqual(gateLoginPayload({ ...form, netPort: 'abc' }, 'network_tcp', 'network_tcp'), { netHost: 'gate.local', netPort: 'abc' });
+  const form = {
+    ...EMPTY_GATE_LINK_FORM,
+    masterCode: '',
+    dksUser: 'user',
+    netHost: 'gate.local',
+    serialDevice: 'COM3',
+    bridgeDevice: 'fedcba9876543210',
+  };
+  assert.deepEqual(gateLoginPayload(form, 'dks_cellular', undefined), {
+    dksUser: 'user',
+    dksPassword: '',
+    dksPhone: '',
+  });
   assert.deepEqual(
-    gateLoginPayload(form, 'rs232', 'rs232', { boardModel: '1803PC', boardRevision: null, memPlus: 'Y' }),
-    { serialDevice: 'COM3', serialBaud: 19200, boardModel: '1803PC', boardRevision: null, memPlus: 'Y' },
+    gateLoginPayload({ ...form, masterCode: '4321' }, 'network_tcp', 'dks_cellular'),
+    { masterCode: '4321', connType: 'network_tcp', netHost: 'gate.local', netPort: 1040 },
+  );
+  assert.deepEqual(gateLoginPayload(form, 'rs232', 'rs232'), {
+    serialDevice: 'COM3',
+    serialBaud: 19200,
+  });
+  assert.deepEqual(gateLoginPayload(form, 'serial_bridge', 'dks_cellular'), {
+    connType: 'serial_bridge',
+    bridgeDevice: 'fedcba9876543210',
+  });
+  assert.deepEqual(gateLoginPayload({ ...form, netPort: 'abc' }, 'network_tcp', 'network_tcp'), {
+    netHost: 'gate.local',
+    netPort: 'abc',
+  });
+  assert.deepEqual(
+    gateLoginPayload(form, 'rs232', 'rs232', {
+      boardModel: '1803PC',
+      boardRevision: null,
+      memPlus: 'Y',
+    }),
+    {
+      serialDevice: 'COM3',
+      serialBaud: 19200,
+      boardModel: '1803PC',
+      boardRevision: null,
+      memPlus: 'Y',
+    },
   );
 });
 
@@ -1186,15 +1710,20 @@ test('detectUsbRadioKind identifies SH-L1A and Waveshare USB DTU transceivers', 
 });
 
 test('sanitizeCsvCell and doorKingCsv neutralize CSV formula injection prefixes', () => {
-  assert.equal(sanitizeCsvCell(' =CMD(1)'), '\' =CMD(1)');
-  assert.equal(sanitizeCsvCell('\n=SUM(A1)'), '\'\n=SUM(A1)');
+  assert.equal(sanitizeCsvCell(' =CMD(1)'), "' =CMD(1)");
+  assert.equal(sanitizeCsvCell('\n=SUM(A1)'), "'\n=SUM(A1)");
   assert.equal(sanitizeCsvCell('"=SUM(A1)'), '"=SUM(A1)');
 
   const csv = doorKingCsv('=ACCT', [
     sampleResident({ directoryCode: '101', name: '=SUM(A1)', note: '+cmd' }),
     sampleResident({ directoryCode: '102', name: '-1+1', note: '@foo' }),
     sampleResident({ directoryCode: '103', name: '\t=1', note: 'normal' }),
-    sampleResident({ directoryCode: '104', name: ' =CMD(1)', phone: '"=SUM(A1)', note: '\n=SUM(A1)' }),
+    sampleResident({
+      directoryCode: '104',
+      name: ' =CMD(1)',
+      phone: '"=SUM(A1)',
+      note: '\n=SUM(A1)',
+    }),
     sampleResident({ directoryCode: '105', name: 'Plain', phone: '\n=SUM(A1)', note: '"=SUM(A1)' }),
   ]);
   const lines = csv.trim().split('\r\n');
@@ -1217,26 +1746,55 @@ test('Wave 2 capability helpers: normalizeCapabilities, serialBaudChoices, connT
   assert.equal(SYSTEM_FAMILY_LABELS.series1812, 'Series 1812');
 
   assert.deepEqual(serialBaudChoices(undefined), { bauds: [9600, 19200], defaultBaud: 19200 });
-  assert.deepEqual(serialBaudChoices({ serialBauds: [] }), { bauds: [9600, 19200], defaultBaud: 19200 });
-  assert.deepEqual(serialBaudChoices({ serialBauds: [9600] }), { bauds: [9600], defaultBaud: 9600 });
-  assert.deepEqual(serialBaudChoices({ serialBauds: [19200, 9600] }), { bauds: [19200, 9600], defaultBaud: 19200 });
+  assert.deepEqual(serialBaudChoices({ serialBauds: [] }), {
+    bauds: [9600, 19200],
+    defaultBaud: 19200,
+  });
+  assert.deepEqual(serialBaudChoices({ serialBauds: [9600] }), {
+    bauds: [9600],
+    defaultBaud: 9600,
+  });
+  assert.deepEqual(serialBaudChoices({ serialBauds: [19200, 9600] }), {
+    bauds: [19200, 9600],
+    defaultBaud: 19200,
+  });
 
   assert.deepEqual(
-    connTypeOptions({ networkEnabled: true, allowedPorts: [1040], serialEnabled: true, bridgeEnabled: true }, null, true, ['im_server_modem', 'rs232', 'local_serial']),
+    connTypeOptions(
+      { networkEnabled: true, allowedPorts: [1040], serialEnabled: true, bridgeEnabled: true },
+      null,
+      true,
+      ['im_server_modem', 'rs232', 'local_serial'],
+    ),
     ['im_server_modem', 'rs232', 'local_serial'],
   );
   assert.deepEqual(
-    connTypeOptions({ networkEnabled: true, allowedPorts: [1040], serialEnabled: true }, 'dks_cellular', true, ['rs232', 'local_serial']),
+    connTypeOptions(
+      { networkEnabled: true, allowedPorts: [1040], serialEnabled: true },
+      'dks_cellular',
+      true,
+      ['rs232', 'local_serial'],
+    ),
     ['dks_cellular', 'rs232', 'local_serial'],
   );
 
   // liveRelaysUnavailableNote reasons + resident-safe boardRevision output.
   assert.equal(
-    liveRelaysUnavailableNote('dks_cellular', 'series30', { liveRelaysReason: 'boardRevision' }, 'F'),
+    liveRelaysUnavailableNote(
+      'dks_cellular',
+      'series30',
+      { liveRelaysReason: 'boardRevision' },
+      'F',
+    ),
     'Live relay control is unavailable for board revision F. Update the board revision under Gate connection in System Settings if the hardware was upgraded.',
   );
   assert.equal(
-    liveRelaysUnavailableNote('dks_cellular', 'series30', { liveRelaysReason: 'boardRevision' }, null),
+    liveRelaysUnavailableNote(
+      'dks_cellular',
+      'series30',
+      { liveRelaysReason: 'boardRevision' },
+      null,
+    ),
     'Live relay control is not available on this gate.',
   );
   assert.equal(
@@ -1285,15 +1843,30 @@ test('Wave 2 capability helpers: normalizeCapabilities, serialBaudChoices, connT
 });
 
 test('Wave 2 relay, settings, and page helpers: trackerToggleBody, trackerRelays, openableRelaysOf, filterSettingsByCapabilities, pageShown', () => {
-  const toggled1 = trackerToggleBody({ enabled: false, tracker1: false, tracker2: false }, 'tracker1', true);
+  const toggled1 = trackerToggleBody(
+    { enabled: false, tracker1: false, tracker2: false },
+    'tracker1',
+    true,
+  );
   assert.deepEqual(toggled1, { enabled: true, tracker1: true, tracker2: false });
   assert.deepEqual(Object.keys(toggled1).sort(), ['enabled', 'tracker1', 'tracker2']);
-  const toggled2 = trackerToggleBody({ enabled: true, tracker1: true, tracker2: true }, 'tracker2', false);
+  const toggled2 = trackerToggleBody(
+    { enabled: true, tracker1: true, tracker2: true },
+    'tracker2',
+    false,
+  );
   assert.deepEqual(toggled2, { enabled: true, tracker1: true, tracker2: false });
-  const toggledOff = trackerToggleBody({ enabled: true, tracker1: true, tracker2: false }, 'tracker1', false);
+  const toggledOff = trackerToggleBody(
+    { enabled: true, tracker1: true, tracker2: false },
+    'tracker1',
+    false,
+  );
   assert.deepEqual(toggledOff, { enabled: false, tracker1: false, tracker2: false });
 
-  assert.deepEqual(trackerRelays({ enabled: true, tracker1: false, tracker2: true }), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  assert.deepEqual(
+    trackerRelays({ enabled: true, tracker1: false, tracker2: true }),
+    [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+  );
   assert.deepEqual(
     trackerRelays({ enabled: true, tracker1: false, tracker2: true }, { supportsRelay0: false }),
     [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
@@ -1303,7 +1876,10 @@ test('Wave 2 relay, settings, and page helpers: trackerToggleBody, trackerRelays
     [0, 1, 2, 3],
   );
   assert.deepEqual(
-    trackerRelays({ enabled: true, tracker1: true, tracker2: false }, { supportsRelay0: false, maxRelays: 3 }),
+    trackerRelays(
+      { enabled: true, tracker1: true, tracker2: false },
+      { supportsRelay0: false, maxRelays: 3 },
+    ),
     [1, 2],
   );
 
@@ -1328,8 +1904,16 @@ test('Wave 2 relay, settings, and page helpers: trackerToggleBody, trackerRelays
     row('memPlus', 'supportsMemPlus'),
     row('apb', 'supportsApb'),
   ];
-  assert.deepEqual(filterSettingsByCapabilities(rows, undefined).map((r) => r.key), ['always', 'relay0', 'memPlus', 'apb']);
-  assert.deepEqual(filterSettingsByCapabilities(rows, { supportsRelay0: false, supportsMemPlus: true }).map((r) => r.key), ['always', 'memPlus', 'apb']);
+  assert.deepEqual(
+    filterSettingsByCapabilities(rows, undefined).map((r) => r.key),
+    ['always', 'relay0', 'memPlus', 'apb'],
+  );
+  assert.deepEqual(
+    filterSettingsByCapabilities(rows, { supportsRelay0: false, supportsMemPlus: true }).map(
+      (r) => r.key,
+    ),
+    ['always', 'memPlus', 'apb'],
+  );
 
   assert.equal(pageShown('security', true, undefined), true);
   assert.equal(pageShown('security', true, {}), true);
@@ -1410,8 +1994,10 @@ test('validateRelayEntryCodeRanges matches server checkEntryCodeRanges rules and
       [1],
     ),
     {
-      relay1EntryCodeRangeFrom: "Relay 1 entry code range 2000-2500 overlaps relay 0's range 1000-2000",
-      relay1EntryCodeRangeTo: "Relay 1 entry code range 2000-2500 overlaps relay 0's range 1000-2000",
+      relay1EntryCodeRangeFrom:
+        "Relay 1 entry code range 2000-2500 overlaps relay 0's range 1000-2000",
+      relay1EntryCodeRangeTo:
+        "Relay 1 entry code range 2000-2500 overlaps relay 0's range 1000-2000",
     },
   );
 
@@ -1457,8 +2043,10 @@ test('validateRelayEntryCodeRanges matches server checkEntryCodeRanges rules and
       new Set([1, 2]),
     ),
     {
-      relay1EntryCodeRangeFrom: "Relay 1 entry code range 1000-2000 overlaps relay 0's range 1000-2000",
-      relay1EntryCodeRangeTo: "Relay 1 entry code range 1000-2000 overlaps relay 0's range 1000-2000",
+      relay1EntryCodeRangeFrom:
+        "Relay 1 entry code range 1000-2000 overlaps relay 0's range 1000-2000",
+      relay1EntryCodeRangeTo:
+        "Relay 1 entry code range 1000-2000 overlaps relay 0's range 1000-2000",
     },
   );
 });
@@ -1478,8 +2066,18 @@ test('validateCardNumber enforces 00000-65405 and normalizes valid inputs to 5 d
 
 test('doorKingCsv preserves card 0 as 00000 and DEFAULT_DEVICE_ASSOCIATION spans 00000-65405', () => {
   const csv = doorKingCsv('Oakridge', [
-    sampleResident({ directoryCode: '101', name: 'Zero Card', hidden: false, cards: ['', '   ', '0', '42'] }),
-    sampleResident({ directoryCode: '102', name: 'Blank And Out Of Range', hidden: false, cards: ['', '   ', '65406', '42'] }),
+    sampleResident({
+      directoryCode: '101',
+      name: 'Zero Card',
+      hidden: false,
+      cards: ['', '   ', '0', '42'],
+    }),
+    sampleResident({
+      directoryCode: '102',
+      name: 'Blank And Out Of Range',
+      hidden: false,
+      cards: ['', '   ', '65406', '42'],
+    }),
   ]);
   const lines = csv.trim().split('\r\n');
   assert.ok(must(lines[1]).includes('101,4821,1,00000,0,0,"",N,00042,"",'));
@@ -1522,12 +2120,19 @@ test('stripUnsupportedResidentFields omits only capability-disabled fields', () 
 
   const vendorBody = { name: 'Acme', entryCode: '9999', cards: ['2002'], securityLevel: 1 };
   assert.deepEqual(
-    stripUnsupportedResidentFields(vendorBody, { supportsCards: false, supportsSecurityLevels: false }),
+    stripUnsupportedResidentFields(vendorBody, {
+      supportsCards: false,
+      supportsSecurityLevels: false,
+    }),
     { name: 'Acme', entryCode: '9999' },
   );
 
   assert.deepEqual(
-    stripUnsupportedResidentFields(full, { supportsCards: true, supportsSecurityLevels: true, supportsElevators: true }),
+    stripUnsupportedResidentFields(full, {
+      supportsCards: true,
+      supportsSecurityLevels: true,
+      supportsElevators: true,
+    }),
     full,
   );
   assert.deepEqual(stripUnsupportedResidentFields(full, null), full);
@@ -1594,9 +2199,14 @@ test('areaCodeOptionsFor and normalizeAreaCodeValue enforce areaCodeModes', () =
   });
 
   assert.equal(normalizeAreaCodeValue('255 Area Codes', { areaCodeModes: [10] }), '10 Area Codes');
-  assert.equal(normalizeAreaCodeValue('10 Area Codes', { areaCodeModes: [10, 255] }), '10 Area Codes');
-  assert.equal(normalizeAreaCodeValue('255 Area Codes', { areaCodeModes: [10, 255] }), '255 Area Codes');
+  assert.equal(
+    normalizeAreaCodeValue('10 Area Codes', { areaCodeModes: [10, 255] }),
+    '10 Area Codes',
+  );
+  assert.equal(
+    normalizeAreaCodeValue('255 Area Codes', { areaCodeModes: [10, 255] }),
+    '255 Area Codes',
+  );
   assert.equal(normalizeAreaCodeValue('255 Area Codes', { areaCodeModes: [] }), '255 Area Codes');
   assert.equal(normalizeAreaCodeValue('255 Area Codes', undefined), '255 Area Codes');
 });
-

@@ -38,7 +38,10 @@ export function cardTintStyle(bg: string | undefined): CSSProperties | undefined
 /** Blend a translucent status tint against the filled input surface so Material text fields and selects stay opaque. */
 export function filledInputTintStyle(bg: string | undefined): CSSProperties | undefined {
   if (!bg) return undefined;
-  const opaque = bg.replace('transparent', 'var(--dk-input-bg, var(--mtrl-sys-color-surface-container-lowest))');
+  const opaque = bg.replace(
+    'transparent',
+    'var(--dk-input-bg, var(--mtrl-sys-color-surface-container-lowest))',
+  );
   return {
     '--dk-input-tint': opaque,
     '--mtrl-text-field-filled-color': opaque,
@@ -50,7 +53,11 @@ export function filledInputTintStyle(bg: string | undefined): CSSProperties | un
  * How rowState judges a row: edited / pending override what the fields say (rows that also show relay columns);
  * pendingText is the status of a saved, unsent row.
  */
-interface RowStateOptions { edited?: boolean; pending?: boolean; pendingText?: string }
+interface RowStateOptions {
+  edited?: boolean;
+  pending?: boolean;
+  pendingText?: string;
+}
 
 /**
  * Row colour and status of a group of settings: blue = unsaved edit, green = saved but not sent to the gate.
@@ -63,15 +70,28 @@ interface RowStateOptions { edited?: boolean; pending?: boolean; pendingText?: s
  * @param [options.pendingText] - Pending text.
  * @returns Operation result.
  */
-export function rowState(settings: GateSettings, fields: (GateSettingRow | undefined)[], { edited, pending, pendingText = 'not sent' }: RowStateOptions = {}) {
+export function rowState(
+  settings: GateSettings,
+  fields: (GateSettingRow | undefined)[],
+  { edited, pending, pendingText = 'not sent' }: RowStateOptions = {},
+) {
   const list = fields.filter((field): field is GateSettingRow => Boolean(field));
   const isEdited = edited ?? list.some((setting) => setting.key in settings.edits);
-  const isPending = !isEdited && (pending ?? list.some((setting) => setting.value !== setting.gate));
-  return { style: { background: isEdited ? UNSAVED_BG : isPending ? PENDING_BG : undefined }, status: isEdited ? 'unsaved' : isPending ? pendingText : '' };
+  const isPending =
+    !isEdited && (pending ?? list.some((setting) => setting.value !== setting.gate));
+  return {
+    style: { background: isEdited ? UNSAVED_BG : isPending ? PENDING_BG : undefined },
+    status: isEdited ? 'unsaved' : isPending ? pendingText : '',
+  };
 }
 
 /** Shared status pill descriptor for Board Settings cards (Hold Open, Security Levels, Holidays, Facility Codes). */
-export function settingStatusPill({ edited, pending, active, custom = false }: {
+export function settingStatusPill({
+  edited,
+  pending,
+  active,
+  custom = false,
+}: {
   edited: boolean;
   pending: boolean;
   active: boolean;
@@ -149,7 +169,13 @@ interface TogglePillProps {
 }
 
 /** Compact clickable toggle pill used for day-of-week and relay bitmasks on schedule and APB cards. */
-export function TogglePill({ label, active, ariaLabel, disabled = false, onToggle }: TogglePillProps) {
+export function TogglePill({
+  label,
+  active,
+  ariaLabel,
+  disabled = false,
+  onToggle,
+}: TogglePillProps) {
   const pageDisabled = usePageDisabled();
   const isDisabled = disabled || pageDisabled;
   return (
@@ -319,7 +345,18 @@ interface GroupPageProps {
   children: ReactNode;
 }
 
-export function GroupPage({ title, intro, settings, group, buttons, headerRight, clearValue, help, bare = false, children }: GroupPageProps) {
+export function GroupPage({
+  title,
+  intro,
+  settings,
+  group,
+  buttons,
+  headerRight,
+  clearValue,
+  help,
+  bare = false,
+  children,
+}: GroupPageProps) {
   const phone = usePhone();
   const pageDisabled = usePageDisabled();
   const [saved, setSaved] = useState('');
@@ -333,20 +370,39 @@ export function GroupPage({ title, intro, settings, group, buttons, headerRight,
     try {
       const result = await settings.save();
       if (!result) return;
-      setSaved(`Saved to working copy. Changed block(s): ${result.changedBlocks.join(', ') || 'none'}`);
+      setSaved(
+        `Saved to working copy. Changed block(s): ${result.changedBlocks.join(', ') || 'none'}`,
+      );
     } catch (err) {
       setSaved('');
       setSaveError(`Save failed: ${errorText(err)}`);
     }
   };
-  const discard = () => { settings.discard(); setSaved(''); setSaveError(''); };
+  const discard = () => {
+    settings.discard();
+    setSaved('');
+    setSaveError('');
+  };
   useDraftActions({ unsaved, blocked: settings.saving ? 'Saving…' : undefined, save, discard });
-  const canClear = Boolean(clearValue && fields.some((setting) => {
-    const v = clearValue(setting);
-    return v !== undefined && settings.current(setting) !== v;
-  }));
-  const info = !settings.reply ? '' : settings.saving ? 'Saving…' : saved && !unsaved ? saved
-    : [unsaved ? `${unsaved} unsaved change(s)` : '', pending ? `${pending} saved, not sent` : ''].filter(Boolean).join(' · ');
+  const canClear = Boolean(
+    clearValue &&
+    fields.some((setting) => {
+      const v = clearValue(setting);
+      return v !== undefined && settings.current(setting) !== v;
+    }),
+  );
+  const info = !settings.reply
+    ? ''
+    : settings.saving
+      ? 'Saving…'
+      : saved && !unsaved
+        ? saved
+        : [
+            unsaved ? `${unsaved} unsaved change(s)` : '',
+            pending ? `${pending} saved, not sent` : '',
+          ]
+            .filter(Boolean)
+            .join(' · ');
   return (
     <Stack gap={phone ? 10 : 16}>
       <Inline gap={10} align="center" justify="space-between" style={{ width: '100%' }}>
@@ -393,20 +449,32 @@ export function GroupPage({ title, intro, settings, group, buttons, headerRight,
           )}
         </Inline>
       </Inline>
-      {!phone && <Typography variant="bodyMedium" tone="muted">{intro}</Typography>}
+      {!phone && (
+        <Typography variant="bodyMedium" tone="muted">
+          {intro}
+        </Typography>
+      )}
       {(buttons || (!phone && info)) && (
         <Inline gap={8} align="center" wrap>
           {buttons}
-          {!phone && info && <Typography variant="bodyMedium" tone="muted">{info}</Typography>}
+          {!phone && info && (
+            <Typography variant="bodyMedium" tone="muted">
+              {info}
+            </Typography>
+          )}
         </Inline>
       )}
       {!settings.reply && settings.error && <Alert severity="error">{settings.error}</Alert>}
       {saveError && <Alert severity="error">{saveError}</Alert>}
-      {settings.reply && fields.length > 0 && (bare ? children : (
-        <TableContainer style={{ width: 'fit-content', maxWidth: '100%' }}>
-          <DataTable>{children}</DataTable>
-        </TableContainer>
-      ))}
+      {settings.reply &&
+        fields.length > 0 &&
+        (bare ? (
+          children
+        ) : (
+          <TableContainer style={{ width: 'fit-content', maxWidth: '100%' }}>
+            <DataTable>{children}</DataTable>
+          </TableContainer>
+        ))}
     </Stack>
   );
 }
@@ -426,7 +494,11 @@ export function Head({ cols }: HeadProps) {
   return (
     <TableHead>
       <TableRow>
-        {cols.map((column, i) => <TableCell key={i} header>{column}</TableCell>)}
+        {cols.map((column, i) => (
+          <TableCell key={i} header>
+            {column}
+          </TableCell>
+        ))}
       </TableRow>
     </TableHead>
   );

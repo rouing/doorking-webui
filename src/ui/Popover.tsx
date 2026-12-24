@@ -28,9 +28,7 @@ function positionPopover(popover: HTMLDivElement, anchor: HTMLElement): void {
   const belowTop = anchorRect.bottom + ANCHOR_GAP;
   const fitsBelow = belowTop + popRect.height + VIEWPORT_MARGIN <= window.innerHeight;
   const aboveTop = anchorRect.top - popRect.height - ANCHOR_GAP;
-  const top = fitsBelow
-    ? belowTop
-    : Math.max(VIEWPORT_MARGIN, aboveTop);
+  const top = fitsBelow ? belowTop : Math.max(VIEWPORT_MARGIN, aboveTop);
 
   popover.style.left = `${Math.round(left)}px`;
   popover.style.top = `${Math.round(top)}px`;
@@ -79,7 +77,12 @@ export function Popover({ open, anchorEl, onClose, className, style, children }:
 
   const classes = ['dk-popover', className].filter(Boolean).join(' ');
   return (
-    <div ref={popoverRef} popover="auto" className={classes} style={{ position: 'fixed', inset: 'auto', ...style }}>
+    <div
+      ref={popoverRef}
+      popover="auto"
+      className={classes}
+      style={{ position: 'fixed', inset: 'auto', ...style }}
+    >
       {children}
     </div>
   );

@@ -143,21 +143,39 @@ test('CSV import parsing and validation enforce 1812 rules', () => {
   assert.equal(validateImportRow1812(must(rows[0])), null);
   assert.equal(validateImportRow1812(must(rows[1])), null);
   assert.match(validateImportRow1812(must(rows[2])) ?? '', /directory codes 24\.\.50/);
-  assert.match(validateImportRow1812(must(rows[3])) ?? '', /T1\/T2 cannot be combined with T3\.\.T6/);
+  assert.match(
+    validateImportRow1812(must(rows[3])) ?? '',
+    /T1\/T2 cannot be combined with T3\.\.T6/,
+  );
 
   assert.deepEqual(parseTimeZonesCell1812('T0').value, [0]);
   assert.match(parseTimeZonesCell1812('T9').error ?? '', /Invalid time zone/);
 
   assert.match(
-    validateImportRow1812({ directoryCode: '24', name: 'Type Only', devType: 'card', deviceNumber: '' }) ?? '',
+    validateImportRow1812({
+      directoryCode: '24',
+      name: 'Type Only',
+      devType: 'card',
+      deviceNumber: '',
+    }) ?? '',
     /both be provided or both left blank/,
   );
   assert.match(
-    validateImportRow1812({ directoryCode: '25', name: 'Num Only', devType: '', deviceNumber: '123' }) ?? '',
+    validateImportRow1812({
+      directoryCode: '25',
+      name: 'Num Only',
+      devType: '',
+      deviceNumber: '123',
+    }) ?? '',
     /both be provided or both left blank/,
   );
   assert.equal(
-    validateImportRow1812({ directoryCode: '26', name: 'No Device', devType: '', deviceNumber: '' }),
+    validateImportRow1812({
+      directoryCode: '26',
+      name: 'No Device',
+      devType: '',
+      deviceNumber: '',
+    }),
     null,
   );
 });
@@ -232,8 +250,20 @@ test('indexDuplicates indexes 1812 kind=device entries by devType and normalized
     { kind: 'directoryCode', value: '04', holders: ['04 (A)', '05 (B)'], text: 'dup dir' },
     { kind: 'entryCode', value: '1234', holders: ['01', '02'], text: 'dup entry' },
     { kind: 'card', value: '999', holders: ['01', '02'], text: 'dup card' },
-    { kind: 'device', devType: 'access_code', value: '00421', holders: ['01 (A)', '02 (B)'], text: 'dup code' },
-    { kind: 'device', devType: 'card', value: '421', holders: ['03 (C)', 'dev-51'], text: 'dup card1812' },
+    {
+      kind: 'device',
+      devType: 'access_code',
+      value: '00421',
+      holders: ['01 (A)', '02 (B)'],
+      text: 'dup code',
+    },
+    {
+      kind: 'device',
+      devType: 'card',
+      value: '421',
+      holders: ['03 (C)', 'dev-51'],
+      text: 'dup card1812',
+    },
     { kind: 'device', value: '555', holders: ['01', '02'], text: 'missing devType ignored' },
   ]);
 

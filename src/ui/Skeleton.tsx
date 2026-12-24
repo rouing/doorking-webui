@@ -13,7 +13,14 @@ export interface SkeletonProps extends ComponentPropsWithoutRef<'span'> {
   height?: number | string;
 }
 
-export function Skeleton({ variant = 'text', width, height, className, style, ...rest }: SkeletonProps) {
+export function Skeleton({
+  variant = 'text',
+  width,
+  height,
+  className,
+  style,
+  ...rest
+}: SkeletonProps) {
   const classes = ['dk-skeleton', `dk-skeleton-${variant}`, className].filter(Boolean).join(' ');
   const mergedStyle: CSSProperties = {
     width,

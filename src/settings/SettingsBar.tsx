@@ -14,7 +14,11 @@ import { gsShow, type GateSettings } from './useGateSettings.ts';
  * @returns Operation result.
  */
 export function settingTone(settings: GateSettings, setting: GateSettingRow) {
-  return setting.key in settings.edits ? UNSAVED_BG : setting.value !== setting.gate ? PENDING_BG : undefined;
+  return setting.key in settings.edits
+    ? UNSAVED_BG
+    : setting.value !== setting.gate
+      ? PENDING_BG
+      : undefined;
 }
 
 /**
@@ -29,13 +33,19 @@ export function settingTitle(settings: GateSettings, setting: GateSettingRow) {
   const pending = setting.value !== setting.gate;
   const is1812 = settings.reply?.cache.files.some((file) => file.name === 'data1812.bin');
   const fileName = is1812 ? 'data1812.bin' : 'names.bin';
-  return `${setting.name}\nGate (pulled): ${gsShow(setting.gate)}${pending ? `\nWorking copy (saved, not sent): ${gsShow(setting.value)}` : ''}`
-    + `${edited ? `\nYour change (unsaved): ${gsShow(settings.edits[setting.key] ?? '')}` : ''}`
-    + `\n${fileName} offset 0x${setting.offset.toString(16)}${setting.editable ? '' : ' (read-only)'}`;
+  return (
+    `${setting.name}\nGate (pulled): ${gsShow(setting.gate)}${pending ? `\nWorking copy (saved, not sent): ${gsShow(setting.value)}` : ''}` +
+    `${edited ? `\nYour change (unsaved): ${gsShow(settings.edits[setting.key] ?? '')}` : ''}` +
+    `\n${fileName} offset 0x${setting.offset.toString(16)}${setting.editable ? '' : ' (read-only)'}`
+  );
 }
 
 /** The outcome of the bar's last action. */
-interface Result { title: string; lines: string[]; color: 'blue' | 'red' }
+interface Result {
+  title: string;
+  lines: string[];
+  color: 'blue' | 'red';
+}
 
 interface SettingsBarProps {
   settings: GateSettings;
@@ -66,35 +76,71 @@ export function SettingsBar({ settings, gapi, onReload, blocked }: SettingsBarPr
     try {
       const saved = await settings.save();
       if (!saved) return;
-      setResult({ title: `Saved to the working copy. Block(s) differing from the gate: ${saved.changedBlocks.join(', ') || 'none'}`,
-        lines: saved.changed.map((change) => `${change.name}: "${change.from}" → "${change.to}"`), color: 'blue' });
-    } catch (err) { setResult({ title: 'Save failed', lines: [errorText(err)], color: 'red' }); }
+      setResult({
+        title: `Saved to the working copy. Block(s) differing from the gate: ${saved.changedBlocks.join(', ') || 'none'}`,
+        lines: saved.changed.map((change) => `${change.name}: "${change.from}" → "${change.to}"`),
+        color: 'blue',
+      });
+    } catch (err) {
+      setResult({ title: 'Save failed', lines: [errorText(err)], color: 'red' });
+    }
   };
-  const discard = () => { settings.discard(); setResult(null); };
-  useDraftActions(loaded ? { unsaved, blocked: settings.saving ? 'Saving…' : blocked, save, discard } : null);
+  const discard = () => {
+    settings.discard();
+    setResult(null);
+  };
+  useDraftActions(
+    loaded ? { unsaved, blocked: settings.saving ? 'Saving…' : blocked, save, discard } : null,
+  );
 
-  const status = !reply ? '' : [
-    settings.saving ? 'Saving…' : unsaved ? `${unsaved} unsaved change(s)` : 'No unsaved changes',
-    settings.pending.length ? `${settings.pending.length} setting(s) saved, not sent (block(s) ${settings.blocks.join(', ')})` : '',
-    `gate pulled ${new Date(reply.pulled).toLocaleString()}`,
-    settings.pending.length ? `working copy saved ${new Date(reply.saved).toLocaleString()}` : '',
-  ].filter(Boolean).join(' · ');
+  const status = !reply
+    ? ''
+    : [
+        settings.saving
+          ? 'Saving…'
+          : unsaved
+            ? `${unsaved} unsaved change(s)`
+            : 'No unsaved changes',
+        settings.pending.length
+          ? `${settings.pending.length} setting(s) saved, not sent (block(s) ${settings.blocks.join(', ')})`
+          : '',
+        `gate pulled ${new Date(reply.pulled).toLocaleString()}`,
+        settings.pending.length
+          ? `working copy saved ${new Date(reply.saved).toLocaleString()}`
+          : '',
+      ]
+        .filter(Boolean)
+        .join(' · ');
 
   return (
     <Stack gap={12}>
       <Typography variant="bodyMedium" tone="muted">
-        Edits go to the working copy (use <strong>Gate → Save to working copy</strong> to keep changes).
+        Edits go to the working copy (use <strong>Gate → Save to working copy</strong> to keep
+        changes).
       </Typography>
       {blocked && <Alert severity="error">{blocked}</Alert>}
       {!loaded && settings.error && <Alert severity="error">{settings.error}</Alert>}
-      {status && <Typography variant="bodyMedium" tone="muted">{status}</Typography>}
-      <ConflictList conflicts={settings.conflicts} gapi={gapi} onDecided={async () => { await settings.load(); await onReload(); }} />
+      {status && (
+        <Typography variant="bodyMedium" tone="muted">
+          {status}
+        </Typography>
+      )}
+      <ConflictList
+        conflicts={settings.conflicts}
+        gapi={gapi}
+        onDecided={async () => {
+          await settings.load();
+          await onReload();
+        }}
+      />
       {result && (
         <Alert severity={result.color === 'red' ? 'error' : 'info'}>
           <strong>{result.title}</strong>
           {result.lines.length > 0 && (
             <ul style={{ margin: 0, paddingLeft: 20 }}>
-              {result.lines.map((line, i) => <li key={i}>{line}</li>)}
+              {result.lines.map((line, i) => (
+                <li key={i}>{line}</li>
+              ))}
             </ul>
           )}
         </Alert>

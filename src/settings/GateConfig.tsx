@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Button, Select, SelectOption, Switch, TextField } from 'material/react';
-import type { GateCapabilities, GateConfig as Config, GateFeatures, GatePrefs, ResidentsReply, SystemFamily } from '../types.ts';
+import type {
+  GateCapabilities,
+  GateConfig as Config,
+  GateFeatures,
+  GatePrefs,
+  ResidentsReply,
+  SystemFamily,
+} from '../types.ts';
 import { errorText, useGateCapabilities, type GateApi } from '../api.ts';
 import { useConfirm } from '../Confirm.tsx';
 import { featuresOf, trackerOf } from '../format.ts';
@@ -8,16 +15,29 @@ import { Choice, Field } from '../panes/fields.tsx';
 import { HelpTip } from '../HelpTip.tsx';
 import { GATE_CONFIG_KEYS, isSeries1812, SERIES1812_GATE_CONFIG_KEYS } from '../lib/shared.ts';
 import { usePhone } from '../phone.ts';
-import { Alert, FieldRow, Inline, Stack, Surface, Typography, usePageDisabled } from '../ui/index.ts';
+import {
+  Alert,
+  FieldRow,
+  Inline,
+  Stack,
+  Surface,
+  Typography,
+  usePageDisabled,
+} from '../ui/index.ts';
 import { areaCodeOptionsFor, sanitizeGateConfigForCapabilities } from './gate-config-helpers.ts';
 
 export const CONFIG_OPTIONS: Partial<Record<keyof Config, string[]>> = {
-  memorySize: ['1000', '2000', '3000'], areaCodes: ['10 Area Codes', '255 Area Codes'],
-  antiPassBack: ['N', 'Y'], interface1816: ['N', 'Y'],
+  memorySize: ['1000', '2000', '3000'],
+  areaCodes: ['10 Area Codes', '255 Area Codes'],
+  antiPassBack: ['N', 'Y'],
+  interface1816: ['N', 'Y'],
 };
 export const CONFIG_LABELS: Partial<Record<keyof Config, string>> = {
-  siteName: 'Site name', memorySize: 'System memory', areaCodes: 'Area codes',
-  antiPassBack: 'Anti-passback', interface1816: 'Interface 1816/1820',
+  siteName: 'Site name',
+  memorySize: 'System memory',
+  areaCodes: 'Area codes',
+  antiPassBack: 'Anti-passback',
+  interface1816: 'Interface 1816/1820',
 };
 
 interface ConfigFieldsProps {
@@ -41,7 +61,13 @@ interface ConfigFieldsProps {
  * @param [props.capabilities] - Gate capabilities controlling area codes, anti-passback, and tracker options.
  * @returns Rendered React element.
  */
-export function ConfigFields({ config, onChange, disabled, systemFamily, capabilities }: ConfigFieldsProps) {
+export function ConfigFields({
+  config,
+  onChange,
+  disabled,
+  systemFamily,
+  capabilities,
+}: ConfigFieldsProps) {
   const phone = usePhone();
   const pageDisabled = usePageDisabled();
   const is1812 = isSeries1812(systemFamily);
@@ -49,58 +75,69 @@ export function ConfigFields({ config, onChange, disabled, systemFamily, capabil
   const areaCodeField = areaCodeOptionsFor(capabilities, config.areaCodes);
   const hideApb = capabilities?.supportsApb === false;
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))', gap: 16 }}>
+    <div
+      style={{
+        display: 'grid',
+        gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))',
+        gap: 16,
+      }}
+    >
       {keys.map((key) => {
         if (!is1812 && key === 'areaCodes' && areaCodeField.hidden) return null;
         if (!is1812 && key === 'antiPassBack' && hideApb) return null;
         const isAreaCodes = !is1812 && key === 'areaCodes';
         const options = isAreaCodes ? areaCodeField.options : CONFIG_OPTIONS[key];
-        const selectValue = isAreaCodes && areaCodeField.locked
-          ? (areaCodeField.options[0] ?? '')
-          : (config[key] ?? '');
+        const selectValue =
+          isAreaCodes && areaCodeField.locked
+            ? (areaCodeField.options[0] ?? '')
+            : (config[key] ?? '');
         const unlistedStored = isAreaCodes ? areaCodeField.unlistedStoredValue : undefined;
         const label = CONFIG_LABELS[key] ?? key;
         return (
           <Field key={key} label={label} help={key}>
-            {options
-              ? unlistedStored
-                ? (
-                  <Select
-                    variant="filled"
-                    density={phone ? 'default' : 'compact'}
-                    value={selectValue}
-                    disabled={disabled || pageDisabled}
-                    ariaLabel={label}
-                    onChange={(event) => {
-                      const next = event.detail.value ?? '';
-                      if (next && next !== unlistedStored) onChange({ ...config, [key]: next });
-                    }}
-                    style={{ minWidth: 0 }}
-                  >
-                    {options.map((opt) => (
-                      <SelectOption key={opt} value={opt} label={opt} disabled={opt === unlistedStored} />
-                    ))}
-                  </Select>
-                ) : (
-                  <Choice
-                    value={selectValue}
-                    ariaLabel={label}
-                    onChange={(value) => onChange({ ...config, [key]: value })}
-                    options={options}
-                    disabled={disabled || (isAreaCodes && areaCodeField.locked)}
-                  />
-                )
-              : (
-                <TextField
+            {options ? (
+              unlistedStored ? (
+                <Select
+                  variant="filled"
                   density={phone ? 'default' : 'compact'}
-                  value={config[key] ?? ''}
-                  maxlength={40}
-                  ariaLabel={label}
-                  onInput={(event) => onChange({ ...config, [key]: event.detail.value })}
+                  value={selectValue}
                   disabled={disabled || pageDisabled}
-                  style={{ width: '100%' }}
+                  ariaLabel={label}
+                  onChange={(event) => {
+                    const next = event.detail.value ?? '';
+                    if (next && next !== unlistedStored) onChange({ ...config, [key]: next });
+                  }}
+                  style={{ minWidth: 0 }}
+                >
+                  {options.map((opt) => (
+                    <SelectOption
+                      key={opt}
+                      value={opt}
+                      label={opt}
+                      disabled={opt === unlistedStored}
+                    />
+                  ))}
+                </Select>
+              ) : (
+                <Choice
+                  value={selectValue}
+                  ariaLabel={label}
+                  onChange={(value) => onChange({ ...config, [key]: value })}
+                  options={options}
+                  disabled={disabled || (isAreaCodes && areaCodeField.locked)}
                 />
-              )}
+              )
+            ) : (
+              <TextField
+                density={phone ? 'default' : 'compact'}
+                value={config[key] ?? ''}
+                maxlength={40}
+                ariaLabel={label}
+                onInput={(event) => onChange({ ...config, [key]: event.detail.value })}
+                disabled={disabled || pageDisabled}
+                style={{ width: '100%' }}
+              />
+            )}
           </Field>
         );
       })}
@@ -132,16 +169,32 @@ interface GateConfigProps {
  * @param [props.flat] - When true, renders flat content without an outer Surface container.
  * @returns Rendered React element.
  */
-export function GateConfig({ prefs, defaults, list, gapi, gate = {}, systemFamily, onSaved, flat = false }: GateConfigProps) {
+export function GateConfig({
+  prefs,
+  defaults,
+  list,
+  gapi,
+  gate = {},
+  systemFamily,
+  onSaved,
+  flat = false,
+}: GateConfigProps) {
   const pageDisabled = usePageDisabled();
   const caps = useGateCapabilities();
   const hideApb = caps?.supportsApb === false;
   const hideTracker = caps?.supportsTracker === false;
   const effectiveFamily: SystemFamily = systemFamily;
   const is1812 = isSeries1812(effectiveFamily);
-  const initialCfg = useCallback(() => Object.fromEntries(
-    GATE_CONFIG_KEYS.map((key) => [key, (prefs.gateConfig && prefs.gateConfig[key]) || defaults[key] || '']),
-  ), [prefs, defaults]);
+  const initialCfg = useCallback(
+    () =>
+      Object.fromEntries(
+        GATE_CONFIG_KEYS.map((key) => [
+          key,
+          (prefs.gateConfig && prefs.gateConfig[key]) || defaults[key] || '',
+        ]),
+      ),
+    [prefs, defaults],
+  );
   const [cfg, setCfg] = useState<Record<string, string>>(initialCfg);
   const [info, setInfo] = useState('');
   const [error, setError] = useState('');
@@ -168,15 +221,29 @@ export function GateConfig({ prefs, defaults, list, gapi, gate = {}, systemFamil
   }, [listDirDigits]);
   const areaCodes = list ? list.areaCodes : [];
   const from = list ? list.dirDigits : 3;
-  const saved = (key: keyof Config) => (prefs.gateConfig && prefs.gateConfig[key]) || defaults[key] || '';
-  const mismatches = is1812 ? [] : [
-    ...(gate.memory && /^\d+$/.test(gate.memory) && saved('memorySize') !== gate.memory
-      ? [`The gate records a system memory of ${gate.memory}, but System memory here is ${saved('memorySize')}.`] : []),
-    ...(!hideApb && gate.chips === 'Anti-pass back' && saved('antiPassBack') !== 'Y'
-      ? ['The gate reports anti-pass back memory chips, but Anti-passback here is N.'] : []),
-    ...(!hideApb && gate.chips && gate.chips !== 'Anti-pass back' && !gate.chips.startsWith('?') && saved('antiPassBack') === 'Y'
-      ? [`The gate reports ${gate.chips} memory chips (no anti-pass back), but Anti-passback here is Y.`] : []),
-  ];
+  const saved = (key: keyof Config) =>
+    (prefs.gateConfig && prefs.gateConfig[key]) || defaults[key] || '';
+  const mismatches = is1812
+    ? []
+    : [
+        ...(gate.memory && /^\d+$/.test(gate.memory) && saved('memorySize') !== gate.memory
+          ? [
+              `The gate records a system memory of ${gate.memory}, but System memory here is ${saved('memorySize')}.`,
+            ]
+          : []),
+        ...(!hideApb && gate.chips === 'Anti-pass back' && saved('antiPassBack') !== 'Y'
+          ? ['The gate reports anti-pass back memory chips, but Anti-passback here is N.']
+          : []),
+        ...(!hideApb &&
+        gate.chips &&
+        gate.chips !== 'Anti-pass back' &&
+        !gate.chips.startsWith('?') &&
+        saved('antiPassBack') === 'Y'
+          ? [
+              `The gate reports ${gate.chips} memory chips (no anti-pass back), but Anti-passback here is Y.`,
+            ]
+          : []),
+      ];
 
   async function save() {
     setError('');
@@ -184,13 +251,16 @@ export function GateConfig({ prefs, defaults, list, gapi, gate = {}, systemFamil
     const areaCodeField = areaCodeOptionsFor(caps, cfg.areaCodes);
     const payload = is1812
       ? Object.fromEntries(SERIES1812_GATE_CONFIG_KEYS.map((key) => [key, cfg[key] ?? '']))
-      : sanitizeGateConfigForCapabilities({
-          siteName: cfg.siteName ?? '',
-          memorySize: cfg.memorySize ?? '',
-          areaCodes: areaCodeField.locked ? areaCodeField.options[0] : (cfg.areaCodes ?? ''),
-          antiPassBack: cfg.antiPassBack === 'Y' ? 'Y' : 'N',
-          interface1816: cfg.interface1816 === 'Y' ? 'Y' : 'N',
-        }, caps);
+      : sanitizeGateConfigForCapabilities(
+          {
+            siteName: cfg.siteName ?? '',
+            memorySize: cfg.memorySize ?? '',
+            areaCodes: areaCodeField.locked ? areaCodeField.options[0] : (cfg.areaCodes ?? ''),
+            antiPassBack: cfg.antiPassBack === 'Y' ? 'Y' : 'N',
+            interface1816: cfg.interface1816 === 'Y' ? 'Y' : 'N',
+          },
+          caps,
+        );
     try {
       await gapi('PUT', '/prefs', { gateConfig: payload });
       setInfo('Saved. Pulls and sends will use these.');
@@ -230,7 +300,11 @@ export function GateConfig({ prefs, defaults, list, gapi, gate = {}, systemFamil
     try {
       await gapi('PUT', '/prefs', {
         tracker: on
-          ? { enabled: true, tracker1: Boolean(prefs.tracker?.tracker1), tracker2: Boolean(prefs.tracker?.tracker2) }
+          ? {
+              enabled: true,
+              tracker1: Boolean(prefs.tracker?.tracker1),
+              tracker2: Boolean(prefs.tracker?.tracker2),
+            }
           : { enabled: false, tracker1: false, tracker2: false },
       });
       setTrackerInfo('Saved.');
@@ -245,14 +319,29 @@ export function GateConfig({ prefs, defaults, list, gapi, gate = {}, systemFamil
   async function changeDigits() {
     const to = Number(digits);
     setDigitsError('');
-    if (to === from) { setDigitsInfo(`Already ${to} digits.`); return; }
+    if (to === from) {
+      setDigitsInfo(`Already ${to} digits.`);
+      return;
+    }
     const decrease = to < from;
-    const ok = await confirm(decrease
-      ? { title: `Decrease to ${to} digits?`, action: 'Destroy resident data and change', color: 'red',
-        body: `Decreasing from ${from} to ${to} digits DESTROYS ALL RESIDENT DATA in the working copy (directory, phone numbers, cards, area codes).` }
-      : { title: `Increase to ${to} digits?`, action: 'Change digits',
-        body: `Increase from ${from} to ${to} digits? Existing codes get leading zeros. Decreasing later will clear all resident data.` });
-    if (!ok) { setDigits(String(from)); return; }
+    const ok = await confirm(
+      decrease
+        ? {
+            title: `Decrease to ${to} digits?`,
+            action: 'Destroy resident data and change',
+            color: 'red',
+            body: `Decreasing from ${from} to ${to} digits DESTROYS ALL RESIDENT DATA in the working copy (directory, phone numbers, cards, area codes).`,
+          }
+        : {
+            title: `Increase to ${to} digits?`,
+            action: 'Change digits',
+            body: `Increase from ${from} to ${to} digits? Existing codes get leading zeros. Decreasing later will clear all resident data.`,
+          },
+    );
+    if (!ok) {
+      setDigits(String(from));
+      return;
+    }
     try {
       await gapi('PUT', '/dir-digits', { digits: to, confirm: decrease });
       setDigitsInfo(`Changed to ${to} digits. Send to update the gate.`);
@@ -265,20 +354,36 @@ export function GateConfig({ prefs, defaults, list, gapi, gate = {}, systemFamil
 
   const body = (
     <Stack gap={16}>
-      {!flat && <Typography variant="titleLarge" as="h2">Gate configuration</Typography>}
+      {!flat && (
+        <Typography variant="titleLarge" as="h2">
+          Gate configuration
+        </Typography>
+      )}
       <Typography variant="bodyMedium" tone="muted">
-        These must match the gate&apos;s own settings; DKS Cloud uses them to connect. Stored locally and <strong>shared by every
-        account that manages this gate</strong> (keyed by system phone number). Pulls and sends use them automatically.
+        These must match the gate&apos;s own settings; DKS Cloud uses them to connect. Stored
+        locally and <strong>shared by every account that manages this gate</strong> (keyed by system
+        phone number). Pulls and sends use them automatically.
       </Typography>
-      <ConfigFields config={cfg} onChange={setCfg} systemFamily={effectiveFamily} capabilities={caps} />
+      <ConfigFields
+        config={cfg}
+        onChange={setCfg}
+        systemFamily={effectiveFamily}
+        capabilities={caps}
+      />
       {mismatches.map((mismatch) => (
         <Alert key={mismatch} severity="error" role="alert">
           {mismatch} They must match, or pulls and sends fail.
         </Alert>
       ))}
       <Inline gap={16} align="center" wrap>
-        <Button variant="filled" disabled={pageDisabled} onClick={save}>Save gate configuration</Button>
-        {info && <Typography variant="bodyMedium" tone="muted">{info}</Typography>}
+        <Button variant="filled" disabled={pageDisabled} onClick={save}>
+          Save gate configuration
+        </Button>
+        {info && (
+          <Typography variant="bodyMedium" tone="muted">
+            {info}
+          </Typography>
+        )}
       </Inline>
       {error && <Alert severity="error">{error}</Alert>}
 
@@ -297,10 +402,15 @@ export function GateConfig({ prefs, defaults, list, gapi, gate = {}, systemFamil
               label="Tracker (Tracker expansion boards are connected; not for the 1834)"
               help={<HelpTip of="tracker" />}
             />
-            {trackerInfo && <Typography variant="bodyMedium" tone="muted">{trackerInfo}</Typography>}
+            {trackerInfo && (
+              <Typography variant="bodyMedium" tone="muted">
+                {trackerInfo}
+              </Typography>
+            )}
           </Inline>
           <Typography variant="bodySmall" tone="muted">
-            Shows the &ldquo;Additional relays&rdquo; choices on the Relays page. Saved for this page only, not sent to the gate.
+            Shows the &ldquo;Additional relays&rdquo; choices on the Relays page. Saved for this
+            page only, not sent to the gate.
           </Typography>
           {trackerError && <Alert severity="error">{trackerError}</Alert>}
         </Stack>
@@ -308,12 +418,17 @@ export function GateConfig({ prefs, defaults, list, gapi, gate = {}, systemFamil
 
       {caps?.supportsElevators !== false && (
         <Stack gap={8}>
-          <Typography variant="bodyMedium" as="div" style={{ fontWeight: 500, display: 'flex', alignItems: 'center' }}>
-            Show on the page<HelpTip of="showOnPage" />
+          <Typography
+            variant="bodyMedium"
+            as="div"
+            style={{ fontWeight: 500, display: 'flex', alignItems: 'center' }}
+          >
+            Show on the page
+            <HelpTip of="showOnPage" />
           </Typography>
           <Typography variant="bodyMedium" tone="muted">
-            Turn off what this gate doesn&apos;t use to hide it from the tables and forms. Nothing on the gate changes, and
-            the stored values are kept.
+            Turn off what this gate doesn&apos;t use to hide it from the tables and forms. Nothing
+            on the gate changes, and the stored values are kept.
           </Typography>
           <Inline gap={20} align="center" wrap>
             <FieldRow
@@ -338,7 +453,11 @@ export function GateConfig({ prefs, defaults, list, gapi, gate = {}, systemFamil
               }
               label="Elevators (Residents Elevator column and field, Elevator Reference and Relay / Elevator pages)"
             />
-            {featuresInfo && <Typography variant="bodyMedium" tone="muted">{featuresInfo}</Typography>}
+            {featuresInfo && (
+              <Typography variant="bodyMedium" tone="muted">
+                {featuresInfo}
+              </Typography>
+            )}
           </Inline>
           {featuresError && <Alert severity="error">{featuresError}</Alert>}
         </Stack>
@@ -346,8 +465,9 @@ export function GateConfig({ prefs, defaults, list, gapi, gate = {}, systemFamil
 
       {caps?.supportsAreaCodes !== false && areaCodes.length > 0 && (
         <Typography variant="bodyMedium" tone="muted">
-          Working copy has {areaCodes.length} area code{areaCodes.length === 1 ? '' : 's'}: {areaCodes.map((areaCode) => `${areaCode.code} (${areaCode.uses})`).join(', ')}.
-          4-digit codes (1 + area code) are dialed as long distance.
+          Working copy has {areaCodes.length} area code{areaCodes.length === 1 ? '' : 's'}:{' '}
+          {areaCodes.map((areaCode) => `${areaCode.code} (${areaCode.uses})`).join(', ')}. 4-digit
+          codes (1 + area code) are dialed as long distance.
         </Typography>
       )}
 
@@ -355,10 +475,21 @@ export function GateConfig({ prefs, defaults, list, gapi, gate = {}, systemFamil
         <>
           <Inline gap={16} align="flex-end" wrap>
             <Field label="Num of digits in dir code" help="dirDigits">
-              <Choice value={digits} ariaLabel="Number of digits in directory code" onChange={setDigits} options={['1', '2', '3', '4']} />
+              <Choice
+                value={digits}
+                ariaLabel="Number of digits in directory code"
+                onChange={setDigits}
+                options={['1', '2', '3', '4']}
+              />
             </Field>
-            <Button variant="tonal" onClick={changeDigits} disabled={pageDisabled || !list}>Change digits</Button>
-            {digitsInfo && <Typography variant="bodyMedium" tone="muted">{digitsInfo}</Typography>}
+            <Button variant="tonal" onClick={changeDigits} disabled={pageDisabled || !list}>
+              Change digits
+            </Button>
+            {digitsInfo && (
+              <Typography variant="bodyMedium" tone="muted">
+                {digitsInfo}
+              </Typography>
+            )}
           </Inline>
           {digitsError && <Alert severity="error">{digitsError}</Alert>}
         </>
@@ -366,5 +497,15 @@ export function GateConfig({ prefs, defaults, list, gapi, gate = {}, systemFamil
     </Stack>
   );
 
-  return flat ? <>{dialog}{body}</> : <Surface level={1} pad={20}>{dialog}{body}</Surface>;
+  return flat ? (
+    <>
+      {dialog}
+      {body}
+    </>
+  ) : (
+    <Surface level={1} pad={20}>
+      {dialog}
+      {body}
+    </Surface>
+  );
 }

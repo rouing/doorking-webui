@@ -4,7 +4,15 @@
  * Resident Portal "Activity" tab: own-unit gate events, suspicious-activity reporting dialog,
  * and multi-file camera snapshot/video viewer backed by actual saved `row.snapshotFiles`.
  */
-import { Fragment, useCallback, useEffect, useRef, useState, type CSSProperties, type SyntheticEvent } from 'react';
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type SyntheticEvent,
+} from 'react';
 import { Button, Dialog, Divider, IconButton, TextField } from 'material/react';
 import type { PortalActivityReply, TransactionRow } from '../types.ts';
 import { isVideo } from '../camera/snapshots.ts';
@@ -13,7 +21,16 @@ import { txTone } from '../format.ts';
 import { posterFile } from '../lib/shared.ts';
 import { useBackLayer } from '../back.ts';
 import {
-  Alert, ICON_SVG, Icon, Inline, Skeleton, Stack, StatusChip, Surface, Typography, type StatusChipTone,
+  Alert,
+  ICON_SVG,
+  Icon,
+  Inline,
+  Skeleton,
+  Stack,
+  StatusChip,
+  Surface,
+  Typography,
+  type StatusChipTone,
 } from '../ui/index.ts';
 import { portalUrl } from './usePortalData.ts';
 
@@ -37,7 +54,14 @@ interface PortalActivityTabProps {
 }
 
 export function PortalActivityTab({
-  gatePhone, unitCode, activity, loading, offline, reporting, onRefresh, onSubmitReport,
+  gatePhone,
+  unitCode,
+  activity,
+  loading,
+  offline,
+  reporting,
+  onRefresh,
+  onSubmitReport,
 }: PortalActivityTabProps) {
   const [reportRow, setReportRow] = useState<TransactionRow | null>(null);
   const [reportNote, setReportNote] = useState('');
@@ -54,7 +78,9 @@ export function PortalActivityTab({
     active.stop();
   }, []);
 
-  useBackLayer(reportRow !== null, () => { if (!reporting) setReportRow(null); });
+  useBackLayer(reportRow !== null, () => {
+    if (!reporting) setReportRow(null);
+  });
   useBackLayer(snapRow !== null, () => setSnapRow(null));
 
   const openSnapshots = (row: TransactionRow) => {
@@ -70,7 +96,12 @@ export function PortalActivityTab({
     trace?.putAttribute('kind', video ? 'clip' : 'snapshot');
     trace?.putAttribute('surface', 'portal');
     mediaTraceRef.current = trace;
-    if (!video && snapImgRef.current && snapImgRef.current.complete && snapImgRef.current.naturalWidth > 0) {
+    if (
+      !video &&
+      snapImgRef.current &&
+      snapImgRef.current.complete &&
+      snapImgRef.current.naturalWidth > 0
+    ) {
       finishMediaTrace('success');
     }
     return () => finishMediaTrace('closed');
@@ -91,14 +122,19 @@ export function PortalActivityTab({
 
   const snapFiles = snapRow?.snapshotFiles || [];
   const fileUrl = (minute: string, file: string) =>
-    portalUrl(gatePhone, `/snapshots/${minute}/${encodeURIComponent(file)}?code=${encodeURIComponent(unitCode)}`);
+    portalUrl(
+      gatePhone,
+      `/snapshots/${minute}/${encodeURIComponent(file)}?code=${encodeURIComponent(unitCode)}`,
+    );
 
   return (
     <>
       <Surface level={1} pad={16}>
         <Stack gap={12}>
           <Inline gap={8} align="center" justify="space-between">
-            <Typography variant="titleLarge" as="h2">Recent Activity</Typography>
+            <Typography variant="titleLarge" as="h2">
+              Recent Activity
+            </Typography>
             <Button
               size="xs"
               variant="tonal"
@@ -136,24 +172,25 @@ export function PortalActivityTab({
                               <StatusChip size="sm" tone="primary" label="Portal Open" />
                             ) : (
                               <Typography variant="bodyMedium" style={{ fontWeight: 600 }}>
-                                {row.eventType}{row.number ? ` #${row.number}` : ''}
+                                {row.eventType}
+                                {row.number ? ` #${row.number}` : ''}
                               </Typography>
                             )}
-                            {row.access && <StatusChip size="sm" tone={chipTone} label={row.access} />}
+                            {row.access && (
+                              <StatusChip size="sm" tone={chipTone} label={row.access} />
+                            )}
                           </Inline>
                           <Typography variant="bodySmall" tone="muted">
                             {row.date} · {row.time}
                           </Typography>
                         </Inline>
                         <Inline gap={8} align="center" justify="space-between" wrap>
-                          <Typography variant="bodySmall" tone="muted">{row.relay || ''}</Typography>
+                          <Typography variant="bodySmall" tone="muted">
+                            {row.relay || ''}
+                          </Typography>
                           <Inline gap={8} align="center">
                             {activity.showSnapshots && files.length > 0 && (
-                              <Button
-                                size="xs"
-                                variant="text"
-                                onClick={() => openSnapshots(row)}
-                              >
+                              <Button size="xs" variant="text" onClick={() => openSnapshots(row)}>
                                 <Inline gap={6} align="center" as="span">
                                   <Icon name={hasVideo ? 'videocam' : 'photoCamera'} size={18} />
                                   <span>{hasVideo ? 'Video' : 'Photo'}</span>
@@ -169,7 +206,10 @@ export function PortalActivityTab({
                                 className="dk-tone-error"
                                 disabled={offline}
                                 icon={ICON_SVG.flag}
-                                onClick={() => { setReportRow(row); setReportNote(''); }}
+                                onClick={() => {
+                                  setReportRow(row);
+                                  setReportNote('');
+                                }}
                               >
                                 Report suspicious
                               </Button>
@@ -191,8 +231,12 @@ export function PortalActivityTab({
         size="medium"
         headline="Report suspicious activity"
         noCloseOnScrimClick
-        onCancel={(event) => { if (reporting) event.preventDefault(); }}
-        onClose={() => { if (!reporting) setReportRow(null); }}
+        onCancel={(event) => {
+          if (reporting) event.preventDefault();
+        }}
+        onClose={() => {
+          if (!reporting) setReportRow(null);
+        }}
         actions={
           <>
             <Button variant="text" disabled={reporting} onClick={() => setReportRow(null)}>
@@ -203,7 +247,9 @@ export function PortalActivityTab({
               className="dk-tone-error"
               loading={reporting}
               disabled={reporting || offline}
-              onClick={() => { void submitReport(); }}
+              onClick={() => {
+                void submitReport();
+              }}
             >
               Alert administrators
             </Button>
@@ -214,8 +260,12 @@ export function PortalActivityTab({
           <Stack gap={16}>
             {reportRow && (
               <Typography variant="bodyMedium" tone="muted">
-                Flagging <strong>{reportRow.eventType} ({reportRow.access})</strong> on {reportRow.date} at {reportRow.time}.
-                Community administrators will be alerted immediately.
+                Flagging{' '}
+                <strong>
+                  {reportRow.eventType} ({reportRow.access})
+                </strong>{' '}
+                on {reportRow.date} at {reportRow.time}. Community administrators will be alerted
+                immediately.
               </Typography>
             )}
             <TextField
@@ -253,7 +303,9 @@ export function PortalActivityTab({
             Camera footage captured near this gate event.
           </Typography>
           {snapRow && snapFiles.length === 0 ? (
-            <Alert severity="info">No camera snapshot or video clip is available for this event.</Alert>
+            <Alert severity="info">
+              No camera snapshot or video clip is available for this event.
+            </Alert>
           ) : snapRow && activeFile ? (
             <Stack gap={12}>
               {snapFiles.length > 1 && (
@@ -282,7 +334,13 @@ export function PortalActivityTab({
                   playsInline
                   onLoadedData={() => finishMediaTrace('success')}
                   onError={() => finishMediaTrace('error')}
-                  style={{ width: '100%', borderRadius: 12, display: 'block', backgroundColor: '#000', color: '#d1d5db' }}
+                  style={{
+                    width: '100%',
+                    borderRadius: 12,
+                    display: 'block',
+                    backgroundColor: '#000',
+                    color: '#d1d5db',
+                  }}
                 />
               ) : (
                 <img
@@ -292,7 +350,13 @@ export function PortalActivityTab({
                   alt={`Gate snapshot ${snapRow.minute} (${activeFile})`}
                   onLoad={() => finishMediaTrace('success')}
                   onError={() => finishMediaTrace('error')}
-                  style={{ width: '100%', borderRadius: 12, display: 'block', backgroundColor: '#000', color: '#d1d5db' }}
+                  style={{
+                    width: '100%',
+                    borderRadius: 12,
+                    display: 'block',
+                    backgroundColor: '#000',
+                    color: '#d1d5db',
+                  }}
                 />
               )}
             </Stack>

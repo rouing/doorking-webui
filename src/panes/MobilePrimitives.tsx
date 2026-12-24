@@ -39,20 +39,22 @@ interface MobileFilterChipProps {
   showCheck?: boolean;
 }
 
-export function MobileFilterChip({ label, selected, onClick, showCheck = false }: MobileFilterChipProps) {
+export function MobileFilterChip({
+  label,
+  selected,
+  onClick,
+  showCheck = false,
+}: MobileFilterChipProps) {
   const hasLeadingIcon = selected && showCheck;
   const classes = [
     'dk-filter-chip',
     selected ? 'dk-filter-chip-selected' : '',
     hasLeadingIcon ? 'dk-filter-chip-with-icon' : '',
-  ].filter(Boolean).join(' ');
+  ]
+    .filter(Boolean)
+    .join(' ');
   return (
-    <button
-      type="button"
-      className={classes}
-      onClick={onClick}
-      aria-pressed={selected}
-    >
+    <button type="button" className={classes} onClick={onClick} aria-pressed={selected}>
       {hasLeadingIcon && <Icon name="check" size={18} />}
       <span>{label}</span>
     </button>

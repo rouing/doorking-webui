@@ -81,12 +81,12 @@
       4. **Web Bluetooth (`Set up over Bluetooth`, `p4-wifi6` / `p4-nano`, Chromium / Edge)**: discovers `DKS-Bridge-*` over GATT service `d9a40000-7b3c-4f2e-9a1d-6c8e5f102b00` (`web-bluetooth.ts`), reads `info` (prefilling `deviceId` + unlinked `claimCode`), configures `serverHost`, Ethernet, and Wi-Fi, and triggers claim; notes that `p4-eth` has no wireless radio and uses LAN or USB-C instead.
   - **Browser Provisioning Support Matrix & Hardware Variant Capabilities**:
 
-    | Provisioning Path | `p4-eth` (`ESP32-P4-POE-ETH`) | `p4-wifi6` (`ESP32-P4-NANO-WIFI6-DB`, `ESP32-C5`) | `p4-nano` (`ESP32-P4-NANO`, `ESP32-C6`) | Desktop Chrome / Edge / Opera | Android Chrome / Edge | Firefox & Safari (macOS / iOS) |
-    |---|---|---|---|---|---|---|
-    | **1. Local Setup Page (`GET /`) LAN Handoff** (`http://<bridge-ip-or-host>/?serverHost=...`) | Supported (Ethernet / PoE) | Supported (Ethernet / PoE or Wi-Fi) | Supported (Ethernet / PoE or Wi-Fi) | Supported (zero Mixed Content) | Supported (zero Mixed Content) | Supported (universal browser path) |
-    | **2. USB-C Web Serial** (`115200` 8N1 over CH343P UART0, DTR/RTS de-asserted `C-10`) | Supported (Ethernet + `serverHost`, 1-click claim) | Supported (Ethernet + Wi-Fi + `serverHost`, 1-click claim) | Supported (Ethernet + Wi-Fi + `serverHost`, 1-click claim) | Supported (`'serial' in navigator`) | Not supported | Not supported (use LAN `GET /`) |
-    | **3. Zero-Touch PoE Ethernet Claim** (`CONFIG_DKS_DEFAULT_SERVER_HOST` + `claimCode`) | Supported | Supported | Supported | Supported | Supported | Supported |
-    | **4. Web Bluetooth** (`DKS-Bridge-*` GATT) | Not applicable (no wireless radio; use LAN or USB-C) | Supported (unlinked or 10 min offline post-link) | Supported (unlinked or 10 min offline post-link) | Supported (`'bluetooth' in navigator`) | Supported (`'bluetooth' in navigator`) | Not supported (use LAN `GET /`) |
+    | Provisioning Path                                                                            | `p4-eth` (`ESP32-P4-POE-ETH`)                        | `p4-wifi6` (`ESP32-P4-NANO-WIFI6-DB`, `ESP32-C5`)          | `p4-nano` (`ESP32-P4-NANO`, `ESP32-C6`)                    | Desktop Chrome / Edge / Opera          | Android Chrome / Edge                  | Firefox & Safari (macOS / iOS)     |
+    | -------------------------------------------------------------------------------------------- | ---------------------------------------------------- | ---------------------------------------------------------- | ---------------------------------------------------------- | -------------------------------------- | -------------------------------------- | ---------------------------------- |
+    | **1. Local Setup Page (`GET /`) LAN Handoff** (`http://<bridge-ip-or-host>/?serverHost=...`) | Supported (Ethernet / PoE)                           | Supported (Ethernet / PoE or Wi-Fi)                        | Supported (Ethernet / PoE or Wi-Fi)                        | Supported (zero Mixed Content)         | Supported (zero Mixed Content)         | Supported (universal browser path) |
+    | **2. USB-C Web Serial** (`115200` 8N1 over CH343P UART0, DTR/RTS de-asserted `C-10`)         | Supported (Ethernet + `serverHost`, 1-click claim)   | Supported (Ethernet + Wi-Fi + `serverHost`, 1-click claim) | Supported (Ethernet + Wi-Fi + `serverHost`, 1-click claim) | Supported (`'serial' in navigator`)    | Not supported                          | Not supported (use LAN `GET /`)    |
+    | **3. Zero-Touch PoE Ethernet Claim** (`CONFIG_DKS_DEFAULT_SERVER_HOST` + `claimCode`)        | Supported                                            | Supported                                                  | Supported                                                  | Supported                              | Supported                              | Supported                          |
+    | **4. Web Bluetooth** (`DKS-Bridge-*` GATT)                                                   | Not applicable (no wireless radio; use LAN or USB-C) | Supported (unlinked or 10 min offline post-link)           | Supported (unlinked or 10 min offline post-link)           | Supported (`'bluetooth' in navigator`) | Supported (`'bluetooth' in navigator`) | Not supported (use LAN `GET /`)    |
 
   - **Manage / Bridge Admin Panel (`BridgeAdmin.tsx`)**: available in **System Settings → Bridge** for the active `serial_bridge` device or via **Manage** on any bridge in **System Settings → Bridge devices**:
     - **Status**: live hardware and link telemetry (`boardVariant`, `chipRev`, `ECDSA eFuse` vs. `Software NVS` key-source badge, firmware/ESP-IDF versions, uptime, heap, reset reason/crash note, USB/serial readiness, baud rate, USB IDs and byte/session counters, WebSocket/Ethernet link, IPv4 mode/address/gateway/DNS, LoRa radio state/profile, and last trial outcome; Wi-Fi SSID and RSSI are shown only on `p4-wifi6` and `p4-nano`, and hidden on `p4-eth`).
@@ -141,8 +141,8 @@
 
 - **Node.js**: `>= 24`
 - **Backend**: A running [`doorking-api`](https://github.com/rouing/doorking-api) instance
-- **Local RS-232 (Web Serial)** *(optional)*: Desktop **Chrome, Edge, or Opera** (Windows, macOS, Linux, or ChromeOS) over HTTPS or `localhost` with a USB-to-RS-232 adapter (FTDI, CP210x, CH340, or PL2103/PL2303)
-- **Serial Bridge Browser Provisioning** *(optional)*: Any browser (including iOS Safari and Firefox) for **Local Setup Page (`GET /`) LAN Handoff** and **Zero-Touch PoE Claim**; desktop **Chrome, Edge, or Opera** over HTTPS/`localhost` for **USB-C Web Serial** (`115200` 8N1 over CH343P UART0); desktop or Android **Chrome / Edge** over HTTPS/`localhost` for **Web Bluetooth** (`p4-wifi6` only)
+- **Local RS-232 (Web Serial)** _(optional)_: Desktop **Chrome, Edge, or Opera** (Windows, macOS, Linux, or ChromeOS) over HTTPS or `localhost` with a USB-to-RS-232 adapter (FTDI, CP210x, CH340, or PL2103/PL2303)
+- **Serial Bridge Browser Provisioning** _(optional)_: Any browser (including iOS Safari and Firefox) for **Local Setup Page (`GET /`) LAN Handoff** and **Zero-Touch PoE Claim**; desktop **Chrome, Edge, or Opera** over HTTPS/`localhost` for **USB-C Web Serial** (`115200` 8N1 over CH343P UART0); desktop or Android **Chrome / Edge** over HTTPS/`localhost` for **Web Bluetooth** (`p4-wifi6` only)
 
 ---
 
@@ -186,17 +186,18 @@ npm run build
 
 By default, builds include zero telemetry and never load the Firebase SDK. To enable anonymous, ad-free Firebase Web Analytics and Performance Monitoring, pass the following `VITE_FIREBASE_*` environment variables at build time (via `.env.local` or Docker `--build-arg`):
 
-| Variable | Required (when enabled) | Purpose |
-|---|---|---|
-| `VITE_FIREBASE_API_KEY` | Yes | Firebase Web API key |
-| `VITE_FIREBASE_PROJECT_ID` | Yes | Firebase project ID |
-| `VITE_FIREBASE_APP_ID` | Yes | Firebase web app ID |
-| `VITE_FIREBASE_AUTH_DOMAIN` | Optional | Firebase auth domain |
-| `VITE_FIREBASE_STORAGE_BUCKET` | Optional | Firebase storage bucket |
-| `VITE_FIREBASE_MESSAGING_SENDER_ID` | Optional | Firebase sender ID |
-| `VITE_FIREBASE_MEASUREMENT_ID` | Optional | Google Analytics measurement ID (`G-...`) |
+| Variable                            | Required (when enabled) | Purpose                                   |
+| ----------------------------------- | ----------------------- | ----------------------------------------- |
+| `VITE_FIREBASE_API_KEY`             | Yes                     | Firebase Web API key                      |
+| `VITE_FIREBASE_PROJECT_ID`          | Yes                     | Firebase project ID                       |
+| `VITE_FIREBASE_APP_ID`              | Yes                     | Firebase web app ID                       |
+| `VITE_FIREBASE_AUTH_DOMAIN`         | Optional                | Firebase auth domain                      |
+| `VITE_FIREBASE_STORAGE_BUCKET`      | Optional                | Firebase storage bucket                   |
+| `VITE_FIREBASE_MESSAGING_SENDER_ID` | Optional                | Firebase sender ID                        |
+| `VITE_FIREBASE_MEASUREMENT_ID`      | Optional                | Google Analytics measurement ID (`G-...`) |
 
 When configured:
+
 - Ad storage, ad user data, and ad personalization consent are always denied, and only allowlisted zero-PII events and trace tokens are recorded.
 - Users can opt out at any time under **Account Settings → Privacy & diagnostics** (persisted in `localStorage` under `dk:diagnosticsOptOut`).
 - When `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_PROJECT_ID`, or `VITE_FIREBASE_APP_ID` are unset, the Firebase chunks are never loaded and the diagnostics toggle is omitted from the UI.
@@ -255,16 +256,16 @@ npm test
 
 ## Related Repositories
 
-| Repository | Description |
-|---|---|
-| [`rouing/doorking-api`](https://github.com/rouing/doorking-api) | Headless Fastify REST API, PostgreSQL 18 store, DKS Cloud SOAP & direct transports, Series 30 / 4E / 1812 binary codecs, and OpenAPI docs |
-| **[`rouing/doorking-webui`](https://github.com/rouing/doorking-webui)** | React 19 + Material 3 (`floor/material`) + Vite 8 PWA with Web Serial (`local_serial`) and live bridge provisioning |
-| [`rouing/doorking-mcp`](https://github.com/rouing/doorking-mcp) | REST-backed MCP server (`@rouing/doorking-mcp`) with stdio & Streamable HTTP, OAuth 2.1, and per-relay scopes |
-| [`rouing/doorking-protocol`](https://github.com/rouing/doorking-protocol) | Shared browser-safe TypeScript package (`@rouing/doorking-protocol`) for Series 30/4E & 1812 byte streams, bridge-host helpers, and API contracts |
-| [`rouing/doorking-android`](https://github.com/rouing/doorking-android) | Native Kotlin + Jetpack Compose Material 3 app for Android, Wear OS widgets, Android Auto, and AppFunctions |
-| [`rouing/doorking-win`](https://github.com/rouing/doorking-win) | Native Windows 11 WinUI 3 + Windows App SDK + .NET 10 desktop client (ARM64 & x64) |
-| [`rouing/doorking-lora-bridge`](https://github.com/rouing/doorking-lora-bridge) | ESP32-P4 Rev 3.x RS-232/LoRa USB-to-WSS bridge firmware (ESP-IDF v6.1.1; `p4-eth`, `p4-wifi6`, `p4-nano`) |
-| [`rouing/doorking-docker`](https://github.com/rouing/doorking-docker) | Public Docker Compose + Caddy On-Demand TLS deployment consuming multi-arch GHCR images |
+| Repository                                                                      | Description                                                                                                                                       |
+| ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`rouing/doorking-api`](https://github.com/rouing/doorking-api)                 | Headless Fastify REST API, PostgreSQL 18 store, DKS Cloud SOAP & direct transports, Series 30 / 4E / 1812 binary codecs, and OpenAPI docs         |
+| **[`rouing/doorking-webui`](https://github.com/rouing/doorking-webui)**         | React 19 + Material 3 (`floor/material`) + Vite 8 PWA with Web Serial (`local_serial`) and live bridge provisioning                               |
+| [`rouing/doorking-mcp`](https://github.com/rouing/doorking-mcp)                 | REST-backed MCP server (`@rouing/doorking-mcp`) with stdio & Streamable HTTP, OAuth 2.1, and per-relay scopes                                     |
+| [`rouing/doorking-protocol`](https://github.com/rouing/doorking-protocol)       | Shared browser-safe TypeScript package (`@rouing/doorking-protocol`) for Series 30/4E & 1812 byte streams, bridge-host helpers, and API contracts |
+| [`rouing/doorking-android`](https://github.com/rouing/doorking-android)         | Native Kotlin + Jetpack Compose Material 3 app for Android, Wear OS widgets, Android Auto, and AppFunctions                                       |
+| [`rouing/doorking-win`](https://github.com/rouing/doorking-win)                 | Native Windows 11 WinUI 3 + Windows App SDK + .NET 10 desktop client (ARM64 & x64)                                                                |
+| [`rouing/doorking-lora-bridge`](https://github.com/rouing/doorking-lora-bridge) | ESP32-P4 Rev 3.x RS-232/LoRa USB-to-WSS bridge firmware (ESP-IDF v6.1.1; `p4-eth`, `p4-wifi6`, `p4-nano`)                                         |
+| [`rouing/doorking-docker`](https://github.com/rouing/doorking-docker)           | Public Docker Compose + Caddy On-Demand TLS deployment consuming multi-arch GHCR images                                                           |
 
 ---
 
@@ -287,4 +288,4 @@ DoorKing Gate Manager is an independent open-source project and is not affiliate
 
 Licensed under the [MIT License](LICENSE).
 
-*Last reviewed: 2026-12-23*
+_Last reviewed: 2026-12-23_

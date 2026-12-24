@@ -264,7 +264,8 @@ export function takeAndIncrementSec2Nonce(iv: Uint8Array): Uint8Array {
   if (iv.byteLength !== SEC2_NONCE_BYTES) {
     throw new RangeError(`Sec2 nonce must be ${SEC2_NONCE_BYTES} bytes`);
   }
-  const counter = (((iv[8] ?? 0) << 24) | ((iv[9] ?? 0) << 16) | ((iv[10] ?? 0) << 8) | (iv[11] ?? 0)) >>> 0;
+  const counter =
+    (((iv[8] ?? 0) << 24) | ((iv[9] ?? 0) << 16) | ((iv[10] ?? 0) << 8) | (iv[11] ?? 0)) >>> 0;
   if (counter === 0) {
     throw new Error('Sec2 nonce counter must not be 0');
   }
@@ -290,7 +291,12 @@ export class Sec2Cipher {
     if (initialNonce.byteLength !== SEC2_NONCE_BYTES) {
       throw new RangeError(`Sec2 initial nonce must be ${SEC2_NONCE_BYTES} bytes`);
     }
-    const counter = (((initialNonce[8] ?? 0) << 24) | ((initialNonce[9] ?? 0) << 16) | ((initialNonce[10] ?? 0) << 8) | (initialNonce[11] ?? 0)) >>> 0;
+    const counter =
+      (((initialNonce[8] ?? 0) << 24) |
+        ((initialNonce[9] ?? 0) << 16) |
+        ((initialNonce[10] ?? 0) << 8) |
+        (initialNonce[11] ?? 0)) >>>
+      0;
     if (counter === 0) {
       throw new RangeError('Sec2 initial nonce counter must not be 0');
     }
@@ -434,10 +440,10 @@ export function createSec2ClientHandshake(
       }
       const msg = decodeSec2SessionMessage(resp1Bytes);
       if (
-        msg.kind !== 'resp1'
-        || msg.status !== 0
-        || !constantTimeEqual(msg.deviceProof, expectedM2)
-        || msg.deviceNonce.byteLength !== SEC2_NONCE_BYTES
+        msg.kind !== 'resp1' ||
+        msg.status !== 0 ||
+        !constantTimeEqual(msg.deviceProof, expectedM2) ||
+        msg.deviceNonce.byteLength !== SEC2_NONCE_BYTES
       ) {
         throw new Error('sec2_auth_failed');
       }

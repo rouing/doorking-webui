@@ -40,7 +40,8 @@ export function validateRelayEntryCodeRanges(
     const { fromKey, toKey } = relayEntryCodeRangeKeys(relay);
     const from = (effectiveValues[fromKey] ?? '').trim();
     const to = (effectiveValues[toKey] ?? '').trim();
-    const valid = FOUR_DIGIT_CODE_RE.test(from) && FOUR_DIGIT_CODE_RE.test(to) && Number(from) <= Number(to);
+    const valid =
+      FOUR_DIGIT_CODE_RE.test(from) && FOUR_DIGIT_CODE_RE.test(to) && Number(from) <= Number(to);
     return { relay, fromKey, toKey, from, to, valid };
   });
 
@@ -64,10 +65,13 @@ export function validateRelayEntryCodeRanges(
       errors[toKey] = message;
       continue;
     }
-    const peer = ranges.find((other) => other !== range
-      && other.valid
-      && Number(from) <= Number(other.to)
-      && Number(other.from) <= Number(to));
+    const peer = ranges.find(
+      (other) =>
+        other !== range &&
+        other.valid &&
+        Number(from) <= Number(other.to) &&
+        Number(other.from) <= Number(to),
+    );
     if (peer) {
       const message = `${name} ${from}-${to} overlaps relay ${peer.relay}'s range ${peer.from}-${peer.to}`;
       errors[fromKey] = message;

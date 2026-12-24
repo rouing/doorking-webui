@@ -135,7 +135,8 @@ export function OtaTab({
           <Stack gap={8}>
             <Inline gap={8} align="center" justify="space-between" wrap>
               <Typography as="span" variant="titleSmall">
-                OTA {otaStatus.version ?? '—'} ({formatBoardVariant(otaStatus.boardVariant)}): {otaStatus.state}
+                OTA {otaStatus.version ?? '—'} ({formatBoardVariant(otaStatus.boardVariant)}):{' '}
+                {otaStatus.state}
               </Typography>
               {otaActive && (
                 <Button
@@ -202,13 +203,13 @@ export function OtaTab({
               size="s"
               variant="filled"
               disabled={
-                pageDisabled
-                || !otaSupported
-                || writesDisabled
-                || otaBusy
-                || otaActive
-                || !selectedRelease
-                || selectedRelease.boardVariant !== effectiveBridge.boardVariant
+                pageDisabled ||
+                !otaSupported ||
+                writesDisabled ||
+                otaBusy ||
+                otaActive ||
+                !selectedRelease ||
+                selectedRelease.boardVariant !== effectiveBridge.boardVariant
               }
               onClick={onStartOta}
             >
@@ -222,7 +223,9 @@ export function OtaTab({
 
       <Surface level={3} radius="lg" pad={12}>
         <Stack gap={10}>
-          <Typography as="span" variant="titleSmall">GitHub Releases</Typography>
+          <Typography as="span" variant="titleSmall">
+            GitHub Releases
+          </Typography>
           {ghLatest ? (
             <Stack gap={8}>
               <Inline gap={8} align="center" wrap>
@@ -235,10 +238,16 @@ export function OtaTab({
                   ) : (
                     <span>v{ghDisplayVersion}</span>
                   )}
-                  {ghLatest.publishedAt ? ` · ${new Date(ghLatest.publishedAt).toLocaleDateString()}` : ''}
+                  {ghLatest.publishedAt
+                    ? ` · ${new Date(ghLatest.publishedAt).toLocaleDateString()}`
+                    : ''}
                 </Typography>
                 {ghUpdateAvailable ? (
-                  <StatusChip size="sm" tone="primary" label={`Newer than ${effectiveBridge.firmware}`} />
+                  <StatusChip
+                    size="sm"
+                    tone="primary"
+                    label={`Newer than ${effectiveBridge.firmware}`}
+                  />
                 ) : effectiveBridge.firmware ? (
                   <StatusChip size="sm" tone="success" label="Up to date" />
                 ) : null}
@@ -248,21 +257,22 @@ export function OtaTab({
                   {ghVariant.alreadyImported ? (
                     <>
                       <StatusChip size="sm" tone="success" label="Pulled on server" />
-                      {ghVariant.releaseId && (() => {
-                        const releaseId = ghVariant.releaseId;
-                        return (
-                          <Button
-                            size="s"
-                            variant={selectedReleaseId === releaseId ? 'text' : 'tonal'}
-                            disabled={pageDisabled || selectedReleaseId === releaseId}
-                            onClick={() => setSelectedReleaseId(releaseId)}
-                          >
-                            {selectedReleaseId === releaseId
-                              ? `v${ghDisplayVersion} selected`
-                              : `Select v${ghDisplayVersion}`}
-                          </Button>
-                        );
-                      })()}
+                      {ghVariant.releaseId &&
+                        (() => {
+                          const releaseId = ghVariant.releaseId;
+                          return (
+                            <Button
+                              size="s"
+                              variant={selectedReleaseId === releaseId ? 'text' : 'tonal'}
+                              disabled={pageDisabled || selectedReleaseId === releaseId}
+                              onClick={() => setSelectedReleaseId(releaseId)}
+                            >
+                              {selectedReleaseId === releaseId
+                                ? `v${ghDisplayVersion} selected`
+                                : `Select v${ghDisplayVersion}`}
+                            </Button>
+                          );
+                        })()}
                     </>
                   ) : (
                     <Button
@@ -274,7 +284,12 @@ export function OtaTab({
                       {ghImporting ? 'Pulling…' : `Pull v${ghDisplayVersion} from GitHub`}
                     </Button>
                   )}
-                  <Typography as="span" variant="bodySmall" tone="muted" style={{ overflowWrap: 'anywhere' }}>
+                  <Typography
+                    as="span"
+                    variant="bodySmall"
+                    tone="muted"
+                    style={{ overflowWrap: 'anywhere' }}
+                  >
                     {ghVariant.filename} ({formatBytes(ghVariant.size)})
                   </Typography>
                 </Inline>
@@ -298,7 +313,9 @@ export function OtaTab({
 
       <form onSubmit={onUploadOtaRelease} autoComplete="off">
         <Stack gap={12}>
-          <Typography as="span" variant="titleSmall">Upload firmware release (.bin)</Typography>
+          <Typography as="span" variant="titleSmall">
+            Upload firmware release (.bin)
+          </Typography>
           <Inline gap={12} align="flex-end" wrap>
             <div style={{ flex: phone ? '1 1 100%' : '0 1 220px', minWidth: 0 }}>
               <Field label="Board variant">
@@ -310,7 +327,8 @@ export function OtaTab({
                   disabled={pageDisabled || uploadBusy}
                   onChange={(e) => {
                     const next = e.detail.value;
-                    if (typeof next === 'string' && isBridgeBoardVariant(next)) setUploadVariant(next);
+                    if (typeof next === 'string' && isBridgeBoardVariant(next))
+                      setUploadVariant(next);
                   }}
                 >
                   <SelectOption value="p4-eth" label="ESP32-P4-ETH (p4-eth)" />
@@ -361,7 +379,9 @@ export function OtaTab({
               disabled={pageDisabled || uploadBusy}
               onClick={() => fileInputRef.current?.click()}
             >
-              {uploadFile ? `${uploadFile.name} (${formatBytes(uploadFile.size)})` : 'Choose .bin file'}
+              {uploadFile
+                ? `${uploadFile.name} (${formatBytes(uploadFile.size)})`
+                : 'Choose .bin file'}
             </Button>
             <Button
               type="submit"

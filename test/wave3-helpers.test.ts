@@ -98,7 +98,10 @@ test('txTone classifies Admit, Deny, Denied, system events, and blank access', (
   assert.equal(txTone(txRow({ access: 'Deny' })), 'red');
   assert.equal(txTone(txRow({ access: 'Denied' })), 'red');
   assert.equal(txTone(txRow({ eventType: 'System', access: '' })), 'amber');
-  assert.equal(txTone(txRow({ eventType: '', lookup: null, name: 'Power On', access: '' })), 'amber');
+  assert.equal(
+    txTone(txRow({ eventType: '', lookup: null, name: 'Power On', access: '' })),
+    'amber',
+  );
   assert.equal(txTone(txRow({ access: '' })), null);
 });
 

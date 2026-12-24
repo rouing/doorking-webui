@@ -5,10 +5,29 @@
  * Serial Bridge devices owned by the current gate.
  */
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
-import { Button, Checkbox, Divider, IconButton, LoadingIndicator, TextField, Tooltip } from 'material/react';
-import type { BridgeDeviceInfo, GateLogin, GithubBridgeOtaLatest, GithubBridgeOtaVariant } from '../types.ts';
+import {
+  Button,
+  Checkbox,
+  Divider,
+  IconButton,
+  LoadingIndicator,
+  TextField,
+  Tooltip,
+} from 'material/react';
+import type {
+  BridgeDeviceInfo,
+  GateLogin,
+  GithubBridgeOtaLatest,
+  GithubBridgeOtaVariant,
+} from '../types.ts';
 import { formatBoardVariant, formatClaimCode, formatKeySource } from '../lib/shared.ts';
-import { bridgeAdminApi, errorText, getGithubLatestBridgeOta, importGithubBridgeOta, type GateApi } from '../api.ts';
+import {
+  bridgeAdminApi,
+  errorText,
+  getGithubLatestBridgeOta,
+  importGithubBridgeOta,
+  type GateApi,
+} from '../api.ts';
 import { useConfirm } from '../Confirm.tsx';
 import { Field } from '../panes/fields.tsx';
 import { usePhone } from '../phone.ts';
@@ -161,7 +180,13 @@ function BridgeRow({
           />
         )}
       </Inline>
-      <Typography as="span" variant="bodySmall" tone="muted" mono style={{ overflowWrap: 'anywhere' }}>
+      <Typography
+        as="span"
+        variant="bodySmall"
+        tone="muted"
+        mono
+        style={{ overflowWrap: 'anywhere' }}
+      >
         {bridge.displayId || bridge.id}
         {bridge.firmware ? ` · Firmware: ${bridge.firmware}` : ''}
         {bridge.serialBaud !== null ? ` · ${bridge.serialBaud} baud` : ''}
@@ -182,7 +207,13 @@ function BridgeRow({
             <InteractiveRow
               aria-expanded={isManaging}
               onClick={onToggleManage}
-              style={{ flex: '1 1 260px', minWidth: 0, textAlign: 'left', padding: '4px 6px', borderRadius: 8 }}
+              style={{
+                flex: '1 1 260px',
+                minWidth: 0,
+                textAlign: 'left',
+                padding: '4px 6px',
+                borderRadius: 8,
+              }}
             >
               {summaryContent}
             </InteractiveRow>
@@ -234,7 +265,14 @@ function BridgeRow({
                     variant="standard"
                     icon={ICON_SVG.systemUpdateAlt}
                     aria-label={`Update available: v${ghVersion}`}
-                    disabled={pageDisabled || busy || isUpdating || !bridge.online || isRevoked || jobRunning}
+                    disabled={
+                      pageDisabled ||
+                      busy ||
+                      isUpdating ||
+                      !bridge.online ||
+                      isRevoked ||
+                      jobRunning
+                    }
                     onClick={() => onOneClickUpdate(ghVariant, ghVersion)}
                   />
                 </span>
@@ -242,12 +280,22 @@ function BridgeRow({
               </>
             )}
             {canUseForSerialBridge && (
-              <Button size="s" variant="filled" disabled={pageDisabled || busy} onClick={onUseForGate}>
+              <Button
+                size="s"
+                variant="filled"
+                disabled={pageDisabled || busy}
+                onClick={onUseForGate}
+              >
                 Use for Serial Bridge
               </Button>
             )}
             {!isRenaming && (
-              <Button size="s" variant="tonal" disabled={pageDisabled || busy} onClick={onStartRename}>
+              <Button
+                size="s"
+                variant="tonal"
+                disabled={pageDisabled || busy}
+                onClick={onStartRename}
+              >
                 Rename
               </Button>
             )}
@@ -316,7 +364,13 @@ interface BridgeDevicesCardProps {
  * @param [props.onChanged] - Optional callback invoked after a bridge is activated, claimed, renamed, revoked, or forgotten.
  * @returns Rendered React element.
  */
-export function BridgeDevicesCard({ phone, gapi, bridgeHost, jobRunning = false, onChanged }: BridgeDevicesCardProps) {
+export function BridgeDevicesCard({
+  phone,
+  gapi,
+  bridgeHost,
+  jobRunning = false,
+  onChanged,
+}: BridgeDevicesCardProps) {
   const isPhone = usePhone();
   const pageDisabled = usePageDisabled();
   const fieldDensity = isPhone ? 'default' : 'compact';
@@ -324,7 +378,10 @@ export function BridgeDevicesCard({ phone, gapi, bridgeHost, jobRunning = false,
   const [bridgesLoading, setBridgesLoading] = useState(Boolean(gapi));
   const [bridgesError, setBridgesError] = useState('');
   const [gateLogin, setGateLogin] = useState<GateLogin | null>(null);
-  const [bridgesFeedback, setBridgesFeedback] = useState<{ severity: 'success' | 'error'; text: string } | null>(null);
+  const [bridgesFeedback, setBridgesFeedback] = useState<{
+    severity: 'success' | 'error';
+    text: string;
+  } | null>(null);
   const [bridgeBusyId, setBridgeBusyId] = useState('');
   const [managingBridgeId, setManagingBridgeId] = useState('');
   const [managingInitialTab, setManagingInitialTab] = useState<AdminTab>('status');
@@ -346,7 +403,9 @@ export function BridgeDevicesCard({ phone, gapi, bridgeHost, jobRunning = false,
   const mountedRef = useRef(true);
   useEffect(() => {
     mountedRef.current = true;
-    return () => { mountedRef.current = false; };
+    return () => {
+      mountedRef.current = false;
+    };
   }, []);
 
   const loadBridges = useCallback(async () => {
@@ -363,7 +422,8 @@ export function BridgeDevicesCard({ phone, gapi, bridgeHost, jobRunning = false,
       const reply = await gapi<{ bridges?: BridgeDeviceInfo[] }>('GET', '/bridges');
       if (bridgesReqId.current === id) setBridges(reply.bridges || []);
     } catch (err) {
-      if (bridgesReqId.current === id) setBridgesError(`Could not load bridge devices: ${errorText(err)}`);
+      if (bridgesReqId.current === id)
+        setBridgesError(`Could not load bridge devices: ${errorText(err)}`);
     } finally {
       if (bridgesReqId.current === id) setBridgesLoading(false);
     }
@@ -418,7 +478,9 @@ export function BridgeDevicesCard({ phone, gapi, bridgeHost, jobRunning = false,
 
   useEffect(() => {
     if (!assignTouched && gateLogin) {
-      setAssignAfterRegister(gateLogin.connType === 'serial_bridge' && !bridges.some((b) => b.active));
+      setAssignAfterRegister(
+        gateLogin.connType === 'serial_bridge' && !bridges.some((b) => b.active),
+      );
     }
   }, [assignTouched, bridges, gateLogin]);
 
@@ -472,10 +534,16 @@ export function BridgeDevicesCard({ phone, gapi, bridgeHost, jobRunning = false,
       await gapi('PUT', '/login', { connType: 'serial_bridge', bridgeDevice: bridge.id });
       setAssignTouched(false);
       await Promise.all([loadBridges(), loadGateLogin()]);
-      setBridgesFeedback({ severity: 'success', text: `Switched Serial Bridge to "${bridge.name}".` });
+      setBridgesFeedback({
+        severity: 'success',
+        text: `Switched Serial Bridge to "${bridge.name}".`,
+      });
       onChanged?.();
     } catch (err) {
-      setBridgesFeedback({ severity: 'error', text: `Could not switch Serial Bridge: ${errorText(err)}` });
+      setBridgesFeedback({
+        severity: 'error',
+        text: `Could not switch Serial Bridge: ${errorText(err)}`,
+      });
     } finally {
       setBridgeBusyId('');
     }
@@ -493,9 +561,13 @@ export function BridgeDevicesCard({ phone, gapi, bridgeHost, jobRunning = false,
     setBridgeBusyId(bridge.id);
     setBridgesFeedback(null);
     try {
-      const reply = await gapi<{ bridge: BridgeDeviceInfo }>('PUT', `/bridges/${encodeURIComponent(bridge.id)}`, {
-        name: nextName,
-      });
+      const reply = await gapi<{ bridge: BridgeDeviceInfo }>(
+        'PUT',
+        `/bridges/${encodeURIComponent(bridge.id)}`,
+        {
+          name: nextName,
+        },
+      );
       setBridges((prev) => prev.map((b) => (b.id === bridge.id ? reply.bridge : b)));
       setRenamingBridgeId('');
       setRenameBridgeValue('');
@@ -512,9 +584,15 @@ export function BridgeDevicesCard({ phone, gapi, bridgeHost, jobRunning = false,
     setBridgesFeedback(null);
     try {
       await gapi('POST', `/bridges/${encodeURIComponent(bridge.id)}/identify`, {});
-      setBridgesFeedback({ severity: 'success', text: `Identify signal sent to "${bridge.name}".` });
+      setBridgesFeedback({
+        severity: 'success',
+        text: `Identify signal sent to "${bridge.name}".`,
+      });
     } catch (err) {
-      setBridgesFeedback({ severity: 'error', text: `Could not identify bridge: ${errorText(err)}` });
+      setBridgesFeedback({
+        severity: 'error',
+        text: `Could not identify bridge: ${errorText(err)}`,
+      });
     } finally {
       setBridgeBusyId('');
     }
@@ -526,12 +604,15 @@ export function BridgeDevicesCard({ phone, gapi, bridgeHost, jobRunning = false,
     ghVersion: string,
   ) => {
     if (!phone || !ghLatest || !bridge.boardVariant) return;
-    if (!await confirm({
-      title: `Update "${bridge.name}" to v${ghVersion}?`,
-      action: 'Update now',
-      color: 'blue',
-      body: `This will pull firmware v${ghVersion} (${formatBoardVariant(bridge.boardVariant)}) from GitHub if needed, flash it to "${bridge.name}", and reboot the bridge automatically.`,
-    })) return;
+    if (
+      !(await confirm({
+        title: `Update "${bridge.name}" to v${ghVersion}?`,
+        action: 'Update now',
+        color: 'blue',
+        body: `This will pull firmware v${ghVersion} (${formatBoardVariant(bridge.boardVariant)}) from GitHub if needed, flash it to "${bridge.name}", and reboot the bridge automatically.`,
+      }))
+    )
+      return;
     setUpdatingBridgeId(bridge.id);
     setBridgesFeedback(null);
     try {
@@ -542,11 +623,11 @@ export function BridgeDevicesCard({ phone, gapi, bridgeHost, jobRunning = false,
           boardVariant: bridge.boardVariant,
         });
         const target =
-          imported.imported.find((r) => r.boardVariant === bridge.boardVariant)
-          ?? imported.skipped.find((r) => r.boardVariant === bridge.boardVariant)
-          ?? imported.imported[0]
-          ?? imported.skipped[0]
-          ?? null;
+          imported.imported.find((r) => r.boardVariant === bridge.boardVariant) ??
+          imported.skipped.find((r) => r.boardVariant === bridge.boardVariant) ??
+          imported.imported[0] ??
+          imported.skipped[0] ??
+          null;
         releaseId = target?.id ?? null;
       }
       if (!releaseId) {
@@ -559,9 +640,11 @@ export function BridgeDevicesCard({ phone, gapi, bridgeHost, jobRunning = false,
         severity: 'success',
         text: `Started firmware update to v${ghVersion} on "${bridge.name}".`,
       });
-      void getGithubLatestBridgeOta(true).then((latest) => {
-        if (mountedRef.current) setGhLatest(latest);
-      }).catch(() => {});
+      void getGithubLatestBridgeOta(true)
+        .then((latest) => {
+          if (mountedRef.current) setGhLatest(latest);
+        })
+        .catch(() => {});
     } catch (err) {
       setBridgesFeedback({ severity: 'error', text: `Could not update bridge: ${errorText(err)}` });
     } finally {
@@ -570,32 +653,44 @@ export function BridgeDevicesCard({ phone, gapi, bridgeHost, jobRunning = false,
   };
 
   const restartBridge = async (bridge: BridgeDeviceInfo) => {
-    if (!await confirm({
-      title: `Restart "${bridge.name}"?`,
-      action: 'Restart',
-      color: 'red',
-      body: 'The bridge will disconnect for a few seconds and reconnect automatically.',
-    })) return;
+    if (
+      !(await confirm({
+        title: `Restart "${bridge.name}"?`,
+        action: 'Restart',
+        color: 'red',
+        body: 'The bridge will disconnect for a few seconds and reconnect automatically.',
+      }))
+    )
+      return;
     setBridgeBusyId(bridge.id);
     setBridgesFeedback(null);
     try {
       await gapi('POST', `/bridges/${encodeURIComponent(bridge.id)}/restart`, {});
-      setBridgesFeedback({ severity: 'success', text: `Restart requested for "${bridge.name}". Waiting for reconnect…` });
+      setBridgesFeedback({
+        severity: 'success',
+        text: `Restart requested for "${bridge.name}". Waiting for reconnect…`,
+      });
       await loadBridges();
     } catch (err) {
-      setBridgesFeedback({ severity: 'error', text: `Could not restart bridge: ${errorText(err)}` });
+      setBridgesFeedback({
+        severity: 'error',
+        text: `Could not restart bridge: ${errorText(err)}`,
+      });
     } finally {
       setBridgeBusyId('');
     }
   };
 
   const revokeBridge = async (bridge: BridgeDeviceInfo) => {
-    if (!await confirm({
-      title: `Revoke "${bridge.name}"?`,
-      action: 'Revoke',
-      color: 'red',
-      body: 'Revoking immediately disconnects this bridge, stops any running job, and prevents it from reconnecting until it is forgotten and re-claimed.',
-    })) return;
+    if (
+      !(await confirm({
+        title: `Revoke "${bridge.name}"?`,
+        action: 'Revoke',
+        color: 'red',
+        body: 'Revoking immediately disconnects this bridge, stops any running job, and prevents it from reconnecting until it is forgotten and re-claimed.',
+      }))
+    )
+      return;
     setBridgeBusyId(bridge.id);
     setBridgesFeedback(null);
     try {
@@ -611,12 +706,15 @@ export function BridgeDevicesCard({ phone, gapi, bridgeHost, jobRunning = false,
   };
 
   const forgetBridge = async (bridge: BridgeDeviceInfo) => {
-    if (!await confirm({
-      title: `Forget "${bridge.name}"?`,
-      action: 'Forget',
-      color: 'red',
-      body: 'This removes the bridge registration from this gate and disconnects it. You can claim it again later with a new claim code.',
-    })) return;
+    if (
+      !(await confirm({
+        title: `Forget "${bridge.name}"?`,
+        action: 'Forget',
+        color: 'red',
+        body: 'This removes the bridge registration from this gate and disconnects it. You can claim it again later with a new claim code.',
+      }))
+    )
+      return;
     setBridgeBusyId(bridge.id);
     setBridgesFeedback(null);
     try {
@@ -657,25 +755,39 @@ export function BridgeDevicesCard({ phone, gapi, bridgeHost, jobRunning = false,
         onClose={() => setLabelBridge(null)}
       />
       <Typography variant="bodyMedium" tone="muted">
-        Point a new bridge at this server via its local setup page, USB-C Web Serial, Bluetooth, or console (bridges built with a default server host dial out immediately on PoE Ethernet), then register it to this gate with its 8-character claim code.
+        Point a new bridge at this server via its local setup page, USB-C Web Serial, Bluetooth, or
+        console (bridges built with a default server host dial out immediately on PoE Ethernet),
+        then register it to this gate with its 8-character claim code.
       </Typography>
-      {bridgesError && <Alert severity="error" role="alert">{bridgesError}</Alert>}
+      {bridgesError && (
+        <Alert severity="error" role="alert">
+          {bridgesError}
+        </Alert>
+      )}
       {bridgesFeedback && (
-        <Alert severity={bridgesFeedback.severity} role={bridgesFeedback.severity === 'error' ? 'alert' : 'status'}>
+        <Alert
+          severity={bridgesFeedback.severity}
+          role={bridgesFeedback.severity === 'error' ? 'alert' : 'status'}
+        >
           {bridgesFeedback.text}
         </Alert>
       )}
       {bridgesLoading ? (
         <Inline gap={8} align="center">
           <LoadingIndicator size={16} aria-label="Loading bridge devices" />
-          <Typography as="span" variant="bodyMedium" tone="muted">Loading bridge devices…</Typography>
+          <Typography as="span" variant="bodyMedium" tone="muted">
+            Loading bridge devices…
+          </Typography>
         </Inline>
       ) : bridges.length === 0 ? (
-        <Typography variant="bodyMedium" tone="muted">No bridges registered for this gate.</Typography>
+        <Typography variant="bodyMedium" tone="muted">
+          No bridges registered for this gate.
+        </Typography>
       ) : (
         <Stack gap={10}>
           {bridges.map((bridge) => {
-            const ghVariant = ghVariants.find((v) => v.boardVariant === bridge.boardVariant) ?? null;
+            const ghVariant =
+              ghVariants.find((v) => v.boardVariant === bridge.boardVariant) ?? null;
             const ghVersion = (ghVariant?.version ?? ghLatest?.version ?? '').replace(/^v/i, '');
             const hasUpdate = Boolean(
               ghLatest && ghVariant && ghVersion && isNewerVersion(ghVersion, bridge.firmware),
@@ -693,7 +805,9 @@ export function BridgeDevicesCard({ phone, gapi, bridgeHost, jobRunning = false,
                 renameValue={renameBridgeValue}
                 onRenameValueChange={setRenameBridgeValue}
                 onStartRename={() => startRenameBridge(bridge)}
-                onSaveRename={() => { void saveRenameBridge(bridge); }}
+                onSaveRename={() => {
+                  void saveRenameBridge(bridge);
+                }}
                 onCancelRename={() => setRenamingBridgeId('')}
                 busy={bridgeBusyId === bridge.id}
                 isUpdating={updatingBridgeId === bridge.id}
@@ -708,19 +822,37 @@ export function BridgeDevicesCard({ phone, gapi, bridgeHost, jobRunning = false,
                 ghVariant={ghVariant}
                 ghVersion={ghVersion}
                 hasUpdate={hasUpdate}
-                onOneClickUpdate={(variant, version) => { void oneClickUpdateBridge(bridge, variant, version); }}
-                onUseForGate={() => { void switchToBridgeForGate(bridge); }}
+                onOneClickUpdate={(variant, version) => {
+                  void oneClickUpdateBridge(bridge, variant, version);
+                }}
+                onUseForGate={() => {
+                  void switchToBridgeForGate(bridge);
+                }}
                 onOpenLabel={() => setLabelBridge(bridge)}
-                onIdentify={() => { void identifyBridge(bridge); }}
-                onRestart={() => { void restartBridge(bridge); }}
-                onRevoke={() => { void revokeBridge(bridge); }}
-                onForget={() => { void forgetBridge(bridge); }}
+                onIdentify={() => {
+                  void identifyBridge(bridge);
+                }}
+                onRestart={() => {
+                  void restartBridge(bridge);
+                }}
+                onRevoke={() => {
+                  void revokeBridge(bridge);
+                }}
+                onForget={() => {
+                  void forgetBridge(bridge);
+                }}
                 onStatusSynced={(patch) => {
-                  setBridges((prev) => prev.map((b) => (
-                    b.id === bridge.id
-                      ? { ...b, serialReady: patch.serialReady, firmware: patch.firmware || b.firmware }
-                      : b
-                  )));
+                  setBridges((prev) =>
+                    prev.map((b) =>
+                      b.id === bridge.id
+                        ? {
+                            ...b,
+                            serialReady: patch.serialReady,
+                            firmware: patch.firmware || b.firmware,
+                          }
+                        : b,
+                    ),
+                  );
                 }}
                 onChanged={() => {
                   void loadBridges();
@@ -734,7 +866,9 @@ export function BridgeDevicesCard({ phone, gapi, bridgeHost, jobRunning = false,
       <Divider />
       <form onSubmit={claimBridge} autoComplete="off">
         <Stack gap={12}>
-          <Typography as="h3" variant="titleSmall">Register a bridge</Typography>
+          <Typography as="h3" variant="titleSmall">
+            Register a bridge
+          </Typography>
           <Inline gap={12} align="flex-end" wrap>
             <div style={{ flex: isPhone ? '1 1 100%' : '0 1 190px', minWidth: 0 }}>
               <Field label="Device ID (16 hex)">

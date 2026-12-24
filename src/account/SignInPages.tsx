@@ -63,18 +63,28 @@ export function EmailLink({
   useEffect(() => {
     if (kind === 'verify') {
       api<{ email: string }>('POST', '/api/email/verify', { token })
-        .then((reply) => setState({ ok: `Your email ${reply.email} is confirmed.` }), (err) => setState({ error: errorText(err) }))
+        .then(
+          (reply) => setState({ ok: `Your email ${reply.email} is confirmed.` }),
+          (err) => setState({ error: errorText(err) }),
+        )
         .finally(() => setBusy(false));
       return;
     }
     if (kind === 'invite') {
-      api<{ username: string; email?: string; isResident?: boolean; allowSocialLogin?: boolean }>('POST', '/api/invite/check', { token })
-        .then((reply) => {
-          setUsername(reply.username);
-          setEmail(reply.email || '');
-          setIsResident(Boolean(reply.isResident));
-          setAllowSocialLogin(reply.allowSocialLogin !== false);
-        }, (err) => setState({ error: errorText(err) }))
+      api<{ username: string; email?: string; isResident?: boolean; allowSocialLogin?: boolean }>(
+        'POST',
+        '/api/invite/check',
+        { token },
+      )
+        .then(
+          (reply) => {
+            setUsername(reply.username);
+            setEmail(reply.email || '');
+            setIsResident(Boolean(reply.isResident));
+            setAllowSocialLogin(reply.allowSocialLogin !== false);
+          },
+          (err) => setState({ error: errorText(err) }),
+        )
         .finally(() => setBusy(false));
     }
   }, [kind, token]);
@@ -90,27 +100,50 @@ export function EmailLink({
   async function submit(event: FormEvent) {
     event.preventDefault();
     const problem = passwordProblem(password, again);
-    if (problem) { setState({ error: problem }); return; }
+    if (problem) {
+      setState({ error: problem });
+      return;
+    }
     setBusy(true);
     try {
-      if (kind === 'invite') { await api('POST', '/api/invite', { token, password }); onDone(); return; }
-      const reply = await api<{ username: string }>('POST', '/api/password-reset', { token, password });
-      setState({ ok: `Your password is changed, ${reply.username}. You were signed out everywhere; sign in with the new password.` });
-    } catch (err) { setState({ error: errorText(err) }); }
+      if (kind === 'invite') {
+        await api('POST', '/api/invite', { token, password });
+        onDone();
+        return;
+      }
+      const reply = await api<{ username: string }>('POST', '/api/password-reset', {
+        token,
+        password,
+      });
+      setState({
+        ok: `Your password is changed, ${reply.username}. You were signed out everywhere; sign in with the new password.`,
+      });
+    } catch (err) {
+      setState({ error: errorText(err) });
+    }
     setBusy(false);
   }
-  const title = kind === 'verify' ? 'Confirm your email' : kind === 'reset' ? 'Choose a new password' : 'Welcome';
+  const title =
+    kind === 'verify'
+      ? 'Confirm your email'
+      : kind === 'reset'
+        ? 'Choose a new password'
+        : 'Welcome';
   const asksPassword = !state.ok && (kind === 'reset' || (kind === 'invite' && username));
-  const isAndroidBrowser = typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent || '');
-  const androidAppHref = kind === 'invite' && typeof window !== 'undefined'
-    ? `doorking://invite?server=${encodeURIComponent(window.location.origin)}&token=${encodeURIComponent(token)}`
-    : '';
+  const isAndroidBrowser =
+    typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent || '');
+  const androidAppHref =
+    kind === 'invite' && typeof window !== 'undefined'
+      ? `doorking://invite?server=${encodeURIComponent(window.location.origin)}&token=${encodeURIComponent(token)}`
+      : '';
   return (
     <Container maxWidth="xs" style={AUTH_CONTAINER_STYLE}>
       <Surface level={1} pad={24}>
         <form onSubmit={submit} autoComplete="off">
           <Stack gap={16}>
-            <Typography variant="headlineSmall" as="h1">{title}</Typography>
+            <Typography variant="headlineSmall" as="h1">
+              {title}
+            </Typography>
             {kind === 'invite' && isAndroidBrowser && !state.ok && androidAppHref && (
               <Button
                 type="button"
@@ -121,11 +154,20 @@ export function EmailLink({
                 Open in Android app
               </Button>
             )}
-            {kind === 'invite' && username && !state.ok && (
-              isResident
-                ? <Typography variant="bodyMedium" tone="muted">Welcome! You will sign in with <strong>{email || username}</strong>. Choose a password to activate your Resident Portal.</Typography>
-                : <Typography variant="bodyMedium" tone="muted">Your username is <strong>{username}</strong>. Choose a password to finish setting up your account.</Typography>
-            )}
+            {kind === 'invite' &&
+              username &&
+              !state.ok &&
+              (isResident ? (
+                <Typography variant="bodyMedium" tone="muted">
+                  Welcome! You will sign in with <strong>{email || username}</strong>. Choose a
+                  password to activate your Resident Portal.
+                </Typography>
+              ) : (
+                <Typography variant="bodyMedium" tone="muted">
+                  Your username is <strong>{username}</strong>. Choose a password to finish setting
+                  up your account.
+                </Typography>
+              ))}
             {asksPassword && (
               <>
                 <HiddenFormSubmit disabled={busy} />
@@ -146,14 +188,22 @@ export function EmailLink({
                   required
                   autoComplete="new-password"
                 />
-                <Button type="submit" variant="filled" loading={busy} disabled={busy} className="dk-btn-full">
+                <Button
+                  type="submit"
+                  variant="filled"
+                  loading={busy}
+                  disabled={busy}
+                  className="dk-btn-full"
+                >
                   {kind === 'invite' ? 'Save and sign in' : 'Save new password'}
                 </Button>
                 {kind === 'invite' && isResident && allowSocialLogin && social.length > 0 && (
                   <Stack gap={10}>
                     <Divider style={{ marginBlock: 4 }} />
                     <Stack gap={2}>
-                      <Typography variant="titleSmall" as="h2">Quick setup with social login</Typography>
+                      <Typography variant="titleSmall" as="h2">
+                        Quick setup with social login
+                      </Typography>
                       <Typography variant="bodySmall" tone="muted">
                         Skip setting a password and activate your Resident Portal in one tap:
                       </Typography>
@@ -168,7 +218,9 @@ export function EmailLink({
                 )}
                 {kind === 'invite' && !isResident && sso.length > 0 && (
                   <>
-                    <Typography variant="bodyMedium" tone="muted">Or skip the password and sign in with your work account:</Typography>
+                    <Typography variant="bodyMedium" tone="muted">
+                      Or skip the password and sign in with your work account:
+                    </Typography>
                     {sso.map((provider) => (
                       <Button
                         key={provider.id}
@@ -176,7 +228,12 @@ export function EmailLink({
                         variant="tonal"
                         disabled={busy}
                         className="dk-btn-full"
-                        onClick={() => startSso('/api/sso/start', { provider: provider.id, invite: token }).catch((err) => setState({ error: errorText(err) }))}
+                        onClick={() =>
+                          startSso('/api/sso/start', {
+                            provider: provider.id,
+                            invite: token,
+                          }).catch((err) => setState({ error: errorText(err) }))
+                        }
                       >
                         Accept with {provider.name}
                       </Button>
@@ -188,7 +245,9 @@ export function EmailLink({
             {busy && kind !== 'reset' && !username && (
               <Inline gap={12}>
                 <LoadingIndicator size={24} aria-label="Checking the link" />
-                <Typography variant="bodyMedium" tone="muted">Checking the link…</Typography>
+                <Typography variant="bodyMedium" tone="muted">
+                  Checking the link…
+                </Typography>
               </Inline>
             )}
             {state.ok && <Alert severity="success">{state.ok}</Alert>}
@@ -196,14 +255,18 @@ export function EmailLink({
               <Alert
                 severity="error"
                 role="alert"
-                onClose={!state.error && socialError && onClearSocialError ? onClearSocialError : undefined}
+                onClose={
+                  !state.error && socialError && onClearSocialError ? onClearSocialError : undefined
+                }
               >
                 {state.error || socialError}
               </Alert>
             )}
             {(state.ok || state.error) && (
               <Inline>
-                <Button type="button" variant="tonal" onClick={onDone}>Continue</Button>
+                <Button type="button" variant="tonal" onClick={onDone}>
+                  Continue
+                </Button>
               </Inline>
             )}
           </Stack>
@@ -227,14 +290,18 @@ interface ForgotPasswordProps {
  */
 export function ForgotPassword({ onBack }: ForgotPasswordProps) {
   const [id, setId] = useState('');
-  const [feedback, setFeedback] = useState<{ severity: 'info' | 'error'; text: string } | null>(null);
+  const [feedback, setFeedback] = useState<{ severity: 'info' | 'error'; text: string } | null>(
+    null,
+  );
   const [busy, setBusy] = useState(false);
   async function submit(event: FormEvent) {
     event.preventDefault();
     setBusy(true);
     setFeedback(null);
     try {
-      const reply = await api<{ message: string }>('POST', '/api/password-reset/request', { identifier: id });
+      const reply = await api<{ message: string }>('POST', '/api/password-reset/request', {
+        identifier: id,
+      });
       setFeedback({ severity: 'info', text: reply.message });
     } catch (err) {
       setFeedback({ severity: 'error', text: errorText(err) });
@@ -245,7 +312,8 @@ export function ForgotPassword({ onBack }: ForgotPasswordProps) {
     <form onSubmit={submit} autoComplete="off">
       <Stack gap={16}>
         <Typography variant="bodyMedium" tone="muted">
-          Enter your username or confirmed email. We&apos;ll email you a link to choose a new password.
+          Enter your username or confirmed email. We&apos;ll email you a link to choose a new
+          password.
         </Typography>
         <NativeField
           label="Username or email"
@@ -260,10 +328,15 @@ export function ForgotPassword({ onBack }: ForgotPasswordProps) {
           <Button type="submit" variant="filled" loading={busy} disabled={busy}>
             Send reset link
           </Button>
-          <Button type="button" variant="tonal" onClick={onBack}>Back to sign in</Button>
+          <Button type="button" variant="tonal" onClick={onBack}>
+            Back to sign in
+          </Button>
         </Inline>
         {feedback && (
-          <Alert severity={feedback.severity} role={feedback.severity === 'error' ? 'alert' : 'status'}>
+          <Alert
+            severity={feedback.severity}
+            role={feedback.severity === 'error' ? 'alert' : 'status'}
+          >
             {feedback.text}
           </Alert>
         )}
@@ -294,10 +367,18 @@ export function FirstSetup({ onDone }: FirstSetupProps) {
   async function submit(event: FormEvent) {
     event.preventDefault();
     const problem = passwordProblem(password, again);
-    if (problem) { setError(problem); return; }
+    if (problem) {
+      setError(problem);
+      return;
+    }
     setBusy(true);
     setError('');
-    try { await api('POST', '/api/setup', { setupCode, username, password, email }); onDone(); } catch (err) { setError(errorText(err)); }
+    try {
+      await api('POST', '/api/setup', { setupCode, username, password, email });
+      onDone();
+    } catch (err) {
+      setError(errorText(err));
+    }
     setBusy(false);
   }
   return (
@@ -306,10 +387,13 @@ export function FirstSetup({ onDone }: FirstSetupProps) {
         <form onSubmit={submit} autoComplete="off">
           <HiddenFormSubmit disabled={busy} />
           <Stack gap={16}>
-            <Typography variant="headlineSmall" as="h1">Create the first account</Typography>
+            <Typography variant="headlineSmall" as="h1">
+              Create the first account
+            </Typography>
             <Typography variant="bodyMedium" tone="muted">
-              No account exists on this server yet. This first account becomes the admin of every gate already here. After that,
-              gate admins create accounts for the people who use their gates.
+              No account exists on this server yet. This first account becomes the admin of every
+              gate already here. After that, gate admins create accounts for the people who use
+              their gates.
             </Typography>
             <NativeField
               label="Setup code"
@@ -356,10 +440,20 @@ export function FirstSetup({ onDone }: FirstSetupProps) {
               required
               autoComplete="new-password"
             />
-            <Button type="submit" variant="filled" loading={busy} disabled={busy} className="dk-btn-full">
+            <Button
+              type="submit"
+              variant="filled"
+              loading={busy}
+              disabled={busy}
+              className="dk-btn-full"
+            >
               Create account
             </Button>
-            {error && <Alert severity="error" role="alert">{error}</Alert>}
+            {error && (
+              <Alert severity="error" role="alert">
+                {error}
+              </Alert>
+            )}
           </Stack>
         </form>
       </Surface>
@@ -381,18 +475,26 @@ interface ForcedPasswordChangeProps {
  * @returns Rendered React element.
  */
 export function ForcedPasswordChange({ user, onDone }: ForcedPasswordChangeProps) {
-  const signOut = async () => { await api('DELETE', '/api/session').catch(() => {}); onDone(); };
+  const signOut = async () => {
+    await api('DELETE', '/api/session').catch(() => {});
+    onDone();
+  };
   return (
     <Container maxWidth="xs" style={AUTH_CONTAINER_STYLE}>
       <Surface level={1} pad={24}>
         <Stack gap={16}>
-          <Typography variant="headlineSmall" as="h1">Choose your password</Typography>
+          <Typography variant="headlineSmall" as="h1">
+            Choose your password
+          </Typography>
           <Typography variant="bodyMedium" tone="muted">
-            Signed in as <strong>{user}</strong> with a password someone else set. Choose your own to continue. Nobody else can see or change it.
+            Signed in as <strong>{user}</strong> with a password someone else set. Choose your own
+            to continue. Nobody else can see or change it.
           </Typography>
           <PasswordForm submitLabel="Save my password" onChanged={onDone} />
           <Inline>
-            <Button type="button" variant="text" onClick={signOut}>Sign out</Button>
+            <Button type="button" variant="text" onClick={signOut}>
+              Sign out
+            </Button>
           </Inline>
         </Stack>
       </Surface>

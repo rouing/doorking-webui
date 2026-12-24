@@ -41,11 +41,17 @@ interface DomainValidation {
 function validateDomainInput(raw: string): DomainValidation {
   const trimmed = raw.trim();
   if (!trimmed) return { valid: false, normalized: '', error: '' };
-  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed) || trimmed.includes('/') || trimmed.includes(':') || /\s/.test(trimmed)) {
+  if (
+    /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed) ||
+    trimmed.includes('/') ||
+    trimmed.includes(':') ||
+    /\s/.test(trimmed)
+  ) {
     return {
       valid: false,
       normalized: '',
-      error: 'Enter a hostname only, without https://, ports, or paths (for example gate.yourcommunity.com).',
+      error:
+        'Enter a hostname only, without https://, ports, or paths (for example gate.yourcommunity.com).',
     };
   }
   const normalized = trimmed.toLowerCase().replace(/\.+$/, '');
@@ -60,7 +66,8 @@ function validateDomainInput(raw: string): DomainValidation {
     return {
       valid: false,
       normalized,
-      error: 'Enter a full domain name with at least two labels (for example gate.yourcommunity.com).',
+      error:
+        'Enter a full domain name with at least two labels (for example gate.yourcommunity.com).',
     };
   }
   for (const label of labels) {
@@ -68,7 +75,8 @@ function validateDomainInput(raw: string): DomainValidation {
       return {
         valid: false,
         normalized,
-        error: 'Domain labels may only contain letters, numbers, and hyphens (not at the start or end).',
+        error:
+          'Domain labels may only contain letters, numbers, and hyphens (not at the start or end).',
       };
     }
     if (label.startsWith('xn--')) {
@@ -81,18 +89,22 @@ function validateDomainInput(raw: string): DomainValidation {
   }
   const tld = labels[labels.length - 1];
   if (tld && RESERVED_TLDS.has(tld)) {
-    return { valid: false, normalized, error: `Domains ending in .${tld} cannot be used for public HTTPS.` };
+    return {
+      valid: false,
+      normalized,
+      error: `Domains ending in .${tld} cannot be used for public HTTPS.`,
+    };
   }
   return { valid: true, normalized, error: '' };
 }
 
 function isDomainReply(value: unknown): value is GateDomainReply {
   return Boolean(
-    value
-    && typeof value === 'object'
-    && 'enabled' in value
-    && 'domain' in value
-    && 'expected' in value,
+    value &&
+    typeof value === 'object' &&
+    'enabled' in value &&
+    'domain' in value &&
+    'expected' in value,
   );
 }
 
@@ -111,7 +123,11 @@ function DnsCopyRow({ label, value, copyKey, copiedKey, disabled, onCopy }: DnsC
     <Surface level={2} radius="md" pad="6px 10px">
       <Inline gap={8} align="center" justify="space-between">
         <div style={{ flex: 1, minWidth: 0 }}>
-          <Typography variant="labelSmall" tone="muted" style={{ display: 'block', fontWeight: 600 }}>
+          <Typography
+            variant="labelSmall"
+            tone="muted"
+            style={{ display: 'block', fontWeight: 600 }}
+          >
             {label}
           </Typography>
           <code
@@ -173,7 +189,9 @@ export function GateCustomDomainCard({
   const [saving, setSaving] = useState(false);
   const [verifying, setVerifying] = useState(false);
   const [removing, setRemoving] = useState(false);
-  const [feedback, setFeedback] = useState<{ severity: 'success' | 'error'; text: string } | null>(null);
+  const [feedback, setFeedback] = useState<{ severity: 'success' | 'error'; text: string } | null>(
+    null,
+  );
   const [copiedKey, setCopiedKey] = useState('');
   const [copyError, setCopyError] = useState('');
   const copiedTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -181,7 +199,12 @@ export function GateCustomDomainCard({
 
   const savedDomain = domainReply?.domain?.domain ?? '';
 
-  useEffect(() => () => { clearTimeout(copiedTimer.current); }, []);
+  useEffect(
+    () => () => {
+      clearTimeout(copiedTimer.current);
+    },
+    [],
+  );
 
   useEffect(() => {
     setDomainInput(savedDomain);
@@ -201,10 +224,14 @@ export function GateCustomDomainCard({
   const validation = validateDomainInput(domainInput);
   const isUnchanged = Boolean(savedDomain) && validation.normalized === savedDomain.toLowerCase();
   const replacingVerified = Boolean(
-    domain?.status === 'verified' && validation.valid && validation.normalized !== domain.domain.toLowerCase(),
+    domain?.status === 'verified' &&
+    validation.valid &&
+    validation.normalized !== domain.domain.toLowerCase(),
   );
   const browsingDomain = Boolean(
-    domain?.domain && typeof window !== 'undefined' && window.location.hostname.toLowerCase() === domain.domain.toLowerCase(),
+    domain?.domain &&
+    typeof window !== 'undefined' &&
+    window.location.hostname.toLowerCase() === domain.domain.toLowerCase(),
   );
 
   const handleCopy = async (key: string, value: string) => {
@@ -231,13 +258,14 @@ export function GateCustomDomainCard({
         body: (
           <Stack gap={10}>
             <Typography variant="bodyMedium">
-              Replacing <strong>{domain.domain}</strong> with <strong>{validation.normalized}</strong> will immediately
-              stop serving the old domain. You will need to update and verify DNS for the new domain.
+              Replacing <strong>{domain.domain}</strong> with{' '}
+              <strong>{validation.normalized}</strong> will immediately stop serving the old domain.
+              You will need to update and verify DNS for the new domain.
             </Typography>
             {browsingDomain && (
               <Alert severity="warning">
-                You are currently browsing on this domain. Replacing it will immediately disconnect this URL; sign back
-                in on the primary server URL.
+                You are currently browsing on this domain. Replacing it will immediately disconnect
+                this URL; sign back in on the primary server URL.
               </Alert>
             )}
           </Stack>
@@ -249,7 +277,9 @@ export function GateCustomDomainCard({
     setSaving(true);
     setFeedback(null);
     try {
-      const reply = await gapi<GateDomainReply>('PUT', '/domain', { domain: validation.normalized });
+      const reply = await gapi<GateDomainReply>('PUT', '/domain', {
+        domain: validation.normalized,
+      });
       if (isDomainReply(reply)) {
         onDomainUpdated(reply);
       }
@@ -294,7 +324,10 @@ export function GateCustomDomainCard({
       }
       setFeedback({
         severity: 'error',
-        text: reply.error || reply.domain?.lastError || 'DNS verification failed. Check your DNS records and try again.',
+        text:
+          reply.error ||
+          reply.domain?.lastError ||
+          'DNS verification failed. Check your DNS records and try again.',
       });
     } catch (err) {
       setFeedback({ severity: 'error', text: errorText(err) });
@@ -313,11 +346,12 @@ export function GateCustomDomainCard({
       body: browsingDomain ? (
         <Stack gap={10}>
           <Alert severity="warning">
-            You are currently browsing on this domain. Removing it will immediately disconnect this URL; sign back in on
-            the primary server URL.
+            You are currently browsing on this domain. Removing it will immediately disconnect this
+            URL; sign back in on the primary server URL.
           </Alert>
           <Typography variant="bodyMedium">
-            Removing this domain stops serving requests on <strong>{domain.domain}</strong> immediately.
+            Removing this domain stops serving requests on <strong>{domain.domain}</strong>{' '}
+            immediately.
           </Typography>
         </Stack>
       ) : (
@@ -361,12 +395,11 @@ export function GateCustomDomainCard({
   const showStoredLastError = Boolean(
     domain?.lastError && (!feedback || feedback.severity !== 'error'),
   );
-  const canLinkVerifiedDomain = Boolean(domain?.status === 'verified' && domain.domain && isDottedHostname(domain.domain));
-  const recordTypeLabel = domain?.recordType === 'cname'
-    ? 'CNAME'
-    : domain?.recordType === 'a'
-      ? 'A record'
-      : null;
+  const canLinkVerifiedDomain = Boolean(
+    domain?.status === 'verified' && domain.domain && isDottedHostname(domain.domain),
+  );
+  const recordTypeLabel =
+    domain?.recordType === 'cname' ? 'CNAME' : domain?.recordType === 'a' ? 'A record' : null;
 
   return (
     <Stack gap={16}>
@@ -374,11 +407,18 @@ export function GateCustomDomainCard({
       <Inline gap={12} align="flex-start" justify="space-between" wrap>
         <div style={{ flex: '1 1 18rem', minWidth: 0 }}>
           <Inline gap={8} align="center">
-            <Icon name="languageOutlined" size={20} style={{ color: 'var(--mtrl-sys-color-primary)' }} />
-            <Typography variant="titleSmall" as="h3" style={{ fontWeight: 600 }}>Custom domain</Typography>
+            <Icon
+              name="languageOutlined"
+              size={20}
+              style={{ color: 'var(--mtrl-sys-color-primary)' }}
+            />
+            <Typography variant="titleSmall" as="h3" style={{ fontWeight: 600 }}>
+              Custom domain
+            </Typography>
           </Inline>
           <Typography variant="bodyMedium" tone="muted" style={{ marginTop: 4 }}>
-            Serve this gate&apos;s sign-in screen, resident portal, and admin console on your own HTTPS hostname.
+            Serve this gate&apos;s sign-in screen, resident portal, and admin console on your own
+            HTTPS hostname.
           </Typography>
         </div>
 
@@ -390,7 +430,12 @@ export function GateCustomDomainCard({
                 {recordTypeLabel && <StatusChip size="sm" label={recordTypeLabel} />}
               </>
             ) : domain?.status === 'pending' ? (
-              <StatusChip size="sm" tone="warning" icon="hourglassTop" label="Pending DNS verification" />
+              <StatusChip
+                size="sm"
+                tone="warning"
+                icon="hourglassTop"
+                label="Pending DNS verification"
+              />
             ) : (
               <StatusChip size="sm" label="Not configured" />
             )}
@@ -408,7 +453,13 @@ export function GateCustomDomainCard({
         <Alert
           severity="error"
           action={
-            <Button size="s" variant="text" onClick={() => { void onReloadDomain(); }}>
+            <Button
+              size="s"
+              variant="text"
+              onClick={() => {
+                void onReloadDomain();
+              }}
+            >
               Retry
             </Button>
           }
@@ -419,8 +470,8 @@ export function GateCustomDomainCard({
 
       {domainReply && !domainReply.enabled && (
         <Typography variant="bodyMedium" tone="muted">
-          Custom domains are not enabled on this server. Ask your server operator to configure custom domain support
-          if you want to bind a dedicated hostname to this gate.
+          Custom domains are not enabled on this server. Ask your server operator to configure
+          custom domain support if you want to bind a dedicated hostname to this gate.
         </Typography>
       )}
 
@@ -449,12 +500,16 @@ export function GateCustomDomainCard({
 
           {!expected.requireTxt && (
             <Alert severity="warning">
-              TXT ownership verification is currently disabled on this server (recommended only for single-operator
-              deployments).
+              TXT ownership verification is currently disabled on this server (recommended only for
+              single-operator deployments).
             </Alert>
           )}
 
-          <form onSubmit={(event) => { void handleSave(event); }}>
+          <form
+            onSubmit={(event) => {
+              void handleSave(event);
+            }}
+          >
             <Inline gap={10} align={isPhone ? 'stretch' : 'flex-start'} wrap={isPhone}>
               <TextField
                 variant="filled"
@@ -465,8 +520,10 @@ export function GateCustomDomainCard({
                 disabled={busy}
                 error={Boolean(validation.error)}
                 supportingText={
-                  validation.error
-                  || (domain?.lastCheckedAt ? `Last DNS check: ${fmtTime(domain.lastCheckedAt)}` : 'Use a subdomain like gate.yourcommunity.com or an apex domain.')
+                  validation.error ||
+                  (domain?.lastCheckedAt
+                    ? `Last DNS check: ${fmtTime(domain.lastCheckedAt)}`
+                    : 'Use a subdomain like gate.yourcommunity.com or an apex domain.')
                 }
                 onInput={(event) => setDomainInput(event.detail.value)}
                 maxlength={253}
@@ -486,8 +543,8 @@ export function GateCustomDomainCard({
 
           {replacingVerified && domain && (
             <Alert severity="warning">
-              Saving a new domain will replace <strong>{domain.domain}</strong> and stop serving the old host
-              immediately.
+              Saving a new domain will replace <strong>{domain.domain}</strong> and stop serving the
+              old host immediately.
             </Alert>
           )}
 
@@ -520,14 +577,22 @@ export function GateCustomDomainCard({
                           (recommended for subdomains like gate.example.com)
                         </Typography>
                       </Inline>
-                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))', gap: 8 }}>
+                      <div
+                        style={{
+                          display: 'grid',
+                          gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))',
+                          gap: 8,
+                        }}
+                      >
                         <DnsCopyRow
                           label="Host / Name"
                           value={domain.domain}
                           copyKey="cname-host"
                           copiedKey={copiedKey}
                           disabled={pageDisabled}
-                          onCopy={(k, v) => { void handleCopy(k, v); }}
+                          onCopy={(k, v) => {
+                            void handleCopy(k, v);
+                          }}
                         />
                         <DnsCopyRow
                           label="Target"
@@ -535,7 +600,9 @@ export function GateCustomDomainCard({
                           copyKey="cname-target"
                           copiedKey={copiedKey}
                           disabled={pageDisabled}
-                          onCopy={(k, v) => { void handleCopy(k, v); }}
+                          onCopy={(k, v) => {
+                            void handleCopy(k, v);
+                          }}
                         />
                       </div>
                     </Stack>
@@ -552,14 +619,22 @@ export function GateCustomDomainCard({
                           (for apex domains or DNS providers without CNAME flattening)
                         </Typography>
                       </Inline>
-                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))', gap: 8 }}>
+                      <div
+                        style={{
+                          display: 'grid',
+                          gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))',
+                          gap: 8,
+                        }}
+                      >
                         <DnsCopyRow
                           label="Host / Name"
                           value={domain.domain}
                           copyKey="a-host"
                           copiedKey={copiedKey}
                           disabled={pageDisabled}
-                          onCopy={(k, v) => { void handleCopy(k, v); }}
+                          onCopy={(k, v) => {
+                            void handleCopy(k, v);
+                          }}
                         />
                         <DnsCopyRow
                           label={expected.aTargets.length > 1 ? 'Values' : 'Value'}
@@ -567,7 +642,9 @@ export function GateCustomDomainCard({
                           copyKey="a-values"
                           copiedKey={copiedKey}
                           disabled={pageDisabled}
-                          onCopy={(k, v) => { void handleCopy(k, v); }}
+                          onCopy={(k, v) => {
+                            void handleCopy(k, v);
+                          }}
                         />
                       </div>
                     </Stack>
@@ -584,14 +661,22 @@ export function GateCustomDomainCard({
                           Ownership verification (TXT record)
                         </Typography>
                       </Inline>
-                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))', gap: 8 }}>
+                      <div
+                        style={{
+                          display: 'grid',
+                          gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))',
+                          gap: 8,
+                        }}
+                      >
                         <DnsCopyRow
                           label="Host / Name"
                           value={expected.txtName}
                           copyKey="txt-host"
                           copiedKey={copiedKey}
                           disabled={pageDisabled}
-                          onCopy={(k, v) => { void handleCopy(k, v); }}
+                          onCopy={(k, v) => {
+                            void handleCopy(k, v);
+                          }}
                         />
                         <DnsCopyRow
                           label="Value"
@@ -599,7 +684,9 @@ export function GateCustomDomainCard({
                           copyKey="txt-value"
                           copiedKey={copiedKey}
                           disabled={pageDisabled}
-                          onCopy={(k, v) => { void handleCopy(k, v); }}
+                          onCopy={(k, v) => {
+                            void handleCopy(k, v);
+                          }}
                         />
                       </div>
                     </Stack>
@@ -607,10 +694,15 @@ export function GateCustomDomainCard({
                 )}
 
                 <Typography variant="labelSmall" tone="muted">
-                  If using Cloudflare, set the record to DNS only (grey cloud) so automatic HTTPS can be provisioned.
+                  If using Cloudflare, set the record to DNS only (grey cloud) so automatic HTTPS
+                  can be provisioned.
                 </Typography>
 
-                {copyError && <Typography variant="labelSmall" tone="error">{copyError}</Typography>}
+                {copyError && (
+                  <Typography variant="labelSmall" tone="error">
+                    {copyError}
+                  </Typography>
+                )}
               </Stack>
             </>
           )}
@@ -621,7 +713,9 @@ export function GateCustomDomainCard({
                 variant={domain.status === 'pending' && isUnchanged ? 'filled' : 'tonal'}
                 loading={verifying}
                 disabled={pageDisabled || saving || removing}
-                onClick={() => { void handleVerify(); }}
+                onClick={() => {
+                  void handleVerify();
+                }}
               >
                 Verify DNS
               </Button>
@@ -631,7 +725,9 @@ export function GateCustomDomainCard({
                 icon={ICON_SVG.deleteOutlined}
                 loading={removing}
                 disabled={pageDisabled || saving || verifying}
-                onClick={() => { void handleRemove(); }}
+                onClick={() => {
+                  void handleRemove();
+                }}
               >
                 Remove domain
               </Button>
@@ -639,7 +735,8 @@ export function GateCustomDomainCard({
           )}
 
           <Typography variant="labelSmall" tone="muted">
-            Passkeys are bound to each domain — register a passkey on your custom domain after switching.
+            Passkeys are bound to each domain — register a passkey on your custom domain after
+            switching.
           </Typography>
 
           {showStoredLastError && domain?.lastError && (

@@ -80,8 +80,10 @@ export interface WebTraceManager {
   pendingCount: () => number;
 }
 
-const defaultNow = () => (typeof performance !== 'undefined' && typeof performance.now === 'function'
-  ? performance.now() : Date.now());
+const defaultNow = () =>
+  typeof performance !== 'undefined' && typeof performance.now === 'function'
+    ? performance.now()
+    : Date.now();
 const defaultEpochNow = () => Date.now();
 
 /**
@@ -115,7 +117,9 @@ export function createWebTraceManager(opts: WebTraceManagerOptions): WebTraceMan
             }
           : undefined,
       );
-    } catch { /* ignore SDK errors */ }
+    } catch {
+      /* ignore SDK errors */
+    }
   };
 
   return {
@@ -139,18 +143,30 @@ export function createWebTraceManager(opts: WebTraceManagerOptions): WebTraceMan
             const k = sanitizeWebTraceToken(key);
             const v = sanitizeWebTraceToken(value);
             if (!k || !v) return;
-            try { nativeTrace.putAttribute(k, v); } catch { /* ignore */ }
+            try {
+              nativeTrace.putAttribute(k, v);
+            } catch {
+              /* ignore */
+            }
           },
           putMetric(metricName: string, value: number) {
             if (stopped || !opts.isEnabled() || !Number.isFinite(value)) return;
             const m = sanitizeWebTraceToken(metricName);
             if (!m) return;
-            try { nativeTrace.putMetric(m, Math.floor(value)); } catch { /* ignore */ }
+            try {
+              nativeTrace.putMetric(m, Math.floor(value));
+            } catch {
+              /* ignore */
+            }
           },
           stop() {
             if (stopped) return;
             stopped = true;
-            try { nativeTrace.stop(); } catch { /* ignore */ }
+            try {
+              nativeTrace.stop();
+            } catch {
+              /* ignore */
+            }
           },
         };
       }
@@ -185,9 +201,10 @@ export function createWebTraceManager(opts: WebTraceManagerOptions): WebTraceMan
           stopped = true;
           if (startGen !== generation || unavailable || !opts.isEnabled()) return;
           const rawDuration = now() - startMono;
-          const duration = Number.isFinite(rawDuration) && rawDuration > 0
-            ? Math.max(1, Math.round(rawDuration))
-            : 1;
+          const duration =
+            Number.isFinite(rawDuration) && rawDuration > 0
+              ? Math.max(1, Math.round(rawDuration))
+              : 1;
           const entry: BufferedTraceRecord = {
             name: traceName,
             startTime,
@@ -250,10 +267,16 @@ function isAllowedEventName(name: string): name is AllowedEventName {
 
 function getStorage(): Storage | null {
   try {
-    if (typeof globalThis !== 'undefined' && 'localStorage' in globalThis && globalThis.localStorage) {
+    if (
+      typeof globalThis !== 'undefined' &&
+      'localStorage' in globalThis &&
+      globalThis.localStorage
+    ) {
       return globalThis.localStorage;
     }
-  } catch { /* storage blocked */ }
+  } catch {
+    /* storage blocked */
+  }
   return null;
 }
 
@@ -271,26 +294,42 @@ function writeOptOut(optedOut: boolean): void {
     if (!storage) return;
     if (optedOut) storage.setItem(DIAGNOSTICS_OPT_OUT_KEY, '1');
     else storage.removeItem(DIAGNOSTICS_OPT_OUT_KEY);
-  } catch { /* storage blocked */ }
+  } catch {
+    /* storage blocked */
+  }
 }
 
 function readFirebaseConfig(): WebFirebaseConfig | null {
   const env = typeof import.meta !== 'undefined' ? import.meta.env : undefined;
   if (!env) return null;
-  const apiKey = typeof import.meta.env.VITE_FIREBASE_API_KEY === 'string'
-    ? import.meta.env.VITE_FIREBASE_API_KEY.trim() : '';
-  const authDomain = typeof import.meta.env.VITE_FIREBASE_AUTH_DOMAIN === 'string'
-    ? import.meta.env.VITE_FIREBASE_AUTH_DOMAIN.trim() : '';
-  const projectId = typeof import.meta.env.VITE_FIREBASE_PROJECT_ID === 'string'
-    ? import.meta.env.VITE_FIREBASE_PROJECT_ID.trim() : '';
-  const storageBucket = typeof import.meta.env.VITE_FIREBASE_STORAGE_BUCKET === 'string'
-    ? import.meta.env.VITE_FIREBASE_STORAGE_BUCKET.trim() : '';
-  const messagingSenderId = typeof import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID === 'string'
-    ? import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID.trim() : '';
-  const appId = typeof import.meta.env.VITE_FIREBASE_APP_ID === 'string'
-    ? import.meta.env.VITE_FIREBASE_APP_ID.trim() : '';
-  const measurementId = typeof import.meta.env.VITE_FIREBASE_MEASUREMENT_ID === 'string'
-    ? import.meta.env.VITE_FIREBASE_MEASUREMENT_ID.trim() : '';
+  const apiKey =
+    typeof import.meta.env.VITE_FIREBASE_API_KEY === 'string'
+      ? import.meta.env.VITE_FIREBASE_API_KEY.trim()
+      : '';
+  const authDomain =
+    typeof import.meta.env.VITE_FIREBASE_AUTH_DOMAIN === 'string'
+      ? import.meta.env.VITE_FIREBASE_AUTH_DOMAIN.trim()
+      : '';
+  const projectId =
+    typeof import.meta.env.VITE_FIREBASE_PROJECT_ID === 'string'
+      ? import.meta.env.VITE_FIREBASE_PROJECT_ID.trim()
+      : '';
+  const storageBucket =
+    typeof import.meta.env.VITE_FIREBASE_STORAGE_BUCKET === 'string'
+      ? import.meta.env.VITE_FIREBASE_STORAGE_BUCKET.trim()
+      : '';
+  const messagingSenderId =
+    typeof import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID === 'string'
+      ? import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID.trim()
+      : '';
+  const appId =
+    typeof import.meta.env.VITE_FIREBASE_APP_ID === 'string'
+      ? import.meta.env.VITE_FIREBASE_APP_ID.trim()
+      : '';
+  const measurementId =
+    typeof import.meta.env.VITE_FIREBASE_MEASUREMENT_ID === 'string'
+      ? import.meta.env.VITE_FIREBASE_MEASUREMENT_ID.trim()
+      : '';
   if (!apiKey || !projectId || !appId) return null;
   return {
     apiKey,
@@ -314,16 +353,26 @@ function adFreeConsent(enabled: boolean): ConsentSettings {
 
 function applyRuntimeFlags(enabled: boolean): void {
   if (analyticsMod) {
-    try { analyticsMod.setConsent(adFreeConsent(enabled)); } catch { /* ignore */ }
+    try {
+      analyticsMod.setConsent(adFreeConsent(enabled));
+    } catch {
+      /* ignore */
+    }
     if (analyticsInstance) {
-      try { analyticsMod.setAnalyticsCollectionEnabled(analyticsInstance, enabled); } catch { /* ignore */ }
+      try {
+        analyticsMod.setAnalyticsCollectionEnabled(analyticsInstance, enabled);
+      } catch {
+        /* ignore */
+      }
     }
   }
   if (perfInstance) {
     try {
       perfInstance.dataCollectionEnabled = enabled;
       perfInstance.instrumentationEnabled = enabled;
-    } catch { /* ignore */ }
+    } catch {
+      /* ignore */
+    }
   }
 }
 
@@ -373,10 +422,12 @@ export function sanitizeWebEventParams(
 /** Detects whether the app is running as an installed standalone PWA or in a regular browser tab. */
 export function detectWebSurface(): 'pwa' | 'web' {
   if (typeof window === 'undefined') return 'web';
-  const standaloneMedia = typeof window.matchMedia === 'function'
-    && window.matchMedia('(display-mode: standalone)').matches;
-  const iosStandalone = typeof navigator !== 'undefined'
-    && (navigator as Navigator & { standalone?: boolean }).standalone === true;
+  const standaloneMedia =
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(display-mode: standalone)').matches;
+  const iosStandalone =
+    typeof navigator !== 'undefined' &&
+    (navigator as Navigator & { standalone?: boolean }).standalone === true;
   return standaloneMedia || iosStandalone ? 'pwa' : 'web';
 }
 
@@ -480,7 +531,9 @@ export function logWebEvent(eventName: string, params: Record<string, string> = 
     if (!isWebDiagnosticsEnabled() || !analyticsInstance || !analyticsMod) return;
     try {
       analyticsMod.logEvent(analyticsInstance, eventName, clean);
-    } catch { /* ignore */ }
+    } catch {
+      /* ignore */
+    }
   };
 
   if (analyticsInstance && analyticsMod) {

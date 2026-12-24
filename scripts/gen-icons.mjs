@@ -137,7 +137,9 @@ function resolveIconEntry(iconset, key, visited = new Set()) {
   if (direct) {
     const unsupported = UNSUPPORTED_ICON_KEYS.filter((prop) => prop in direct);
     if (unsupported.length > 0) {
-      throw new Error(`Icon "${key}" has unsupported transform/dimension keys: ${unsupported.join(', ')}`);
+      throw new Error(
+        `Icon "${key}" has unsupported transform/dimension keys: ${unsupported.join(', ')}`,
+      );
     }
     return direct;
   }
@@ -217,7 +219,7 @@ function buildModuleSource(entries) {
     'export type IconName = keyof typeof ICON_PATHS;',
     '',
     'function buildSvgMarkup(paths: readonly string[]): string {',
-    "  const body = paths.map((d) => `<path d=\"${d}\"/>`).join('');",
+    '  const body = paths.map((d) => `<path d="${d}"/>`).join(\'\');',
     '  return `<svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">${body}</svg>`;',
     '}',
     '',
@@ -243,9 +245,9 @@ function buildModuleSource(entries) {
     '      fill="currentColor"',
     '      aria-hidden={label ? undefined : true}',
     '      aria-label={label}',
-    '      role={label ? \'img\' : undefined}',
+    "      role={label ? 'img' : undefined}",
     '      className={className}',
-    '      style={{ flexShrink: 0, display: \'inline-block\', verticalAlign: \'middle\', ...style }}',
+    "      style={{ flexShrink: 0, display: 'inline-block', verticalAlign: 'middle', ...style }}",
     '    >',
     '      {paths.map((d, index) => <path key={index} d={d} />)}',
     '    </svg>',

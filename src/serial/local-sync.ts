@@ -13,7 +13,14 @@
  */
 import { api, ApiError, errorText, gateUrl, lsGet, lsSet } from '../api.ts';
 import { base64ToBytes, bytesToBase64 } from '../lib/shared.ts';
-import type { BoardInfo, BoardModel, BoardRevision, GateLogin, MemPlus, SystemFamily } from '../types.ts';
+import type {
+  BoardInfo,
+  BoardModel,
+  BoardRevision,
+  GateLogin,
+  MemPlus,
+  SystemFamily,
+} from '../types.ts';
 import {
   pullResidents1812,
   pullTransactions1812,
@@ -48,9 +55,7 @@ export interface WebSerialPrefs {
 }
 
 export function isSendVerificationMismatch(err: unknown): boolean {
-  return err instanceof ApiError
-    && err.status === 409
-    && err.body.code === 'VERIFICATION_MISMATCH';
+  return err instanceof ApiError && err.status === 409 && err.body.code === 'VERIFICATION_MISMATCH';
 }
 
 export interface LocalSyncBeginReply {
@@ -96,14 +101,20 @@ export interface WebSerialSendOptions extends LocalSyncOptions {
 const prefsKey = (phone: string) => `dk.webSerial.${phone}`;
 
 /** Loads persisted per-gate Web Serial baud rate and flow control preferences from localStorage. */
-export function loadWebSerialPrefs(phone: string, fallbackBaud?: number, systemFamily?: SystemFamily): WebSerialPrefs {
+export function loadWebSerialPrefs(
+  phone: string,
+  fallbackBaud?: number,
+  systemFamily?: SystemFamily,
+): WebSerialPrefs {
   const defaultBaud: SerialBaudRate = fallbackBaud === 9600 ? 9600 : 19200;
   const defaultFlow: SerialFlowControl = systemFamily === 'series1812' ? 'none' : 'hardware';
   const saved = lsGet<Partial<WebSerialPrefs> | null>(prefsKey(phone), null);
-  const baudRate: SerialBaudRate = saved?.baudRate === 9600 || saved?.baudRate === 19200 ? saved.baudRate : defaultBaud;
-  const flowControl: SerialFlowControl = saved?.flowControl === 'none' || saved?.flowControl === 'hardware'
-    ? saved.flowControl
-    : defaultFlow;
+  const baudRate: SerialBaudRate =
+    saved?.baudRate === 9600 || saved?.baudRate === 19200 ? saved.baudRate : defaultBaud;
+  const flowControl: SerialFlowControl =
+    saved?.flowControl === 'none' || saved?.flowControl === 'hardware'
+      ? saved.flowControl
+      : defaultFlow;
   return { baudRate, flowControl };
 }
 
@@ -130,7 +141,11 @@ function sanitizeLogLine(line: string): string {
   return out.trim().slice(0, 200);
 }
 
-function formatChangedBlocks(blocks: ChangedBlocksSummary | undefined): { count: number; detail: string; canonical: string } {
+function formatChangedBlocks(blocks: ChangedBlocksSummary | undefined): {
+  count: number;
+  detail: string;
+  canonical: string;
+} {
   if (!blocks) return { count: 0, detail: '', canonical: '' };
   if (Array.isArray(blocks)) {
     const sorted = [...blocks].sort((a, b) => a - b);
@@ -192,7 +207,9 @@ function attachLeaseLifecycle(
     await api('POST', gateUrl(phone, `${leasePath}/heartbeat`), {
       phase: heartbeatPhase,
       ...(batch.length > 0 ? { logLines: batch } : {}),
-    }).catch(() => { /* heartbeat is best-effort */ });
+    }).catch(() => {
+      /* heartbeat is best-effort */
+    });
   };
 
   const heartbeatTimer = setInterval(() => {
@@ -208,7 +225,9 @@ function attachLeaseLifecycle(
         credentials: 'same-origin',
         keepalive: true,
       });
-    } catch { /* ignore */ }
+    } catch {
+      /* ignore */
+    }
   };
 
   const onBeforeUnload = (event: BeforeUnloadEvent) => {
@@ -266,7 +285,9 @@ export async function runWebSerialPull(
   opts.onPhase?.('connecting');
   opts.onProgress?.(null);
   opts.onLog?.('Requesting local sync lease from server…');
-  const begin = await api<LocalSyncBeginReply>('POST', gateUrl(phone, '/local-sync/begin'), { what });
+  const begin = await api<LocalSyncBeginReply>('POST', gateUrl(phone, '/local-sync/begin'), {
+    what,
+  });
   const is1812 = begin.systemFamily === 'series1812';
   const { flowControl } = opts;
   const masterCode = begin.masterCode ?? ''; // local variable only — never persisted
@@ -295,9 +316,10 @@ export async function runWebSerialPull(
           onStatus: (line: string) => lease.pushLog(line),
           onProgress: (pct: number) => opts.onProgress?.(pct),
         };
-        const res = what === 'residents'
-          ? await pullResidents1812(session.connect, streamOpts)
-          : await pullTransactions1812(session.connect, streamOpts);
+        const res =
+          what === 'residents'
+            ? await pullResidents1812(session.connect, streamOpts)
+            : await pullTransactions1812(session.connect, streamOpts);
         bytes = res.data;
         boardInfo = res.boardInfo;
       } else {
@@ -309,9 +331,10 @@ export async function runWebSerialPull(
           onStatus: (line: string) => lease.pushLog(line),
           onProgress: (pct: number) => opts.onProgress?.(pct),
         };
-        bytes = what === 'residents'
-          ? await pullResidentsImage(session.connect, streamOpts)
-          : await pullTransactionsImage(session.connect, streamOpts);
+        bytes =
+          what === 'residents'
+            ? await pullResidentsImage(session.connect, streamOpts)
+            : await pullTransactionsImage(session.connect, streamOpts);
       }
     } finally {
       await session.closeSession();
@@ -319,11 +342,16 @@ export async function runWebSerialPull(
 
     lease.setPhase('committing');
     lease.pushLog('Uploading pulled data to server…');
-    const payload: Record<string, unknown> = what === 'residents'
-      ? { imageB64: bytesToBase64(bytes), log: lease.getLogs() }
-      : { rcvOutB64: bytesToBase64(bytes), log: lease.getLogs() };
+    const payload: Record<string, unknown> =
+      what === 'residents'
+        ? { imageB64: bytesToBase64(bytes), log: lease.getLogs() }
+        : { rcvOutB64: bytesToBase64(bytes), log: lease.getLogs() };
     if (boardInfo) payload.boardInfo = boardInfo;
-    const reply = await api<LocalSyncCompleteReply>('POST', gateUrl(phone, `${leasePath}/complete`), payload);
+    const reply = await api<LocalSyncCompleteReply>(
+      'POST',
+      gateUrl(phone, `${leasePath}/complete`),
+      payload,
+    );
     lease.markCompleted();
     opts.onProgress?.(100);
     return reply;
@@ -346,9 +374,15 @@ export async function runWebSerialSend(
   opts.onProgress?.(null);
   opts.onLog?.('Preparing working copy and requesting local sync lease…');
   const beginBody = opts.forceOverwrite ? { what: 'send', forceOverwrite: true } : { what: 'send' };
-  const begin = await api<LocalSyncBeginReply>('POST', gateUrl(phone, '/local-sync/begin'), beginBody);
+  const begin = await api<LocalSyncBeginReply>(
+    'POST',
+    gateUrl(phone, '/local-sync/begin'),
+    beginBody,
+  );
   if (!begin.sendImageB64) {
-    await api('DELETE', gateUrl(phone, `/local-sync/${encodeURIComponent(begin.leaseId)}`), { error: 'Server did not return send image.' }).catch(() => {});
+    await api('DELETE', gateUrl(phone, `/local-sync/${encodeURIComponent(begin.leaseId)}`), {
+      error: 'Server did not return send image.',
+    }).catch(() => {});
     throw new Error('Server did not return a board image to send.');
   }
 
@@ -455,7 +489,11 @@ export async function runWebSerialSend(
     if (boardInfo) completePayload.boardInfo = boardInfo;
     let reply: LocalSyncCompleteReply;
     try {
-      reply = await api<LocalSyncCompleteReply>('POST', gateUrl(phone, `${leasePath}/complete`), completePayload);
+      reply = await api<LocalSyncCompleteReply>(
+        'POST',
+        gateUrl(phone, `${leasePath}/complete`),
+        completePayload,
+      );
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
         lease.markCompleted();
@@ -471,10 +509,15 @@ export async function runWebSerialSend(
     return reply;
   } catch (err) {
     const cancelledBeforeWrite = Boolean(opts.signal?.aborted) && !startedWriting;
-    const errorCode = err instanceof Series30Error && err.code === 'BOARD_CHANGED_OUT_OF_BAND'
-      ? err.code
-      : undefined;
-    await lease.release(cancelledBeforeWrite ? undefined : { error: errorText(err), ...(errorCode ? { errorCode } : {}) });
+    const errorCode =
+      err instanceof Series30Error && err.code === 'BOARD_CHANGED_OUT_OF_BAND'
+        ? err.code
+        : undefined;
+    await lease.release(
+      cancelledBeforeWrite
+        ? undefined
+        : { error: errorText(err), ...(errorCode ? { errorCode } : {}) },
+    );
     throw err;
   }
 }
@@ -553,7 +596,11 @@ export async function runWebSerialAddGate(
   if (opts.boardRevision) body.boardRevision = opts.boardRevision;
   if (opts.memPlus) body.memPlus = opts.memPlus;
   if (boardInfo) body.boardInfo = boardInfo;
-  const reply = await api<{ ok: true; phoneNumber: string; added: true }>('POST', '/api/gates/local-serial', body);
+  const reply = await api<{ ok: true; phoneNumber: string; added: true }>(
+    'POST',
+    '/api/gates/local-serial',
+    body,
+  );
   opts.onProgress?.(100);
   return reply;
 }
@@ -669,7 +716,9 @@ export async function runWebSerialRelaysSet(
 ): Promise<{ codes: string; command: string }> {
   opts.onPhase?.('connecting');
   opts.onLog?.(`Authorizing relay ${relay} change with server…`);
-  const begin = await api<LocalSyncBeginReply>('POST', gateUrl(phone, '/local-sync/begin'), { what: 'relays' });
+  const begin = await api<LocalSyncBeginReply>('POST', gateUrl(phone, '/local-sync/begin'), {
+    what: 'relays',
+  });
   const leasePath = `/local-sync/${encodeURIComponent(begin.leaseId)}`;
 
   let command: string;
@@ -712,7 +761,11 @@ export async function runWebSerialRelaysSet(
     }
   } catch (err) {
     const cancelled = Boolean(opts.signal?.aborted) && !toggled;
-    await api('DELETE', gateUrl(phone, leasePath), cancelled ? {} : { error: errorText(err) }).catch(() => {});
+    await api(
+      'DELETE',
+      gateUrl(phone, leasePath),
+      cancelled ? {} : { error: errorText(err) },
+    ).catch(() => {});
     throw err;
   }
 
@@ -727,7 +780,10 @@ export async function runWebSerialRelaysSet(
     });
   } catch (err) {
     await api('DELETE', gateUrl(phone, leasePath), { error: errorText(err) }).catch(() => {});
-    throw new Error(`Relay changed on the gate, but could not be recorded on the server: ${errorText(err)}`, { cause: err });
+    throw new Error(
+      `Relay changed on the gate, but could not be recorded on the server: ${errorText(err)}`,
+      { cause: err },
+    );
   }
   opts.onLog?.(`Relay ${relay} ${on ? 'held open' : 'released'} (cmd ${command}).`);
   return { codes: afterCodes, command };

@@ -28,13 +28,20 @@ export function StatusChip({
   className,
   ...rest
 }: StatusChipProps) {
-  const classes = ['dk-chip', `dk-chip-${tone}`, `dk-chip-${size}`, className].filter(Boolean).join(' ');
+  const classes = ['dk-chip', `dk-chip-${tone}`, `dk-chip-${size}`, className]
+    .filter(Boolean)
+    .join(' ');
   return (
     <span className={classes} {...rest}>
       {icon && <Icon name={icon} size={size === 'sm' ? 14 : 16} />}
       <span>{label}</span>
       {onDelete && (
-        <button type="button" className="dk-chip-delete" aria-label={deleteLabel} onClick={onDelete}>
+        <button
+          type="button"
+          className="dk-chip-delete"
+          aria-label={deleteLabel}
+          onClick={onDelete}
+        >
           <Icon name="close" size={14} />
         </button>
       )}

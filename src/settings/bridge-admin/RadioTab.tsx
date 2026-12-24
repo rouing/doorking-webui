@@ -168,19 +168,29 @@ export function RadioTab({
   const effectiveRecoverDisabled = pageDisabled || recoverDisabled;
 
   const atSupportText = atText.trim()
-    ? atListError ?? (atFirstError ? `Line ${atFirstError.index + 1}: ${atFirstError.reason}` : `${atValidCount} valid command(s)`)
+    ? (atListError ??
+      (atFirstError
+        ? `Line ${atFirstError.index + 1}: ${atFirstError.reason}`
+        : `${atValidCount} valid command(s)`))
     : 'Enter 1 to 8 RC-9 AT commands, one per line.';
 
   return (
     <Stack gap={16}>
       {detectedRadio === 'sh-l1a' && e220Supported && (
-        <Surface level={3} radius="lg" pad={cardPad} style={{ minWidth: 0, maxWidth: '100%', overflow: 'hidden' }}>
+        <Surface
+          level={3}
+          radius="lg"
+          pad={cardPad}
+          style={{ minWidth: 0, maxWidth: '100%', overflow: 'hidden' }}
+        >
           <Stack gap={16}>
             <Typography as="span" variant="titleMedium" style={{ fontWeight: 600 }}>
               SH-L1A (USB) Radio Config
             </Typography>
             <Alert severity="info">
-              Flip the SH-L1A slide switch to <strong>Config</strong>, click <strong>Read Radio</strong>, adjust settings, click <strong>Save to Radio</strong>, then flip the switch back to <strong>Data</strong>.
+              Flip the SH-L1A slide switch to <strong>Config</strong>, click{' '}
+              <strong>Read Radio</strong>, adjust settings, click <strong>Save to Radio</strong>,
+              then flip the switch back to <strong>Data</strong>.
             </Alert>
             <Inline gap={12} align="center" wrap>
               <Button
@@ -207,7 +217,9 @@ export function RadioTab({
                   style={{ color: 'var(--mtrl-sys-color-success)' }}
                 />
               )}
-              {(e220Loading || e220Saving) && <LoadingIndicator size={18} aria-label="Updating radio config" />}
+              {(e220Loading || e220Saving) && (
+                <LoadingIndicator size={18} aria-label="Updating radio config" />
+              )}
             </Inline>
 
             {e220Error && <Alert severity="error">{e220Error}</Alert>}
@@ -216,17 +228,31 @@ export function RadioTab({
               <Stack gap={16}>
                 <Inline gap={8} wrap>
                   <StatusChip size="sm" tone="neutral" label={`Model: ${e220Config.devType}`} />
-                  <StatusChip size="sm" tone="neutral" label={`Firmware: v${e220Config.verMajor}.${e220Config.verMinor} (${e220Config.fwCode})`} />
+                  <StatusChip
+                    size="sm"
+                    tone="neutral"
+                    label={`Firmware: v${e220Config.verMajor}.${e220Config.verMinor} (${e220Config.fwCode})`}
+                  />
                   <StatusChip size="sm" tone="neutral" label={`Band: ${e220Band.label}`} />
                   <StatusChip
                     size="sm"
                     tone="primary"
                     label={`Frequency: ${e220LiveFreqKhz !== null ? `${(e220LiveFreqKhz / 1000).toFixed(3)} MHz` : '—'}`}
                   />
-                  <StatusChip size="sm" tone="neutral" label={`Key: ${e220Config.keySet ? 'Set' : 'Default (0)'}`} />
+                  <StatusChip
+                    size="sm"
+                    tone="neutral"
+                    label={`Key: ${e220Config.keySet ? 'Set' : 'Default (0)'}`}
+                  />
                 </Inline>
 
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))', gap: 12 }}>
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))',
+                    gap: 12,
+                  }}
+                >
                   <Field label="UART Baud">
                     <Select
                       variant="filled"
@@ -234,7 +260,11 @@ export function RadioTab({
                       aria-label="UART Baud"
                       value={String(e220Draft.baudIdx)}
                       disabled={effectiveWritesDisabled || e220Loading || e220Saving}
-                      supportingText={e220Draft.baudIdx !== 4 ? 'DoorKing requires 19200 bps.' : 'Matches DoorKing 19200'}
+                      supportingText={
+                        e220Draft.baudIdx !== 4
+                          ? 'DoorKing requires 19200 bps.'
+                          : 'Matches DoorKing 19200'
+                      }
                       onChange={(e) => {
                         const next = Number(e.detail.value);
                         if (Number.isFinite(next)) setE220Draft({ ...e220Draft, baudIdx: next });
@@ -276,7 +306,11 @@ export function RadioTab({
                       value={String(e220Draft.airRateIdx)}
                       disabled={effectiveWritesDisabled || e220Loading || e220Saving}
                       error={e220Draft.airRateIdx < 5}
-                      supportingText={e220Draft.airRateIdx < 5 ? 'Air rate below 19.2 Kbps may throttle DoorKing 19200 traffic.' : undefined}
+                      supportingText={
+                        e220Draft.airRateIdx < 5
+                          ? 'Air rate below 19.2 Kbps may throttle DoorKing 19200 traffic.'
+                          : undefined
+                      }
                       onChange={(e) => {
                         const next = Number(e.detail.value);
                         if (Number.isFinite(next)) setE220Draft({ ...e220Draft, airRateIdx: next });
@@ -297,7 +331,8 @@ export function RadioTab({
                       disabled={effectiveWritesDisabled || e220Loading || e220Saving}
                       onChange={(e) => {
                         const next = Number(e.detail.value);
-                        if (Number.isFinite(next)) setE220Draft({ ...e220Draft, packetSizeIdx: next });
+                        if (Number.isFinite(next))
+                          setE220Draft({ ...e220Draft, packetSizeIdx: next });
                       }}
                     >
                       {E220_PACKET_SIZE_OPTIONS.map((bytes, idx) => (
@@ -319,7 +354,11 @@ export function RadioTab({
                       }}
                     >
                       {getE220PowerOptions(e220Config.capDbm).map((dbm, idx) => (
-                        <SelectOption key={dbm} value={String(idx)} label={`${dbm} dBm${idx === 0 ? ' (Max)' : ''}`} />
+                        <SelectOption
+                          key={dbm}
+                          value={String(idx)}
+                          label={`${dbm} dBm${idx === 0 ? ' (Max)' : ''}`}
+                        />
                       ))}
                     </Select>
                   </Field>
@@ -333,7 +372,8 @@ export function RadioTab({
                       disabled={effectiveWritesDisabled || e220Loading || e220Saving}
                       onChange={(e) => {
                         const next = Number(e.detail.value);
-                        if (Number.isFinite(next)) setE220Draft({ ...e220Draft, worCycleIdx: next });
+                        if (Number.isFinite(next))
+                          setE220Draft({ ...e220Draft, worCycleIdx: next });
                       }}
                     >
                       {E220_WOR_CYCLE_OPTIONS.map((ms, idx) => (
@@ -353,7 +393,9 @@ export function RadioTab({
                       supportingText={e220Errors.address}
                       aria-label="Address"
                       fullWidth
-                      onChange={(e) => setE220Draft({ ...e220Draft, address: Number(e.target.value) })}
+                      onChange={(e) =>
+                        setE220Draft({ ...e220Draft, address: Number(e.target.value) })
+                      }
                     />
                   </Field>
 
@@ -366,12 +408,16 @@ export function RadioTab({
                       disabled={effectiveWritesDisabled || e220Loading || e220Saving}
                       error={Boolean(e220Errors.channel)}
                       supportingText={
-                        e220Errors.channel
-                        ?? (e220LiveFreqKhz !== null ? `${(e220LiveFreqKhz / 1000).toFixed(3)} MHz` : undefined)
+                        e220Errors.channel ??
+                        (e220LiveFreqKhz !== null
+                          ? `${(e220LiveFreqKhz / 1000).toFixed(3)} MHz`
+                          : undefined)
                       }
                       aria-label="Channel"
                       fullWidth
-                      onChange={(e) => setE220Draft({ ...e220Draft, channel: Number(e.target.value) })}
+                      onChange={(e) =>
+                        setE220Draft({ ...e220Draft, channel: Number(e.target.value) })
+                      }
                     />
                   </Field>
 
@@ -384,7 +430,10 @@ export function RadioTab({
                       value={e220KeyText}
                       disabled={effectiveWritesDisabled || e220Loading || e220Saving}
                       error={Boolean(e220Errors.key)}
-                      supportingText={e220Errors.key ?? 'E220 keys are write-only (read returns 0). Re-enter your key on every Save, or leave blank for 0.'}
+                      supportingText={
+                        e220Errors.key ??
+                        'E220 keys are write-only (read returns 0). Re-enter your key on every Save, or leave blank for 0.'
+                      }
                       aria-label="Encryption Key"
                       fullWidth
                       onChange={(e) => setE220KeyText(e.target.value)}
@@ -399,7 +448,9 @@ export function RadioTab({
                       <Switch
                         checked={e220Draft.fixedMode}
                         disabled={effectiveWritesDisabled || e220Loading || e220Saving}
-                        onChange={(e) => setE220Draft({ ...e220Draft, fixedMode: e.detail.checked })}
+                        onChange={(e) =>
+                          setE220Draft({ ...e220Draft, fixedMode: e.detail.checked })
+                        }
                       />
                     }
                     label="Fixed Transmit Mode (off = Transparent)"
@@ -421,7 +472,9 @@ export function RadioTab({
                       <Switch
                         checked={e220Draft.channelRssi}
                         disabled={effectiveWritesDisabled || e220Loading || e220Saving}
-                        onChange={(e) => setE220Draft({ ...e220Draft, channelRssi: e.detail.checked })}
+                        onChange={(e) =>
+                          setE220Draft({ ...e220Draft, channelRssi: e.detail.checked })
+                        }
                       />
                     }
                     label="Channel RSSI"
@@ -451,9 +504,7 @@ export function RadioTab({
                 </Inline>
 
                 {e220Draft.rssiByte && (
-                  <Alert severity="error">
-                    Must be OFF for DoorKing — breaks RS-232 checksums
-                  </Alert>
+                  <Alert severity="error">Must be OFF for DoorKing — breaks RS-232 checksums</Alert>
                 )}
 
                 <div>
@@ -472,25 +523,31 @@ export function RadioTab({
         </Surface>
       )}
       {detectedRadio === 'waveshare' && (
-        <Surface level={3} radius="lg" pad={cardPad} style={{ minWidth: 0, maxWidth: '100%', overflow: 'hidden' }}>
+        <Surface
+          level={3}
+          radius="lg"
+          pad={cardPad}
+          style={{ minWidth: 0, maxWidth: '100%', overflow: 'hidden' }}
+        >
           <Stack gap={16}>
             <Typography as="span" variant="titleMedium" style={{ fontWeight: 600 }}>
               Waveshare (USB) Radio &amp; AT
             </Typography>
-            {radioDisabledReason && (
-              <Alert severity="warning">{radioDisabledReason}</Alert>
-            )}
+            {radioDisabledReason && <Alert severity="warning">{radioDisabledReason}</Alert>}
             {radioInfo && !readSupported && readRadioDisabledReason && (
               <Alert severity="info">{readRadioDisabledReason}</Alert>
             )}
             {effectiveBridge.radio && effectiveBridge.radio !== 'ok' && (
               <Alert severity="warning">
-                Radio state is <strong>{effectiveBridge.radio}</strong>. Use Recover Radio to return the stick to normal stream mode.
+                Radio state is <strong>{effectiveBridge.radio}</strong>. Use Recover Radio to return
+                the stick to normal stream mode.
               </Alert>
             )}
             <Inline gap={12} align="center" wrap>
               <Button
-                variant={effectiveBridge.radio && effectiveBridge.radio !== 'ok' ? 'filled' : 'tonal'}
+                variant={
+                  effectiveBridge.radio && effectiveBridge.radio !== 'ok' ? 'filled' : 'tonal'
+                }
                 className="dk-tone-warning"
                 disabled={effectiveRecoverDisabled || radioBusy}
                 onClick={onRecoverRadio}
@@ -507,7 +564,9 @@ export function RadioTab({
               </Button>
               {radioInfo && (
                 <Typography as="span" variant="bodySmall" tone="muted">
-                  {radioInfo.cachedAt ? `Last ${radioInfo.cachedSource ?? 'set'}: ${radioInfo.cachedAt}` : 'Not known yet'}
+                  {radioInfo.cachedAt
+                    ? `Last ${radioInfo.cachedSource ?? 'set'}: ${radioInfo.cachedAt}`
+                    : 'Not known yet'}
                 </Typography>
               )}
             </Inline>
@@ -519,9 +578,17 @@ export function RadioTab({
                 Radio settings ({radioDiffCount} / {MAX_RADIO_CHANGES} changed)
               </Typography>
               {radioDiffTooMany && (
-                <Alert severity="error">At most {MAX_RADIO_CHANGES} radio fields can be changed at once.</Alert>
+                <Alert severity="error">
+                  At most {MAX_RADIO_CHANGES} radio fields can be changed at once.
+                </Alert>
               )}
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 12 }}>
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))',
+                  gap: 12,
+                }}
+              >
                 {RADIO_FIELD_SPECS.map((spec) => {
                   const val = radioDraft[spec.key];
                   const errText = radioRangeErrors[spec.key];
@@ -538,7 +605,8 @@ export function RadioTab({
                             const raw = e.detail.value;
                             setRadioDraft({
                               ...radioDraft,
-                              bw: raw === '' || raw === EMPTY_OPTION_VALUE ? undefined : Number(raw),
+                              bw:
+                                raw === '' || raw === EMPTY_OPTION_VALUE ? undefined : Number(raw),
                             });
                           }}
                         >
@@ -563,7 +631,8 @@ export function RadioTab({
                             const raw = e.detail.value;
                             setRadioDraft({
                               ...radioDraft,
-                              lbt: raw === '' || raw === EMPTY_OPTION_VALUE ? undefined : Number(raw),
+                              lbt:
+                                raw === '' || raw === EMPTY_OPTION_VALUE ? undefined : Number(raw),
                             });
                           }}
                         >
@@ -588,7 +657,10 @@ export function RadioTab({
                         fullWidth
                         onChange={(e) => {
                           const raw = e.target.value.trim();
-                          setRadioDraft({ ...radioDraft, [spec.key]: raw === '' ? undefined : Number(raw) });
+                          setRadioDraft({
+                            ...radioDraft,
+                            [spec.key]: raw === '' ? undefined : Number(raw),
+                          });
                         }}
                       />
                     </Field>
@@ -607,7 +679,11 @@ export function RadioTab({
                 label="The radio at the gate will be changed to match"
               />
               <div>
-                <Button variant="filled" disabled={pageDisabled || !radioSubmitAllowed} onClick={onSaveRadio}>
+                <Button
+                  variant="filled"
+                  disabled={pageDisabled || !radioSubmitAllowed}
+                  onClick={onSaveRadio}
+                >
                   Save radio settings
                 </Button>
               </div>
@@ -616,7 +692,9 @@ export function RadioTab({
             <Divider />
 
             <Stack gap={12}>
-              <Typography as="span" variant="titleSmall">Advanced AT commands (max 8)</Typography>
+              <Typography as="span" variant="titleSmall">
+                Advanced AT commands (max 8)
+              </Typography>
               <TextArea
                 rows={4}
                 fullWidth
@@ -641,7 +719,11 @@ export function RadioTab({
                 label="The radio at the gate will be changed to match"
               />
               <div>
-                <Button variant="tonal" disabled={pageDisabled || !atSubmitAllowed} onClick={onRunAt}>
+                <Button
+                  variant="tonal"
+                  disabled={pageDisabled || !atSubmitAllowed}
+                  onClick={onRunAt}
+                >
                   Run AT commands
                 </Button>
               </div>
@@ -660,14 +742,18 @@ export function RadioTab({
                         <TableRow key={`${row.command}-${idx}`}>
                           <TableCell
                             label="Command"
-                            style={{ fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace' }}
+                            style={{
+                              fontFamily:
+                                'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+                            }}
                           >
                             {row.command}
                           </TableCell>
                           <TableCell
                             label="Reply"
                             style={{
-                              fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+                              fontFamily:
+                                'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
                               overflowWrap: 'anywhere',
                             }}
                           >

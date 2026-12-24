@@ -42,18 +42,20 @@ export interface WebSerialSession {
 /** Whether the browser supports Web Serial in the current secure context. */
 export function isWebSerialSupported(): boolean {
   return (
-    typeof navigator !== 'undefined'
-    && 'serial' in navigator
-    && navigator.serial !== null
-    && navigator.serial !== undefined
-    && (typeof window === 'undefined' || window.isSecureContext)
+    typeof navigator !== 'undefined' &&
+    'serial' in navigator &&
+    navigator.serial !== null &&
+    navigator.serial !== undefined &&
+    (typeof window === 'undefined' || window.isSecureContext)
   );
 }
 
 /** Prompts the user to select a serial port (must be invoked directly inside a user click gesture). */
 export async function requestSerialPort(): Promise<SerialPort> {
   if (!isWebSerialSupported() || !navigator.serial) {
-    throw new Error('Web Serial is not supported in this browser. Use Chrome, Edge, or Opera on desktop over HTTPS.');
+    throw new Error(
+      'Web Serial is not supported in this browser. Use Chrome, Edge, or Opera on desktop over HTTPS.',
+    );
   }
   return navigator.serial.requestPort();
 }
@@ -81,7 +83,9 @@ export function formatSerialPortLabel(port: SerialPort): string {
       const vid = info.usbVendorId.toString(16).padStart(4, '0').toUpperCase();
       return `USB Serial (${vid})`;
     }
-  } catch { /* ignore */ }
+  } catch {
+    /* ignore */
+  }
   return 'Serial port';
 }
 
@@ -186,7 +190,11 @@ export async function openWebSerialSession(
           }
           if (!value || value.byteLength === 0) continue;
           if (bufferedBytes + value.byteLength > maxBufferBytes) {
-            failFatal(new Error(`Serial receive buffer overflow: exceeded ${maxBufferBytes.toLocaleString('en-US')} bytes.`));
+            failFatal(
+              new Error(
+                `Serial receive buffer overflow: exceeded ${maxBufferBytes.toLocaleString('en-US')} bytes.`,
+              ),
+            );
             break;
           }
           chunks.push(value.slice());
@@ -198,14 +206,20 @@ export async function openWebSerialSession(
         const name = (err as { name?: string } | null)?.name ?? '';
         if (RECOVERABLE_SERIAL_ERRORS.has(name) && port.readable) {
           // Recoverable framing/parity/break/overrun: release lock in finally and re-acquire reader.
-          await new Promise<void>((resolve) => { setTimeout(resolve, 10); });
+          await new Promise<void>((resolve) => {
+            setTimeout(resolve, 10);
+          });
           continue;
         }
         failFatal(err instanceof Error ? err : new Error(String(err)));
         break;
       } finally {
         if (activeReader === reader) activeReader = null;
-        try { reader.releaseLock(); } catch { /* ignore */ }
+        try {
+          reader.releaseLock();
+        } catch {
+          /* ignore */
+        }
       }
       if (endedCleanly && !closed && !fatalError) {
         failFatal(new Error('Serial port readable stream closed unexpectedly.'));
@@ -326,9 +340,12 @@ export async function openWebSerialSession(
       };
 
       const timer = setTimeout(() => {
-        const timeoutErr = opts.flowControl === 'hardware'
-          ? new Error('Serial write timed out (hardware RTS/CTS flow control stalled). Switch Flow control to None (3-wire cable) and try again.')
-          : new Error(`Serial write timed out after ${limitMs} ms.`);
+        const timeoutErr =
+          opts.flowControl === 'hardware'
+            ? new Error(
+                'Serial write timed out (hardware RTS/CTS flow control stalled). Switch Flow control to None (3-wire cable) and try again.',
+              )
+            : new Error(`Serial write timed out after ${limitMs} ms.`);
         failFatal(timeoutErr);
         void activeWriter.abort(timeoutErr).catch(() => {});
         finish(timeoutErr);
@@ -361,7 +378,9 @@ export async function openWebSerialSession(
       close: async () => {
         clearBuffer();
         if (!closed && !fatalError && softCloseDelayMs > 0) {
-          await new Promise<void>((resolve) => { setTimeout(resolve, softCloseDelayMs); });
+          await new Promise<void>((resolve) => {
+            setTimeout(resolve, softCloseDelayMs);
+          });
           clearBuffer();
         }
       },
@@ -372,8 +391,14 @@ export async function openWebSerialSession(
     new Promise<void>((resolve) => {
       const timer = setTimeout(resolve, ms);
       p.then(
-        () => { clearTimeout(timer); resolve(); },
-        () => { clearTimeout(timer); resolve(); },
+        () => {
+          clearTimeout(timer);
+          resolve();
+        },
+        () => {
+          clearTimeout(timer);
+          resolve();
+        },
       );
     });
 
@@ -403,7 +428,11 @@ export async function openWebSerialSession(
           // Bound writer.abort() because WHATWG WritableStream waits for an in-flight stalled sink write.
           await withTimeout(w.abort(fatalError), 250);
         }
-        try { w.releaseLock(); } catch { /* ignore */ }
+        try {
+          w.releaseLock();
+        } catch {
+          /* ignore */
+        }
       }
 
       await withTimeout(port.close(), 500);

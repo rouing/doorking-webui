@@ -5,7 +5,15 @@ import { MobileSearchBar } from './MobilePrimitives.tsx';
 import { errorText } from '../api.ts';
 import { Choice } from './fields.tsx';
 import type { ResidentRow, TransactionRow } from '../types.ts';
-import { cell, downloadCsv, fieldOf, fmtTime, hidePortalHoldNoise, residentFinder, txTone } from '../format.ts';
+import {
+  cell,
+  downloadCsv,
+  fieldOf,
+  fmtTime,
+  hidePortalHoldNoise,
+  residentFinder,
+  txTone,
+} from '../format.ts';
 export { hidePortalHoldNoise };
 import { nextSort, SortHead, sortRows, useShownRows, type Column, type Sort } from '../table.tsx';
 import { useBackLayer } from '../back.ts';
@@ -30,12 +38,25 @@ import {
   type StatusChipTone,
 } from '../ui/index.ts';
 
-export const TX_COLUMNS: Column[] = [['Date', 'date'], ['Time', 'time'], ['Event Type', 'eventType'], ['Number', 'number'],
-  ['Name', 'name'], ['Access', 'access'], ['Relay', 'relay'], ['APB', 'apb'], ['Directory Code', 'directoryCode']];
+export const TX_COLUMNS: Column[] = [
+  ['Date', 'date'],
+  ['Time', 'time'],
+  ['Event Type', 'eventType'],
+  ['Number', 'number'],
+  ['Name', 'name'],
+  ['Access', 'access'],
+  ['Relay', 'relay'],
+  ['APB', 'apb'],
+  ['Directory Code', 'directoryCode'],
+];
 
-const txValue = (col: string) => (col === 'time'
-  ? (transaction: TransactionRow) => { const date = new Date(transaction.ts); return date.getHours() * 60 + date.getMinutes(); }
-  : (transaction: TransactionRow) => fieldOf(transaction, col));
+const txValue = (col: string) =>
+  col === 'time'
+    ? (transaction: TransactionRow) => {
+        const date = new Date(transaction.ts);
+        return date.getHours() * 60 + date.getMinutes();
+      }
+    : (transaction: TransactionRow) => fieldOf(transaction, col);
 
 type ToneKey = 'red' | 'amber' | 'green';
 const TONE_BG: Record<ToneKey, string> = {
@@ -61,14 +82,17 @@ export interface TransactionCardProps {
  * e.g. `"Entry Code · Admit"`, `"Portal Open · Admit"`, `"Cards · Deny"`.
  */
 function combinedEventAccessLabel(transaction: TransactionRow): string {
-  const event = transaction.source === 'portal'
-    ? 'Portal Open'
-    : (transaction.eventType || 'Event');
+  const event = transaction.source === 'portal' ? 'Portal Open' : transaction.eventType || 'Event';
   return [event, transaction.access].filter(Boolean).join(' · ');
 }
 
 function formatRelayPill(relay: string, relayLabels: Partial<Record<string, string>>): string {
-  const resolved = relayLabels[relay] || relay.trim().replace(/^relay\s+/i, '').trim();
+  const resolved =
+    relayLabels[relay] ||
+    relay
+      .trim()
+      .replace(/^relay\s+/i, '')
+      .trim();
   const firstChar = resolved[0];
   const formatted = firstChar ? firstChar.toUpperCase() + resolved.slice(1) : relay;
   return `Relay · ${formatted}`;
@@ -94,7 +118,14 @@ export function TransactionCard({
   onOpenSnap,
 }: TransactionCardProps) {
   const tone = txTone(transaction);
-  const accessTone: StatusChipTone = tone === 'green' ? 'success' : tone === 'red' ? 'error' : tone === 'amber' ? 'warning' : 'neutral';
+  const accessTone: StatusChipTone =
+    tone === 'green'
+      ? 'success'
+      : tone === 'red'
+        ? 'error'
+        : tone === 'amber'
+          ? 'warning'
+          : 'neutral';
   const displayName = transaction.name || transaction.eventType || 'Gate Event';
   const headline = transaction.directoryCode
     ? `${displayName} · #${transaction.directoryCode}`
@@ -117,25 +148,25 @@ export function TransactionCard({
                 >
                   {headline}
                 </Link>
-              ) : headline}
+              ) : (
+                headline
+              )}
             </Typography>
           )}
           <Inline gap={6} align="center" wrap>
-            {combined && (
-              <StatusChip size="sm" tone={accessTone} label={combined} />
-            )}
-            {dateTimeLabel && (
-              <StatusChip size="sm" tone="neutral" label={dateTimeLabel} />
-            )}
+            {combined && <StatusChip size="sm" tone={accessTone} label={combined} />}
+            {dateTimeLabel && <StatusChip size="sm" tone="neutral" label={dateTimeLabel} />}
             {transaction.relay && (
-              <StatusChip size="sm" tone="primary" label={formatRelayPill(transaction.relay, relayLabels)} />
+              <StatusChip
+                size="sm"
+                tone="primary"
+                label={formatRelayPill(transaction.relay, relayLabels)}
+              />
             )}
             {!hideApb && transaction.apb && (
               <StatusChip size="sm" tone="neutral" label={`APB · ${transaction.apb}`} />
             )}
-            {transaction.emailSent && (
-              <StatusChip size="sm" tone="primary" label="Email Sent" />
-            )}
+            {transaction.emailSent && <StatusChip size="sm" tone="primary" label="Email Sent" />}
           </Inline>
         </Stack>
         {snaps.settings && transaction.camera && (
@@ -162,18 +193,24 @@ interface TransactionsProps {
   onOpenSnap: (transaction: TransactionRow) => void;
 }
 
-const txSearchText = (transaction: TransactionRow, relayLabels: Partial<Record<string, string>>): string => [
-  transaction.date,
-  transaction.time,
-  transaction.source === 'portal' ? 'Portal Open' : transaction.eventType,
-  transaction.number || '',
-  transaction.name,
-  transaction.access,
-  transaction.relay,
-  transaction.relay ? (relayLabels[transaction.relay] || '') : '',
-  transaction.apb,
-  transaction.directoryCode,
-].join(' ').toLowerCase();
+const txSearchText = (
+  transaction: TransactionRow,
+  relayLabels: Partial<Record<string, string>>,
+): string =>
+  [
+    transaction.date,
+    transaction.time,
+    transaction.source === 'portal' ? 'Portal Open' : transaction.eventType,
+    transaction.number || '',
+    transaction.name,
+    transaction.access,
+    transaction.relay,
+    transaction.relay ? relayLabels[transaction.relay] || '' : '',
+    transaction.apb,
+    transaction.directoryCode,
+  ]
+    .join(' ')
+    .toLowerCase();
 
 /**
  * Window-level table virtualization for desktop transaction rows (`@tanstack/react-virtual`).
@@ -199,12 +236,19 @@ function useTableVirtualizer(count: number, estimateSize: number, measureKey: st
     window.addEventListener('resize', measure);
     return () => window.removeEventListener('resize', measure);
   }, [hasRows, measureKey]);
-  const virtualizer = useWindowVirtualizer({ count, estimateSize: () => estimateSize, overscan: 15, scrollMargin });
+  const virtualizer = useWindowVirtualizer({
+    count,
+    estimateSize: () => estimateSize,
+    overscan: 15,
+    scrollMargin,
+  });
   const items = count ? virtualizer.getVirtualItems() : [];
   const firstItem = items[0];
   const lastItem = items[items.length - 1];
   const topPad = firstItem ? Math.max(0, firstItem.start - scrollMargin) : 0;
-  const bottomPad = lastItem ? Math.max(0, virtualizer.getTotalSize() - (lastItem.end - scrollMargin)) : 0;
+  const bottomPad = lastItem
+    ? Math.max(0, virtualizer.getTotalSize() - (lastItem.end - scrollMargin))
+    : 0;
   return { containerRef, virtualizer, items, topPad, bottomPad };
 }
 
@@ -223,7 +267,14 @@ interface TransactionRowViewProps {
  * Renders one desktop transaction table row.
  */
 function TransactionRowView({
-  transaction, index, cols, person, snaps, onOpenResident, onOpenSnap, rowRef,
+  transaction,
+  index,
+  cols,
+  person,
+  snaps,
+  onOpenResident,
+  onOpenSnap,
+  rowRef,
 }: TransactionRowViewProps) {
   const tone = txTone(transaction);
   const residentLink = (label: string, resident: ResidentRow) => (
@@ -245,18 +296,24 @@ function TransactionRowView({
     >
       {cols.map(([label, key]) => (
         <TableCell key={key} label={label} data-col={key}>
-          {key === 'snap' ? <SnapCell transaction={transaction} snaps={snaps} onOpen={onOpenSnap} />
-            : key === 'eventType' ? (
-              <Inline gap={6} align="center" wrap>
-                {transaction.source === 'portal'
-                  ? <StatusChip tone="primary" size="sm" label="Portal Open" />
-                  : <span>{cell(fieldOf(transaction, key))}</span>}
-                {transaction.emailSent && <StatusChip size="sm" tone="primary" label="Email Sent" />}
-              </Inline>
-            )
-            : person && key === 'name' && transaction.name && transaction.directoryCode ? residentLink(transaction.name, person)
-            : person && key === 'number' && transaction.number ? residentLink(transaction.number, person)
-              : cell(fieldOf(transaction, key))}
+          {key === 'snap' ? (
+            <SnapCell transaction={transaction} snaps={snaps} onOpen={onOpenSnap} />
+          ) : key === 'eventType' ? (
+            <Inline gap={6} align="center" wrap>
+              {transaction.source === 'portal' ? (
+                <StatusChip tone="primary" size="sm" label="Portal Open" />
+              ) : (
+                <span>{cell(fieldOf(transaction, key))}</span>
+              )}
+              {transaction.emailSent && <StatusChip size="sm" tone="primary" label="Email Sent" />}
+            </Inline>
+          ) : person && key === 'name' && transaction.name && transaction.directoryCode ? (
+            residentLink(transaction.name, person)
+          ) : person && key === 'number' && transaction.number ? (
+            residentLink(transaction.number, person)
+          ) : (
+            cell(fieldOf(transaction, key))
+          )}
         </TableCell>
       ))}
     </TableRow>
@@ -305,14 +362,27 @@ function CameraDownloadProgress({ percent }: { percent: number | null }) {
  * @param props.onOpenSnap - Callback to open the snapshot viewer for a transaction.
  * @returns Rendered React element.
  */
-export function Transactions({ tx, apbEnabled = false, supportsApb = true, relayLabels = {}, exportDialogOpen = false, onExportDialogChange, onLoadOlder, residents, onOpenResident, snaps, onOpenSnap }: TransactionsProps) {
+export function Transactions({
+  tx,
+  apbEnabled = false,
+  supportsApb = true,
+  relayLabels = {},
+  exportDialogOpen = false,
+  onExportDialogChange,
+  onLoadOlder,
+  residents,
+  onOpenResident,
+  snaps,
+  onOpenSnap,
+}: TransactionsProps) {
   const showApb = apbEnabled && supportsApb;
   const baseCols: Column[] = showApb ? TX_COLUMNS : TX_COLUMNS.filter(([, key]) => key !== 'apb');
   const cols: Column[] = snaps.settings ? [...baseCols, ['Camera', 'snap']] : baseCols;
   const progress = snaps.run && snaps.running ? snaps.run.progress : undefined;
-  const progressPercent = progress && progress.frames > 0
-    ? Math.min(100, Math.round((progress.framesDone / progress.frames) * 100))
-    : null;
+  const progressPercent =
+    progress && progress.frames > 0
+      ? Math.min(100, Math.round((progress.framesDone / progress.frames) * 100))
+      : null;
   const phone = usePhone();
   const [days, setDays] = useState('7');
   const [filter, setFilter] = useState('');
@@ -343,13 +413,20 @@ export function Transactions({ tx, apbEnabled = false, supportsApb = true, relay
       out = out.filter((transaction) => transaction.ts >= since);
     }
     const query = filter.trim().toLowerCase();
-    if (query) out = out.filter((transaction) => txSearchText(transaction, relayLabels).includes(query));
+    if (query)
+      out = out.filter((transaction) => txSearchText(transaction, relayLabels).includes(query));
     return sortRows(out, sort, txValue);
   }, [baseRows, effectiveDays, filter, sort, relayLabels]);
 
   const PHONE_TX_STEP = 25;
-  const { limit, showMore } = useShownRows(phone ? rows.length : 0, `${filter}|${effectiveDays}`, phone ? PHONE_TX_STEP : undefined);
-  useEffect(() => { if (olderLoaded && phone) showMore(); }, [olderLoaded, phone, showMore]);
+  const { limit, showMore } = useShownRows(
+    phone ? rows.length : 0,
+    `${filter}|${effectiveDays}`,
+    phone ? PHONE_TX_STEP : undefined,
+  );
+  useEffect(() => {
+    if (olderLoaded && phone) showMore();
+  }, [olderLoaded, phone, showMore]);
   const loadOlder = useCallback(async () => {
     setOlderLoading(true);
     setOlderError('');
@@ -365,26 +442,36 @@ export function Transactions({ tx, apbEnabled = false, supportsApb = true, relay
   }, [onLoadOlder, pastDateWindow]);
 
   const bottomSentinelRef = useRef<HTMLDivElement | null>(null);
-  const canAutoLoadMore = phone && (rows.length > limit || (Boolean(tx && tx.next !== null && tx.next !== undefined) && !olderLoading && !olderError));
+  const canAutoLoadMore =
+    phone &&
+    (rows.length > limit ||
+      (Boolean(tx && tx.next !== null && tx.next !== undefined) && !olderLoading && !olderError));
   useEffect(() => {
     if (!canAutoLoadMore) return;
     const node = bottomSentinelRef.current;
     if (!node || typeof IntersectionObserver === 'undefined') return;
-    const observer = new IntersectionObserver((entries) => {
-      if (!entries.some((entry) => entry.isIntersecting)) return;
-      if (rows.length > limit) {
-        showMore();
-        return;
-      }
-      if (tx && tx.next !== null && tx.next !== undefined && !olderLoading && !olderError) {
-        void loadOlder();
-      }
-    }, { rootMargin: '200px 0px' });
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some((entry) => entry.isIntersecting)) return;
+        if (rows.length > limit) {
+          showMore();
+          return;
+        }
+        if (tx && tx.next !== null && tx.next !== undefined && !olderLoading && !olderError) {
+          void loadOlder();
+        }
+      },
+      { rootMargin: '200px 0px' },
+    );
     observer.observe(node);
     return () => observer.disconnect();
   }, [canAutoLoadMore, rows.length, limit, showMore, tx, olderLoading, olderError, loadOlder]);
-  const csv = () => downloadCsv('transactions.csv', baseCols.map((column) => column[0]),
-    rows.map((transaction) => baseCols.map(([, key]) => cell(fieldOf(transaction, key)))));
+  const csv = () =>
+    downloadCsv(
+      'transactions.csv',
+      baseCols.map((column) => column[0]),
+      rows.map((transaction) => baseCols.map(([, key]) => cell(fieldOf(transaction, key)))),
+    );
 
   const measureKey = [
     Boolean(snaps.settings),
@@ -401,7 +488,11 @@ export function Transactions({ tx, apbEnabled = false, supportsApb = true, relay
     measureKey,
   );
 
-  const renderEntry = (transaction: TransactionRow, index: number, rowRef?: (element: HTMLTableRowElement | null) => void) => {
+  const renderEntry = (
+    transaction: TransactionRow,
+    index: number,
+    rowRef?: (element: HTMLTableRowElement | null) => void,
+  ) => {
     const id = `${transaction.raw}-${index}`;
     return (
       <TransactionRowView
@@ -427,14 +518,21 @@ export function Transactions({ tx, apbEnabled = false, supportsApb = true, relay
             headline="Export or download"
             size="medium"
             onClose={() => onExportDialogChange?.(false)}
-            actions={<Button variant="text" onClick={() => onExportDialogChange?.(false)}>Close</Button>}
+            actions={
+              <Button variant="text" onClick={() => onExportDialogChange?.(false)}>
+                Close
+              </Button>
+            }
           >
             <Stack gap={10} style={{ paddingTop: 4 }}>
               <Button
                 variant="filled"
                 className="dk-btn-full"
                 disabled={!rows.length}
-                onClick={() => { onExportDialogChange?.(false); csv(); }}
+                onClick={() => {
+                  onExportDialogChange?.(false);
+                  csv();
+                }}
               >
                 Export Activity CSV
               </Button>
@@ -443,7 +541,10 @@ export function Transactions({ tx, apbEnabled = false, supportsApb = true, relay
                   variant="filled"
                   className="dk-btn-full"
                   disabled={snaps.running}
-                  onClick={() => { onExportDialogChange?.(false); void snaps.runAll(); }}
+                  onClick={() => {
+                    onExportDialogChange?.(false);
+                    void snaps.runAll();
+                  }}
                 >
                   {snaps.running
                     ? 'Camera download already running'
@@ -456,14 +557,14 @@ export function Transactions({ tx, apbEnabled = false, supportsApb = true, relay
           </Dialog>
         </OverlayHost>
       )}
-      {!phone && <Typography variant="headlineSmall" as="h2">Activity</Typography>}
+      {!phone && (
+        <Typography variant="headlineSmall" as="h2">
+          Activity
+        </Typography>
+      )}
       {phone ? (
         <Stack gap={8}>
-          <MobileSearchBar
-            value={filter}
-            onChange={setFilter}
-            placeholder="Search activity"
-          />
+          <MobileSearchBar value={filter} onChange={setFilter} placeholder="Search activity" />
           {snaps.settings && snaps.running && (
             <Surface level={2} radius="md" pad={16}>
               <Inline gap={10} align="center">
@@ -497,7 +598,12 @@ export function Transactions({ tx, apbEnabled = false, supportsApb = true, relay
             value={days}
             onChange={setDays}
             ariaLabel="Time range"
-            options={[['1', 'Last 24 hours'], ['7', 'Last 7 days'], ['30', 'Last 30 days'], ['0', 'All']]}
+            options={[
+              ['1', 'Last 24 hours'],
+              ['7', 'Last 7 days'],
+              ['30', 'Last 30 days'],
+              ['0', 'All'],
+            ]}
           />
           <TextField
             density="compact"
@@ -507,14 +613,21 @@ export function Transactions({ tx, apbEnabled = false, supportsApb = true, relay
             value={filter}
             onInput={(event) => setFilter(event.detail.value)}
           />
-          <Button variant="tonal" size="s" onClick={csv} disabled={!rows.length}>Export Activity CSV</Button>
+          <Button variant="tonal" size="s" onClick={csv} disabled={!rows.length}>
+            Export Activity CSV
+          </Button>
           {snaps.settings && (
             <Button variant="tonal" size="s" disabled={snaps.running} onClick={snaps.runAll}>
               {snaps.video ? 'Get camera videos' : 'Get camera snapshots'}
             </Button>
           )}
           {snaps.settings && snaps.running && (
-            <Button variant="tonal" size="s" disabled={Boolean(snaps.run?.stopping)} onClick={snaps.stop}>
+            <Button
+              variant="tonal"
+              size="s"
+              disabled={Boolean(snaps.run?.stopping)}
+              onClick={snaps.stop}
+            >
               {snaps.video ? 'Stop videos' : 'Stop snapshots'}
             </Button>
           )}
@@ -524,7 +637,8 @@ export function Transactions({ tx, apbEnabled = false, supportsApb = true, relay
             </div>
           )}
           <Typography variant="bodyMedium" tone="muted">
-            {!tx ? 'No transactions yet. Pull transactions from the gate.'
+            {!tx
+              ? 'No transactions yet. Pull transactions from the gate.'
               : `${rows.length} transactions · downloaded ${fmtTime(tx.updated)}`}
           </Typography>
           {tx && tx.next !== null && tx.next !== undefined && (
@@ -533,17 +647,27 @@ export function Transactions({ tx, apbEnabled = false, supportsApb = true, relay
               size="s"
               onClick={loadOlder}
               disabled={olderLoading}
-              title={pastDateWindow
-                ? 'All transactions in this date range are loaded — click to switch to All dates and load older transactions'
-                : `Only the newest ${tx.rows.length} transactions are loaded`}
+              title={
+                pastDateWindow
+                  ? 'All transactions in this date range are loaded — click to switch to All dates and load older transactions'
+                  : `Only the newest ${tx.rows.length} transactions are loaded`
+              }
             >
-              {olderLoading ? 'Loading…' : pastDateWindow ? 'Load older (All dates)' : 'Load older transactions'}
+              {olderLoading
+                ? 'Loading…'
+                : pastDateWindow
+                  ? 'Load older (All dates)'
+                  : 'Load older transactions'}
             </Button>
           )}
         </Inline>
       )}
       {olderError && <Alert severity="error">{olderError}</Alert>}
-      {!phone && snaps.settings && snaps.info && <Typography variant="bodyMedium" tone="muted">{snaps.info}</Typography>}
+      {!phone && snaps.settings && snaps.info && (
+        <Typography variant="bodyMedium" tone="muted">
+          {snaps.info}
+        </Typography>
+      )}
       {phone ? (
         <Stack gap={10}>
           <Stack gap={10}>
@@ -572,7 +696,14 @@ export function Transactions({ tx, apbEnabled = false, supportsApb = true, relay
               </Button>
             </Stack>
           ) : tx && tx.next !== null && tx.next !== undefined ? (
-            <Button variant="tonal" className="dk-btn-full" disabled={olderLoading} onClick={() => { void loadOlder(); }}>
+            <Button
+              variant="tonal"
+              className="dk-btn-full"
+              disabled={olderLoading}
+              onClick={() => {
+                void loadOlder();
+              }}
+            >
               {olderLoading ? 'Loading…' : 'Show more'}
             </Button>
           ) : null}
@@ -584,8 +715,14 @@ export function Transactions({ tx, apbEnabled = false, supportsApb = true, relay
               <SortHead
                 cols={cols}
                 sort={sort}
-                onSort={(column) => { if (column !== 'snap') setSort(nextSort(sort, column, true)); }}
-                title={(column) => (column === 'time' ? 'Click to sort. After sorting by Date, sorts the times within each date.' : 'Click to sort')}
+                onSort={(column) => {
+                  if (column !== 'snap') setSort(nextSort(sort, column, true));
+                }}
+                title={(column) =>
+                  column === 'time'
+                    ? 'Click to sort. After sorting by Date, sorts the times within each date.'
+                    : 'Click to sort'
+                }
               />
               <TableBody>
                 {topPad > 0 && (
@@ -599,7 +736,10 @@ export function Transactions({ tx, apbEnabled = false, supportsApb = true, relay
                 })}
                 {bottomPad > 0 && (
                   <tr aria-hidden="true" style={{ height: bottomPad }}>
-                    <td colSpan={cols.length} style={{ padding: 0, border: 0, height: bottomPad }} />
+                    <td
+                      colSpan={cols.length}
+                      style={{ padding: 0, border: 0, height: bottomPad }}
+                    />
                   </tr>
                 )}
               </TableBody>

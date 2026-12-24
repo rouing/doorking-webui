@@ -1,6 +1,20 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from 'react';
 import { Button, Dialog, Divider, LoadingIndicator } from 'material/react';
-import type { AlertCategory, HistoryEvent, HistoryReply, OutboxEmailInfo, PullArchiveEntry, SendChange } from '../types.ts';
+import type {
+  AlertCategory,
+  HistoryEvent,
+  HistoryReply,
+  OutboxEmailInfo,
+  PullArchiveEntry,
+  SendChange,
+} from '../types.ts';
 import { ALERT_CATEGORIES } from '../lib/shared.ts';
 import { errorText, useIsAdmin, useReadOnly, type GateApi } from '../api.ts';
 import { useBackLayer } from '../back.ts';
@@ -28,8 +42,18 @@ import {
 import { ChangesDiffTable } from './ChangesDiffTable.tsx';
 
 export const ACTIONS: Record<string, string> = {
-  change: 'Change', revert: 'Revert', pull: 'Pull', send: 'Send', relay: 'Relay', camera: 'Camera',
-  access: 'Users', login: 'Gate login', apikey: 'API key', webhook: 'Webhook', bridge: 'Bridge device', note: 'Note',
+  change: 'Change',
+  revert: 'Revert',
+  pull: 'Pull',
+  send: 'Send',
+  relay: 'Relay',
+  camera: 'Camera',
+  access: 'Users',
+  login: 'Gate login',
+  apikey: 'API key',
+  webhook: 'Webhook',
+  bridge: 'Bridge device',
+  note: 'Note',
 };
 
 const EMAIL_CATEGORY_LABELS = Object.fromEntries(
@@ -49,7 +73,8 @@ const DETAIL_CHANGE_TONE: Record<string, StatusChipTone> = {
   removed: 'error',
 };
 
-const FAILED_ROW_BG = 'color-mix(in srgb, var(--mtrl-sys-color-error) 14%, var(--mtrl-sys-color-surface-container-low))';
+const FAILED_ROW_BG =
+  'color-mix(in srgb, var(--mtrl-sys-color-error) 14%, var(--mtrl-sys-color-surface-container-low))';
 
 function emailStatusMeta(status: string): { label: string; tone: StatusChipTone } {
   const norm = status.trim().toLowerCase();
@@ -77,7 +102,9 @@ function EmailLogBody({ loading, emailEnabled, emails, phone }: EmailLogBodyProp
     return (
       <Inline gap={12} align="center">
         <LoadingIndicator size={18} aria-label="Loading email delivery log" />
-        <Typography variant="bodyMedium" tone="muted">Loading email log…</Typography>
+        <Typography variant="bodyMedium" tone="muted">
+          Loading email log…
+        </Typography>
       </Inline>
     );
   }
@@ -105,7 +132,10 @@ function EmailLogBody({ loading, emailEnabled, emails, phone }: EmailLogBodyProp
             <Surface key={entry.id} level={2} radius="md" pad={12}>
               <Stack gap={4}>
                 <Inline gap={8} wrap align="center" justify="space-between">
-                  <Typography variant="titleSmall" style={{ fontWeight: 600, wordBreak: 'break-all' }}>
+                  <Typography
+                    variant="titleSmall"
+                    style={{ fontWeight: 600, wordBreak: 'break-all' }}
+                  >
                     {entry.to}
                   </Typography>
                   <StatusChip size="sm" tone={status.tone} label={status.label} />
@@ -113,7 +143,9 @@ function EmailLogBody({ loading, emailEnabled, emails, phone }: EmailLogBodyProp
                 <Typography variant="bodyMedium">{entry.subject}</Typography>
                 <Inline gap={6} wrap align="center">
                   <StatusChip size="sm" label={emailCategoryLabel(entry)} />
-                  <Typography as="span" variant="bodySmall" tone="muted">{timestamp}</Typography>
+                  <Typography as="span" variant="bodySmall" tone="muted">
+                    {timestamp}
+                  </Typography>
                 </Inline>
                 {entry.error && (
                   <Typography variant="bodySmall" tone="error" style={{ wordBreak: 'break-word' }}>
@@ -146,22 +178,33 @@ function EmailLogBody({ loading, emailEnabled, emails, phone }: EmailLogBodyProp
             return (
               <TableRow key={entry.id}>
                 <TableCell label="Time" style={{ whiteSpace: 'nowrap' }}>
-                  <Typography as="span" variant="bodySmall" tone="muted">{timestamp}</Typography>
+                  <Typography as="span" variant="bodySmall" tone="muted">
+                    {timestamp}
+                  </Typography>
                 </TableCell>
                 <TableCell label="Recipient" style={{ wordBreak: 'break-all' }}>
-                  <Typography as="span" variant="bodyMedium">{entry.to}</Typography>
+                  <Typography as="span" variant="bodyMedium">
+                    {entry.to}
+                  </Typography>
                 </TableCell>
                 <TableCell label="Category">
                   <StatusChip size="sm" label={emailCategoryLabel(entry)} />
                 </TableCell>
                 <TableCell label="Subject">
-                  <Typography as="span" variant="bodyMedium">{entry.subject}</Typography>
+                  <Typography as="span" variant="bodyMedium">
+                    {entry.subject}
+                  </Typography>
                 </TableCell>
                 <TableCell label="Status">
                   <Stack gap={4} align="flex-start">
                     <StatusChip size="sm" tone={status.tone} label={status.label} />
                     {entry.error && (
-                      <Typography as="span" variant="bodySmall" tone="error" style={{ wordBreak: 'break-word', maxWidth: 260 }}>
+                      <Typography
+                        as="span"
+                        variant="bodySmall"
+                        tone="error"
+                        style={{ wordBreak: 'break-word', maxWidth: 260 }}
+                      >
                         {entry.error}
                       </Typography>
                     )}
@@ -190,7 +233,10 @@ function EmailDeliveryLogCard({ gapi }: { gapi: GateApi }) {
     setLoading(true);
     setError('');
     try {
-      const reply = await gapi<{ emailEnabled: boolean; emails: OutboxEmailInfo[] }>('GET', '/emails?limit=50');
+      const reply = await gapi<{ emailEnabled: boolean; emails: OutboxEmailInfo[] }>(
+        'GET',
+        '/emails?limit=50',
+      );
       if (reqId.current !== id) return;
       setEmailEnabled(reply.emailEnabled);
       setEmails(reply.emails || []);
@@ -216,18 +262,25 @@ function EmailDeliveryLogCard({ gapi }: { gapi: GateApi }) {
     <Accordion
       expanded={expanded}
       onChange={setExpanded}
-      summary={(
+      summary={
         <Typography as="h2" variant="titleMedium" style={{ fontWeight: 500 }}>
           Email delivery log{emails.length > 0 ? ` (${emails.length})` : ''}
         </Typography>
-      )}
+      }
     >
       <Stack gap={12}>
         <Inline gap={12} wrap align="center" justify="space-between">
           <Typography variant="bodyMedium" tone="muted">
             Recent gate alert and notification emails sent from this server (up to 50 most recent).
           </Typography>
-          <Button size="s" variant="tonal" disabled={loading} onClick={() => { void load(); }}>
+          <Button
+            size="s"
+            variant="tonal"
+            disabled={loading}
+            onClick={() => {
+              void load();
+            }}
+          >
             Refresh
           </Button>
         </Inline>
@@ -286,19 +339,30 @@ function HistoryEventCard({
         {details.length > 0 && (
           <StatusChip
             size="sm"
-            label={expanded ? 'Hide changes' : `${details.length} detail${details.length === 1 ? '' : 's'}`}
+            label={
+              expanded
+                ? 'Hide changes'
+                : `${details.length} detail${details.length === 1 ? '' : 's'}`
+            }
           />
         )}
       </Inline>
       {failed && entry.error && (
-        <Typography as="span" variant="bodySmall" tone="error">{entry.error}</Typography>
+        <Typography as="span" variant="bodySmall" tone="error">
+          {entry.error}
+        </Typography>
       )}
     </Stack>
   );
 
   return (
     <Surface level={1} radius="md" pad={0} style={rowStyle}>
-      <Inline gap={8} align="center" justify="space-between" style={{ paddingRight: showRevert ? 16 : 0 }}>
+      <Inline
+        gap={8}
+        align="center"
+        justify="space-between"
+        style={{ paddingRight: showRevert ? 16 : 0 }}
+      >
         {details.length > 0 ? (
           <InteractiveRow
             aria-expanded={expanded}
@@ -315,9 +379,7 @@ function HistoryEventCard({
             {summaryContent}
           </InteractiveRow>
         ) : (
-          <div style={{ flex: 1, minWidth: 0, padding: 16 }}>
-            {summaryContent}
-          </div>
+          <div style={{ flex: 1, minWidth: 0, padding: 16 }}>{summaryContent}</div>
         )}
         {showRevert && (
           <div style={{ flexShrink: 0 }}>
@@ -335,7 +397,9 @@ function HistoryEventCard({
               <Surface key={detail.key + detail.label} level={2} radius="md" pad={10}>
                 <Stack gap={6}>
                   <Inline gap={6} wrap align="center">
-                    <Typography variant="bodyMedium" style={{ fontWeight: 600 }}>{detail.label}</Typography>
+                    <Typography variant="bodyMedium" style={{ fontWeight: 600 }}>
+                      {detail.label}
+                    </Typography>
                     {detail.change && detail.change !== 'changed' && (
                       <StatusChip
                         size="sm"
@@ -348,7 +412,8 @@ function HistoryEventCard({
                     <Stack gap={4}>
                       {detail.fields.map((field, i) => (
                         <Typography key={i} variant="bodySmall" tone="muted">
-                          <strong>{field.field}:</strong> {field.from || '—'} → <strong>{field.to || '—'}</strong>
+                          <strong>{field.field}:</strong> {field.from || '—'} →{' '}
+                          <strong>{field.to || '—'}</strong>
                         </Typography>
                       ))}
                     </Stack>
@@ -381,7 +446,10 @@ export function History({ gapi, onReverted }: HistoryProps) {
   const phone = usePhone();
   const [history, setHistory] = useState<HistoryReply | null>(null);
   const [pulls, setPulls] = useState<PullArchiveEntry[]>([]);
-  const [diffView, setDiffView] = useState<{ pull: PullArchiveEntry; changes: SendChange[] } | null>(null);
+  const [diffView, setDiffView] = useState<{
+    pull: PullArchiveEntry;
+    changes: SendChange[];
+  } | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [shown, setShown] = useState(EVENTS_PAGE);
   const [info, setInfo] = useState('Loading…');
@@ -414,28 +482,42 @@ export function History({ gapi, onReverted }: HistoryProps) {
         setArchiveWarning(`Past pulls unavailable: ${errorText(archiveRes.reason)}`);
       }
       setShown(EVENTS_PAGE);
-      setInfo(`${reply.events.length} event${reply.events.length === 1 ? '' : 's'}, most recent first`);
+      setInfo(
+        `${reply.events.length} event${reply.events.length === 1 ? '' : 's'}, most recent first`,
+      );
     } catch (err) {
       if (reqId.current !== id) return;
       setInfo('');
       setError(errorText(err));
     }
   }, [gapi]);
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    void load();
+  }, [load]);
 
   async function previewPull(pull: PullArchiveEntry) {
     setError('');
     try {
-      const reply = await gapi<{ pull: PullArchiveEntry; changes: SendChange[] }>('GET', `/pull-archive/${pull.id}/diff`);
+      const reply = await gapi<{ pull: PullArchiveEntry; changes: SendChange[] }>(
+        'GET',
+        `/pull-archive/${pull.id}/diff`,
+      );
       setDiffView(reply);
-    } catch (err) { setError(errorText(err)); }
+    } catch (err) {
+      setError(errorText(err));
+    }
   }
 
   async function restorePull(pull: PullArchiveEntry) {
-    if (!await confirm({
-      title: `Restore pull from ${fmtTime(pull.pulledAt)}?`, action: 'Restore to working copy', color: 'red',
-      body: 'This replaces the working copy with this archived pull. The physical gate is not changed until you Send to gate, and this restore can be reverted in History.',
-    })) return;
+    if (
+      !(await confirm({
+        title: `Restore pull from ${fmtTime(pull.pulledAt)}?`,
+        action: 'Restore to working copy',
+        color: 'red',
+        body: 'This replaces the working copy with this archived pull. The physical gate is not changed until you Send to gate, and this restore can be reverted in History.',
+      }))
+    )
+      return;
     setError('');
     try {
       await gapi('POST', `/pull-archive/${pull.id}/restore`, {});
@@ -443,21 +525,29 @@ export function History({ gapi, onReverted }: HistoryProps) {
       await load();
       setInfo(`Restored pull #${pull.id} into the working copy. Review it, then Send to gate.`);
       onReverted();
-    } catch (err) { setError(errorText(err)); }
+    } catch (err) {
+      setError(errorText(err));
+    }
   }
 
   async function revert(event: HistoryEvent) {
-    if (!await confirm({
-      title: `Revert "${event.summary}"?`, action: 'Revert',
-      body: 'This undoes the change in the working copy. The gate is not changed until you Send to gate.',
-    })) return;
+    if (
+      !(await confirm({
+        title: `Revert "${event.summary}"?`,
+        action: 'Revert',
+        body: 'This undoes the change in the working copy. The gate is not changed until you Send to gate.',
+      }))
+    )
+      return;
     setError('');
     try {
       await gapi('POST', `/history/${encodeURIComponent(event.id)}/revert`, {});
       await load();
       setInfo('Reverted in the working copy. Review it, then Send to gate.');
       onReverted();
-    } catch (err) { setError(errorText(err)); }
+    } catch (err) {
+      setError(errorText(err));
+    }
   }
 
   const events = history?.events || [];
@@ -466,11 +556,16 @@ export function History({ gapi, onReverted }: HistoryProps) {
   return (
     <Stack gap={phone ? 12 : 16}>
       {dialog}
-      {!phone && <Typography as="h1" variant="headlineSmall">History</Typography>}
+      {!phone && (
+        <Typography as="h1" variant="headlineSmall">
+          History
+        </Typography>
+      )}
       {!phone && (
         <Typography variant="bodyMedium" tone="muted">
-          Pulls, sends, live relay changes and working-copy changes for this gate. Tap an event with changes to inspect
-          details. <strong>Revert</strong> undoes a change in the working copy only; review it, then use Send to gate.
+          Pulls, sends, live relay changes and working-copy changes for this gate. Tap an event with
+          changes to inspect details. <strong>Revert</strong> undoes a change in the working copy
+          only; review it, then use Send to gate.
         </Typography>
       )}
       {error && <Alert severity="error">{error}</Alert>}
@@ -478,17 +573,18 @@ export function History({ gapi, onReverted }: HistoryProps) {
 
       {pulls.length > 0 && (
         <Accordion
-          summary={(
+          summary={
             <Typography as="h2" variant="titleMedium" style={{ fontWeight: 500 }}>
               Past pulls ({pulls.length})
             </Typography>
-          )}
+          }
         >
           <Stack gap={10}>
             {!phone && (
               <Typography variant="bodyMedium" tone="muted">
-                Up to 50 distinct residents pulls are archived per gate. Compare any past pull against your current working
-                copy, or restore it to the working copy (nothing touches the gate until Send to gate).
+                Up to 50 distinct residents pulls are archived per gate. Compare any past pull
+                against your current working copy, or restore it to the working copy (nothing
+                touches the gate until Send to gate).
               </Typography>
             )}
             <Stack gap={8}>
@@ -502,7 +598,9 @@ export function History({ gapi, onReverted }: HistoryProps) {
                       <StatusChip size="sm" label={`${pull.cardsCount} cards`} />
                     </Inline>
                     <Inline gap={8} style={{ flexShrink: 0, marginLeft: 'auto' }}>
-                      <Button size="s" variant="tonal" onClick={() => previewPull(pull)}>Compare</Button>
+                      <Button size="s" variant="tonal" onClick={() => previewPull(pull)}>
+                        Compare
+                      </Button>
                       {!readOnly && (
                         <Button size="s" variant="tonal" onClick={() => restorePull(pull)}>
                           Restore
@@ -524,15 +622,21 @@ export function History({ gapi, onReverted }: HistoryProps) {
         {!phone && (
           <Inline gap={12} wrap align="center" justify="space-between">
             <Inline gap={8} align="center">
-              <Typography as="h2" variant="titleLarge">Events</Typography>
+              <Typography as="h2" variant="titleLarge">
+                Events
+              </Typography>
               {info && <StatusChip size="sm" label={info} />}
             </Inline>
-            <Button size="s" variant="tonal" onClick={load}>Refresh</Button>
+            <Button size="s" variant="tonal" onClick={load}>
+              Refresh
+            </Button>
           </Inline>
         )}
         {!events.length ? (
           <Surface level={1} radius="md" pad={16}>
-            <Typography variant="bodyMedium" tone="muted">No history events yet.</Typography>
+            <Typography variant="bodyMedium" tone="muted">
+              No history events yet.
+            </Typography>
           </Surface>
         ) : (
           <Stack gap={10}>
@@ -570,11 +674,15 @@ export function History({ gapi, onReverted }: HistoryProps) {
           size="medium"
           className="dk-dialog-wide"
           style={{ '--dk-dialog-max-width': '900px' } as CSSProperties}
-          headline={diffView ? `Changes to restore pull from ${fmtTime(diffView.pull.pulledAt)}` : ''}
+          headline={
+            diffView ? `Changes to restore pull from ${fmtTime(diffView.pull.pulledAt)}` : ''
+          }
           onClose={() => setDiffView(null)}
-          actions={(
+          actions={
             <>
-              <Button variant="text" onClick={() => setDiffView(null)}>Close</Button>
+              <Button variant="text" onClick={() => setDiffView(null)}>
+                Close
+              </Button>
               {diffView && !readOnly && diffView.changes.length > 0 && (
                 <Button
                   variant="filled"
@@ -585,13 +693,21 @@ export function History({ gapi, onReverted }: HistoryProps) {
                 </Button>
               )}
             </>
-          )}
+          }
         >
-          {diffView && (diffView.changes.length === 0 ? (
-            <Typography variant="bodyMedium" tone="muted">The working copy already matches this pull.</Typography>
-          ) : (
-            <ChangesDiffTable changes={diffView.changes} fromLabel="Current" toLabel="Archived" maxHeight={380} />
-          ))}
+          {diffView &&
+            (diffView.changes.length === 0 ? (
+              <Typography variant="bodyMedium" tone="muted">
+                The working copy already matches this pull.
+              </Typography>
+            ) : (
+              <ChangesDiffTable
+                changes={diffView.changes}
+                fromLabel="Current"
+                toLabel="Archived"
+                maxHeight={380}
+              />
+            ))}
         </Dialog>
       </OverlayHost>
     </Stack>

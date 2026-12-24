@@ -23,18 +23,26 @@ import type {
 export const BRIDGE_ADMIN_MESSAGES = {
   offline: 'The bridge is offline.',
   revoked: 'This bridge is revoked.',
-  adminUnsupported: "This bridge's firmware does not support remote administration. Update the bridge's firmware.",
+  adminUnsupported:
+    "This bridge's firmware does not support remote administration. Update the bridge's firmware.",
   adminInFlight: 'Another change to this bridge is in progress. Try again when it finishes.',
-  jobRunning: "The gate's bridge is in use by a pull, send, relay call or update. Try again when it ends.",
+  jobRunning:
+    "The gate's bridge is in use by a pull, send, relay call or update. Try again when it ends.",
   stickUpdating: 'A radio stick firmware update is in progress.',
   radioUnverified: "AT control is disabled until the radio's replies are verified on the bench.",
-  radioQueryUnsupported: "Reading the radio's settings is not available yet. The settings shown are the last ones this server set.",
-  farUnitAckRequired: 'Confirm that the radio at the gate will be changed to match; this bridge cannot change it.',
-  wifiReadOnlyHint: 'Wi-Fi can be changed only at the bridge (Bluetooth, USB-C console/Web Serial, or encrypted local setup).',
+  radioQueryUnsupported:
+    "Reading the radio's settings is not available yet. The settings shown are the last ones this server set.",
+  farUnitAckRequired:
+    'Confirm that the radio at the gate will be changed to match; this bridge cannot change it.',
+  wifiReadOnlyHint:
+    'Wi-Fi can be changed only at the bridge (Bluetooth, USB-C console/Web Serial, or encrypted local setup).',
 } as const;
 
 export interface BridgeAdminStateInput {
-  bridge: Pick<BridgeDeviceInfo, 'online' | 'state' | 'revokedAt' | 'features' | 'adminInFlight' | 'stickUpdate' | 'radio'>;
+  bridge: Pick<
+    BridgeDeviceInfo,
+    'online' | 'state' | 'revokedAt' | 'features' | 'adminInFlight' | 'stickUpdate' | 'radio'
+  >;
   radioInfo?: Pick<BridgeRadioInfo, 'readSupported'> | null;
   jobRunning?: boolean;
 }
@@ -63,12 +71,24 @@ export interface BridgeAdminState {
   restartDisabledReason: string | null;
 }
 
-const TERMINAL_STICK_STATES = new Set(['idle', 'done', 'ok', 'failed', 'error', 'aborted', 'cancelled']);
+const TERMINAL_STICK_STATES = new Set([
+  'idle',
+  'done',
+  'ok',
+  'failed',
+  'error',
+  'aborted',
+  'cancelled',
+]);
 
 /**
  * Evaluates all capability and operational disabled states for the Bridge Admin panel.
  */
-export function evaluateBridgeAdminState({ bridge, radioInfo, jobRunning }: BridgeAdminStateInput): BridgeAdminState {
+export function evaluateBridgeAdminState({
+  bridge,
+  radioInfo,
+  jobRunning,
+}: BridgeAdminStateInput): BridgeAdminState {
   const offline = !bridge.online;
   const revoked = bridge.state === 'revoked' || bridge.revokedAt !== null;
   const features = bridge.features ?? [];
@@ -78,7 +98,9 @@ export function evaluateBridgeAdminState({ bridge, radioInfo, jobRunning }: Brid
   const readSupported = Boolean(radioAtSupported && radioInfo?.readSupported);
   const adminInFlight = Boolean(bridge.adminInFlight);
   const jobActive = Boolean(jobRunning);
-  const stickUpdating = Boolean(bridge.stickUpdate && !TERMINAL_STICK_STATES.has(bridge.stickUpdate.state));
+  const stickUpdating = Boolean(
+    bridge.stickUpdate && !TERMINAL_STICK_STATES.has(bridge.stickUpdate.state),
+  );
 
   const readsDisabledReason = offline
     ? BRIDGE_ADMIN_MESSAGES.offline
@@ -102,12 +124,13 @@ export function evaluateBridgeAdminState({ bridge, radioInfo, jobRunning }: Brid
               : null;
   const writesDisabled = writesDisabledReason !== null;
 
-  const radioDisabledReason = writesDisabledReason
-    ?? (!radioAtSupported ? BRIDGE_ADMIN_MESSAGES.radioUnverified : null);
+  const radioDisabledReason =
+    writesDisabledReason ?? (!radioAtSupported ? BRIDGE_ADMIN_MESSAGES.radioUnverified : null);
   const radioDisabled = radioDisabledReason !== null;
 
-  const readRadioDisabledReason = readsDisabledReason
-    ?? (!radioAtSupported
+  const readRadioDisabledReason =
+    readsDisabledReason ??
+    (!radioAtSupported
       ? BRIDGE_ADMIN_MESSAGES.radioUnverified
       : !readSupported
         ? BRIDGE_ADMIN_MESSAGES.radioQueryUnsupported
@@ -241,14 +264,26 @@ const RC9_SET_RANGES: Record<string, { min: number; max: number }> = {
 };
 
 const RC9_QUERY_NAMES = new Set([
-  'SF', 'BW', 'CR', 'PWR', 'NETID', 'LBT', 'MODE', 'TXCH', 'RXCH', 'RSSI', 'ADDR', 'KEY', 'COMM', 'BAUD',
+  'SF',
+  'BW',
+  'CR',
+  'PWR',
+  'NETID',
+  'LBT',
+  'MODE',
+  'TXCH',
+  'RXCH',
+  'RSSI',
+  'ADDR',
+  'KEY',
+  'COMM',
+  'BAUD',
 ]);
 
 const RC9_BARE_NAMES = new Set(['VER', 'HELP']);
 
 export type Rc9CommandValidation =
-  | { ok: true; normalized: string }
-  | { ok: false; normalized: string; reason: string };
+  { ok: true; normalized: string } | { ok: false; normalized: string; reason: string };
 
 /**
  * Client-side `RC-9` AT command grammar validator (mirrors server and firmware allow-list).
@@ -276,16 +311,32 @@ export function validateRc9AtCommand(raw: string): Rc9CommandValidation {
     return { ok: false, normalized, reason: 'AT+EXIT is managed automatically by the bridge.' };
   }
   if (normalized === 'ATE' || normalized === 'AT+ATE' || /^ATE[01]?$/.test(normalized)) {
-    return { ok: false, normalized, reason: 'ATE toggles echo and is managed by the bridge profile.' };
+    return {
+      ok: false,
+      normalized,
+      reason: 'ATE toggles echo and is managed by the bridge profile.',
+    };
   }
   if (normalized === 'ALLP' || normalized === 'AT+ALLP' || normalized.startsWith('AT+ALLP=')) {
-    return { ok: false, normalized, reason: 'AT+ALLP changes baud rate and mode at once, which can lose the stick.' };
+    return {
+      ok: false,
+      normalized,
+      reason: 'AT+ALLP changes baud rate and mode at once, which can lose the stick.',
+    };
   }
   if (normalized === 'RESTORE' || normalized === 'AT+RESTORE') {
-    return { ok: false, normalized, reason: 'AT+RESTORE resets the stick to 115200 baud, which loses the bridge link.' };
+    return {
+      ok: false,
+      normalized,
+      reason: 'AT+RESTORE resets the stick to 115200 baud, which loses the bridge link.',
+    };
   }
   if (normalized === 'AT+BAUD' || normalized.startsWith('AT+BAUD=')) {
-    return { ok: false, normalized, reason: 'AT+BAUD cannot be changed; the bridge requires 19200 baud.' };
+    return {
+      ok: false,
+      normalized,
+      reason: 'AT+BAUD cannot be changed; the bridge requires 19200 baud.',
+    };
   }
 
   if (!normalized.startsWith('AT+')) {
@@ -323,7 +374,11 @@ export function validateRc9AtCommand(raw: string): Rc9CommandValidation {
     return { ok: false, normalized, reason: `AT+${name}= is not in the RC-9 allow-list.` };
   }
   if (!/^\d+$/.test(val)) {
-    return { ok: false, normalized, reason: `AT+${name}= requires an integer from ${range.min} to ${range.max}.` };
+    return {
+      ok: false,
+      normalized,
+      reason: `AT+${name}= requires an integer from ${range.min} to ${range.max}.`,
+    };
   }
   const num = Number(val);
   if (!Number.isSafeInteger(num) || num < range.min || num > range.max) {
@@ -345,9 +400,15 @@ export interface Rc9BatchValidation {
 export function validateRc9AtCommands(rawLines: string[]): Rc9BatchValidation {
   const nonEmpty = rawLines.map((l) => l.trim()).filter(Boolean);
   if (nonEmpty.length === 0) {
-    return { valid: false, commands: [], errors: [], listError: 'Send 1 to 8 commands of at most 48 characters each.' };
+    return {
+      valid: false,
+      commands: [],
+      errors: [],
+      listError: 'Send 1 to 8 commands of at most 48 characters each.',
+    };
   }
-  const listError = nonEmpty.length > 8 ? 'Send 1 to 8 commands of at most 48 characters each.' : null;
+  const listError =
+    nonEmpty.length > 8 ? 'Send 1 to 8 commands of at most 48 characters each.' : null;
   const commands: string[] = [];
   const errors: Array<{ index: number; command: string; reason: string }> = [];
   let slowCount = 0;
@@ -359,7 +420,11 @@ export function validateRc9AtCommands(rawLines: string[]): Rc9BatchValidation {
     } else if (res.normalized === 'AT+VER' || res.normalized === 'AT+HELP') {
       slowCount++;
       if (slowCount > 6) {
-        errors.push({ index, command: line, reason: 'At most 6 AT+VER/AT+HELP commands fit in the time budget.' });
+        errors.push({
+          index,
+          command: line,
+          reason: 'At most 6 AT+VER/AT+HELP commands fit in the time budget.',
+        });
       }
     }
   });
@@ -381,9 +446,11 @@ export function canSubmitRadioAction(opts: {
   hasErrors: boolean;
 }): { allowed: boolean; reason: string | null } {
   if (opts.disabled) return { allowed: false, reason: 'Radio controls are currently disabled.' };
-  if (!opts.hasPayload) return { allowed: false, reason: 'Change at least one setting or enter a command.' };
+  if (!opts.hasPayload)
+    return { allowed: false, reason: 'Change at least one setting or enter a command.' };
   if (opts.hasErrors) return { allowed: false, reason: 'Fix validation errors before sending.' };
-  if (!opts.acknowledgeFarUnit) return { allowed: false, reason: BRIDGE_ADMIN_MESSAGES.farUnitAckRequired };
+  if (!opts.acknowledgeFarUnit)
+    return { allowed: false, reason: BRIDGE_ADMIN_MESSAGES.farUnitAckRequired };
   return { allowed: true, reason: null };
 }
 
@@ -431,11 +498,18 @@ export function validateBridgeConfigDraft(draft: BridgeAdminConfig): Record<stri
   } else if (dnsBackup && !dnsPrimary) {
     errors.dnsBackup = 'Backup DNS requires a primary DNS address.';
   }
-  if (draft.ethPhyMode !== undefined && (!Number.isInteger(draft.ethPhyMode) || draft.ethPhyMode < 0 || draft.ethPhyMode > 4)) {
+  if (
+    draft.ethPhyMode !== undefined &&
+    (!Number.isInteger(draft.ethPhyMode) || draft.ethPhyMode < 0 || draft.ethPhyMode > 4)
+  ) {
     errors.ethPhyMode = 'Select a valid Ethernet PHY mode.';
   }
   if (draft.watchdogTimeoutS !== undefined) {
-    if (!Number.isInteger(draft.watchdogTimeoutS) || draft.watchdogTimeoutS < 120 || draft.watchdogTimeoutS > 3600) {
+    if (
+      !Number.isInteger(draft.watchdogTimeoutS) ||
+      draft.watchdogTimeoutS < 120 ||
+      draft.watchdogTimeoutS > 3600
+    ) {
       errors.watchdogTimeoutS = 'Watchdog timeout must be from 120 to 3600 seconds.';
     }
   }
@@ -566,11 +640,23 @@ export function configDiffNeedsRestart(diff: BridgeAdminConfigUpdate): boolean {
 
 export const E220_BAUD_OPTIONS = [1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200] as const;
 export const E220_PARITY_OPTIONS = ['8N1', '8O1', '8E1', '8N1 (alt)'] as const;
-export const E220_AIR_RATE_OPTIONS = ['2.4 Kbps (0)', '2.4 Kbps (1)', '2.4 Kbps', '4.8 Kbps', '9.6 Kbps', '19.2 Kbps', '38.4 Kbps', '62.5 Kbps'] as const;
+export const E220_AIR_RATE_OPTIONS = [
+  '2.4 Kbps (0)',
+  '2.4 Kbps (1)',
+  '2.4 Kbps',
+  '4.8 Kbps',
+  '9.6 Kbps',
+  '19.2 Kbps',
+  '38.4 Kbps',
+  '62.5 Kbps',
+] as const;
 export const E220_PACKET_SIZE_OPTIONS = [200, 128, 64, 32] as const;
 export const E220_WOR_CYCLE_OPTIONS = [500, 1000, 1500, 2000, 2500, 3000, 3500, 4000] as const;
 
-export const E220_DOORKING_PRESET: Omit<BridgeE220WriteRequest, 'address' | 'channel' | 'lbt' | 'worTx' | 'worCycleIdx' | 'key'> = {
+export const E220_DOORKING_PRESET: Omit<
+  BridgeE220WriteRequest,
+  'address' | 'channel' | 'lbt' | 'worTx' | 'worCycleIdx' | 'key'
+> = {
   baudIdx: 4,
   parityIdx: 0,
   airRateIdx: 5,
@@ -592,10 +678,21 @@ export interface E220BandInfo {
 }
 
 export function getE220BandInfo(bandCode: number, freqKhz?: number): E220BandInfo {
-  if ((freqKhz !== undefined && freqKhz >= 800000) || bandCode === 11 || bandCode === 915 || bandCode === 868 || bandCode === 900 || bandCode === 3) {
+  if (
+    (freqKhz !== undefined && freqKhz >= 800000) ||
+    bandCode === 11 ||
+    bandCode === 915 ||
+    bandCode === 868 ||
+    bandCode === 900 ||
+    bandCode === 3
+  ) {
     return { label: '915 MHz', maxChannel: 81, stepKhz: 1000 };
   }
-  if ((freqKhz !== undefined && freqKhz >= 200000 && freqKhz < 350000) || bandCode === 230 || bandCode === 2) {
+  if (
+    (freqKhz !== undefined && freqKhz >= 200000 && freqKhz < 350000) ||
+    bandCode === 230 ||
+    bandCode === 2
+  ) {
     return { label: '230 MHz', maxChannel: 64, stepKhz: 250 };
   }
   return { label: '433/470 MHz', maxChannel: 83, stepKhz: 1000 };
@@ -625,7 +722,12 @@ export function validateE220Draft(
   const trimmedKey = keyText.trim();
   if (trimmedKey !== '') {
     const parsedKey = Number(trimmedKey);
-    if (!/^\d+$/.test(trimmedKey) || !Number.isInteger(parsedKey) || parsedKey < 0 || parsedKey > 65535) {
+    if (
+      !/^\d+$/.test(trimmedKey) ||
+      !Number.isInteger(parsedKey) ||
+      parsedKey < 0 ||
+      parsedKey > 65535
+    ) {
       errors.key = 'Key must be from 0 to 65535.';
     }
   }
@@ -637,7 +739,9 @@ export function isE220NoReplyError(err: unknown): boolean {
     if (err.body.code === 'e220_no_reply' || err.body.reason === 'e220_no_reply') return true;
     if (err.message.includes('e220_no_reply')) return true;
   }
-  return err instanceof Error ? err.message.includes('e220_no_reply') : String(err).includes('e220_no_reply');
+  return err instanceof Error
+    ? err.message.includes('e220_no_reply')
+    : String(err).includes('e220_no_reply');
 }
 
 function parseSemverTuple(raw: string): [number, number, number] | null {

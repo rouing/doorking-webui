@@ -88,7 +88,8 @@ export function BridgeConsoleApprove({ onDone }: BridgeConsoleApproveProps) {
   };
 
   const isPending = info?.status === 'pending' && !result;
-  const statusTone = info?.status === 'pending' ? 'primary' : info?.status === 'approved' ? 'success' : 'neutral';
+  const statusTone =
+    info?.status === 'pending' ? 'primary' : info?.status === 'approved' ? 'success' : 'neutral';
 
   return (
     <div style={{ maxWidth: 520, marginInline: 'auto', padding: phone ? 16 : 32 }}>
@@ -99,7 +100,8 @@ export function BridgeConsoleApprove({ onDone }: BridgeConsoleApproveProps) {
               Approve Bridge Console Sign-In
             </Typography>
             <Typography variant="bodyMedium" tone="muted">
-              Enter the 8-character code shown on the bridge&apos;s USB-C console to approve gate selection.
+              Enter the 8-character code shown on the bridge&apos;s USB-C console to approve gate
+              selection.
             </Typography>
           </Stack>
 
@@ -128,7 +130,11 @@ export function BridgeConsoleApprove({ onDone }: BridgeConsoleApproveProps) {
             </Inline>
           </form>
 
-          {error && <Alert severity="error" role="alert">{error}</Alert>}
+          {error && (
+            <Alert severity="error" role="alert">
+              {error}
+            </Alert>
+          )}
 
           {result && (
             <Alert severity={result.status === 'approved' ? 'success' : 'info'}>
@@ -147,7 +153,11 @@ export function BridgeConsoleApprove({ onDone }: BridgeConsoleApproveProps) {
                   <Typography as="span" variant="titleSmall" mono>
                     {info.deviceId}
                   </Typography>
-                  <StatusChip size="sm" tone="neutral" label={formatBoardVariant(info.boardVariant)} />
+                  <StatusChip
+                    size="sm"
+                    tone="neutral"
+                    label={formatBoardVariant(info.boardVariant)}
+                  />
                   <StatusChip
                     size="sm"
                     tone={info.linked ? 'success' : 'warning'}
@@ -165,8 +175,8 @@ export function BridgeConsoleApprove({ onDone }: BridgeConsoleApproveProps) {
                 {!info.linked && isPending && (
                   <>
                     <Alert severity="info">
-                      This bridge is not yet linked to an account. Approving will claim it to your account and send
-                      your admin gates to the bridge&apos;s console menu.
+                      This bridge is not yet linked to an account. Approving will claim it to your
+                      account and send your admin gates to the bridge&apos;s console menu.
                     </Alert>
                     <Field label="Bridge name (optional)">
                       <TextField
@@ -189,7 +199,9 @@ export function BridgeConsoleApprove({ onDone }: BridgeConsoleApproveProps) {
                       variant="filled"
                       loading={submitting}
                       disabled={submitting}
-                      onClick={() => { void handleDecision(true); }}
+                      onClick={() => {
+                        void handleDecision(true);
+                      }}
                     >
                       Approve
                     </Button>
@@ -197,7 +209,9 @@ export function BridgeConsoleApprove({ onDone }: BridgeConsoleApproveProps) {
                       variant="tonal"
                       className="dk-tone-error"
                       disabled={submitting}
-                      onClick={() => { void handleDecision(false); }}
+                      onClick={() => {
+                        void handleDecision(false);
+                      }}
                     >
                       Deny
                     </Button>

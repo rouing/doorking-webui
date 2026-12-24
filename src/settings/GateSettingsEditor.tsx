@@ -21,15 +21,31 @@ import {
   usePageDisabled,
 } from '../ui/index.ts';
 import { EMPTY_OPTION_VALUE } from '../panes/fields.tsx';
-import { Box, filledInputTintStyle, INVALID_BG, PENDING_BG, setBit, TogglePill, UNSAVED_BG } from './GroupPage.tsx';
+import {
+  Box,
+  filledInputTintStyle,
+  INVALID_BG,
+  PENDING_BG,
+  setBit,
+  TogglePill,
+  UNSAVED_BG,
+} from './GroupPage.tsx';
 import { SchemaSettingField } from './SchemaSettingField.tsx';
 import { SettingsBar, settingTitle, settingTone } from './SettingsBar.tsx';
-import { firmwareBanners1812, SERIES1812_SETTING_GROUPS, toneClashes, validateSettingValue1812 } from './setting-value-1812.ts';
+import {
+  firmwareBanners1812,
+  SERIES1812_SETTING_GROUPS,
+  toneClashes,
+  validateSettingValue1812,
+} from './setting-value-1812.ts';
 import { useGateSettings, type GateSettings } from './useGateSettings.ts';
 import { relayRangeErrorsFor } from './relay-ranges.ts';
 
 /** Relay bitmask settings shown as a checkbox per relay (bit r = relay r). */
-const RELAY_BITS: [string, string][] = [['relayPostalSwitch', 'Postal switch'], ['relayRotaryDial9', 'Rotary dial 9']];
+const RELAY_BITS: [string, string][] = [
+  ['relayPostalSwitch', 'Postal switch'],
+  ['relayRotaryDial9', 'Rotary dial 9'],
+];
 
 /** Valid tone-open digits (1–9); empty string means off/blank. */
 const TONE_DIGITS = ['1', '2', '3', '4', '5', '6', '7', '8', '9'] as const;
@@ -97,12 +113,19 @@ export function RelayToneSelect({
   const pageDisabled = usePageDisabled();
   const value = settings.current(setting).trim();
   const bg = invalid ? INVALID_BG : settingTone(settings, setting);
-  const title = invalid ? `${invalid}\n${settingTitle(settings, setting)}` : settingTitle(settings, setting);
+  const title = invalid
+    ? `${invalid}\n${settingTitle(settings, setting)}`
+    : settingTitle(settings, setting);
   const hasUnexpectedValue = value !== '' && !(TONE_DIGITS as readonly string[]).includes(value);
   const encodedValue = value === '' ? EMPTY_OPTION_VALUE : value;
 
   return (
-    <div title={title} style={fullWidth ? { width: '100%', flexShrink: 0 } : { width: 78, minWidth: 78, flexShrink: 0 }}>
+    <div
+      title={title}
+      style={
+        fullWidth ? { width: '100%', flexShrink: 0 } : { width: 78, minWidth: 78, flexShrink: 0 }
+      }
+    >
       <Select
         variant="filled"
         density={phone ? 'default' : 'compact'}
@@ -134,15 +157,28 @@ export function RelayToneSelect({
 }
 
 /** Settings groups that have their own page (kept out of this editor). */
-export const DEDICATED_GROUPS = new Set(['Holidays', 'Facility Codes', 'Hold Open', 'Elevator', 'Relay Elevator', 'Security', 'Anti-Pass Back']);
+export const DEDICATED_GROUPS = new Set([
+  'Holidays',
+  'Facility Codes',
+  'Hold Open',
+  'Elevator',
+  'Relay Elevator',
+  'Security',
+  'Anti-Pass Back',
+]);
 
 /**
  * Relays: one row per relay, one column per setting (strike time, the 4 open tones, entry code range, plus the
  * postal switch / rotary dial 9 checkboxes from RELAY_BITS).
  */
 const RELAY_COLS: [string, string][] = [
-  ['Time', 'Strike time (s)'], ['ToneMomentary', 'Momentary'], ['ToneHold', 'Hold'], ['ToneRelease', 'Release'],
-  ['ToneHold1Hr', 'Hold 1 Hr'], ['EntryCodeRangeFrom', 'From'], ['EntryCodeRangeTo', 'To'],
+  ['Time', 'Strike time (s)'],
+  ['ToneMomentary', 'Momentary'],
+  ['ToneHold', 'Hold'],
+  ['ToneRelease', 'Release'],
+  ['ToneHold1Hr', 'Hold 1 Hr'],
+  ['EntryCodeRangeFrom', 'From'],
+  ['EntryCodeRangeTo', 'To'],
 ];
 
 interface FieldGridProps {
@@ -153,15 +189,29 @@ interface FieldGridProps {
 
 function FieldGrid({ settings, fields, maxRelays }: FieldGridProps) {
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 16 }}>
+    <div
+      style={{
+        display: 'grid',
+        gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))',
+        gap: 16,
+      }}
+    >
       {fields.map((setting) => (
         <Stack key={setting.key} gap={4} as="label">
-          <Typography variant="bodyMedium" as="div" style={{ display: 'flex', alignItems: 'center' }}>
+          <Typography
+            variant="bodyMedium"
+            as="div"
+            style={{ display: 'flex', alignItems: 'center' }}
+          >
             <span>{setting.name}</span>
             <HelpTip of={setting.key} />
           </Typography>
           <SchemaSettingField settings={settings} setting={setting} maxRelays={maxRelays} />
-          {setting.note && <Typography variant="labelMedium" tone="muted">{setting.note}</Typography>}
+          {setting.note && (
+            <Typography variant="labelMedium" tone="muted">
+              {setting.note}
+            </Typography>
+          )}
         </Stack>
       ))}
     </div>
@@ -187,12 +237,20 @@ function FieldRows({ settings, fields, boardInfo, maxRelays, clashKeys }: FieldR
             return (
               <TableRow key={setting.key}>
                 <TableCell header scope="row">
-                  <Typography variant="bodyMedium" as="div" style={{ display: 'flex', alignItems: 'center', fontWeight: 500 }}>
+                  <Typography
+                    variant="bodyMedium"
+                    as="div"
+                    style={{ display: 'flex', alignItems: 'center', fontWeight: 500 }}
+                  >
                     <span>{setting.name}</span>
                     <HelpTip of={setting.key} />
                   </Typography>
                   {setting.note && (
-                    <Typography variant="labelMedium" tone="muted" style={{ display: 'block', fontWeight: 400 }}>
+                    <Typography
+                      variant="labelMedium"
+                      tone="muted"
+                      style={{ display: 'block', fontWeight: 400 }}
+                    >
                       {setting.note}
                     </Typography>
                   )}
@@ -243,20 +301,35 @@ interface RelayTableProps {
  * @param props.clash - Set of tone-open setting keys that share a duplicate digit.
  * @returns Rendered React element.
  */
-function RelayTable({ settings, fields, relayLabels, lockedRelays, relays, nameCell, clash, rangeErrors, maxRelays }: RelayTableProps) {
+function RelayTable({
+  settings,
+  fields,
+  relayLabels,
+  lockedRelays,
+  relays,
+  nameCell,
+  clash,
+  rangeErrors,
+  maxRelays,
+}: RelayTableProps) {
   const byKey = new Map(fields.map((setting) => [setting.key, setting]));
   const used = new Set<string>();
   const span = RELAY_COLS.length + RELAY_BITS.length;
   const rows = relays.map((relay) => {
-    const customLabel = relayLabels[relay] && relayLabels[relay] !== `Relay ${relay}` ? relayLabels[relay] : '';
+    const customLabel =
+      relayLabels[relay] && relayLabels[relay] !== `Relay ${relay}` ? relayLabels[relay] : '';
     if (relay > 2) {
       return (
         <TableRow key={relay}>
-          <TableCell header scope="row">Relay {relay}</TableCell>
+          <TableCell header scope="row">
+            Relay {relay}
+          </TableCell>
           <TableCell label="Name">{nameCell ? nameCell(relay) : customLabel}</TableCell>
           <TableCell colSpan={span}>
             <Typography variant="labelMedium" tone="muted">
-              Tracker relay ({relay <= 10 ? 'Tracker 2, commanded by relay 2' : 'Tracker 1, commanded by relay 1'}): times are set at the hardware
+              Tracker relay (
+              {relay <= 10 ? 'Tracker 2, commanded by relay 2' : 'Tracker 1, commanded by relay 1'}
+              ): times are set at the hardware
             </Typography>
           </TableCell>
         </TableRow>
@@ -264,11 +337,16 @@ function RelayTable({ settings, fields, relayLabels, lockedRelays, relays, nameC
     }
     return (
       <TableRow key={relay}>
-        <TableCell header scope="row">Relay {relay}</TableCell>
+        <TableCell header scope="row">
+          Relay {relay}
+        </TableCell>
         <TableCell label="Name">{nameCell ? nameCell(relay) : customLabel}</TableCell>
         {RELAY_COLS.map(([suffix, heading]) => {
-          const label = suffix.startsWith('Tone') ? `Tone to open · ${heading}`
-            : suffix.startsWith('EntryCodeRange') ? `Entry code range · ${heading}` : heading;
+          const label = suffix.startsWith('Tone')
+            ? `Tone to open · ${heading}`
+            : suffix.startsWith('EntryCodeRange')
+              ? `Entry code range · ${heading}`
+              : heading;
           const setting = byKey.get(`relay${relay}${suffix}`);
           if (setting) used.add(setting.key);
           if (setting && lockedRelays[relay]) {
@@ -280,31 +358,43 @@ function RelayTable({ settings, fields, relayLabels, lockedRelays, relays, nameC
             );
           }
           const fieldInvalid = setting
-            ? (rangeErrors[setting.key] ?? (clash.keys.has(setting.key) ? 'Duplicate digit' : undefined))
+            ? (rangeErrors[setting.key] ??
+              (clash.keys.has(setting.key) ? 'Duplicate digit' : undefined))
             : undefined;
           return (
             <TableCell key={suffix} label={label}>
-              {setting
-                ? (suffix.startsWith('Tone')
-                  ? <RelayToneSelect settings={settings} setting={setting} invalid={fieldInvalid} />
-                  : (
-                    <SchemaSettingField
-                      settings={settings}
-                      setting={setting}
-                      maxRelays={maxRelays}
-                      fieldError={fieldInvalid}
-                      compact
-                      placeholder={suffix.startsWith('EntryCodeRange') ? '0000' : undefined}
-                    />
-                  ))
-                : <Typography variant="bodyMedium" tone="muted">—</Typography>}
+              {setting ? (
+                suffix.startsWith('Tone') ? (
+                  <RelayToneSelect settings={settings} setting={setting} invalid={fieldInvalid} />
+                ) : (
+                  <SchemaSettingField
+                    settings={settings}
+                    setting={setting}
+                    maxRelays={maxRelays}
+                    fieldError={fieldInvalid}
+                    compact
+                    placeholder={suffix.startsWith('EntryCodeRange') ? '0000' : undefined}
+                  />
+                )
+              ) : (
+                <Typography variant="bodyMedium" tone="muted">
+                  —
+                </Typography>
+              )}
             </TableCell>
           );
         })}
         {RELAY_BITS.map(([key, bitLabel]) => {
           const label = `Activated by · ${bitLabel}`;
           const setting = byKey.get(key);
-          if (!setting) return <TableCell key={key} label={label}><Typography variant="bodyMedium" tone="muted">—</Typography></TableCell>;
+          if (!setting)
+            return (
+              <TableCell key={key} label={label}>
+                <Typography variant="bodyMedium" tone="muted">
+                  —
+                </Typography>
+              </TableCell>
+            );
           used.add(setting.key);
           const on = settings.current(setting)[relay] === '1';
           if (lockedRelays[relay]) {
@@ -314,14 +404,20 @@ function RelayTable({ settings, fields, relayLabels, lockedRelays, relays, nameC
               </TableCell>
             );
           }
-          const background = settings.current(setting)[relay] !== setting.value[relay] ? UNSAVED_BG
-            : setting.value[relay] !== setting.gate[relay] ? PENDING_BG : undefined;
+          const background =
+            settings.current(setting)[relay] !== setting.value[relay]
+              ? UNSAVED_BG
+              : setting.value[relay] !== setting.gate[relay]
+                ? PENDING_BG
+                : undefined;
           return (
             <TableCell key={key} label={label} style={{ backgroundColor: background }}>
               <Box
                 checked={on}
                 ariaLabel={`${bitLabel} for Relay ${relay}`}
-                onChange={(checked) => settings.edit(setting, setBit(settings.current(setting), relay, checked))}
+                onChange={(checked) =>
+                  settings.edit(setting, setBit(settings.current(setting), relay, checked))
+                }
               />
             </TableCell>
           );
@@ -336,31 +432,43 @@ function RelayTable({ settings, fields, relayLabels, lockedRelays, relays, nameC
         <DataTable>
           <TableHead>
             <TableRow>
-              <TableCell header rowSpan={2}>Relay</TableCell>
+              <TableCell header rowSpan={2}>
+                Relay
+              </TableCell>
               <TableCell header rowSpan={2}>
                 <span style={{ display: 'inline-flex', alignItems: 'center' }}>
-                  <span>Name</span><HelpTip of="relayName" />
+                  <span>Name</span>
+                  <HelpTip of="relayName" />
                 </span>
               </TableCell>
               <TableCell header rowSpan={2}>
                 <span style={{ display: 'inline-flex', alignItems: 'center' }}>
-                  <span>Strike time (s)</span><HelpTip of="strikeTime" />
+                  <span>Strike time (s)</span>
+                  <HelpTip of="strikeTime" />
                 </span>
               </TableCell>
               <TableCell header colSpan={4} align="center">
                 <span style={{ display: 'inline-flex', alignItems: 'center' }}>
-                  <span>Tone to open</span><HelpTip of="toneToOpen" />
+                  <span>Tone to open</span>
+                  <HelpTip of="toneToOpen" />
                 </span>
               </TableCell>
               <TableCell header colSpan={2} align="center">
                 <span style={{ display: 'inline-flex', alignItems: 'center' }}>
-                  <span>Entry code range</span><HelpTip of="entryCodeRange" />
+                  <span>Entry code range</span>
+                  <HelpTip of="entryCodeRange" />
                 </span>
               </TableCell>
-              <TableCell header colSpan={2} align="center">Activated by</TableCell>
+              <TableCell header colSpan={2} align="center">
+                Activated by
+              </TableCell>
             </TableRow>
             <TableRow>
-              {RELAY_COLS.slice(1).map(([k, colLabel]) => <TableCell header key={k}>{colLabel}</TableCell>)}
+              {RELAY_COLS.slice(1).map(([k, colLabel]) => (
+                <TableCell header key={k}>
+                  {colLabel}
+                </TableCell>
+              ))}
               {RELAY_BITS.map(([k, colLabel]) => (
                 <TableCell header key={k}>
                   <span style={{ display: 'inline-flex', alignItems: 'center' }}>
@@ -375,7 +483,9 @@ function RelayTable({ settings, fields, relayLabels, lockedRelays, relays, nameC
         </DataTable>
       </TableContainer>
       {Object.entries(lockedRelays).map(([relay, note]) => (
-        <Typography key={relay} variant="labelMedium" tone="muted">Relay {relay}: {note}</Typography>
+        <Typography key={relay} variant="labelMedium" tone="muted">
+          Relay {relay}: {note}
+        </Typography>
       ))}
       {rest.length > 0 && <FieldGrid settings={settings} fields={rest} maxRelays={maxRelays} />}
     </Stack>
@@ -387,7 +497,17 @@ function RelayTable({ settings, fields, relayLabels, lockedRelays, relays, nameC
  * BoardSettingsScreen → Relays layout with 1–9 tone dropdowns, inline renaming, strike time, entry code range,
  * postal switch and rotary dial 9 chips.
  */
-function RelayCards({ settings, fields, relayLabels, lockedRelays, relays, nameCell, clash, rangeErrors, maxRelays }: RelayTableProps) {
+function RelayCards({
+  settings,
+  fields,
+  relayLabels,
+  lockedRelays,
+  relays,
+  nameCell,
+  clash,
+  rangeErrors,
+  maxRelays,
+}: RelayTableProps) {
   const pageDisabled = usePageDisabled();
   const byKey = new Map(fields.map((setting) => [setting.key, setting]));
   const used = new Set<string>();
@@ -407,15 +527,22 @@ function RelayCards({ settings, fields, relayLabels, lockedRelays, relays, nameC
   return (
     <Stack gap={12}>
       {relays.map((relay) => {
-        const customLabel = relayLabels[relay] && relayLabels[relay] !== `Relay ${relay}` ? relayLabels[relay] : '';
+        const customLabel =
+          relayLabels[relay] && relayLabels[relay] !== `Relay ${relay}` ? relayLabels[relay] : '';
         const lockedNote = lockedRelays[relay];
         const isLocked = Boolean(lockedNote);
         const timeField = relay <= 2 ? byKey.get(`relay${relay}Time`) : undefined;
-        const rangeFromField = relay <= 2 ? byKey.get(`relay${relay}EntryCodeRangeFrom`) : undefined;
+        const rangeFromField =
+          relay <= 2 ? byKey.get(`relay${relay}EntryCodeRangeFrom`) : undefined;
         const rangeToField = relay <= 2 ? byKey.get(`relay${relay}EntryCodeRangeTo`) : undefined;
-        const toneFields = relay <= 2
-          ? RELAY_TONE_COLS.map(([suffix, label]) => ({ suffix, label, setting: byKey.get(`relay${relay}${suffix}`) }))
-          : [];
+        const toneFields =
+          relay <= 2
+            ? RELAY_TONE_COLS.map(([suffix, label]) => ({
+                suffix,
+                label,
+                setting: byKey.get(`relay${relay}${suffix}`),
+              }))
+            : [];
 
         const relayFields = [
           timeField,
@@ -424,16 +551,20 @@ function RelayCards({ settings, fields, relayLabels, lockedRelays, relays, nameC
           ...toneFields.map((t) => t.setting),
         ].filter((f): f is GateSettingRow => Boolean(f));
 
-        const bitEdited = relay <= 2 && [postalField, rotaryField].some(
-          (f) => f && settings.current(f)[relay] !== f.value[relay],
-        );
-        const bitPending = relay <= 2 && [postalField, rotaryField].some(
-          (f) => f && f.value[relay] !== f.gate[relay],
-        );
+        const bitEdited =
+          relay <= 2 &&
+          [postalField, rotaryField].some(
+            (f) => f && settings.current(f)[relay] !== f.value[relay],
+          );
+        const bitPending =
+          relay <= 2 &&
+          [postalField, rotaryField].some((f) => f && f.value[relay] !== f.gate[relay]);
         const dirty = relayFields.some((f) => f.key in settings.edits) || bitEdited;
         const pending = !dirty && (relayFields.some((f) => f.value !== f.gate) || bitPending);
         const timeTone = timeField ? settingTone(settings, timeField) : undefined;
-        const timeError = timeField ? validateSettingValue1812(timeField, settings.current(timeField)) : undefined;
+        const timeError = timeField
+          ? validateSettingValue1812(timeField, settings.current(timeField))
+          : undefined;
         const fromTone = rangeFromField ? settingTone(settings, rangeFromField) : undefined;
         const toTone = rangeToField ? settingTone(settings, rangeToField) : undefined;
         const fromError = rangeFromField ? rangeErrors[rangeFromField.key] : undefined;
@@ -454,7 +585,12 @@ function RelayCards({ settings, fields, relayLabels, lockedRelays, relays, nameC
                   )}
                 </Stack>
                 {isLocked ? (
-                  <StatusChip size="sm" tone="neutral" icon="lockOutlined" label="Tracker command" />
+                  <StatusChip
+                    size="sm"
+                    tone="neutral"
+                    icon="lockOutlined"
+                    label="Tracker command"
+                  />
                 ) : dirty ? (
                   <StatusChip size="sm" tone="primary" label="Unsaved" />
                 ) : pending ? (
@@ -481,7 +617,11 @@ function RelayCards({ settings, fields, relayLabels, lockedRelays, relays, nameC
                       variant="filled"
                       label="Strike time (seconds)"
                       value={settings.current(timeField)}
-                      title={timeError ? `${timeError}\n${settingTitle(settings, timeField)}` : settingTitle(settings, timeField)}
+                      title={
+                        timeError
+                          ? `${timeError}\n${settingTitle(settings, timeField)}`
+                          : settingTitle(settings, timeField)
+                      }
                       inputmode="numeric"
                       maxlength={3}
                       error={Boolean(timeError)}
@@ -499,32 +639,56 @@ function RelayCards({ settings, fields, relayLabels, lockedRelays, relays, nameC
 
                   {toneFields.some((t) => t.setting) && (
                     <Stack gap={8}>
-                      <Typography variant="labelMedium" tone="muted" as="div" style={{ fontWeight: 600, display: 'flex', alignItems: 'center' }}>
+                      <Typography
+                        variant="labelMedium"
+                        tone="muted"
+                        as="div"
+                        style={{ fontWeight: 600, display: 'flex', alignItems: 'center' }}
+                      >
                         <span>Tone to open</span>
                         <HelpTip of="toneToOpen" />
                       </Typography>
-                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 10 }}>
-                        {toneFields.map(({ suffix, label, setting }) => (setting ? (
-                          <RelayToneSelect
-                            key={suffix}
-                            settings={settings}
-                            setting={setting}
-                            label={label}
-                            fullWidth
-                            invalid={clash.keys.has(setting.key) ? 'Duplicate digit' : undefined}
-                          />
-                        ) : null))}
+                      <div
+                        style={{
+                          display: 'grid',
+                          gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+                          gap: 10,
+                        }}
+                      >
+                        {toneFields.map(({ suffix, label, setting }) =>
+                          setting ? (
+                            <RelayToneSelect
+                              key={suffix}
+                              settings={settings}
+                              setting={setting}
+                              label={label}
+                              fullWidth
+                              invalid={clash.keys.has(setting.key) ? 'Duplicate digit' : undefined}
+                            />
+                          ) : null,
+                        )}
                       </div>
                     </Stack>
                   )}
 
                   {(rangeFromField || rangeToField) && (
                     <Stack gap={8}>
-                      <Typography variant="labelMedium" tone="muted" as="div" style={{ fontWeight: 600, display: 'flex', alignItems: 'center' }}>
+                      <Typography
+                        variant="labelMedium"
+                        tone="muted"
+                        as="div"
+                        style={{ fontWeight: 600, display: 'flex', alignItems: 'center' }}
+                      >
                         <span>Entry code range</span>
                         <HelpTip of="entryCodeRange" />
                       </Typography>
-                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 10 }}>
+                      <div
+                        style={{
+                          display: 'grid',
+                          gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+                          gap: 10,
+                        }}
+                      >
                         {rangeFromField && (
                           <TextField
                             variant="filled"
@@ -533,7 +697,11 @@ function RelayCards({ settings, fields, relayLabels, lockedRelays, relays, nameC
                             value={settings.current(rangeFromField)}
                             error={Boolean(fromError)}
                             supportingText={fromError}
-                            title={fromError ? `${fromError}\n${settingTitle(settings, rangeFromField)}` : settingTitle(settings, rangeFromField)}
+                            title={
+                              fromError
+                                ? `${fromError}\n${settingTitle(settings, rangeFromField)}`
+                                : settingTitle(settings, rangeFromField)
+                            }
                             inputmode="numeric"
                             maxlength={4}
                             readonly={!rangeFromField.editable || undefined}
@@ -554,7 +722,11 @@ function RelayCards({ settings, fields, relayLabels, lockedRelays, relays, nameC
                             value={settings.current(rangeToField)}
                             error={Boolean(toError)}
                             supportingText={toError}
-                            title={toError ? `${toError}\n${settingTitle(settings, rangeToField)}` : settingTitle(settings, rangeToField)}
+                            title={
+                              toError
+                                ? `${toError}\n${settingTitle(settings, rangeToField)}`
+                                : settingTitle(settings, rangeToField)
+                            }
                             inputmode="numeric"
                             maxlength={4}
                             readonly={!rangeToField.editable || undefined}
@@ -587,7 +759,12 @@ function RelayCards({ settings, fields, relayLabels, lockedRelays, relays, nameC
                               label={bitLabel}
                               active={on}
                               ariaLabel={`${bitLabel} for Relay ${relay}`}
-                              onToggle={(checked) => settings.edit(setting, setBit(settings.current(setting), relay, checked))}
+                              onToggle={(checked) =>
+                                settings.edit(
+                                  setting,
+                                  setBit(settings.current(setting), relay, checked),
+                                )
+                              }
                             />
                           );
                         })}
@@ -635,8 +812,18 @@ interface GateSettingsEditorProps {
  * @param props.onReload - Callback to reload the gate data.
  * @returns Rendered React element.
  */
-export function GateSettingsEditor({ settings, view, displayMode = 'single', relayLabels = {}, lockedRelays = {}, relays = [0, 1, 2], nameCell,
-  gapi, onReload, capabilities }: GateSettingsEditorProps) {
+export function GateSettingsEditor({
+  settings,
+  view,
+  displayMode = 'single',
+  relayLabels = {},
+  lockedRelays = {},
+  relays = [0, 1, 2],
+  nameCell,
+  gapi,
+  onReload,
+  capabilities,
+}: GateSettingsEditorProps) {
   const phone = usePhone();
   const is1812 = capabilities.systemFamily === 'series1812';
   const boardInfo = settings.reply?.boardInfo ?? null;
@@ -648,18 +835,26 @@ export function GateSettingsEditor({ settings, view, displayMode = 'single', rel
   const orderedGroups = is1812
     ? [
         ...SERIES1812_SETTING_GROUPS.filter((group) => presentGroups.includes(group)),
-        ...presentGroups.filter((group) => !(SERIES1812_SETTING_GROUPS as readonly string[]).includes(group)),
+        ...presentGroups.filter(
+          (group) => !(SERIES1812_SETTING_GROUPS as readonly string[]).includes(group),
+        ),
       ]
     : presentGroups;
   const hiddenDisplay = displayMode === 'single' ? 'Display (8 line)' : 'Display (single line)';
-  const wanted = is1812 && view === 'prefs'
-    ? orderedGroups
-    : orderedGroups.filter((group) => (view === 'display' ? group.startsWith('Display') && group !== hiddenDisplay
-      : view === 'relays' ? group === 'Relays' : !group.startsWith('Display') && group !== 'Relays'));
-  const clash = wanted.includes('Relays') ? toneClashes(settings, lockedRelays, is1812) : { keys: new Set<string>(), lines: [] };
-  const rangeErrors = !is1812 && wanted.includes('Relays')
-    ? relayRangeErrorsFor(settings)
-    : {};
+  const wanted =
+    is1812 && view === 'prefs'
+      ? orderedGroups
+      : orderedGroups.filter((group) =>
+          view === 'display'
+            ? group.startsWith('Display') && group !== hiddenDisplay
+            : view === 'relays'
+              ? group === 'Relays'
+              : !group.startsWith('Display') && group !== 'Relays',
+        );
+  const clash = wanted.includes('Relays')
+    ? toneClashes(settings, lockedRelays, is1812)
+    : { keys: new Set<string>(), lines: [] };
+  const rangeErrors = !is1812 && wanted.includes('Relays') ? relayRangeErrorsFor(settings) : {};
   const rangeErrorLines = [...new Set(Object.values(rangeErrors))];
   const schemaErrors = Object.keys(settings.edits)
     .map((key) => {
@@ -682,7 +877,8 @@ export function GateSettingsEditor({ settings, view, displayMode = 'single', rel
     <Stack gap={phone ? 12 : 24}>
       {is1812 && !capabilities.writesEnabled && (
         <Alert severity="info">
-          Sending changes to this 1812 board is currently disabled on the server. You can still edit and save the working copy.
+          Sending changes to this 1812 board is currently disabled on the server. You can still edit
+          and save the working copy.
         </Alert>
       )}
       {fwBanners.map((banner) => (
@@ -691,83 +887,132 @@ export function GateSettingsEditor({ settings, view, displayMode = 'single', rel
         </Alert>
       ))}
       <SettingsBar settings={settings} gapi={gapi} onReload={onReload} blocked={blocked} />
-      {view === 'display' ? wanted.map((group) => (
-        <Stack key={group} gap={12}>
-          <Typography variant="titleLarge" as="h3" style={{ fontWeight: 600, margin: 0 }}>{group}</Typography>
-          {phone ? (
-            <Stack gap={10}>
-              {shown.filter((setting) => setting.group === group).map((setting) => (
-                <Surface key={setting.key} level={1} radius="lg" pad={14}>
-                  <Stack gap={6} style={{ minWidth: 0 }}>
-                    <Typography variant="labelMedium" tone="muted" style={{ fontWeight: 600 }}>
-                      {setting.name}
-                    </Typography>
-                    <SchemaSettingField settings={settings} setting={setting} boardInfo={boardInfo} maxRelays={maxRelays} />
-                  </Stack>
-                </Surface>
-              ))}
+      {view === 'display'
+        ? wanted.map((group) => (
+            <Stack key={group} gap={12}>
+              <Typography variant="titleLarge" as="h3" style={{ fontWeight: 600, margin: 0 }}>
+                {group}
+              </Typography>
+              {phone ? (
+                <Stack gap={10}>
+                  {shown
+                    .filter((setting) => setting.group === group)
+                    .map((setting) => (
+                      <Surface key={setting.key} level={1} radius="lg" pad={14}>
+                        <Stack gap={6} style={{ minWidth: 0 }}>
+                          <Typography
+                            variant="labelMedium"
+                            tone="muted"
+                            style={{ fontWeight: 600 }}
+                          >
+                            {setting.name}
+                          </Typography>
+                          <SchemaSettingField
+                            settings={settings}
+                            setting={setting}
+                            boardInfo={boardInfo}
+                            maxRelays={maxRelays}
+                          />
+                        </Stack>
+                      </Surface>
+                    ))}
+                </Stack>
+              ) : (
+                <TableContainer style={{ maxWidth: '100%' }}>
+                  <DataTable>
+                    <TableHead>
+                      <TableRow>
+                        <TableCell header>Setting</TableCell>
+                        <TableCell header>Value</TableCell>
+                      </TableRow>
+                    </TableHead>
+                    <TableBody>
+                      {shown
+                        .filter((setting) => setting.group === group)
+                        .map((setting) => (
+                          <TableRow key={setting.key}>
+                            <TableCell label="Setting">{setting.name}</TableCell>
+                            <TableCell label="Value">
+                              <SchemaSettingField
+                                settings={settings}
+                                setting={setting}
+                                boardInfo={boardInfo}
+                                maxRelays={maxRelays}
+                              />
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                    </TableBody>
+                  </DataTable>
+                </TableContainer>
+              )}
             </Stack>
-          ) : (
-            <TableContainer style={{ maxWidth: '100%' }}>
-              <DataTable>
-                <TableHead>
-                  <TableRow>
-                    <TableCell header>Setting</TableCell>
-                    <TableCell header>Value</TableCell>
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {shown.filter((setting) => setting.group === group).map((setting) => (
-                    <TableRow key={setting.key}>
-                      <TableCell label="Setting">{setting.name}</TableCell>
-                      <TableCell label="Value">
-                        <SchemaSettingField settings={settings} setting={setting} boardInfo={boardInfo} maxRelays={maxRelays} />
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </DataTable>
-            </TableContainer>
-          )}
-        </Stack>
-      )) : wanted.map((group) => (
-        <Stack key={group} gap={12}>
-          {view === 'prefs' && (
-            <Typography variant="titleLarge" as="h3" style={{ fontWeight: 600, margin: 0 }}>{group}</Typography>
-          )}
-          {group === 'Relays' && clash.lines.length > 0 && (
-            <Alert severity="error" role="alert">
-              <strong>Each tone-open digit can be used only once.</strong> Change the red boxes before saving:
-              <ul style={{ margin: 0, paddingLeft: 20 }}>
-                {clash.lines.map((line) => <li key={line}>{line}</li>)}
-              </ul>
-            </Alert>
-          )}
-          {group === 'Relays' && !is1812 && rangeErrorLines.length > 0 && (
-            <Alert severity="error" role="alert">
-              <strong>Invalid entry code range.</strong> Change the red boxes before saving:
-              <ul style={{ margin: 0, paddingLeft: 20 }}>
-                {rangeErrorLines.map((line) => <li key={line}>{line}</li>)}
-              </ul>
-            </Alert>
-          )}
-          {group === 'Relays' && !is1812
-            ? (phone
-              ? <RelayCards settings={settings} fields={shown.filter((setting) => setting.group === group)} relayLabels={relayLabels} lockedRelays={lockedRelays}
-                  relays={relays} nameCell={nameCell} clash={clash} rangeErrors={rangeErrors} maxRelays={maxRelays} />
-              : <RelayTable settings={settings} fields={shown.filter((setting) => setting.group === group)} relayLabels={relayLabels} lockedRelays={lockedRelays}
-                  relays={relays} nameCell={nameCell} clash={clash} rangeErrors={rangeErrors} maxRelays={maxRelays} />)
-            : (
-              <FieldRows
-                settings={settings}
-                fields={shown.filter((setting) => setting.group === group)}
-                boardInfo={boardInfo}
-                maxRelays={maxRelays}
-                clashKeys={group === 'Relays' ? clash.keys : undefined}
-              />
-            )}
-        </Stack>
-      ))}
+          ))
+        : wanted.map((group) => (
+            <Stack key={group} gap={12}>
+              {view === 'prefs' && (
+                <Typography variant="titleLarge" as="h3" style={{ fontWeight: 600, margin: 0 }}>
+                  {group}
+                </Typography>
+              )}
+              {group === 'Relays' && clash.lines.length > 0 && (
+                <Alert severity="error" role="alert">
+                  <strong>Each tone-open digit can be used only once.</strong> Change the red boxes
+                  before saving:
+                  <ul style={{ margin: 0, paddingLeft: 20 }}>
+                    {clash.lines.map((line) => (
+                      <li key={line}>{line}</li>
+                    ))}
+                  </ul>
+                </Alert>
+              )}
+              {group === 'Relays' && !is1812 && rangeErrorLines.length > 0 && (
+                <Alert severity="error" role="alert">
+                  <strong>Invalid entry code range.</strong> Change the red boxes before saving:
+                  <ul style={{ margin: 0, paddingLeft: 20 }}>
+                    {rangeErrorLines.map((line) => (
+                      <li key={line}>{line}</li>
+                    ))}
+                  </ul>
+                </Alert>
+              )}
+              {group === 'Relays' && !is1812 ? (
+                phone ? (
+                  <RelayCards
+                    settings={settings}
+                    fields={shown.filter((setting) => setting.group === group)}
+                    relayLabels={relayLabels}
+                    lockedRelays={lockedRelays}
+                    relays={relays}
+                    nameCell={nameCell}
+                    clash={clash}
+                    rangeErrors={rangeErrors}
+                    maxRelays={maxRelays}
+                  />
+                ) : (
+                  <RelayTable
+                    settings={settings}
+                    fields={shown.filter((setting) => setting.group === group)}
+                    relayLabels={relayLabels}
+                    lockedRelays={lockedRelays}
+                    relays={relays}
+                    nameCell={nameCell}
+                    clash={clash}
+                    rangeErrors={rangeErrors}
+                    maxRelays={maxRelays}
+                  />
+                )
+              ) : (
+                <FieldRows
+                  settings={settings}
+                  fields={shown.filter((setting) => setting.group === group)}
+                  boardInfo={boardInfo}
+                  maxRelays={maxRelays}
+                  clashKeys={group === 'Relays' ? clash.keys : undefined}
+                />
+              )}
+            </Stack>
+          ))}
     </Stack>
   );
 }

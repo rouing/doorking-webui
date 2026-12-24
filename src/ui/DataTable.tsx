@@ -11,11 +11,9 @@ export interface TableContainerProps extends ComponentPropsWithRef<'div'> {
 }
 
 export function TableContainer({ embedded = false, className, ...rest }: TableContainerProps) {
-  const classes = [
-    'dk-table-container',
-    embedded ? 'dk-table-container-embedded' : '',
-    className,
-  ].filter(Boolean).join(' ');
+  const classes = ['dk-table-container', embedded ? 'dk-table-container-embedded' : '', className]
+    .filter(Boolean)
+    .join(' ');
   return <div className={classes} {...rest} />;
 }
 
@@ -45,7 +43,9 @@ export interface TableRowProps extends ComponentPropsWithRef<'tr'> {
 }
 
 export function TableRow({ hover = false, className, ...rest }: TableRowProps) {
-  const classes = ['dk-table-row', hover ? 'dk-table-row-hover' : '', className].filter(Boolean).join(' ');
+  const classes = ['dk-table-row', hover ? 'dk-table-row-hover' : '', className]
+    .filter(Boolean)
+    .join(' ');
   return <tr className={classes} {...rest} />;
 }
 
@@ -58,13 +58,31 @@ export interface TableCellProps extends ComponentPropsWithRef<'td'> {
   scope?: ComponentPropsWithRef<'th'>['scope'];
 }
 
-export function TableCell({ header = false, label, colSpan, align = 'left', scope, className, ...rest }: TableCellProps) {
-  const alignClass = align === 'right' ? 'dk-table-cell-right' : align === 'center' ? 'dk-table-cell-center' : '';
-  const classes = ['dk-table-cell', header ? 'dk-table-cell-head' : '', alignClass, className].filter(Boolean).join(' ');
+export function TableCell({
+  header = false,
+  label,
+  colSpan,
+  align = 'left',
+  scope,
+  className,
+  ...rest
+}: TableCellProps) {
+  const alignClass =
+    align === 'right' ? 'dk-table-cell-right' : align === 'center' ? 'dk-table-cell-center' : '';
+  const classes = ['dk-table-cell', header ? 'dk-table-cell-head' : '', alignClass, className]
+    .filter(Boolean)
+    .join(' ');
   if (header) {
     return <th scope={scope ?? 'col'} colSpan={colSpan} className={classes} {...rest} />;
   }
-  return <td colSpan={colSpan} className={classes} {...rest} data-label={(colSpan ?? 1) === 1 ? label || undefined : undefined} />;
+  return (
+    <td
+      colSpan={colSpan}
+      className={classes}
+      {...rest}
+      data-label={(colSpan ?? 1) === 1 ? label || undefined : undefined}
+    />
+  );
 }
 
 export interface TableSortButtonProps extends Omit<ComponentPropsWithRef<'button'>, 'children'> {
@@ -80,8 +98,12 @@ export function TableSortButton({
   children,
   ...rest
 }: TableSortButtonProps) {
-  const classes = ['dk-sort-btn', active ? 'dk-sort-btn-active' : '', className].filter(Boolean).join(' ');
-  const iconClasses = ['dk-sort-icon', direction === 'desc' ? 'dk-sort-icon-desc' : ''].filter(Boolean).join(' ');
+  const classes = ['dk-sort-btn', active ? 'dk-sort-btn-active' : '', className]
+    .filter(Boolean)
+    .join(' ');
+  const iconClasses = ['dk-sort-icon', direction === 'desc' ? 'dk-sort-icon-desc' : '']
+    .filter(Boolean)
+    .join(' ');
   return (
     <button type="button" className={classes} {...rest}>
       <span>{children}</span>

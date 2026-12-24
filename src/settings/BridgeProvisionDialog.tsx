@@ -116,7 +116,12 @@ export function BridgeProvisionDialog({
     }
   }, [lanHost, effectiveBridgeHost]);
 
-  const submitClaim = async (deviceId: string, name: string, claimCode: string, assign: boolean) => {
+  const submitClaim = async (
+    deviceId: string,
+    name: string,
+    claimCode: string,
+    assign: boolean,
+  ) => {
     const reply = await gapi<{ bridge: BridgeDeviceInfo }>('POST', '/bridges', {
       deviceId: deviceId.trim(),
       name: name.trim(),
@@ -214,15 +219,24 @@ export function BridgeProvisionDialog({
         style={{ '--dk-dialog-max-width': '640px' } as CSSProperties}
         divider
         noCloseOnScrimClick
-        onCancel={(event) => { if (inFlight) event.preventDefault(); }}
+        onCancel={(event) => {
+          if (inFlight) event.preventDefault();
+        }}
         headline={`Set up a Serial Bridge${gatePhone ? ` for ${gatePhone}` : ''}`}
         onClose={onClose}
         actions={
-          <Button variant="text" onClick={onClose}>Close</Button>
+          <Button variant="text" onClick={onClose}>
+            Close
+          </Button>
         }
       >
         <Stack gap={16} style={{ minWidth: 0, maxWidth: '100%', overflowX: 'hidden' }}>
-          <div style={{ borderBottom: '1px solid var(--mtrl-sys-color-outline-variant)', maxWidth: '100%' }}>
+          <div
+            style={{
+              borderBottom: '1px solid var(--mtrl-sys-color-outline-variant)',
+              maxWidth: '100%',
+            }}
+          >
             <Tabs
               value={tab}
               scrollable
@@ -243,7 +257,10 @@ export function BridgeProvisionDialog({
           </div>
 
           {feedback && (
-            <Alert severity={feedback.severity} role={feedback.severity === 'error' ? 'alert' : 'status'}>
+            <Alert
+              severity={feedback.severity}
+              role={feedback.severity === 'error' ? 'alert' : 'status'}
+            >
               {feedback.text}
             </Alert>
           )}
@@ -252,7 +269,9 @@ export function BridgeProvisionDialog({
             <LanProvisionTab
               effectiveBridgeHost={effectiveBridgeHost}
               copiedLabel={copiedLabel}
-              onCopy={(label, value) => { void copyText(label, value); }}
+              onCopy={(label, value) => {
+                void copyText(label, value);
+              }}
               lanHost={lanHost}
               setLanHost={setLanHost}
               lanHandoff={lanHandoff}
@@ -265,7 +284,9 @@ export function BridgeProvisionDialog({
               lanAssign={lanAssign}
               setLanAssign={setLanAssign}
               lanClaiming={lanClaiming}
-              onSubmitClaim={(e) => { void handleLanClaim(e); }}
+              onSubmitClaim={(e) => {
+                void handleLanClaim(e);
+              }}
             />
           )}
 
@@ -273,12 +294,13 @@ export function BridgeProvisionDialog({
             visible={tab === 'usb'}
             openRef={openRef}
             supported={serialSupported}
-            unsupportedMessage={(
+            unsupportedMessage={
               <>
-                Web Serial is not supported in this browser. Use Chrome, Edge, or Opera on desktop (or Chrome 148+ on
-                Android) over HTTPS, or use the <strong>Provision over LAN</strong> tab.
+                Web Serial is not supported in this browser. Use Chrome, Edge, or Opera on desktop
+                (or Chrome 148+ on Android) over HTTPS, or use the{' '}
+                <strong>Provision over LAN</strong> tab.
               </>
-            )}
+            }
             connectLabel="Connect USB-C Bridge"
             reconnectLabel="Reconnect USB-C"
             carrierLabel="USB-C"
@@ -295,19 +317,19 @@ export function BridgeProvisionDialog({
             visible={tab === 'ble'}
             openRef={openRef}
             supported={bleSupported}
-            intro={(
+            intro={
               <Typography variant="bodyMedium" tone="muted">
-                Bluetooth provisioning is available on <strong>p4-wifi6</strong> and <strong>p4-nano</strong> bridges only.{' '}
-                <strong>p4-eth</strong> boards have no Bluetooth radio — use <strong>LAN</strong> or{' '}
-                <strong>USB (Serial)</strong>.
+                Bluetooth provisioning is available on <strong>p4-wifi6</strong> and{' '}
+                <strong>p4-nano</strong> bridges only. <strong>p4-eth</strong> boards have no
+                Bluetooth radio — use <strong>LAN</strong> or <strong>USB (Serial)</strong>.
               </Typography>
-            )}
-            unsupportedMessage={(
+            }
+            unsupportedMessage={
               <>
-                Web Bluetooth is not supported in this browser. Use Chrome or Edge on desktop or Android over HTTPS,
-                or use the <strong>LAN</strong> tab.
+                Web Bluetooth is not supported in this browser. Use Chrome or Edge on desktop or
+                Android over HTTPS, or use the <strong>LAN</strong> tab.
               </>
-            )}
+            }
             connectLabel="Connect Bluetooth Bridge"
             reconnectLabel="Reconnect Bluetooth"
             carrierLabel="Bluetooth"

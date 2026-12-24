@@ -50,7 +50,9 @@ let signedOut = () => {};
  *
  * @param fn - Callback function to execute.
  */
-export function onSignedOut(fn: () => void) { signedOut = fn; }
+export function onSignedOut(fn: () => void) {
+  signedOut = fn;
+}
 
 let stepUp: (reply: Record<string, unknown>) => Promise<boolean> = () => Promise.resolve(false);
 let stepping: Promise<boolean> | null = null;
@@ -60,7 +62,9 @@ let stepping: Promise<boolean> | null = null;
  *
  * @param fn - Callback function to execute.
  */
-export function onStepUp(fn: (reply: Record<string, unknown>) => Promise<boolean>) { stepUp = fn; }
+export function onStepUp(fn: (reply: Record<string, unknown>) => Promise<boolean>) {
+  stepUp = fn;
+}
 
 /**
  * Api.
@@ -70,7 +74,9 @@ export function onStepUp(fn: (reply: Record<string, unknown>) => Promise<boolean
  * @param [body] - Parsed JSON request body.
  * @returns Promise resolving to `T`.
  */
-export function api<T = unknown>(method: string, url: string, body?: unknown): Promise<T> { return call<T>(method, url, body); }
+export function api<T = unknown>(method: string, url: string, body?: unknown): Promise<T> {
+  return call<T>(method, url, body);
+}
 
 /**
  * Fetches a binary response (e.g. generated PDF) with the same 401 session-expiry redirect and
@@ -81,12 +87,21 @@ export function api<T = unknown>(method: string, url: string, body?: unknown): P
  * @param [body] - Optional JSON request body.
  * @returns Promise resolving to `{ blob, headers }`.
  */
-export async function apiBlob(method: string, url: string, body?: unknown): Promise<{ blob: Blob; headers: Headers }> {
+export async function apiBlob(
+  method: string,
+  url: string,
+  body?: unknown,
+): Promise<{ blob: Blob; headers: Headers }> {
   const res = await fetchWithAuth(method, url, body, false);
   return { blob: await res.blob(), headers: res.headers };
 }
 
-async function fetchWithAuth(method: string, url: string, body: unknown, retried: boolean): Promise<Response> {
+async function fetchWithAuth(
+  method: string,
+  url: string,
+  body: unknown,
+  retried: boolean,
+): Promise<Response> {
   const res = await fetch(url, {
     method,
     /** The server rejects any POST/PUT without a JSON content-type (415), so set it for every non-GET. */
@@ -94,19 +109,29 @@ async function fetchWithAuth(method: string, url: string, body: unknown, retried
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   if (res.ok) return res;
-  const json = await res.json().catch(() => ({})) as Record<string, unknown>;
-  if ((res.status === 401 && !(method === 'POST' && url === '/api/session')) || (res.status === 403 && json.mustChangePassword)) signedOut();
+  const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+  if (
+    (res.status === 401 && !(method === 'POST' && url === '/api/session')) ||
+    (res.status === 403 && json.mustChangePassword)
+  )
+    signedOut();
   if (res.status === 403 && json.stepUp && !retried) {
     if (!stepping) {
       const current: Promise<boolean> = Promise.resolve()
         .then(() => stepUp(json))
         .catch(() => false)
-        .finally(() => { if (stepping === current) stepping = null; });
+        .finally(() => {
+          if (stepping === current) stepping = null;
+        });
       stepping = current;
     }
     if (await stepping) return fetchWithAuth(method, url, body, true);
   }
-  throw new ApiError(typeof json.error === 'string' ? json.error : `HTTP ${res.status}`, res.status, json);
+  throw new ApiError(
+    typeof json.error === 'string' ? json.error : `HTTP ${res.status}`,
+    res.status,
+    json,
+  );
 }
 
 async function call<T>(method: string, url: string, body: unknown): Promise<T> {
@@ -147,14 +172,18 @@ export type GateApi = <T = unknown>(method: string, sub: string, body?: unknown)
  * @param sub - Path suffix starting with `/` (for example `/residents` or `/snapshots/run`).
  * @returns Gate-scoped API path.
  */
-export const gateUrl = (phone: string, sub: string) => `/api/gates/${encodeURIComponent(phone)}${sub}`;
+export const gateUrl = (phone: string, sub: string) =>
+  `/api/gates/${encodeURIComponent(phone)}${sub}`;
 /**
  * Gate api.
  *
  * @param phone - Gate system phone number (digits or formatted).
  * @returns `GateApi` result.
  */
-export const gateApi = (phone: string): GateApi => (method, sub, body) => api(method, gateUrl(phone, sub), body);
+export const gateApi =
+  (phone: string): GateApi =>
+  (method, sub, body) =>
+    api(method, gateUrl(phone, sub), body);
 
 /**
  * Gate-scoped remote administration helpers for a Serial Bridge (`Wave 10` routes).
@@ -171,11 +200,19 @@ export function bridgeAdminApi(phone: string, bridgeId: string) {
     getStatus: () => gapi<BridgeAdminStatus>('GET', `${base}/status`),
     getConfig: () => gapi<BridgeAdminConfig>('GET', `${base}/config`),
     setConfig: (body: BridgeAdminConfigUpdate) =>
-      gapi<{ ok: boolean; trialId: string | null; trialSeconds: number; restarting: boolean }>('PUT', `${base}/config`, body),
+      gapi<{ ok: boolean; trialId: string | null; trialSeconds: number; restarting: boolean }>(
+        'PUT',
+        `${base}/config`,
+        body,
+      ),
     getConfigTrial: () => gapi<BridgeConfigTrialStatus>('GET', `${base}/config/trial`),
     getLogs: (since = 0, max = 2048) =>
-      gapi<BridgeLogsPage>('GET', `${base}/logs?since=${encodeURIComponent(String(since))}&max=${encodeURIComponent(String(max))}`),
-    restart: () => gapi<{ ok: boolean; restarting: boolean }>('POST', `${base}/restart`, { confirm: true }),
+      gapi<BridgeLogsPage>(
+        'GET',
+        `${base}/logs?since=${encodeURIComponent(String(since))}&max=${encodeURIComponent(String(max))}`,
+      ),
+    restart: () =>
+      gapi<{ ok: boolean; restarting: boolean }>('POST', `${base}/restart`, { confirm: true }),
     getRadio: () => gapi<BridgeRadioInfo>('GET', `${base}/radio`),
     setRadio: (body: BridgeRadioSettings & { farUnitAcknowledged: true }) =>
       gapi<BridgeAtResult>('PUT', `${base}/radio`, body),
@@ -183,27 +220,34 @@ export function bridgeAdminApi(phone: string, bridgeId: string) {
       gapi<BridgeAtResult>('POST', `${base}/radio/at`, body),
     recoverRadio: () => gapi<BridgeAtResult>('POST', `${base}/radio/recover`, {}),
     issueLocalAuthGrant: (ttlS?: number) =>
-      gapi<BridgeLocalAuthGrant>('POST', `${base}/local-auth-grant`, ttlS !== undefined ? { ttlS } : {}),
-    revealLocalUser: () =>
-      gapi<BridgeLocalUserReveal>('POST', `${base}/local-user/reveal`, {}),
+      gapi<BridgeLocalAuthGrant>(
+        'POST',
+        `${base}/local-auth-grant`,
+        ttlS !== undefined ? { ttlS } : {},
+      ),
+    revealLocalUser: () => gapi<BridgeLocalUserReveal>('POST', `${base}/local-user/reveal`, {}),
     getAudit: (limit = 50, before?: number | null) => {
       const params = new URLSearchParams({ limit: String(limit) });
       if (before !== undefined && before !== null) params.set('before', String(before));
       return gapi<BridgeAuditPage>('GET', `${base}/audit?${params.toString()}`);
     },
     startOta: (releaseId: string) =>
-      gapi<{ releaseId: string; boardVariant: BridgeBoardVariant; version: string; status: string }>(
-        'POST',
-        `${base}/ota/start`,
-        { releaseId, confirm: true },
-      ),
+      gapi<{
+        releaseId: string;
+        boardVariant: BridgeBoardVariant;
+        version: string;
+        status: string;
+      }>('POST', `${base}/ota/start`, { releaseId, confirm: true }),
     getOtaStatus: () => gapi<{ ota: BridgeOtaStatus | null }>('GET', `${base}/ota/status`),
     abortOta: () => gapi<{ aborted: boolean }>('POST', `${base}/ota/abort`, {}),
   };
 }
 
 /** Reads E220 LoRa radio configuration from a DSD TECH SH-L1A attached to the bridge. */
-export async function getBridgeE220Config(gatePhone: string, bridgeId: string): Promise<BridgeE220Config> {
+export async function getBridgeE220Config(
+  gatePhone: string,
+  bridgeId: string,
+): Promise<BridgeE220Config> {
   const reply = await api<{ e220: BridgeE220Config }>(
     'GET',
     gateUrl(gatePhone, `/bridges/${encodeURIComponent(bridgeId)}/admin/e220`),
@@ -212,7 +256,11 @@ export async function getBridgeE220Config(gatePhone: string, bridgeId: string): 
 }
 
 /** Writes E220 LoRa radio configuration to a DSD TECH SH-L1A attached to the bridge (step-up passkey). */
-export async function setBridgeE220Config(gatePhone: string, bridgeId: string, body: BridgeE220WriteRequest): Promise<BridgeE220Config> {
+export async function setBridgeE220Config(
+  gatePhone: string,
+  bridgeId: string,
+  body: BridgeE220WriteRequest,
+): Promise<BridgeE220Config> {
   const reply = await api<{ e220: BridgeE220Config }>(
     'PUT',
     gateUrl(gatePhone, `/bridges/${encodeURIComponent(bridgeId)}/admin/e220`),
@@ -248,7 +296,11 @@ export async function getBridgeRtc(gatePhone: string, bridgeId: string): Promise
 }
 
 /** Sets the bridge hardware clock (RTC) from a Unix epoch in seconds (`PUT .../admin/rtc`). */
-export async function setBridgeRtc(gatePhone: string, bridgeId: string, epoch: number): Promise<BridgeRtcInfo> {
+export async function setBridgeRtc(
+  gatePhone: string,
+  bridgeId: string,
+  epoch: number,
+): Promise<BridgeRtcInfo> {
   const reply = await api<{ rtc: BridgeRtcInfo }>(
     'PUT',
     gateUrl(gatePhone, `/bridges/${encodeURIComponent(bridgeId)}/admin/rtc`),
@@ -393,7 +445,11 @@ export function getBridgeConsoleAuth(code: string) {
 
 /** Approves or denies a bridge console sign-in request (`AC-33`). */
 export function approveBridgeConsoleAuth(code: string, body: { approve: boolean; name?: string }) {
-  return api<BridgeConsoleAuthApproveResult>('POST', `/api/bridge/console-auth/${encodeURIComponent(code)}/approve`, body);
+  return api<BridgeConsoleAuthApproveResult>(
+    'POST',
+    `/api/bridge/console-auth/${encodeURIComponent(code)}/approve`,
+    body,
+  );
 }
 
 export interface PendingBridgeStatus {
@@ -428,7 +484,8 @@ export const useIsAdmin = () => useContext(GateRoleContext) === 'admin';
 /** Active gate capabilities provided by GateApp (null outside a gate view). */
 export const GateCapabilitiesContext = createContext<GateCapabilities | null>(null);
 /** Reads the active gate's capabilities from context, or null if not inside a gate view. */
-export const useGateCapabilities = (): GateCapabilities | null => useContext(GateCapabilitiesContext);
+export const useGateCapabilities = (): GateCapabilities | null =>
+  useContext(GateCapabilitiesContext);
 
 /**
  * True on a gate the signed-in user may only view (role readonly): edit controls are hidden or disabled. The server
@@ -480,7 +537,9 @@ export function useDraftActions(actions: DraftActions | null) {
       unsaved,
       blocked,
       save: () => (saveRef.current ? saveRef.current() : Promise.resolve()),
-      discard: () => { discardRef.current?.(); },
+      discard: () => {
+        discardRef.current?.();
+      },
     });
   }, [register, active, unsaved, blocked]);
   useEffect(() => () => register(null), [register]);
@@ -494,7 +553,12 @@ export function useDraftActions(actions: DraftActions | null) {
  * @returns `T` result.
  */
 export function lsGet<T>(key: string, def: T): T {
-  try { const v = localStorage.getItem(key); return v === null ? def : JSON.parse(v) as T; } catch { return def; }
+  try {
+    const v = localStorage.getItem(key);
+    return v === null ? def : (JSON.parse(v) as T);
+  } catch {
+    return def;
+  }
 }
 /**
  * Ls set.
@@ -503,7 +567,11 @@ export function lsGet<T>(key: string, def: T): T {
  * @param value - Input value.
  */
 export function lsSet(key: string, value: unknown) {
-  try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* storage blocked */ }
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    /* storage blocked */
+  }
 }
 
 export interface InitialEmailLink {
@@ -532,24 +600,52 @@ export interface InitialHashEnv {
 }
 
 const SSO_ERROR_ALLOWLIST: readonly [RegExp, string][] = [
-  [/expired or was already used/i, 'This sign-in link has expired or was already used. Please try signing in again.'],
-  [/another browser or tab/i, 'This sign-in was started in another browser or tab. Please try again in the same window.'],
-  [/already linked to another user/i, 'This work account is already linked to another DoorKing user.'],
+  [
+    /expired or was already used/i,
+    'This sign-in link has expired or was already used. Please try signing in again.',
+  ],
+  [
+    /another browser or tab/i,
+    'This sign-in was started in another browser or tab. Please try again in the same window.',
+  ],
+  [
+    /already linked to another user/i,
+    'This work account is already linked to another DoorKing user.',
+  ],
   [/invitation was already used/i, 'This invitation was already used. Please sign in instead.'],
-  [/no account (?:linked|for)/i, 'No DoorKing account is linked to this work account. Ask a gate admin to invite you or link it in User Settings.'],
-  [/domain|allowed|isn't verified|not verified/i, 'This email domain or unverified work account is not permitted to sign in here.'],
+  [
+    /no account (?:linked|for)/i,
+    'No DoorKing account is linked to this work account. Ask a gate admin to invite you or link it in User Settings.',
+  ],
+  [
+    /domain|allowed|isn't verified|not verified/i,
+    'This email domain or unverified work account is not permitted to sign in here.',
+  ],
   [/resident portal/i, 'Single sign-on is not available for Resident Portal accounts.'],
-  [/fresh sign-in|hours old|auth_time/i, 'Your work account requires a fresh sign-in. Sign out of your provider and try again.'],
-  [/sign in again, then link/i, 'Please sign in again, then link your work account from User Settings.'],
+  [
+    /fresh sign-in|hours old|auth_time/i,
+    'Your work account requires a fresh sign-in. Sign out of your provider and try again.',
+  ],
+  [
+    /sign in again, then link/i,
+    'Please sign in again, then link your work account from User Settings.',
+  ],
   [/unknown sign-in provider/i, 'Unknown sign-in provider.'],
-  [/didn't sign you in|couldn't be checked/i, 'The single sign-on provider did not complete sign-in. Please try again.'],
+  [
+    /didn't sign you in|couldn't be checked/i,
+    'The single sign-on provider did not complete sign-in. Please try again.',
+  ],
 ];
 
 export const SSO_GENERIC_ERROR = 'Single sign-on could not be completed. Please try again.';
 
 export function mapSsoError(raw: string): string {
   let decoded = raw;
-  try { decoded = decodeURIComponent(raw); } catch { /* fall back to generic */ }
+  try {
+    decoded = decodeURIComponent(raw);
+  } catch {
+    /* fall back to generic */
+  }
   const trimmed = decoded.trim();
   if (!trimmed) return SSO_GENERIC_ERROR;
   for (const [pattern, safeMessage] of SSO_ERROR_ALLOWLIST) {
@@ -559,20 +655,50 @@ export function mapSsoError(raw: string): string {
 }
 
 const SOCIAL_ERROR_ALLOWLIST: readonly [RegExp, string][] = [
-  [/expired|already used/i, 'This sign-in link has expired or was already used. Please try signing in again.'],
-  [/another browser or tab/i, 'This sign-in was started in another browser or tab. Please try again in the same window.'],
-  [/already linked to another user/i, 'This social account is already linked to another DoorKing user.'],
+  [
+    /expired|already used/i,
+    'This sign-in link has expired or was already used. Please try signing in again.',
+  ],
+  [
+    /another browser or tab/i,
+    'This sign-in was started in another browser or tab. Please try again in the same window.',
+  ],
+  [
+    /already linked to another user/i,
+    'This social account is already linked to another DoorKing user.',
+  ],
   [/already been accepted/i, 'This invitation has already been accepted. Please sign in instead.'],
   [/different (?:community )?gate/i, 'This invitation belongs to a different community gate.'],
-  [/resident portal invitations/i, 'Social sign-in is only available for Resident Portal invitations.'],
-  [/invitation/i, 'This invitation link is invalid, used, or expired. Ask your property manager to send a new one.'],
+  [
+    /resident portal invitations/i,
+    'Social sign-in is only available for Resident Portal invitations.',
+  ],
+  [
+    /invitation/i,
+    'This invitation link is invalid, used, or expired. Ask your property manager to send a new one.',
+  ],
   [/not enabled for this gate/i, 'Social sign-in is not enabled for this gate.'],
-  [/also manages gates as staff|belongs to a staff/i, 'This email belongs to an account that manages gates as staff. Sign in with your password, passkey, or staff SSO and link this social login in Account Settings.'],
-  [/limited to resident portal|only available for resident portal/i, 'Social sign-in is limited to Resident Portal access. Sign in with your password, passkey, or staff SSO.'],
-  [/no resident portal account linked/i, 'No Resident Portal account is linked to this social login. Accept your community invitation link or sign in with your password and link it in Account Settings.'],
+  [
+    /also manages gates as staff|belongs to a staff/i,
+    'This email belongs to an account that manages gates as staff. Sign in with your password, passkey, or staff SSO and link this social login in Account Settings.',
+  ],
+  [
+    /limited to resident portal|only available for resident portal/i,
+    'Social sign-in is limited to Resident Portal access. Sign in with your password, passkey, or staff SSO.',
+  ],
+  [
+    /no resident portal account linked/i,
+    'No Resident Portal account is linked to this social login. Accept your community invitation link or sign in with your password and link it in Account Settings.',
+  ],
   [/sign in first to link/i, 'Sign in first to link a social account in Account Settings.'],
-  [/provider is not available|not available right now/i, 'That social sign-in provider is not available right now.'],
-  [/didn't sign you in|authorization code|didn't say who you are|could not be verified|could not start|sign-in failed/i, 'Social sign-in could not be completed. Please try again.'],
+  [
+    /provider is not available|not available right now/i,
+    'That social sign-in provider is not available right now.',
+  ],
+  [
+    /didn't sign you in|authorization code|didn't say who you are|could not be verified|could not start|sign-in failed/i,
+    'Social sign-in could not be completed. Please try again.',
+  ],
 ];
 
 const SOCIAL_PROVIDER_LABELS: Record<string, string> = {
@@ -587,7 +713,11 @@ export const SOCIAL_GENERIC_ERROR = 'Social sign-in could not be completed. Plea
 
 export function mapSocialError(raw: string): string {
   let decoded = raw;
-  try { decoded = decodeURIComponent(raw); } catch { /* fall back to generic */ }
+  try {
+    decoded = decodeURIComponent(raw);
+  } catch {
+    /* fall back to generic */
+  }
   const trimmed = decoded.trim();
   if (!trimmed) return SOCIAL_GENERIC_ERROR;
   for (const [pattern, safeMessage] of SOCIAL_ERROR_ALLOWLIST) {
@@ -598,10 +728,16 @@ export function mapSocialError(raw: string): string {
 
 export function formatSocialLinkedNotice(raw: string): string {
   let decoded: string;
-  try { decoded = decodeURIComponent(raw); } catch { return 'Social sign-in was linked to your account.'; }
+  try {
+    decoded = decodeURIComponent(raw);
+  } catch {
+    return 'Social sign-in was linked to your account.';
+  }
   const key = decoded.trim().toLowerCase();
   const label = SOCIAL_PROVIDER_LABELS[key];
-  return label ? `${label} was linked to your account.` : 'Social sign-in was linked to your account.';
+  return label
+    ? `${label} was linked to your account.`
+    : 'Social sign-in was linked to your account.';
 }
 
 /**
@@ -624,7 +760,11 @@ export function consumeInitialHash(env: InitialHashEnv): InitialHashState {
   } else {
     const approveMatch = /^#approve=([A-Za-z0-9-]{8,12})$/.exec(hash);
     if (approveMatch?.[1]) {
-      try { storage?.setItem(approvalKey, approveMatch[1]); } catch { /* storage blocked */ }
+      try {
+        storage?.setItem(approvalKey, approveMatch[1]);
+      } catch {
+        /* storage blocked */
+      }
       approvalNotice = true;
       shouldScrub = true;
     } else {
@@ -638,9 +778,14 @@ export function consumeInitialHash(env: InitialHashEnv): InitialHashState {
       } else if (socialMatch) {
         const kind = socialMatch[1];
         const rawVal = socialMatch[2] ?? '';
-        socialNotice = kind === 'linked'
-          ? { ok: true, scope: 'link', text: formatSocialLinkedNotice(rawVal) }
-          : { ok: false, scope: kind === 'link-error' ? 'link' : 'auth', text: mapSocialError(rawVal) };
+        socialNotice =
+          kind === 'linked'
+            ? { ok: true, scope: 'link', text: formatSocialLinkedNotice(rawVal) }
+            : {
+                ok: false,
+                scope: kind === 'link-error' ? 'link' : 'auth',
+                text: mapSocialError(rawVal),
+              };
         shouldScrub = true;
       }
     }

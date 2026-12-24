@@ -9,7 +9,17 @@ import {
   Progress,
   TextField,
 } from 'material/react';
-import type { BoardModel, BoardRevision, ConnType, GateCapabilities, GateInfo, GateRole, Job, MemPlus, SystemFamily } from './types.ts';
+import type {
+  BoardModel,
+  BoardRevision,
+  ConnType,
+  GateCapabilities,
+  GateInfo,
+  GateRole,
+  Job,
+  MemPlus,
+  SystemFamily,
+} from './types.ts';
 import { api, errorText, type SocialHashNotice } from './api.ts';
 import { useBackLayer } from './back.ts';
 import { startWebTrace } from './firebase.ts';
@@ -19,17 +29,41 @@ import { resolveBrandAsset } from './lib/branding.ts';
 import { roleLabel } from './format.ts';
 import { usePhone } from './phone.ts';
 import {
-  addGatePayload, CONN_TYPE_HELP, CONN_TYPE_LABELS, connTypeOptions, DEFAULT_CONN_TYPE, defaultNetPortFor, EMPTY_GATE_LINK_FORM, fmtPhone, formatClaimCode, GATE_CONFIG_KEYS, isClientConnType,
-  isDirectConnType, isSeries1812, LOCAL_SERIAL_UNSUPPORTED_NOTE, serialBaudChoices, SERIES1812_GATE_CONFIG_KEYS, SYSTEM_FAMILY_BADGES, SYSTEM_FAMILY_LABELS,
+  addGatePayload,
+  CONN_TYPE_HELP,
+  CONN_TYPE_LABELS,
+  connTypeOptions,
+  DEFAULT_CONN_TYPE,
+  defaultNetPortFor,
+  EMPTY_GATE_LINK_FORM,
+  fmtPhone,
+  formatClaimCode,
+  GATE_CONFIG_KEYS,
+  isClientConnType,
+  isDirectConnType,
+  isSeries1812,
+  LOCAL_SERIAL_UNSUPPORTED_NOTE,
+  serialBaudChoices,
+  SERIES1812_GATE_CONFIG_KEYS,
+  SYSTEM_FAMILY_BADGES,
+  SYSTEM_FAMILY_LABELS,
 } from './lib/shared.ts';
 import { HiddenStaffGatesBanner } from './account/SocialSignIn.tsx';
 import { UserSettings } from './account/UserSettings.tsx';
 import { Choice, Field } from './panes/fields.tsx';
 import { BoardProfileFields } from './settings/BoardProfileFields.tsx';
 import { ConfigFields } from './settings/GateConfig.tsx';
-import { normalizeAreaCodeValue, sanitizeGateConfigForCapabilities } from './settings/gate-config-helpers.ts';
+import {
+  normalizeAreaCodeValue,
+  sanitizeGateConfigForCapabilities,
+} from './settings/gate-config-helpers.ts';
 import { runWebSerialAddGate, saveWebSerialPrefs } from './serial/local-sync.ts';
-import { isWebSerialSupported, requestSerialPort, type SerialBaudRate, type SerialFlowControl } from './serial/web-serial-stream.ts';
+import {
+  isWebSerialSupported,
+  requestSerialPort,
+  type SerialBaudRate,
+  type SerialFlowControl,
+} from './serial/web-serial-stream.ts';
 import {
   Alert,
   Container,
@@ -62,7 +96,11 @@ function GateMetaChips({ gate }: { gate: GateInfo }) {
       <StatusChip size="sm" tone={ROLE_TONE[gate.role]} label={roleLabel(gate.role)} />
       <StatusChip size="sm" tone="primary" label={familyBadge} />
       {gate.connType && gate.connType !== DEFAULT_CONN_TYPE && (
-        <StatusChip size="sm" tone="neutral" label={CONN_TYPE_LABELS[gate.connType] ?? gate.connType} />
+        <StatusChip
+          size="sm"
+          tone="neutral"
+          label={CONN_TYPE_LABELS[gate.connType] ?? gate.connType}
+        />
       )}
     </>
   );
@@ -116,7 +154,9 @@ type AddGateCapabilityResult = { inputs: AddGateCapabilityInputs } & (
   { selection: AddGateCapabilitySelection; error?: never } | { selection?: never; error: string }
 );
 
-export async function resolveAddGateCapabilities(inputs: AddGateCapabilityInputs): Promise<AddGateCapabilitySelection> {
+export async function resolveAddGateCapabilities(
+  inputs: AddGateCapabilityInputs,
+): Promise<AddGateCapabilitySelection> {
   const { systemFamily, connType, boardModel, boardRevision, memPlus } = inputs;
   const params = new URLSearchParams({ systemFamily, connType, fallbackConnType: 'true' });
   if (boardModel) params.set('boardModel', boardModel);
@@ -138,11 +178,18 @@ function AddGate({ session, hideHeading = false, onAdded }: AddGateProps) {
   // A server-selected fallback updates the form, not the inputs that trigger a request.
   const currentResult = capabilityResult?.inputs === capabilityInputs ? capabilityResult : null;
   const selection = currentResult?.selection;
-  const { systemFamily, connType, boardModel, boardRevision, memPlus } = selection ?? capabilityInputs;
-  const displayCaps = selection?.capabilities ?? (capabilityResult?.selection?.systemFamily === capabilityInputs.systemFamily ? capabilityResult.selection.capabilities : null);
+  const { systemFamily, connType, boardModel, boardRevision, memPlus } =
+    selection ?? capabilityInputs;
+  const displayCaps =
+    selection?.capabilities ??
+    (capabilityResult?.selection?.systemFamily === capabilityInputs.systemFamily
+      ? capabilityResult.selection.capabilities
+      : null);
   const capsError = currentResult?.error;
   const [flowControl, setFlowControl] = useState<SerialFlowControl>('hardware');
-  const [cfg, setCfg] = useState<Record<string, string>>(() => Object.fromEntries(GATE_CONFIG_KEYS.map((key) => [key, session.defaults[key] || ''])));
+  const [cfg, setCfg] = useState<Record<string, string>>(() =>
+    Object.fromEntries(GATE_CONFIG_KEYS.map((key) => [key, session.defaults[key] || ''])),
+  );
   const [job, setJob] = useState<Job | null>(null);
   const [serialLog, setSerialLog] = useState<string[]>([]);
   const [serialProgress, setSerialProgress] = useState<number | null>(null);
@@ -152,7 +199,8 @@ function AddGate({ session, hideHeading = false, onAdded }: AddGateProps) {
   const serialAbortRef = useRef<AbortController | null>(null);
   const onAddedRef = useRef(onAdded);
   onAddedRef.current = onAdded;
-  const set = (key: keyof typeof form, value: string) => setForm((prev) => ({ ...prev, [key]: value }));
+  const set = (key: keyof typeof form, value: string) =>
+    setForm((prev) => ({ ...prev, [key]: value }));
   const resetForm = () => {
     setForm(EMPTY_ADD_FORM);
     setCapabilityInputs({ ...DEFAULT_CAPABILITY_INPUTS });
@@ -174,7 +222,9 @@ function AddGate({ session, hideHeading = false, onAdded }: AddGateProps) {
     if (!mounted.current) return;
     if (reply === undefined) {
       if (checking.current) {
-        timer.current = setTimeout(() => { void poll(); }, 3000);
+        timer.current = setTimeout(() => {
+          void poll();
+        }, 3000);
         return;
       }
       setBusy(false);
@@ -182,7 +232,13 @@ function AddGate({ session, hideHeading = false, onAdded }: AddGateProps) {
     }
     const latest = reply.job;
     setJob(latest);
-    if (latest && latest.state === 'running') { checking.current = true; timer.current = setTimeout(() => { void poll(); }, 3000); return; }
+    if (latest && latest.state === 'running') {
+      checking.current = true;
+      timer.current = setTimeout(() => {
+        void poll();
+      }, 3000);
+      return;
+    }
     checking.current = false;
     setBusy(false);
     if (latest && latest.state === 'done') {
@@ -193,7 +249,10 @@ function AddGate({ session, hideHeading = false, onAdded }: AddGateProps) {
   useEffect(() => {
     mounted.current = true;
     void poll();
-    return () => { mounted.current = false; clearTimeout(timer.current); };
+    return () => {
+      mounted.current = false;
+      clearTimeout(timer.current);
+    };
   }, [poll]);
 
   const transports = session.transports;
@@ -202,9 +261,16 @@ function AddGate({ session, hideHeading = false, onAdded }: AddGateProps) {
   const direct = isDirectConnType(connType);
   const client = isClientConnType(connType);
   const webSerialSupported = isWebSerialSupported();
-  const availableConnTypes = connTypeOptions(transports, null, webSerialSupported, displayCaps?.allowedConnTypes ?? []);
+  const availableConnTypes = connTypeOptions(
+    transports,
+    null,
+    webSerialSupported,
+    displayCaps?.allowedConnTypes ?? [],
+  );
   const { bauds: offeredBauds, defaultBaud } = serialBaudChoices(displayCaps);
-  const effectiveSerialBaud = offeredBauds.some((b) => b === Number(form.serialBaud)) ? Number(form.serialBaud) : defaultBaud;
+  const effectiveSerialBaud = offeredBauds.some((b) => b === Number(form.serialBaud))
+    ? Number(form.serialBaud)
+    : defaultBaud;
 
   useEffect(() => {
     let active = true;
@@ -213,13 +279,17 @@ function AddGate({ session, hideHeading = false, onAdded }: AddGateProps) {
         if (!active) return;
         const nextCaps = nextSelection.capabilities;
         const { bauds, defaultBaud: nextDefaultBaud } = serialBaudChoices(nextCaps);
-        setForm((prev) => (
-          bauds.some((b) => b === Number(prev.serialBaud)) ? prev : { ...prev, serialBaud: String(nextDefaultBaud) }
-        ));
+        setForm((prev) =>
+          bauds.some((b) => b === Number(prev.serialBaud))
+            ? prev
+            : { ...prev, serialBaud: String(nextDefaultBaud) },
+        );
         if (nextCaps.areaCodeModes.length > 0) {
           setCfg((prev) => {
             const normalizedAreaCodes = normalizeAreaCodeValue(prev.areaCodes ?? '', nextCaps);
-            return normalizedAreaCodes === prev.areaCodes ? prev : { ...prev, areaCodes: normalizedAreaCodes };
+            return normalizedAreaCodes === prev.areaCodes
+              ? prev
+              : { ...prev, areaCodes: normalizedAreaCodes };
           });
         }
         setCapabilityResult({ inputs: capabilityInputs, selection: nextSelection });
@@ -228,11 +298,17 @@ function AddGate({ session, hideHeading = false, onAdded }: AddGateProps) {
         if (active) setCapabilityResult({ inputs: capabilityInputs, error: errorText(err) });
       },
     );
-    return () => { active = false; };
+    return () => {
+      active = false;
+    };
   }, [capabilityInputs]);
 
-  const sanitizeCfg = (raw: Record<string, string>, caps: GateCapabilities): Record<string, string> => {
-    if (is1812) return Object.fromEntries(SERIES1812_GATE_CONFIG_KEYS.map((key) => [key, raw[key] ?? '']));
+  const sanitizeCfg = (
+    raw: Record<string, string>,
+    caps: GateCapabilities,
+  ): Record<string, string> => {
+    if (is1812)
+      return Object.fromEntries(SERIES1812_GATE_CONFIG_KEYS.map((key) => [key, raw[key] ?? '']));
     return sanitizeGateConfigForCapabilities(raw, caps);
   };
 
@@ -243,7 +319,10 @@ function AddGate({ session, hideHeading = false, onAdded }: AddGateProps) {
     setCapabilityInputs({ ...DEFAULT_CAPABILITY_INPUTS, systemFamily: nextFamily, connType });
     setForm((prev) => ({
       ...prev,
-      netPort: !prev.netPort.trim() || prev.netPort.trim() === prevDefaultPort ? nextDefaultPort : prev.netPort,
+      netPort:
+        !prev.netPort.trim() || prev.netPort.trim() === prevDefaultPort
+          ? nextDefaultPort
+          : prev.netPort,
     }));
     const isNext1812 = nextFamily === 'series1812';
     setFlowControl(isNext1812 ? 'none' : 'hardware');
@@ -328,7 +407,10 @@ function AddGate({ session, hideHeading = false, onAdded }: AddGateProps) {
       setJob(null);
       checking.current = true;
       void poll();
-    } catch (err) { setError(errorText(err)); setBusy(false); }
+    } catch (err) {
+      setError(errorText(err));
+      setBusy(false);
+    }
   }
 
   const running = job && job.state === 'running';
@@ -337,16 +419,26 @@ function AddGate({ session, hideHeading = false, onAdded }: AddGateProps) {
   return (
     <form onSubmit={add} autoComplete="off">
       <Stack gap={16}>
-        {!hideHeading && <Typography variant="titleLarge" as="h2">Add a gate</Typography>}
+        {!hideHeading && (
+          <Typography variant="titleLarge" as="h2">
+            Add a gate
+          </Typography>
+        )}
         <Typography variant="bodyMedium" tone="muted">
           {client
             ? 'Connect your computer to the entry panel with a USB-to-RS-232 adapter. The browser pulls the initial board image; only when that works is the gate added, with you as its admin.'
             : direct
-              ? 'Enter the gate\'s details. This server connects to the gate directly and pulls the residents; only when that works is the gate added, with you as its admin.'
-              : 'Enter the gate\'s details. The app signs in to DKS Cloud with the gate\'s DKS login and pulls the residents; only when that works is the gate added, with you as its admin.'}
-          {' '}If the gate is already managed here, ask one of its gate admins to add you instead.
+              ? "Enter the gate's details. This server connects to the gate directly and pulls the residents; only when that works is the gate added, with you as its admin."
+              : "Enter the gate's details. The app signs in to DKS Cloud with the gate's DKS login and pulls the residents; only when that works is the gate added, with you as its admin."}{' '}
+          If the gate is already managed here, ask one of its gate admins to add you instead.
         </Typography>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 16 }}>
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+            gap: 16,
+          }}
+        >
           <div style={{ gridColumn: '1 / -1' }}>
             <Field label="System family">
               <Choice
@@ -381,16 +473,27 @@ function AddGate({ session, hideHeading = false, onAdded }: AddGateProps) {
                 options={availableConnTypes.map((type) => [type, CONN_TYPE_LABELS[type]] as const)}
                 onChange={(next) => {
                   if (next === connType) return;
-                  setCapabilityInputs({ systemFamily, connType: next as ConnType, boardModel, boardRevision, memPlus });
+                  setCapabilityInputs({
+                    systemFamily,
+                    connType: next as ConnType,
+                    boardModel,
+                    boardRevision,
+                    memPlus,
+                  });
                   setError('');
                   setSerialLog([]);
                   setSerialProgress(null);
                 }}
               />
-              <Typography variant="bodySmall" tone="muted">{CONN_TYPE_HELP[connType]}</Typography>
+              <Typography variant="bodySmall" tone="muted">
+                {CONN_TYPE_HELP[connType]}
+              </Typography>
             </Field>
           </div>
-          <Field label={phoneOptional ? 'System phone (optional)' : 'System phone'} help="systemPhone">
+          <Field
+            label={phoneOptional ? 'System phone (optional)' : 'System phone'}
+            help="systemPhone"
+          >
             <TextField
               variant="filled"
               value={form.phoneNumber}
@@ -438,7 +541,11 @@ function AddGate({ session, hideHeading = false, onAdded }: AddGateProps) {
                   value={form.netPort}
                   placeholder={String(defaultPort)}
                   aria-label="Port"
-                  supportingText={allowedPorts.length > 0 ? `Default: ${defaultPort} · Allowed: ${allowedPorts.join(', ')}` : `Default: ${defaultPort}`}
+                  supportingText={
+                    allowedPorts.length > 0
+                      ? `Default: ${defaultPort} · Allowed: ${allowedPorts.join(', ')}`
+                      : `Default: ${defaultPort}`
+                  }
                   inputmode="numeric"
                   disabled={busy}
                   style={{ width: '100%' }}
@@ -518,7 +625,8 @@ function AddGate({ session, hideHeading = false, onAdded }: AddGateProps) {
                   />
                 </Field>
                 <Typography variant="bodySmall" tone="muted" style={{ marginTop: 6 }}>
-                  Or add this gate with another connection type first and register its bridge in System Settings → Bridge devices.
+                  Or add this gate with another connection type first and register its bridge in
+                  System Settings → Bridge devices.
                 </Typography>
               </div>
             </>
@@ -539,7 +647,12 @@ function AddGate({ session, hideHeading = false, onAdded }: AddGateProps) {
                   value={flowControl}
                   ariaLabel="Flow control"
                   disabled={busy}
-                  options={[['hardware', 'Hardware (RTS/CTS)'], ['none', 'None (3-wire cable)']] as const}
+                  options={
+                    [
+                      ['hardware', 'Hardware (RTS/CTS)'],
+                      ['none', 'None (3-wire cable)'],
+                    ] as const
+                  }
                   onChange={(next) => setFlowControl(next as SerialFlowControl)}
                 />
               </Field>
@@ -589,34 +702,56 @@ function AddGate({ session, hideHeading = false, onAdded }: AddGateProps) {
         </div>
         {client && !webSerialSupported && (
           <Alert severity="info">
-            Adding a Local RS-232 gate requires desktop Chrome, Edge, or Opera over HTTPS (or localhost) with a USB-to-RS-232 adapter.
+            Adding a Local RS-232 gate requires desktop Chrome, Edge, or Opera over HTTPS (or
+            localhost) with a USB-to-RS-232 adapter.
           </Alert>
         )}
         {capsError && (
           <Alert severity="error">
             <Inline gap={12} align="center" wrap>
               <span>{capsError}</span>
-              <Button size="s" variant="tonal" disabled={busy} onClick={() => setCapabilityInputs({ ...capabilityInputs })}>
+              <Button
+                size="s"
+                variant="tonal"
+                disabled={busy}
+                onClick={() => setCapabilityInputs({ ...capabilityInputs })}
+              >
                 Retry
               </Button>
             </Inline>
           </Alert>
         )}
         <Typography variant="titleSmall">Gate configuration (must match the gate)</Typography>
-        <ConfigFields config={cfg} onChange={setCfg} disabled={busy} systemFamily={systemFamily} capabilities={displayCaps} />
+        <ConfigFields
+          config={cfg}
+          onChange={setCfg}
+          disabled={busy}
+          systemFamily={systemFamily}
+          capabilities={displayCaps}
+        />
         <Inline gap={12} wrap align="center">
-          <Button type="submit" variant="filled" loading={busy} disabled={busy || !selection || (client && !webSerialSupported)}>
+          <Button
+            type="submit"
+            variant="filled"
+            loading={busy}
+            disabled={busy || !selection || (client && !webSerialSupported)}
+          >
             {client ? 'Select Serial Port & Pull Gate' : 'Add gate'}
           </Button>
           {client && busy && (
-            <Button variant="tonal" className="dk-tone-error" onClick={() => serialAbortRef.current?.abort()}>
+            <Button
+              variant="tonal"
+              className="dk-tone-error"
+              onClick={() => serialAbortRef.current?.abort()}
+            >
               Cancel
             </Button>
           )}
         </Inline>
         {error && <Alert severity="error">{error}</Alert>}
-        {client && (busy || serialProgress !== null) && (
-          serialProgress !== null ? (
+        {client &&
+          (busy || serialProgress !== null) &&
+          (serialProgress !== null ? (
             <Progress
               key={serialProgress === 100 ? 'complete' : 'determinate'}
               variant="linear"
@@ -627,16 +762,20 @@ function AddGate({ session, hideHeading = false, onAdded }: AddGateProps) {
               className={serialProgress === 100 ? 'dk-tone-success' : undefined}
             />
           ) : (
-            <Progress key="indeterminate" variant="linear" indeterminate aria-label="Gate pull progress" />
-          )
-        )}
-        {client && serialLog.length > 0 && (
-          <pre className="job-log">{serialLog.join('\n')}</pre>
-        )}
+            <Progress
+              key="indeterminate"
+              variant="linear"
+              indeterminate
+              aria-label="Gate pull progress"
+            />
+          ))}
+        {client && serialLog.length > 0 && <pre className="job-log">{serialLog.join('\n')}</pre>}
         {!client && job && (
           <Alert severity={running ? 'info' : job.state === 'done' ? 'success' : 'error'}>
-            {running ? `Checking gate ${job.phoneNumber}: ${(job.log[job.log.length - 1] ?? '').replace(/^\S+\s+\S+\s+/, '') || 'starting…'}`
-              : job.state === 'done' ? `Gate ${job.phoneNumber} added. You are its admin.`
+            {running
+              ? `Checking gate ${job.phoneNumber}: ${(job.log[job.log.length - 1] ?? '').replace(/^\S+\s+\S+\s+/, '') || 'starting…'}`
+              : job.state === 'done'
+                ? `Gate ${job.phoneNumber} added. You are its admin.`
                 : `Gate ${job.phoneNumber} was not added: ${job.error || 'the check failed'}`}
           </Alert>
         )}
@@ -689,7 +828,9 @@ export function Gates({
     longPressStart.current = null;
   };
   useEffect(() => () => clearTimeout(longPressTimer.current), []);
-  useEffect(() => { if (settings || addSheetOpen) setSelectedGatePhone(null); }, [settings, addSheetOpen]);
+  useEffect(() => {
+    if (settings || addSheetOpen) setSelectedGatePhone(null);
+  }, [settings, addSheetOpen]);
   const phone = usePhone();
   useBackLayer(settings, () => setSettings(false));
   useBackLayer(addSheetOpen, () => setAddSheetOpen(false));
@@ -726,23 +867,28 @@ export function Gates({
       },
     );
   };
-  useEffect(() => { void load(); }, []);
+  useEffect(() => {
+    void load();
+  }, []);
 
-  const selectGate = useCallback(async (gate: GateInfo, trigger: 'manual' | 'auto') => {
-    const trace = startWebTrace('gate_select');
-    trace?.putAttribute('trigger', trigger);
-    trace?.putAttribute('role', gate.role);
-    try {
-      await api('PUT', '/api/session/gate', { phoneNumber: gate.phoneNumber });
-      trace?.putAttribute('result', 'success');
-      onChange();
-    } catch (err) {
-      trace?.putAttribute('result', 'error');
-      throw err;
-    } finally {
-      trace?.stop();
-    }
-  }, [onChange]);
+  const selectGate = useCallback(
+    async (gate: GateInfo, trigger: 'manual' | 'auto') => {
+      const trace = startWebTrace('gate_select');
+      trace?.putAttribute('trigger', trigger);
+      trace?.putAttribute('role', gate.role);
+      try {
+        await api('PUT', '/api/session/gate', { phoneNumber: gate.phoneNumber });
+        trace?.putAttribute('result', 'success');
+        onChange();
+      } catch (err) {
+        trace?.putAttribute('result', 'error');
+        throw err;
+      } finally {
+        trace?.stop();
+      }
+    },
+    [onChange],
+  );
 
   useEffect(() => {
     const soleGate = gates?.length === 1 ? gates[0] : undefined;
@@ -753,30 +899,50 @@ export function Gates({
 
   const run = async (fn: () => Promise<unknown>) => {
     setError('');
-    try { await fn(); } catch (err) { setError(errorText(err)); }
+    try {
+      await fn();
+    } catch (err) {
+      setError(errorText(err));
+    }
   };
 
   const open = (gate: GateInfo) => run(() => selectGate(gate, 'manual'));
-  const isBannerCard = (gate: GateInfo) => resolveBrandAsset({
-    surface: 'compact',
-    isDark,
-    logoMode: gate.logoMode,
-    logoUrl: gate.logoUrl,
-    logoDarkUrl: gate.logoDarkUrl,
-    bannerUrl: gate.bannerUrl,
-    bannerDarkUrl: gate.bannerDarkUrl,
-  }).isBanner;
+  const isBannerCard = (gate: GateInfo) =>
+    resolveBrandAsset({
+      surface: 'compact',
+      isDark,
+      logoMode: gate.logoMode,
+      logoUrl: gate.logoUrl,
+      logoDarkUrl: gate.logoDarkUrl,
+      bannerUrl: gate.bannerUrl,
+      bannerDarkUrl: gate.bannerDarkUrl,
+    }).isBanner;
 
   const leave = async (gate: GateInfo) => {
-    if (!await confirm({ title: `Leave ${gateLabel(gate)}?`, action: 'Leave', color: 'red',
-      body: 'You will no longer see this gate. Its data stays for its other users. A gate admin can add you again.' })) return;
+    if (
+      !(await confirm({
+        title: `Leave ${gateLabel(gate)}?`,
+        action: 'Leave',
+        color: 'red',
+        body: 'You will no longer see this gate. Its data stays for its other users. A gate admin can add you again.',
+      }))
+    )
+      return;
     setSelectedGatePhone(null);
     await run(() => api('DELETE', `/api/gates/${encodeURIComponent(gate.phoneNumber)}`));
     void load();
   };
 
-  const signOut = () => run(async () => { await api('DELETE', '/api/session'); onChange(); });
-  const toggleTheme = () => run(async () => { await api('PUT', '/api/me', { dark: !session.dark }); onChange(); });
+  const signOut = () =>
+    run(async () => {
+      await api('DELETE', '/api/session');
+      onChange();
+    });
+  const toggleTheme = () =>
+    run(async () => {
+      await api('PUT', '/api/me', { dark: !session.dark });
+      onChange();
+    });
 
   const startGateLongPress = (gate: GateInfo) => (event: PointerEvent<HTMLButtonElement>) => {
     if (gate.role === 'resident') return;
@@ -788,14 +954,23 @@ export function Gates({
       longPressTriggered.current = true;
       setSelectedGatePhone(gate.phoneNumber);
       if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-        try { navigator.vibrate(15); } catch { /* ignore unsupported haptics */ }
+        try {
+          navigator.vibrate(15);
+        } catch {
+          /* ignore unsupported haptics */
+        }
       }
     }, LONG_PRESS_MS);
   };
 
   const moveGateLongPress = (event: PointerEvent<HTMLButtonElement>) => {
     if (!longPressStart.current) return;
-    if (Math.hypot(event.clientX - longPressStart.current.x, event.clientY - longPressStart.current.y) > LONG_PRESS_MOVE_TOLERANCE) {
+    if (
+      Math.hypot(
+        event.clientX - longPressStart.current.x,
+        event.clientY - longPressStart.current.y,
+      ) > LONG_PRESS_MOVE_TOLERANCE
+    ) {
       cancelLongPress();
     }
   };
@@ -815,7 +990,9 @@ export function Gates({
   if (phone) {
     return (
       <div
-        onClick={() => { if (selectedGatePhone !== null) setSelectedGatePhone(null); }}
+        onClick={() => {
+          if (selectedGatePhone !== null) setSelectedGatePhone(null);
+        }}
         style={{ minHeight: '100dvh', backgroundColor: 'var(--mtrl-sys-color-surface)' }}
       >
         {dialog}
@@ -843,16 +1020,40 @@ export function Gates({
               headline={settings ? 'User Settings' : 'Your Gates'}
               subtitle={session.user}
               aria-label={settings ? 'User Settings' : 'Your Gates'}
-              leading={settings ? (
-                <IconButton aria-label="Back to gates" icon={ICON_SVG.arrowBack} onClick={() => setSettings(false)} />
-              ) : undefined}
-              trailing={!settings ? (
-                <Inline gap={0} align="center" style={{ flexShrink: 0 }}>
-                  <IconButton aria-label="User Settings" icon={ICON_SVG.personOutlined} onClick={() => setSettings(true)} />
-                  <IconButton aria-label="Toggle dark mode" icon={ICON_SVG.brightness6Outlined} onClick={() => { void toggleTheme(); }} />
-                  <IconButton aria-label="Sign out" icon={ICON_SVG.logoutOutlined} onClick={() => { void signOut(); }} />
-                </Inline>
-              ) : undefined}
+              leading={
+                settings ? (
+                  <IconButton
+                    aria-label="Back to gates"
+                    icon={ICON_SVG.arrowBack}
+                    onClick={() => setSettings(false)}
+                  />
+                ) : undefined
+              }
+              trailing={
+                !settings ? (
+                  <Inline gap={0} align="center" style={{ flexShrink: 0 }}>
+                    <IconButton
+                      aria-label="User Settings"
+                      icon={ICON_SVG.personOutlined}
+                      onClick={() => setSettings(true)}
+                    />
+                    <IconButton
+                      aria-label="Toggle dark mode"
+                      icon={ICON_SVG.brightness6Outlined}
+                      onClick={() => {
+                        void toggleTheme();
+                      }}
+                    />
+                    <IconButton
+                      aria-label="Sign out"
+                      icon={ICON_SVG.logoutOutlined}
+                      onClick={() => {
+                        void signOut();
+                      }}
+                    />
+                  </Inline>
+                ) : undefined
+              }
             />
           </div>
         </div>
@@ -868,17 +1069,27 @@ export function Gates({
             <UserSettings
               session={session}
               onSaved={onChange}
-              onSignOut={() => { void signOut(); }}
+              onSignOut={() => {
+                void signOut();
+              }}
               socialLinkNotice={socialLinkNotice}
               onDismissSocialLinkNotice={onDismissSocialLinkNotice}
             />
           ) : (
             <Stack gap={12}>
-              {session.hasHiddenStaffGates && <HiddenStaffGatesBanner onSignOut={() => { void signOut(); }} />}
+              {session.hasHiddenStaffGates && (
+                <HiddenStaffGatesBanner
+                  onSignOut={() => {
+                    void signOut();
+                  }}
+                />
+              )}
               {error && <Alert severity="error">{error}</Alert>}
               {gates && !gates.length && (
                 <Surface level={1} radius="md" pad={16}>
-                  <Typography variant="titleMedium" style={{ marginBottom: 4 }}>No gates yet</Typography>
+                  <Typography variant="titleMedium" style={{ marginBottom: 4 }}>
+                    No gates yet
+                  </Typography>
                   <Typography variant="bodyMedium" tone="muted">
                     {session.isResidentOnly
                       ? 'Ask your property manager to enable Resident Portal access for your unit.'
@@ -887,7 +1098,8 @@ export function Gates({
                 </Surface>
               )}
               {(gates || []).map((gate) => {
-                const isSelected = selectedGatePhone === gate.phoneNumber && gate.role !== 'resident';
+                const isSelected =
+                  selectedGatePhone === gate.phoneNumber && gate.role !== 'resident';
                 const isBanner = isBannerCard(gate);
                 return (
                   <Inline key={gate.phoneNumber} gap={8} align="center">
@@ -898,8 +1110,12 @@ export function Gates({
                         flex: 1,
                         minWidth: 0,
                         overflow: 'hidden',
-                        backgroundColor: isSelected ? 'var(--mtrl-sys-color-secondary-container)' : undefined,
-                        outline: isSelected ? '1.5px solid var(--mtrl-sys-color-primary)' : undefined,
+                        backgroundColor: isSelected
+                          ? 'var(--mtrl-sys-color-secondary-container)'
+                          : undefined,
+                        outline: isSelected
+                          ? '1.5px solid var(--mtrl-sys-color-primary)'
+                          : undefined,
                         transition: 'background-color 150ms ease',
                       }}
                     >
@@ -909,7 +1125,9 @@ export function Gates({
                         onPointerUp={cancelLongPress}
                         onPointerCancel={cancelLongPress}
                         onPointerLeave={cancelLongPress}
-                        onContextMenu={(event) => { if (gate.role !== 'resident') event.preventDefault(); }}
+                        onContextMenu={(event) => {
+                          if (gate.role !== 'resident') event.preventDefault();
+                        }}
                         onClick={(event) => {
                           event.stopPropagation();
                           if (longPressTriggered.current) {
@@ -929,7 +1147,15 @@ export function Gates({
                           WebkitTouchCallout: 'none',
                         }}
                       >
-                        <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                        <span
+                          style={{
+                            flex: 1,
+                            minWidth: 0,
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: 6,
+                          }}
+                        >
                           <GateBrandHeader
                             siteName={gateLabel(gate)}
                             logoUrl={gate.logoUrl}
@@ -944,13 +1170,30 @@ export function Gates({
                             titleAs="span"
                             noWrap
                             titleStyle={{ fontWeight: 500 }}
-                            fallback={<Icon name="fenceOutlined" size={22} style={{ color: 'var(--mtrl-sys-color-primary)' }} />}
+                            fallback={
+                              <Icon
+                                name="fenceOutlined"
+                                size={22}
+                                style={{ color: 'var(--mtrl-sys-color-primary)' }}
+                              />
+                            }
                           />
-                          <span style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+                          <span
+                            style={{
+                              display: 'flex',
+                              flexWrap: 'wrap',
+                              gap: 6,
+                              alignItems: 'center',
+                            }}
+                          >
                             <GateMetaChips gate={gate} />
                           </span>
                         </span>
-                        <Icon name="chevronRight" size={22} style={{ color: 'var(--mtrl-sys-color-on-surface-variant)' }} />
+                        <Icon
+                          name="chevronRight"
+                          size={22}
+                          style={{ color: 'var(--mtrl-sys-color-on-surface-variant)' }}
+                        />
                       </InteractiveRow>
                     </Surface>
                     {isSelected && (
@@ -1012,20 +1255,36 @@ export function Gates({
       {dialog}
       <Surface level={1} radius="lg" pad={24}>
         <Inline gap={12} wrap align="center" style={{ marginBottom: 24 }}>
-          <Typography variant="headlineSmall" as="h1">{settings ? 'User Settings' : 'Your Gates'}</Typography>
-          <Typography variant="bodyMedium" tone="muted">{session.user}</Typography>
+          <Typography variant="headlineSmall" as="h1">
+            {settings ? 'User Settings' : 'Your Gates'}
+          </Typography>
+          <Typography variant="bodyMedium" tone="muted">
+            {session.user}
+          </Typography>
           <span style={{ flexGrow: 1 }} />
-          <Link href="/help" target="_blank" rel="noopener">Help</Link>
+          <Link href="/help" target="_blank" rel="noopener">
+            Help
+          </Link>
           <Button variant="tonal" size="s" onClick={() => setSettings(!settings)}>
             {settings ? 'Back to gates' : 'User Settings'}
           </Button>
-          <Button variant="tonal" size="s" onClick={() => { void signOut(); }}>Sign out</Button>
+          <Button
+            variant="tonal"
+            size="s"
+            onClick={() => {
+              void signOut();
+            }}
+          >
+            Sign out
+          </Button>
         </Inline>
         {settings ? (
           <UserSettings
             session={session}
             onSaved={onChange}
-            onSignOut={() => { void signOut(); }}
+            onSignOut={() => {
+              void signOut();
+            }}
             socialLinkNotice={socialLinkNotice}
             onDismissSocialLinkNotice={onDismissSocialLinkNotice}
           />
@@ -1033,7 +1292,11 @@ export function Gates({
           <>
             {session.hasHiddenStaffGates && (
               <div style={{ marginBottom: 16 }}>
-                <HiddenStaffGatesBanner onSignOut={() => { void signOut(); }} />
+                <HiddenStaffGatesBanner
+                  onSignOut={() => {
+                    void signOut();
+                  }}
+                />
               </div>
             )}
             {gates && !gates.length && (
@@ -1046,8 +1309,17 @@ export function Gates({
                 const isBanner = isBannerCard(gate);
                 return (
                   <Inline key={gate.phoneNumber} gap={6} align="stretch">
-                    <Surface level={2} radius="md" style={{ flex: 1, minWidth: 0, overflow: 'hidden' }}>
-                      <InteractiveRow onClick={() => { void open(gate); }} style={{ padding: 16, gap: 12 }}>
+                    <Surface
+                      level={2}
+                      radius="md"
+                      style={{ flex: 1, minWidth: 0, overflow: 'hidden' }}
+                    >
+                      <InteractiveRow
+                        onClick={() => {
+                          void open(gate);
+                        }}
+                        style={{ padding: 16, gap: 12 }}
+                      >
                         <span style={{ flex: 1, minWidth: 0 }}>
                           <GateBrandHeader
                             siteName={gateLabel(gate)}
@@ -1062,12 +1334,30 @@ export function Gates({
                             titleVariant="titleMedium"
                             titleAs="span"
                             titleStyle={{ fontWeight: 600, overflowWrap: 'anywhere' }}
-                            fallback={<Icon name="fenceOutlined" size={22} style={{ color: 'var(--mtrl-sys-color-primary)' }} />}
+                            fallback={
+                              <Icon
+                                name="fenceOutlined"
+                                size={22}
+                                style={{ color: 'var(--mtrl-sys-color-primary)' }}
+                              />
+                            }
                           />
                         </span>
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexShrink: 0, flexWrap: 'wrap' }}>
+                        <span
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 8,
+                            flexShrink: 0,
+                            flexWrap: 'wrap',
+                          }}
+                        >
                           <GateMetaChips gate={gate} />
-                          <Icon name="chevronRight" size={20} style={{ color: 'var(--mtrl-sys-color-on-surface-variant)' }} />
+                          <Icon
+                            name="chevronRight"
+                            size={20}
+                            style={{ color: 'var(--mtrl-sys-color-on-surface-variant)' }}
+                          />
                         </span>
                       </InteractiveRow>
                     </Surface>
@@ -1077,7 +1367,9 @@ export function Gates({
                         size="s"
                         className="dk-tone-error"
                         style={{ alignSelf: 'center', flexShrink: 0 }}
-                        onClick={() => { void leave(gate); }}
+                        onClick={() => {
+                          void leave(gate);
+                        }}
                       >
                         Leave
                       </Button>
@@ -1086,7 +1378,11 @@ export function Gates({
                 );
               })}
             </Stack>
-            {error && <Alert severity="error" style={{ marginTop: 16 }}>{error}</Alert>}
+            {error && (
+              <Alert severity="error" style={{ marginTop: 16 }}>
+                {error}
+              </Alert>
+            )}
             {!session.isResidentOnly && (
               <>
                 <Divider style={{ marginBlock: 24 }} />

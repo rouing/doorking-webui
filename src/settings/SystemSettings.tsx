@@ -1,11 +1,31 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Button, Divider, Switch } from 'material/react';
-import type { BoardInfo, BoardModel, BoardRevision, CameraSettings, GateConfig as Config, GateDomainReply, GateInfo, GatePrefs, GateSsoListReply, GateSsoProvider, ResidentsReply, SystemFamily, TransportsInfo } from '../types.ts';
+import type {
+  BoardInfo,
+  BoardModel,
+  BoardRevision,
+  CameraSettings,
+  GateConfig as Config,
+  GateDomainReply,
+  GateInfo,
+  GatePrefs,
+  GateSsoListReply,
+  GateSsoProvider,
+  ResidentsReply,
+  SystemFamily,
+  TransportsInfo,
+} from '../types.ts';
 import { errorText, gateUrl, useIsAdmin, useReadOnly, type GateApi } from '../api.ts';
 import { useConfirm } from '../Confirm.tsx';
 import { HelpTip } from '../HelpTip.tsx';
 import { usePhone } from '../phone.ts';
-import { isSeries1812, liveRelaysSupported, serverInitiated, SYSTEM_FAMILY_BADGES, SYSTEM_FAMILY_LABELS } from '../lib/shared.ts';
+import {
+  isSeries1812,
+  liveRelaysSupported,
+  serverInitiated,
+  SYSTEM_FAMILY_BADGES,
+  SYSTEM_FAMILY_LABELS,
+} from '../lib/shared.ts';
 import {
   Accordion,
   Alert,
@@ -48,15 +68,19 @@ function DeleteGateData({ phone, gapi, onDeleted }: DeleteGateDataProps) {
   const [info, setInfo] = useState('');
   const [error, setError] = useState('');
   const remove = async () => {
-    if (!await confirm({
-      title: `Delete everything stored about gate ${phone}?`,
-      action: 'Delete all gate data',
-      color: 'red',
-      body: 'This permanently deletes, for every account on this computer: the gate and everyone\'s access to it (with its DKS login and master code), '
-        + 'gate configuration, relay names, Device association, notes, the transaction history, History, scheduled transfers, '
-        + 'camera settings, the pulled files, the working copy with any unsent changes, and every camera picture and video. '
-        + 'It can\'t be undone (only from a backup). Nothing on the gate itself changes.',
-    })) return;
+    if (
+      !(await confirm({
+        title: `Delete everything stored about gate ${phone}?`,
+        action: 'Delete all gate data',
+        color: 'red',
+        body:
+          "This permanently deletes, for every account on this computer: the gate and everyone's access to it (with its DKS login and master code), " +
+          'gate configuration, relay names, Device association, notes, the transaction history, History, scheduled transfers, ' +
+          'camera settings, the pulled files, the working copy with any unsent changes, and every camera picture and video. ' +
+          "It can't be undone (only from a backup). Nothing on the gate itself changes.",
+      }))
+    )
+      return;
     setError('');
     setInfo('Deleting…');
     try {
@@ -75,18 +99,36 @@ function DeleteGateData({ phone, gapi, onDeleted }: DeleteGateDataProps) {
   return (
     <Stack gap={16}>
       {dialog}
-      <Typography variant="titleSmall" as="h3" tone="error" style={{ fontWeight: 600, display: 'flex', alignItems: 'center' }}>
-        Delete all gate data<HelpTip of="deleteGateData" />
+      <Typography
+        variant="titleSmall"
+        as="h3"
+        tone="error"
+        style={{ fontWeight: 600, display: 'flex', alignItems: 'center' }}
+      >
+        Delete all gate data
+        <HelpTip of="deleteGateData" />
       </Typography>
       <Typography variant="bodyMedium" tone="muted">
-        Removes everything this app has stored about this gate, for <strong>every account</strong> on this computer, and takes it off
-        every gate list. Use it when the gate is no longer managed here. Nothing on the gate changes; to manage it again, add it and pull.
+        Removes everything this app has stored about this gate, for <strong>every account</strong>{' '}
+        on this computer, and takes it off every gate list. Use it when the gate is no longer
+        managed here. Nothing on the gate changes; to manage it again, add it and pull.
       </Typography>
       <Inline gap={16} align="center" wrap>
-        <Button variant="filled" className="dk-tone-error" disabled={pageDisabled} onClick={() => { void remove(); }}>
+        <Button
+          variant="filled"
+          className="dk-tone-error"
+          disabled={pageDisabled}
+          onClick={() => {
+            void remove();
+          }}
+        >
           Delete all gate data
         </Button>
-        {info && <Typography variant="bodyMedium" tone="muted">{info}</Typography>}
+        {info && (
+          <Typography variant="bodyMedium" tone="muted">
+            {info}
+          </Typography>
+        )}
       </Inline>
       {error && <Alert severity="error">{error}</Alert>}
     </Stack>
@@ -94,7 +136,13 @@ function DeleteGateData({ phone, gapi, onDeleted }: DeleteGateDataProps) {
 }
 
 // Read-only hardware family and board/firmware summary.
-function SystemFamilyCard({ systemFamily, boardInfo }: { systemFamily: SystemFamily; boardInfo?: BoardInfo | null }) {
+function SystemFamilyCard({
+  systemFamily,
+  boardInfo,
+}: {
+  systemFamily: SystemFamily;
+  boardInfo?: BoardInfo | null;
+}) {
   const notices = firmwareBanners1812(boardInfo);
   const boardSummary = boardInfo
     ? `Board ${boardInfo.boardId}${boardInfo.compatSuffix ? ` (${boardInfo.compatSuffix})` : ''} · Firmware rev ${boardInfo.fwRev}`
@@ -105,7 +153,9 @@ function SystemFamilyCard({ systemFamily, boardInfo }: { systemFamily: SystemFam
     <Surface level={1} radius="lg" pad={20}>
       <Stack gap={12}>
         <Inline gap={8} align="center" wrap>
-          <Typography variant="titleMedium" as="h2" style={{ fontWeight: 600 }}>System hardware</Typography>
+          <Typography variant="titleMedium" as="h2" style={{ fontWeight: 600 }}>
+            System hardware
+          </Typography>
           <StatusChip size="sm" tone="primary" label={SYSTEM_FAMILY_BADGES[systemFamily]} />
         </Inline>
         <Typography variant="bodyMedium" tone="muted">
@@ -113,7 +163,9 @@ function SystemFamilyCard({ systemFamily, boardInfo }: { systemFamily: SystemFam
         </Typography>
         {boardSummary && <Typography variant="bodyMedium">{boardSummary}</Typography>}
         {notices.map((notice) => (
-          <Alert key={notice.message} severity={notice.severity}>{notice.message}</Alert>
+          <Alert key={notice.message} severity={notice.severity}>
+            {notice.message}
+          </Alert>
         ))}
       </Stack>
     </Surface>
@@ -135,14 +187,20 @@ function WorkingCopyFiles({ phone, available, systemFamily }: WorkingCopyFilesPr
     : ['names.bin', 'names.map', 'phone.bin', 'cards.bin'];
   return (
     <Stack gap={12}>
-      <Typography variant="titleSmall" as="h3" style={{ fontWeight: 600 }}>Working copy files</Typography>
+      <Typography variant="titleSmall" as="h3" style={{ fontWeight: 600 }}>
+        Working copy files
+      </Typography>
       <Typography variant="bodyMedium" tone="muted">
-        {available ? 'Download the working copy\'s files, with every change saved to it.' : 'No working copy yet. Pull residents from the gate.'}
+        {available
+          ? "Download the working copy's files, with every change saved to it."
+          : 'No working copy yet. Pull residents from the gate.'}
       </Typography>
       {available && (
         <Inline gap={16} wrap>
           {files.map((file) => (
-            <Link key={file} href={gateUrl(phone, `/files/${file}`)} download={file}>{file}</Link>
+            <Link key={file} href={gateUrl(phone, `/files/${file}`)} download={file}>
+              {file}
+            </Link>
           ))}
         </Inline>
       )}
@@ -169,7 +227,11 @@ function StrongAdminPolicyCard({ prefs, gapi, onSaved }: StrongAdminPolicyCardPr
     try {
       await gapi('PUT', '/prefs', { requireStrongAdmin: next });
       await onSaved();
-      setInfo(next ? 'Strong confirmation is now required for all admin actions on this gate.' : 'Standard step-up rules restored.');
+      setInfo(
+        next
+          ? 'Strong confirmation is now required for all admin actions on this gate.'
+          : 'Standard step-up rules restored.',
+      );
     } catch (err) {
       setError(`Not saved: ${errorText(err)}`);
     } finally {
@@ -178,31 +240,49 @@ function StrongAdminPolicyCard({ prefs, gapi, onSaved }: StrongAdminPolicyCardPr
   };
   return (
     <Stack gap={12}>
-      <Typography variant="titleSmall" as="h3" style={{ fontWeight: 600 }}>Admin security</Typography>
+      <Typography variant="titleSmall" as="h3" style={{ fontWeight: 600 }}>
+        Admin security
+      </Typography>
       <Inline gap={16} align="center" justify="space-between" wrap>
         <Stack gap={4} style={{ flex: '1 1 20rem' }}>
-          <Typography variant="bodyMedium" style={{ fontWeight: 500 }}>Require strong sign-in for all admin actions</Typography>
+          <Typography variant="bodyMedium" style={{ fontWeight: 500 }}>
+            Require strong sign-in for all admin actions
+          </Typography>
           <Typography variant="bodyMedium" tone="muted">
-            When enabled, every admin change on this gate requires a recent passkey confirmation or MFA single sign-in
-            (within the server&apos;s step-up window). API keys are unaffected.
+            When enabled, every admin change on this gate requires a recent passkey confirmation or
+            MFA single sign-in (within the server&apos;s step-up window). API keys are unaffected.
           </Typography>
         </Stack>
         <Switch
           checked={enabled}
           disabled={busy || pageDisabled}
           aria-label="Require strong sign-in for all admin actions"
-          onChange={(event) => { void toggle(event.detail.checked); }}
+          onChange={(event) => {
+            void toggle(event.detail.checked);
+          }}
         />
       </Inline>
-      {info && <Typography variant="bodyMedium" tone="muted">{info}</Typography>}
+      {info && (
+        <Typography variant="bodyMedium" tone="muted">
+          {info}
+        </Typography>
+      )}
       {error && <Alert severity="error">{error}</Alert>}
     </Stack>
   );
 }
 
 function SettingsSection({
-  title, help, defaultExpanded = false, children,
-}: { title: string; help?: string; defaultExpanded?: boolean; children: ReactNode }) {
+  title,
+  help,
+  defaultExpanded = false,
+  children,
+}: {
+  title: string;
+  help?: string;
+  defaultExpanded?: boolean;
+  children: ReactNode;
+}) {
   return (
     <Accordion
       defaultExpanded={defaultExpanded}
@@ -246,8 +326,28 @@ interface SystemSettingsProps {
  * System Settings: gate connection and users (admins), gate configuration, working copy
  * files, device association, cameras and deleting the gate's stored data.
  */
-export function SystemSettings({ gate, phone, gapi, prefs, defaults, list, cameras, user, emailEnabled, socialConfigured, hubOrigin, verifiedGateCount, onReload, onSessionChange, onJobStarted,
-  jobRunning, onConnTypeCheckStarted, transports, boardModels, boardRevisions }: SystemSettingsProps) {
+export function SystemSettings({
+  gate,
+  phone,
+  gapi,
+  prefs,
+  defaults,
+  list,
+  cameras,
+  user,
+  emailEnabled,
+  socialConfigured,
+  hubOrigin,
+  verifiedGateCount,
+  onReload,
+  onSessionChange,
+  onJobStarted,
+  jobRunning,
+  onConnTypeCheckStarted,
+  transports,
+  boardModels,
+  boardRevisions,
+}: SystemSettingsProps) {
   const settings = useGateSettings(gapi);
   const readOnly = useReadOnly();
   const isAdmin = useIsAdmin();
@@ -302,7 +402,9 @@ export function SystemSettings({ gate, phone, gapi, prefs, defaults, list, camer
     setSsoCallbackBaseUrl('');
     setSsoError('');
     if (isAdmin) void loadSso();
-    return () => { ssoReqId.current += 1; };
+    return () => {
+      ssoReqId.current += 1;
+    };
   }, [gapi, isAdmin, loadSso]);
 
   useEffect(() => {
@@ -310,30 +412,46 @@ export function SystemSettings({ gate, phone, gapi, prefs, defaults, list, camer
     setDomainReply(null);
     setDomainError('');
     if (isAdmin) void loadDomain();
-    return () => { domainReqId.current += 1; };
+    return () => {
+      domainReqId.current += 1;
+    };
   }, [gapi, isAdmin, loadDomain]);
 
   const is1812 = isSeries1812(gate);
   const boardInfo = settings.reply?.boardInfo ?? gate.boardInfo ?? null;
-  const reloadAll = async () => { await onReload(); await settings.load(); };
+  const reloadAll = async () => {
+    await onReload();
+    await settings.load();
+  };
   const gateConfigProps = {
     prefs,
     defaults,
     list,
     gapi,
     systemFamily: gate.systemFamily,
-    gate: { memory: settings.field('systemMemory')?.gate, chips: settings.field('memoryChips')?.gate, systemFamily: gate.systemFamily },
-    onSaved: async () => { onSessionChange(); await reloadAll(); },
+    gate: {
+      memory: settings.field('systemMemory')?.gate,
+      chips: settings.field('memoryChips')?.gate,
+      systemFamily: gate.systemFamily,
+    },
+    onSaved: async () => {
+      onSessionChange();
+      await reloadAll();
+    },
   };
   if (readOnly) {
     return (
       <Stack gap={24}>
-        <Typography variant="headlineSmall" as="h1">System Settings</Typography>
+        <Typography variant="headlineSmall" as="h1">
+          System Settings
+        </Typography>
         <SystemFamilyCard systemFamily={gate.systemFamily} boardInfo={boardInfo} />
         <DisabledFieldset disabled>
           <Stack gap={24}>
             <GateConfig {...gateConfigProps} />
-            {!isPhone && !is1812 && <DeviceAssociation prefs={prefs} gapi={gapi} onSaved={onReload} />}
+            {!isPhone && !is1812 && (
+              <DeviceAssociation prefs={prefs} gapi={gapi} onSaved={onReload} />
+            )}
           </Stack>
         </DisabledFieldset>
       </Stack>
@@ -342,7 +460,9 @@ export function SystemSettings({ gate, phone, gapi, prefs, defaults, list, camer
   if (!isAdmin) {
     return (
       <Stack gap={24}>
-        <Typography variant="headlineSmall" as="h1">System Settings</Typography>
+        <Typography variant="headlineSmall" as="h1">
+          System Settings
+        </Typography>
         <SystemFamilyCard systemFamily={gate.systemFamily} boardInfo={boardInfo} />
         <GateConfig {...gateConfigProps} />
         {!isPhone && !is1812 && <DeviceAssociation prefs={prefs} gapi={gapi} onSaved={onReload} />}
@@ -351,7 +471,9 @@ export function SystemSettings({ gate, phone, gapi, prefs, defaults, list, camer
   }
   return (
     <Stack gap={16}>
-      <Typography variant="headlineSmall" as="h1" style={{ marginBottom: 4 }}>System Settings</Typography>
+      <Typography variant="headlineSmall" as="h1" style={{ marginBottom: 4 }}>
+        System Settings
+      </Typography>
       <SystemFamilyCard systemFamily={gate.systemFamily} boardInfo={boardInfo} />
       <SettingsSection title="Gate connection" help="gateConnection" defaultExpanded>
         <GateLoginCard
@@ -387,7 +509,11 @@ export function SystemSettings({ gate, phone, gapi, prefs, defaults, list, camer
         onSessionChange={onSessionChange}
       />
       <SettingsSection title="Create or share a gate account">
-        <AddGateUserCard gapi={gapi} emailEnabled={emailEnabled} onChanged={() => setUsersRefresh((n) => n + 1)} />
+        <AddGateUserCard
+          gapi={gapi}
+          emailEnabled={emailEnabled}
+          onChanged={() => setUsersRefresh((n) => n + 1)}
+        />
       </SettingsSection>
       <SettingsSection title="Security & Resident Portal">
         <StrongAdminPolicyCard prefs={prefs} gapi={gapi} onSaved={onReload} />
@@ -403,7 +529,10 @@ export function SystemSettings({ gate, phone, gapi, prefs, defaults, list, camer
           capabilities={gate.capabilities}
           boardRevision={gate.boardRevision}
           openableRelays={gate.openableRelays}
-          onSaved={async () => { await onReload(); onSessionChange(); }}
+          onSaved={async () => {
+            await onReload();
+            onSessionChange();
+          }}
         />
         <Divider />
         <PortalReviewsSection gapi={gapi} onReload={onReload} />
@@ -423,10 +552,19 @@ export function SystemSettings({ gate, phone, gapi, prefs, defaults, list, camer
         <BrandingCard
           gate={gate}
           gapi={gapi}
-          customDomain={domainReply ? (domainReply.domain?.status === 'verified' ? domainReply.domain.domain : null) : (gate.customDomain ?? null)}
+          customDomain={
+            domainReply
+              ? domainReply.domain?.status === 'verified'
+                ? domainReply.domain.domain
+                : null
+              : (gate.customDomain ?? null)
+          }
           hubOrigin={domainReply?.hubOrigin ?? hubOrigin ?? null}
           verifiedGateCount={domainReply?.verifiedGateCount ?? verifiedGateCount}
-          onSaved={async () => { onSessionChange(); await onReload(); }}
+          onSaved={async () => {
+            onSessionChange();
+            await onReload();
+          }}
         />
       </SettingsSection>
       <SettingsSection title="Custom Domain">
@@ -436,7 +574,10 @@ export function SystemSettings({ gate, phone, gapi, prefs, defaults, list, camer
           loading={domainLoading}
           loadError={domainError}
           onReloadDomain={loadDomain}
-          onDomainUpdated={(next) => { setDomainReply(next); setDomainError(''); }}
+          onDomainUpdated={(next) => {
+            setDomainReply(next);
+            setDomainError('');
+          }}
           onReloadSso={loadSso}
         />
       </SettingsSection>
@@ -445,7 +586,10 @@ export function SystemSettings({ gate, phone, gapi, prefs, defaults, list, camer
           gapi={gapi}
           gate={gate}
           siteName={gate.siteName}
-          onChanged={async () => { await onReload(); onSessionChange(); }}
+          onChanged={async () => {
+            await onReload();
+            onSessionChange();
+          }}
         />
         <Divider />
         <GateAlertsCard prefs={prefs} gapi={gapi} emailEnabled={emailEnabled} onSaved={onReload} />
@@ -458,7 +602,11 @@ export function SystemSettings({ gate, phone, gapi, prefs, defaults, list, camer
       <SettingsSection title="Gate configuration">
         <GateConfig {...gateConfigProps} flat />
         <Divider />
-        <WorkingCopyFiles phone={phone} available={Boolean(settings.reply)} systemFamily={gate.systemFamily} />
+        <WorkingCopyFiles
+          phone={phone}
+          available={Boolean(settings.reply)}
+          systemFamily={gate.systemFamily}
+        />
         {!isPhone && !is1812 && (
           <>
             <Divider />
@@ -467,7 +615,14 @@ export function SystemSettings({ gate, phone, gapi, prefs, defaults, list, camer
         )}
       </SettingsSection>
       <SettingsSection title="Cameras">
-        <CameraForm settings={cameras} prefs={prefs} phone={phone} gapi={gapi} openableRelays={gate.openableRelays} onSaved={onReload} />
+        <CameraForm
+          settings={cameras}
+          prefs={prefs}
+          phone={phone}
+          gapi={gapi}
+          openableRelays={gate.openableRelays}
+          onSaved={onReload}
+        />
       </SettingsSection>
       <SettingsSection title="Danger zone">
         <DeleteGateData phone={phone} gapi={gapi} onDeleted={onSessionChange} />

@@ -128,7 +128,9 @@ test('evaluateBridgeAdminState enforces offline, jobRunning, adminInFlight, miss
   assert.equal(jobRunning.restartDisabled, true);
   assert.equal(jobRunning.writesDisabledReason, BRIDGE_ADMIN_MESSAGES.jobRunning);
 
-  const inFlight = evaluateBridgeAdminState({ bridge: makeBridge({ adminInFlight: 'config_set' }) });
+  const inFlight = evaluateBridgeAdminState({
+    bridge: makeBridge({ adminInFlight: 'config_set' }),
+  });
   assert.equal(inFlight.readsDisabled, false);
   assert.equal(inFlight.writesDisabled, true);
   assert.equal(inFlight.radioDisabled, true);
@@ -158,7 +160,13 @@ test('evaluateBridgeAdminState enforces offline, jobRunning, adminInFlight, miss
 
   const stickUpdating = evaluateBridgeAdminState({
     bridge: makeBridge({
-      stickUpdate: { state: 'running', image: 'HF-B', stickPresent: true, blocksDone: 4, blocks: 24 },
+      stickUpdate: {
+        state: 'running',
+        image: 'HF-B',
+        stickPresent: true,
+        blocksDone: 4,
+        blocks: 24,
+      },
     }),
   });
   assert.equal(stickUpdating.readsDisabled, false);
@@ -170,7 +178,11 @@ test('evaluateBridgeAdminState enforces offline, jobRunning, adminInFlight, miss
 
 test('p4-eth vs p4-wifi6 Wi-Fi hiding and ecdsa_efuse vs nvs_sw badges', () => {
   const ethModel = getBridgeStatusDisplayModel(
-    makeStatus({ boardVariant: 'p4-eth', keySource: 'ecdsa_efuse', features: ['admin', 'radio_at'] }),
+    makeStatus({
+      boardVariant: 'p4-eth',
+      keySource: 'ecdsa_efuse',
+      features: ['admin', 'radio_at'],
+    }),
   );
   assert.equal(ethModel.boardVariantLabel, 'ESP32-P4-ETH');
   assert.equal(ethModel.keySourceLabel, 'ECDSA eFuse');
@@ -180,7 +192,11 @@ test('p4-eth vs p4-wifi6 Wi-Fi hiding and ecdsa_efuse vs nvs_sw badges', () => {
   assert.equal(ethModel.wifiRssi, null);
 
   const wifiModel = getBridgeStatusDisplayModel(
-    makeStatus({ boardVariant: 'p4-wifi6', keySource: 'nvs_sw', features: ['admin', 'radio_at', 'wifi'] }),
+    makeStatus({
+      boardVariant: 'p4-wifi6',
+      keySource: 'nvs_sw',
+      features: ['admin', 'radio_at', 'wifi'],
+    }),
   );
   assert.equal(wifiModel.boardVariantLabel, 'ESP32-P4-NANO-WIFI6-DB');
   assert.equal(wifiModel.keySourceLabel, 'Software NVS');
@@ -190,7 +206,9 @@ test('p4-eth vs p4-wifi6 Wi-Fi hiding and ecdsa_efuse vs nvs_sw badges', () => {
   assert.equal(wifiModel.wifiRssi, -55);
 
   const ethState = evaluateBridgeAdminState({ bridge: makeBridge({ features: ['admin'] }) });
-  const wifiState = evaluateBridgeAdminState({ bridge: makeBridge({ features: ['admin', 'wifi'] }) });
+  const wifiState = evaluateBridgeAdminState({
+    bridge: makeBridge({ features: ['admin', 'wifi'] }),
+  });
   assert.equal(ethState.hasWifi, false);
   assert.equal(wifiState.hasWifi, true);
 });
@@ -248,14 +266,34 @@ test('RC-9 client-side AT command validator refuses unsafe commands and accepts 
 });
 
 test('buildRadioSettingsDiff sends only changed fields, caps at 8, and validateRadioSettings checks bounds', () => {
-  const current = { sf: 7, bw: 0, cr: 1, pwr: 22, netId: 0, txCh: 18, rxCh: 18, addr: 0, lbt: 0, key: 0 };
+  const current = {
+    sf: 7,
+    bw: 0,
+    cr: 1,
+    pwr: 22,
+    netId: 0,
+    txCh: 18,
+    rxCh: 18,
+    addr: 0,
+    lbt: 0,
+    key: 0,
+  };
   const { diff, count, tooMany } = buildRadioSettingsDiff(current, { ...current, sf: 9, pwr: 17 });
   assert.deepEqual(diff, { sf: 9, pwr: 17 });
   assert.equal(count, 2);
   assert.equal(tooMany, false);
 
   const nineChanges = buildRadioSettingsDiff(current, {
-    sf: 8, bw: 1, cr: 2, pwr: 15, netId: 1, txCh: 1, rxCh: 1, addr: 1, lbt: 1, key: 0,
+    sf: 8,
+    bw: 1,
+    cr: 2,
+    pwr: 15,
+    netId: 1,
+    txCh: 1,
+    rxCh: 1,
+    addr: 1,
+    lbt: 1,
+    key: 0,
   });
   assert.equal(nineChanges.count, 9);
   assert.equal(nineChanges.tooMany, true);
@@ -319,14 +357,20 @@ test('validateBridgeConfigDraft, buildBridgeConfigDiff (including G-3 DHCP->Stat
   });
   assert.deepEqual(diff, { serverHost: 'new.example.com' });
 
-  assert.deepEqual(buildBridgeConfigDiff(
-    { ...base, serverHost: 'bridge.example.test' },
-    { ...base, serverHost: '  Bridge.Example.Test.:443  ' },
-  ), {});
-  assert.deepEqual(buildBridgeConfigDiff(
-    { ...base, serverHost: 'bridge.example.test' },
-    { ...base, serverHost: '  New.Example.Test.:443  ' },
-  ), { serverHost: 'new.example.test' });
+  assert.deepEqual(
+    buildBridgeConfigDiff(
+      { ...base, serverHost: 'bridge.example.test' },
+      { ...base, serverHost: '  Bridge.Example.Test.:443  ' },
+    ),
+    {},
+  );
+  assert.deepEqual(
+    buildBridgeConfigDiff(
+      { ...base, serverHost: 'bridge.example.test' },
+      { ...base, serverHost: '  New.Example.Test.:443  ' },
+    ),
+    { serverHost: 'new.example.test' },
+  );
 
   // G-3: switching from dhcp -> static must always include ip and mask (and non-empty gw/dns)
   // even when those values match previously saved NVS fields.
@@ -368,9 +412,21 @@ test('E220 LoRa Radio Config helpers compute bands, live MHz, power options, pre
   assert.deepEqual(getE220PowerOptions(22), [22, 17, 13, 10]);
   assert.deepEqual(getE220PowerOptions(30), [30, 27, 24, 21]);
 
-  assert.deepEqual(getE220BandInfo(10, 433125), { label: '433/470 MHz', maxChannel: 83, stepKhz: 1000 });
-  assert.deepEqual(getE220BandInfo(230, 225125), { label: '230 MHz', maxChannel: 64, stepKhz: 250 });
-  assert.deepEqual(getE220BandInfo(11, 915125), { label: '915 MHz', maxChannel: 81, stepKhz: 1000 });
+  assert.deepEqual(getE220BandInfo(10, 433125), {
+    label: '433/470 MHz',
+    maxChannel: 83,
+    stepKhz: 1000,
+  });
+  assert.deepEqual(getE220BandInfo(230, 225125), {
+    label: '230 MHz',
+    maxChannel: 64,
+    stepKhz: 250,
+  });
+  assert.deepEqual(getE220BandInfo(11, 915125), {
+    label: '915 MHz',
+    maxChannel: 81,
+    stepKhz: 1000,
+  });
 
   assert.equal(computeE220FreqKhz({ freqKhz: 433125, channel: 23 }, 25), 435125);
   assert.equal(computeE220FreqKhz({ freqKhz: 230125, channel: 40 }, 44), 231125);
@@ -405,7 +461,10 @@ test('E220 LoRa Radio Config helpers compute bands, live MHz, power options, pre
   assert.ok(invalid.channel);
   assert.ok(invalid.key);
 
-  assert.equal(isE220NoReplyError(new ApiError('e220_no_reply', 504, { code: 'e220_no_reply' })), true);
+  assert.equal(
+    isE220NoReplyError(new ApiError('e220_no_reply', 504, { code: 'e220_no_reply' })),
+    true,
+  );
   assert.equal(isE220NoReplyError(new Error('timeout')), false);
 });
 
@@ -495,6 +554,10 @@ test('configDiffNeedsRestart, extended validateBridgeConfigDraft, and diffBridge
     { wifiSsid: 'SiteWifi' },
     { wifiPass: 'secret' },
   ]) {
-    assert.equal(configDiffNeedsRestart(restartDiff), true, `Expected restart for ${JSON.stringify(restartDiff)}`);
+    assert.equal(
+      configDiffNeedsRestart(restartDiff),
+      true,
+      `Expected restart for ${JSON.stringify(restartDiff)}`,
+    );
   }
 });

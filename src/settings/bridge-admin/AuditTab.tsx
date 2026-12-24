@@ -34,7 +34,12 @@ export function AuditTab({
   return (
     <Stack gap={12}>
       <Inline gap={8} align="center">
-        <Button size="s" variant="tonal" disabled={pageDisabled || auditLoading} onClick={onRefresh}>
+        <Button
+          size="s"
+          variant="tonal"
+          disabled={pageDisabled || auditLoading}
+          onClick={onRefresh}
+        >
           Refresh audit log
         </Button>
         {auditLoading && <LoadingIndicator size={24} aria-label="Loading audit events" />}
@@ -58,10 +63,15 @@ export function AuditTab({
               <TableBody>
                 {auditEvents.map((ev) => (
                   <TableRow key={ev.id}>
-                    <TableCell label="Time" style={{ whiteSpace: 'nowrap' }}>{ev.createdAt}</TableCell>
+                    <TableCell label="Time" style={{ whiteSpace: 'nowrap' }}>
+                      {ev.createdAt}
+                    </TableCell>
                     <TableCell
                       label="Action"
-                      style={{ fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace' }}
+                      style={{
+                        fontFamily:
+                          'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+                      }}
                     >
                       {ev.action}
                     </TableCell>
@@ -69,7 +79,8 @@ export function AuditTab({
                     <TableCell
                       label="Detail"
                       style={{
-                        fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+                        fontFamily:
+                          'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
                         wordBreak: 'break-word',
                         overflowWrap: 'anywhere',
                       }}

@@ -1,6 +1,19 @@
-import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+} from 'react';
 import { BottomSheet, ExtendedFab } from 'material/react';
-import type { DeviceRange, GateFeatures, ResidentRow, ResidentsReply, SystemFamily, TransactionRow } from '../types.ts';
+import type {
+  DeviceRange,
+  GateFeatures,
+  ResidentRow,
+  ResidentsReply,
+  SystemFamily,
+  TransactionRow,
+} from '../types.ts';
 import { dirCell, doorKingCsv, downloadText, isEmptySlot } from '../format.ts';
 import {
   DEFAULT_ENTRY_CODE_DIGITS_1812,
@@ -24,13 +37,7 @@ import { COLUMNS, COLUMNS_1812, dirCell1812, residentSearchText } from './direct
 import { DirectoryBulkToolbar, DirectoryFilterBar } from './directory/DirectoryToolbar.tsx';
 import { DirectoryMobileCards } from './directory/DirectoryMobileCards.tsx';
 import { DirectoryDesktopTable } from './directory/DirectoryDesktopTable.tsx';
-import {
-  Alert,
-  ICON_SVG,
-  Stack,
-  Surface,
-  Typography,
-} from '../ui/index.ts';
+import { Alert, ICON_SVG, Stack, Surface, Typography } from '../ui/index.ts';
 
 interface DirectoryProps {
   kind: 'residents' | 'vendors';
@@ -69,14 +76,35 @@ interface DirectoryProps {
  * @param props.onReload - Callback to reload the gate data.
  * @returns Rendered React element.
  */
-export function Directory({ kind, systemFamily, entryCodeDigits, gatePhone, adminPhone, account, list, tx, devices, features, snaps, onOpenSnap, highlight, exportSignal = 0, gapi, onReload }: DirectoryProps) {
+export function Directory({
+  kind,
+  systemFamily,
+  entryCodeDigits,
+  gatePhone,
+  adminPhone,
+  account,
+  list,
+  tx,
+  devices,
+  features,
+  snaps,
+  onOpenSnap,
+  highlight,
+  exportSignal = 0,
+  gapi,
+  onReload,
+}: DirectoryProps) {
   const caps = useGateCapabilities();
   const is1812 = systemFamily === 'series1812';
   const codeDigits = entryCodeDigits ?? (is1812 ? DEFAULT_ENTRY_CODE_DIGITS_1812 : 4);
   const showElevators = caps?.supportsElevators !== false;
   const cols = is1812
     ? COLUMNS_1812
-    : COLUMNS[kind].filter(([, k]) => (k !== 'floor' || (showElevators && features.floors)) && (k !== 'elevatorRef' || (showElevators && features.elevators)));
+    : COLUMNS[kind].filter(
+        ([, k]) =>
+          (k !== 'floor' || (showElevators && features.floors)) &&
+          (k !== 'elevatorRef' || (showElevators && features.elevators)),
+      );
   const vendor = !is1812 && kind === 'vendors';
   const [filter, setFilter] = useState('');
   const [deviceFilter, setDeviceFilter] = useState<'all' | 'directory' | 'device'>('all');
@@ -85,7 +113,11 @@ export function Directory({ kind, systemFamily, entryCodeDigits, gatePhone, admi
   const [editing, setEditing] = useState(false);
   const [editingTarget, setEditingTarget] = useState<ResidentRow | null>(null);
   const activeEditingTarget = useMemo(
-    () => (editingTarget ? (list?.rows.find((row) => row.directoryCode === editingTarget.directoryCode) ?? editingTarget) : null),
+    () =>
+      editingTarget
+        ? (list?.rows.find((row) => row.directoryCode === editingTarget.directoryCode) ??
+          editingTarget)
+        : null,
     [editingTarget, list],
   );
   const [adding, setAdding] = useState(false);
@@ -108,9 +140,22 @@ export function Directory({ kind, systemFamily, entryCodeDigits, gatePhone, admi
    *
    * @returns Computed result.
    */
-  const leaveForm = () => confirm({ title: 'Leave this form?', body: 'Changes you haven\'t saved are lost.', action: 'Leave', color: 'red' });
+  const leaveForm = () =>
+    confirm({
+      title: 'Leave this form?',
+      body: "Changes you haven't saved are lost.",
+      action: 'Leave',
+      color: 'red',
+    });
   useBackLayer(adding, () => setAdding(false), leaveForm);
-  useBackLayer(editing || Boolean(editingTarget), () => { setEditing(false); setEditingTarget(null); }, leaveForm);
+  useBackLayer(
+    editing || Boolean(editingTarget),
+    () => {
+      setEditing(false);
+      setEditingTarget(null);
+    },
+    leaveForm,
+  );
   const readOnly = useReadOnly();
   const phone = usePhone(); // phones: no Export CSV
   useBackLayer(!readOnly && phone && selectionMode, exitSelectionMode);
@@ -173,7 +218,9 @@ export function Directory({ kind, systemFamily, entryCodeDigits, gatePhone, admi
     setEditingTarget(null);
     if (!highlight) return;
     setFilter('');
-    requestAnimationFrame(() => document.querySelector(`[data-code="${highlight}"]`)?.scrollIntoView({ block: 'center' }));
+    requestAnimationFrame(() =>
+      document.querySelector(`[data-code="${highlight}"]`)?.scrollIntoView({ block: 'center' }),
+    );
   }, [highlight]);
 
   const populated1812 = useMemo(
@@ -185,22 +232,31 @@ export function Directory({ kind, systemFamily, entryCodeDigits, gatePhone, admi
     [populated1812, is1812],
   );
   const deviceOnlyCount1812 = useMemo(
-    () => populated1812.filter((resident) => resident.deviceOnly || resident.type === 'Device').length,
+    () =>
+      populated1812.filter((resident) => resident.deviceOnly || resident.type === 'Device').length,
     [populated1812],
   );
 
   const rows = useMemo(() => {
     let out = is1812
       ? populated1812.filter((resident) => {
-        const isDevice = Boolean(resident.deviceOnly || resident.type === 'Device');
-        if (deviceFilter === 'device') return isDevice;
-        if (deviceFilter === 'directory') return !isDevice;
-        return true;
-      })
-      : (list ? list.rows : []).filter((resident) => (resident.type === 'Vendor') === (kind === 'vendors') && !isEmptySlot(resident));
+          const isDevice = Boolean(resident.deviceOnly || resident.type === 'Device');
+          if (deviceFilter === 'device') return isDevice;
+          if (deviceFilter === 'directory') return !isDevice;
+          return true;
+        })
+      : (list ? list.rows : []).filter(
+          (resident) =>
+            (resident.type === 'Vendor') === (kind === 'vendors') && !isEmptySlot(resident),
+        );
     const query = filter.trim().toLowerCase();
     if (query) out = out.filter((resident) => residentSearchText(resident).includes(query));
-    return sortRows(out, sort, (col) => (resident: ResidentRow) => (is1812 ? dirCell1812(resident, col) : dirCell(resident, col)));
+    return sortRows(
+      out,
+      sort,
+      (col) => (resident: ResidentRow) =>
+        is1812 ? dirCell1812(resident, col) : dirCell(resident, col),
+    );
   }, [list, kind, filter, sort, is1812, populated1812, deviceFilter]);
 
   useEffect(() => {
@@ -220,25 +276,33 @@ export function Directory({ kind, systemFamily, entryCodeDigits, gatePhone, admi
     const key = deviceDuplicateKey1812(resident.devType, resident.deviceNumber);
     return key !== null && dups.device.has(key);
   };
-  const dupCell = (resident: ResidentRow, column: string) => (column === 'directoryCode' && dups.directoryCode.has(resident.directoryCode))
-    || (column === 'entryCode' && Boolean(resident.entryCode) && dups.entryCode.has(resident.entryCode))
-    || (column === 'cards' && resident.cards.some((card) => dups.card.has(card)))
-    || (column === 'deviceNumber' && isDupDevice(resident));
+  const dupCell = (resident: ResidentRow, column: string) =>
+    (column === 'directoryCode' && dups.directoryCode.has(resident.directoryCode)) ||
+    (column === 'entryCode' &&
+      Boolean(resident.entryCode) &&
+      dups.entryCode.has(resident.entryCode)) ||
+    (column === 'cards' && resident.cards.some((card) => dups.card.has(card))) ||
+    (column === 'deviceNumber' && isDupDevice(resident));
 
   const { limit, more } = useShownRows(rows.length, `${filter}|${kind}`);
-  const end = Math.max(limit, rows.findIndex((resident) => resident.directoryCode === highlight) + 1); // a highlighted entry always shows
+  const end = Math.max(
+    limit,
+    rows.findIndex((resident) => resident.directoryCode === highlight) + 1,
+  ); // a highlighted entry always shows
 
   /**
    * Every directory code (residents, vendors and empty slots), in DoorKing's cloud export format.
    *
    * @returns Computed result.
    */
-  const csv = () => list && downloadText(
-    vendor ? `vendors-${gatePhone}.csv` : `residents-${gatePhone}.csv`,
-    is1812
-      ? exportCsv1812(list.rows || [])
-      : doorKingCsv(account, list.rows || [], list.unassignedCards),
-  );
+  const csv = () =>
+    list &&
+    downloadText(
+      vendor ? `vendors-${gatePhone}.csv` : `residents-${gatePhone}.csv`,
+      is1812
+        ? exportCsv1812(list.rows || [])
+        : doorKingCsv(account, list.rows || [], list.unassignedCards),
+    );
   const csvRef = useRef(csv);
   csvRef.current = csv;
   const lastExport = useRef(exportSignal);
@@ -260,7 +324,8 @@ export function Directory({ kind, systemFamily, entryCodeDigits, gatePhone, admi
     });
   };
   const visibleRows = rows.slice(0, end);
-  const allVisibleSelected = visibleRows.length > 0 && visibleRows.every((row) => selected.has(row.directoryCode));
+  const allVisibleSelected =
+    visibleRows.length > 0 && visibleRows.every((row) => selected.has(row.directoryCode));
   const toggleAllVisible = () => {
     setSelected((cur) => {
       const next = new Set(cur);
@@ -275,19 +340,30 @@ export function Directory({ kind, systemFamily, entryCodeDigits, gatePhone, admi
   async function runBulk(action: 'setSecurityLevel' | 'delete') {
     const codes = [...selected];
     if (!codes.length) return;
-    const label = action === 'setSecurityLevel' ? `set security level to ${bulkLevel} on` : 'delete';
-    if (!await confirm({
-      title: `Bulk ${label} ${codes.length} ${kind}?`, action: action === 'delete' ? 'Delete selected' : 'Apply',
-      color: action === 'delete' ? 'red' : 'blue',
-      body: 'This updates the working copy in one History entry. The gate is not changed until Send to gate.',
-    })) return;
+    const label =
+      action === 'setSecurityLevel' ? `set security level to ${bulkLevel} on` : 'delete';
+    if (
+      !(await confirm({
+        title: `Bulk ${label} ${codes.length} ${kind}?`,
+        action: action === 'delete' ? 'Delete selected' : 'Apply',
+        color: action === 'delete' ? 'red' : 'blue',
+        body: 'This updates the working copy in one History entry. The gate is not changed until Send to gate.',
+      }))
+    )
+      return;
     setBulkBusy(true);
     setBulkError('');
     try {
-      await gapi('POST', '/residents/bulk', { action, codes, ...(action === 'setSecurityLevel' ? { securityLevel: Number(bulkLevel) } : {}) });
+      await gapi('POST', '/residents/bulk', {
+        action,
+        codes,
+        ...(action === 'setSecurityLevel' ? { securityLevel: Number(bulkLevel) } : {}),
+      });
       exitSelectionMode();
       await onReload();
-    } catch (err) { setBulkError(errorText(err)); }
+    } catch (err) {
+      setBulkError(errorText(err));
+    }
     setBulkBusy(false);
   }
 
@@ -299,11 +375,20 @@ export function Directory({ kind, systemFamily, entryCodeDigits, gatePhone, admi
   return (
     <Stack gap={16}>
       {dialog}
-      <ImportCsvDialog open={importing} onOpenChange={setImporting} vendor={vendor} is1812={is1812} gapi={gapi} onImported={onReload} />
+      <ImportCsvDialog
+        open={importing}
+        onOpenChange={setImporting}
+        vendor={vendor}
+        is1812={is1812}
+        gapi={gapi}
+        onImported={onReload}
+      />
       {welcomeResident && (
         <WelcomeInstructionsDialog
           open={Boolean(welcomeResident)}
-          onOpenChange={(next) => { if (!next) setWelcomeResident(null); }}
+          onOpenChange={(next) => {
+            if (!next) setWelcomeResident(null);
+          }}
           phone={gatePhone}
           siteName={account}
           resident={{
@@ -318,19 +403,25 @@ export function Directory({ kind, systemFamily, entryCodeDigits, gatePhone, admi
           onAdminPhoneSaved={onReload}
         />
       )}
-      {!phone && <Typography variant="headlineSmall">{kind === 'vendors' ? 'Vendors' : 'Residents'}</Typography>}
+      {!phone && (
+        <Typography variant="headlineSmall">
+          {kind === 'vendors' ? 'Vendors' : 'Residents'}
+        </Typography>
+      )}
       <WorkingCopyBar cache={list ? list.cache : null} gapi={gapi} onReload={onReload} />
       {anomalies1812.length > 0 && (
         <Alert severity="warning" role="alert">
           <Typography variant="bodyMedium">
-            <strong>Directory code anomaly detected:</strong>{' '}
-            {anomalies1812.length} slot{anomalies1812.length === 1 ? '' : 's'} have a raw directory code byte that does not match the slot position.
-            Review the flagged slot{anomalies1812.length === 1 ? '' : 's'} before sending changes to the gate.
+            <strong>Directory code anomaly detected:</strong> {anomalies1812.length} slot
+            {anomalies1812.length === 1 ? '' : 's'} have a raw directory code byte that does not
+            match the slot position. Review the flagged slot{anomalies1812.length === 1 ? '' : 's'}{' '}
+            before sending changes to the gate.
           </Typography>
           <ul style={{ margin: '4px 0 0', paddingLeft: 20 }}>
             {anomalies1812.slice(0, 10).map((row) => (
               <li key={row.directoryCode}>
-                Slot {row.directoryCode}: byte {row.dirCodeByte} (expected {(row.slotIndex ?? 0) + 1})
+                Slot {row.directoryCode}: byte {row.dirCodeByte} (expected{' '}
+                {(row.slotIndex ?? 0) + 1})
               </li>
             ))}
           </ul>
@@ -339,11 +430,17 @@ export function Directory({ kind, systemFamily, entryCodeDigits, gatePhone, admi
       {list && list.duplicates.length > 0 && (
         <Alert severity="error" role="alert">
           <Typography variant="bodyMedium">
-            <strong>Duplicate {list.duplicates.length === 1 ? 'number' : 'numbers'}: two or more entries share a directory code, entry code or card.</strong>{' '}
-            The gate can&apos;t tell them apart, so <strong>Send to gate is refused</strong> until each is changed or removed (marked red below).
+            <strong>
+              Duplicate {list.duplicates.length === 1 ? 'number' : 'numbers'}: two or more entries
+              share a directory code, entry code or card.
+            </strong>{' '}
+            The gate can&apos;t tell them apart, so <strong>Send to gate is refused</strong> until
+            each is changed or removed (marked red below).
           </Typography>
           <ul style={{ margin: '4px 0 0', paddingLeft: 20 }}>
-            {list.duplicates.map((duplicate) => <li key={`${duplicate.kind}-${duplicate.value}`}>{duplicate.text}</li>)}
+            {list.duplicates.map((duplicate) => (
+              <li key={`${duplicate.kind}-${duplicate.value}`}>{duplicate.text}</li>
+            ))}
           </ul>
         </Alert>
       )}
@@ -364,7 +461,11 @@ export function Directory({ kind, systemFamily, entryCodeDigits, gatePhone, admi
             devices={devices}
             features={features}
             gapi={gapi}
-            onDone={async (warning) => { await onReload(); setAdding(false); if (warning) setFormWarning(warning); }}
+            onDone={async (warning) => {
+              await onReload();
+              setAdding(false);
+              if (warning) setFormWarning(warning);
+            }}
             onAdminPhoneSaved={onReload}
             onCancel={() => setAdding(false)}
           />
@@ -387,7 +488,10 @@ export function Directory({ kind, systemFamily, entryCodeDigits, gatePhone, admi
         deviceOnlyCount1812={deviceOnlyCount1812}
         rowsCount={rows.length}
         limit={limit}
-        onToggleAdd={() => { setFormWarning(''); setAdding(!adding); }}
+        onToggleAdd={() => {
+          setFormWarning('');
+          setAdding(!adding);
+        }}
         onOpenImport={() => setImporting(true)}
         onExportCsv={csv}
       />
@@ -403,8 +507,16 @@ export function Directory({ kind, systemFamily, entryCodeDigits, gatePhone, admi
           onClear={exitSelectionMode}
         />
       )}
-      {bulkError && <Alert severity="error" onClose={() => setBulkError('')}>{bulkError}</Alert>}
-      {formWarning && <Alert severity="warning" onClose={() => setFormWarning('')}>{formWarning}</Alert>}
+      {bulkError && (
+        <Alert severity="error" onClose={() => setBulkError('')}>
+          {bulkError}
+        </Alert>
+      )}
+      {formWarning && (
+        <Alert severity="warning" onClose={() => setFormWarning('')}>
+          {formWarning}
+        </Alert>
+      )}
       {phone ? (
         <>
           <DirectoryMobileCards
@@ -439,7 +551,11 @@ export function Directory({ kind, systemFamily, entryCodeDigits, gatePhone, admi
           {!readOnly && list && selected.size === 0 && !selectionMode && (
             <ExtendedFab
               icon={ICON_SVG.add}
-              onClick={() => { setFormWarning(''); setEditingTarget(null); setAdding(true); }}
+              onClick={() => {
+                setFormWarning('');
+                setEditingTarget(null);
+                setAdding(true);
+              }}
               style={{
                 position: 'fixed',
                 right: 'calc(env(safe-area-inset-right) + 16px)',
@@ -457,7 +573,10 @@ export function Directory({ kind, systemFamily, entryCodeDigits, gatePhone, admi
             open={sheetOpen}
             headline={sheetTitle}
             aria-label={sheetTitle}
-            onClose={() => { setAdding(false); setEditingTarget(null); }}
+            onClose={() => {
+              setAdding(false);
+              setEditingTarget(null);
+            }}
           >
             <div style={{ padding: '4px 0 env(safe-area-inset-bottom)' }}>
               {list && (adding || activeEditingTarget) && (
@@ -477,9 +596,17 @@ export function Directory({ kind, systemFamily, entryCodeDigits, gatePhone, admi
                   devices={devices}
                   features={features}
                   gapi={gapi}
-                  onDone={async (warning) => { await onReload(); setAdding(false); setEditingTarget(null); if (warning) setFormWarning(warning); }}
+                  onDone={async (warning) => {
+                    await onReload();
+                    setAdding(false);
+                    setEditingTarget(null);
+                    if (warning) setFormWarning(warning);
+                  }}
                   onAdminPhoneSaved={onReload}
-                  onCancel={() => { setAdding(false); setEditingTarget(null); }}
+                  onCancel={() => {
+                    setAdding(false);
+                    setEditingTarget(null);
+                  }}
                 />
               )}
             </div>

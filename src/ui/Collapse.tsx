@@ -13,9 +13,17 @@ export interface CollapseProps {
   children: ReactNode;
 }
 
-export function Collapse({ open, unmountOnExit = false, className, style, children }: CollapseProps) {
+export function Collapse({
+  open,
+  unmountOnExit = false,
+  className,
+  style,
+  children,
+}: CollapseProps) {
   if (unmountOnExit && !open) return null;
-  const classes = ['dk-collapse', open ? 'dk-collapse-open' : '', className].filter(Boolean).join(' ');
+  const classes = ['dk-collapse', open ? 'dk-collapse-open' : '', className]
+    .filter(Boolean)
+    .join(' ');
   return (
     <div className={classes} style={style} inert={!open ? true : undefined}>
       <div className="dk-collapse-inner">{children}</div>

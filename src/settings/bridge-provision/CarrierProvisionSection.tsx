@@ -1,4 +1,13 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 import { sleepAbortable } from '@rouing/doorking-protocol/stream-utils';
 import { Button, Checkbox, Divider, TextField } from 'material/react';
 import type { BridgeDeviceInfo } from '../../types.ts';
@@ -35,7 +44,12 @@ interface CarrierProvisionSectionProps {
   gatePhone?: string;
   bridgeHost?: string | null;
   onFeedback: (feedback: Feedback | null) => void;
-  submitClaim: (deviceId: string, name: string, claimCode: string, assign: boolean) => Promise<BridgeDeviceInfo>;
+  submitClaim: (
+    deviceId: string,
+    name: string,
+    claimCode: string,
+    assign: boolean,
+  ) => Promise<BridgeDeviceInfo>;
   onClaimed?: (bridge: BridgeDeviceInfo, assigned: boolean) => void;
   onBusyChange?: (busy: boolean) => void;
   startConnect: () => (isStale: () => boolean) => Promise<CarrierConnection | null>;
@@ -118,9 +132,12 @@ export function CarrierProvisionSection({
     onBusyChange?.(busy || otaBusy);
   }, [busy, otaBusy, onBusyChange]);
 
-  useEffect(() => () => {
-    onBusyChange?.(false);
-  }, [onBusyChange]);
+  useEffect(
+    () => () => {
+      onBusyChange?.(false);
+    },
+    [onBusyChange],
+  );
 
   // CRITICAL: startConnect() MUST be called synchronously inside the click handler (zero await before it).
   const handleConnect = () => {
@@ -224,7 +241,10 @@ export function CarrierProvisionSection({
       if (!openRef.current || gen !== genRef.current) return;
       setSec2Unlocked(true);
       setSec2Pass('');
-      onFeedback({ severity: 'success', text: `Security 2 session unlocked over ${carrierLabel}.` });
+      onFeedback({
+        severity: 'success',
+        text: `Security 2 session unlocked over ${carrierLabel}.`,
+      });
     } catch (err) {
       if (openRef.current && gen === genRef.current) {
         onFeedback({ severity: 'error', text: errorText(err) });
@@ -306,13 +326,20 @@ export function CarrierProvisionSection({
 
     while (Date.now() - startedAt < maxWaitMs) {
       try {
-        await sleepAbortable(2000, signal, () => new DOMException('Operation aborted.', 'AbortError'));
+        await sleepAbortable(
+          2000,
+          signal,
+          () => new DOMException('Operation aborted.', 'AbortError'),
+        );
       } catch {
         return 'aborted';
       }
       if (isStale() || signal.aborted) return 'aborted';
       const elapsedSec = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
-      onFeedback({ severity: 'info', text: `Waiting for bridge to connect to server… (${elapsedSec}s)` });
+      onFeedback({
+        severity: 'info',
+        text: `Waiting for bridge to connect to server… (${elapsedSec}s)`,
+      });
       try {
         const status = await getPendingBridgeStatus(phoneNum, deviceId);
         if (isStale() || signal.aborted) return 'aborted';
@@ -426,7 +453,11 @@ export function CarrierProvisionSection({
     void (async () => {
       setOtaBusy(true);
       setOtaProgress(null);
-      setOtaStage(otaSource === 'github' ? 'Downloading firmware from GitHub...' : 'Reading local firmware file...');
+      setOtaStage(
+        otaSource === 'github'
+          ? 'Downloading firmware from GitHub...'
+          : 'Reading local firmware file...',
+      );
       onFeedback(null);
 
       try {
@@ -445,12 +476,15 @@ export function CarrierProvisionSection({
           label = otaLocalFile.name;
         }
 
-        if (!conn.flashOta) throw new Error('Connected Bluetooth session does not support firmware updates.');
+        if (!conn.flashOta)
+          throw new Error('Connected Bluetooth session does not support firmware updates.');
         setOtaStage(`Streaming ${label} over Bluetooth...`);
         await conn.flashOta(
           bytes,
           info.boardVariant,
-          (p) => { if (!isStale()) setOtaProgress(p); },
+          (p) => {
+            if (!isStale()) setOtaProgress(p);
+          },
           { signal: controller.signal },
         );
         if (isStale()) return;
@@ -500,16 +534,34 @@ export function CarrierProvisionSection({
           {connected && (
             <>
               {connRef.current?.refresh && (
-                <Button variant="tonal" disabled={busy || otaBusy} onClick={() => { void handleRefresh(); }}>
+                <Button
+                  variant="tonal"
+                  disabled={busy || otaBusy}
+                  onClick={() => {
+                    void handleRefresh();
+                  }}
+                >
                   Refresh info
                 </Button>
               )}
               {info?.features.includes('identify_led') && (!info.sec2Required || sec2Unlocked) && (
-                <Button variant="tonal" disabled={busy || otaBusy} onClick={() => { void handleBlink(); }}>
+                <Button
+                  variant="tonal"
+                  disabled={busy || otaBusy}
+                  onClick={() => {
+                    void handleBlink();
+                  }}
+                >
                   Blink
                 </Button>
               )}
-              <Button variant="text" disabled={busy || otaBusy} onClick={() => { void closeConnection(); }}>
+              <Button
+                variant="text"
+                disabled={busy || otaBusy}
+                onClick={() => {
+                  void closeConnection();
+                }}
+              >
                 Disconnect
               </Button>
             </>
@@ -527,8 +579,8 @@ export function CarrierProvisionSection({
               <form onSubmit={handleSec2Unlock} autoComplete="off">
                 <Stack gap={12}>
                   <Alert severity="info">
-                    This bridge is already linked. Enter a one-time local sign-in grant or offline break-glass
-                    credential to unlock Security 2 over {carrierLabel}.
+                    This bridge is already linked. Enter a one-time local sign-in grant or offline
+                    break-glass credential to unlock Security 2 over {carrierLabel}.
                   </Alert>
                   <Inline gap={12} align="flex-end" wrap>
                     <div style={{ flex: phone ? '1 1 100%' : '0 1 200px', minWidth: 0 }}>
@@ -558,7 +610,11 @@ export function CarrierProvisionSection({
                         />
                       </Field>
                     </div>
-                    <Button type="submit" variant="filled" disabled={busy || !sec2User.trim() || !sec2Pass}>
+                    <Button
+                      type="submit"
+                      variant="filled"
+                      disabled={busy || !sec2User.trim() || !sec2Pass}
+                    >
                       Unlock with Security 2
                     </Button>
                   </Inline>
@@ -566,9 +622,10 @@ export function CarrierProvisionSection({
               </form>
             ) : (
               <Alert severity="warning">
-                This bridge is already linked and requires a Security 2 local credential or one-time grant to
-                change settings over {carrierLabel}. Use <strong>Provision over LAN</strong> (<code>http://&lt;host&gt;/</code>
-                {' '}with Security 2) or USB-C console/Web Serial.
+                This bridge is already linked and requires a Security 2 local credential or one-time
+                grant to change settings over {carrierLabel}. Use{' '}
+                <strong>Provision over LAN</strong> (<code>http://&lt;host&gt;/</code> with Security
+                2) or USB-C console/Web Serial.
               </Alert>
             )
           ) : (
@@ -576,7 +633,12 @@ export function CarrierProvisionSection({
               <>
                 <form onSubmit={handleConfigure} autoComplete="off">
                   <Stack gap={12}>
-                    <ConfigFields draft={draft} setDraft={setDraft} hasWifi={info.features.includes('wifi')} busy={busy} />
+                    <ConfigFields
+                      draft={draft}
+                      setDraft={setDraft}
+                      hasWifi={info.features.includes('wifi')}
+                      busy={busy}
+                    />
                     <div>
                       <Button type="submit" variant="filled" disabled={busy || Boolean(hostError)}>
                         Save bridge settings
@@ -589,7 +651,9 @@ export function CarrierProvisionSection({
                   <>
                     <Divider />
                     <Stack gap={12}>
-                      <Typography as="span" variant="titleSmall">One-click claim to this gate</Typography>
+                      <Typography as="span" variant="titleSmall">
+                        One-click claim to this gate
+                      </Typography>
                       <Inline gap={12} align="flex-end" wrap>
                         <div style={{ flex: phone ? '1 1 100%' : '0 1 200px', minWidth: 0 }}>
                           <Field label="Name">
@@ -624,8 +688,15 @@ export function CarrierProvisionSection({
                         <Button
                           variant="filled"
                           loading={busy}
-                          disabled={busy || !claimName.trim() || !claimCode.trim() || (needsConfigure && Boolean(hostError))}
-                          onClick={() => { void handleSaveAndClaim(); }}
+                          disabled={
+                            busy ||
+                            !claimName.trim() ||
+                            !claimCode.trim() ||
+                            (needsConfigure && Boolean(hostError))
+                          }
+                          onClick={() => {
+                            void handleSaveAndClaim();
+                          }}
                         >
                           {needsConfigure ? 'Save & Claim' : 'Claim bridge'}
                         </Button>

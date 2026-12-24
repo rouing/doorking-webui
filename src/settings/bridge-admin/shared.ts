@@ -26,7 +26,9 @@ export interface BridgeAdminFeedback {
 export interface BridgeAdminClient {
   getStatus: () => Promise<BridgeAdminStatus>;
   getConfig: () => Promise<BridgeAdminConfig>;
-  setConfig: (body: BridgeAdminConfigUpdate) => Promise<{ ok: boolean; trialId: string | null; trialSeconds: number; restarting: boolean }>;
+  setConfig: (
+    body: BridgeAdminConfigUpdate,
+  ) => Promise<{ ok: boolean; trialId: string | null; trialSeconds: number; restarting: boolean }>;
   getConfigTrial: () => Promise<BridgeConfigTrialStatus>;
   getLogs: (since?: number, max?: number) => Promise<BridgeLogsPage>;
   restart: () => Promise<{ ok: boolean; restarting: boolean }>;
@@ -37,12 +39,28 @@ export interface BridgeAdminClient {
   issueLocalAuthGrant: (ttlS?: number) => Promise<BridgeLocalAuthGrant>;
   revealLocalUser: () => Promise<BridgeLocalUserReveal>;
   getAudit: (limit?: number, before?: number | null) => Promise<BridgeAuditPage>;
-  startOta: (releaseId: string) => Promise<{ releaseId: string; boardVariant: BridgeBoardVariant; version: string; status: string }>;
+  startOta: (
+    releaseId: string,
+  ) => Promise<{
+    releaseId: string;
+    boardVariant: BridgeBoardVariant;
+    version: string;
+    status: string;
+  }>;
   getOtaStatus: () => Promise<{ ota: BridgeOtaStatus | null }>;
   abortOta: () => Promise<{ aborted: boolean }>;
 }
 
-export const TERMINAL_OTA_STATUSES = new Set(['idle', 'none', 'completed', 'succeeded', 'failed', 'aborted', 'cancelled', 'error']);
+export const TERMINAL_OTA_STATUSES = new Set([
+  'idle',
+  'none',
+  'completed',
+  'succeeded',
+  'failed',
+  'aborted',
+  'cancelled',
+  'error',
+]);
 
 export const MAX_POLL_ERRORS = 10;
 export const MAX_OTA_REBOOT_POLLS = 20;

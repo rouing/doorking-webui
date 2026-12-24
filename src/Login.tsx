@@ -1,14 +1,26 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Button, Checkbox, Divider } from 'material/react';
-import { browserSupportsWebAuthn, sendSignal, startAuthentication, type AuthenticationResponseJSON } from '@simplewebauthn/browser';
+import {
+  browserSupportsWebAuthn,
+  sendSignal,
+  startAuthentication,
+  type AuthenticationResponseJSON,
+} from '@simplewebauthn/browser';
 import type {
-  AuthLookupReply, GateBranding, PublicSocialProviderInfo, SsoProviderInfo, SsoProviderSummary,
+  AuthLookupReply,
+  GateBranding,
+  PublicSocialProviderInfo,
+  SsoProviderInfo,
+  SsoProviderSummary,
 } from './types.ts';
 import { api, ApiError, errorText, lsGet, lsSet } from './api.ts';
 import { GateBrandHeader } from './components/GateBrandHeader.tsx';
 import { detectWebSurface, logWebEvent, startWebTrace } from './firebase.ts';
 import {
-  extractGateSlugFromSearch, normalizeLookupIdentifier, resolveEffectiveBranding, shouldLookupIdentifier,
+  extractGateSlugFromSearch,
+  normalizeLookupIdentifier,
+  resolveEffectiveBranding,
+  shouldLookupIdentifier,
 } from './lib/branding.ts';
 import { resolveLoginSsoState } from './lib/sso.ts';
 import { passkeyError, savePasskeyAfterSignIn } from './account/Passkeys.tsx';
@@ -17,7 +29,16 @@ import { HiddenFormSubmit, PasswordField } from './account/passwords.tsx';
 import { AUTH_CONTAINER_STYLE, ForgotPassword } from './account/SignInPages.tsx';
 import { startSso } from './account/SingleSignOn.tsx';
 import { SocialProviderButtons, startSocialAuth } from './account/SocialSignIn.tsx';
-import { Alert, Container, FieldRow, Link, NativeField, Stack, Surface, Typography } from './ui/index.ts';
+import {
+  Alert,
+  Container,
+  FieldRow,
+  Link,
+  NativeField,
+  Stack,
+  Surface,
+  Typography,
+} from './ui/index.ts';
 
 interface LoginProps {
   onSignedIn: () => void;
@@ -81,47 +102,50 @@ export function Login({
     lookupAbortRef.current = null;
   }, []);
 
-  const runLookup = useCallback(async (rawIdentifier: string) => {
-    if (!shouldLookupIdentifier(rawIdentifier)) {
-      cancelLookup();
-      lookupSeqRef.current++;
-      lastLookupRef.current = '';
-      clearLookupState();
-      return;
-    }
-    const normalized = normalizeLookupIdentifier(rawIdentifier);
-    if (normalized === lastLookupRef.current) return;
-
-    cancelLookup();
-    const controller = new AbortController();
-    lookupAbortRef.current = controller;
-    const seq = ++lookupSeqRef.current;
-    lastLookupRef.current = normalized;
-
-    try {
-      const res = await fetch('/api/auth/lookup', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ identifier: normalized }),
-        signal: controller.signal,
-      });
-      if (!res.ok) {
-        if (lastLookupRef.current === normalized) lastLookupRef.current = '';
-        if (lookupSeqRef.current === seq && !controller.signal.aborted) clearLookupState();
+  const runLookup = useCallback(
+    async (rawIdentifier: string) => {
+      if (!shouldLookupIdentifier(rawIdentifier)) {
+        cancelLookup();
+        lookupSeqRef.current++;
+        lastLookupRef.current = '';
+        clearLookupState();
         return;
       }
-      const reply = await res.json().catch(() => null) as AuthLookupReply | null;
-      if (lookupSeqRef.current !== seq || controller.signal.aborted) return;
-      setLookupBranding(reply?.branding ?? null);
-      setLookupProviders(Array.isArray(reply?.providers) ? reply.providers : []);
-      setLookupSsoRequired(reply?.ssoRequired === true);
-    } catch {
-      if (lastLookupRef.current === normalized) lastLookupRef.current = '';
-      if (lookupSeqRef.current === seq && !controller.signal.aborted) clearLookupState();
-    } finally {
-      if (lookupAbortRef.current === controller) lookupAbortRef.current = null;
-    }
-  }, [cancelLookup, clearLookupState]);
+      const normalized = normalizeLookupIdentifier(rawIdentifier);
+      if (normalized === lastLookupRef.current) return;
+
+      cancelLookup();
+      const controller = new AbortController();
+      lookupAbortRef.current = controller;
+      const seq = ++lookupSeqRef.current;
+      lastLookupRef.current = normalized;
+
+      try {
+        const res = await fetch('/api/auth/lookup', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ identifier: normalized }),
+          signal: controller.signal,
+        });
+        if (!res.ok) {
+          if (lastLookupRef.current === normalized) lastLookupRef.current = '';
+          if (lookupSeqRef.current === seq && !controller.signal.aborted) clearLookupState();
+          return;
+        }
+        const reply = (await res.json().catch(() => null)) as AuthLookupReply | null;
+        if (lookupSeqRef.current !== seq || controller.signal.aborted) return;
+        setLookupBranding(reply?.branding ?? null);
+        setLookupProviders(Array.isArray(reply?.providers) ? reply.providers : []);
+        setLookupSsoRequired(reply?.ssoRequired === true);
+      } catch {
+        if (lastLookupRef.current === normalized) lastLookupRef.current = '';
+        if (lookupSeqRef.current === seq && !controller.signal.aborted) clearLookupState();
+      } finally {
+        if (lookupAbortRef.current === controller) lookupAbortRef.current = null;
+      }
+    },
+    [cancelLookup, clearLookupState],
+  );
 
   useEffect(() => {
     if (forgot) {
@@ -149,9 +173,18 @@ export function Login({
     };
   }, [user, forgot, cancelLookup, clearLookupState, runLookup]);
 
-  useEffect(() => () => { cancelLookup(); }, [cancelLookup]);
+  useEffect(
+    () => () => {
+      cancelLookup();
+    },
+    [cancelLookup],
+  );
 
-  const effectiveBranding = resolveEffectiveBranding(branding, lookupBranding, shouldLookupIdentifier(user));
+  const effectiveBranding = resolveEffectiveBranding(
+    branding,
+    lookupBranding,
+    shouldLookupIdentifier(user),
+  );
   const ssoState = resolveLoginSsoState(sso, lookupProviders, lookupSsoRequired);
 
   const launchSso = (provider: SsoProviderSummary) => {
@@ -163,8 +196,15 @@ export function Login({
     trace?.putAttribute('method', 'sso');
     trace?.putAttribute('surface', detectWebSurface());
     startSso('/api/sso/start', { provider: provider.id }).then(
-      () => { trace?.putAttribute('result', 'redirect'); trace?.stop(); },
-      (err) => { trace?.putAttribute('result', 'error'); trace?.stop(); setError(errorText(err)); },
+      () => {
+        trace?.putAttribute('result', 'redirect');
+        trace?.stop();
+      },
+      (err) => {
+        trace?.putAttribute('result', 'error');
+        trace?.stop();
+        setError(errorText(err));
+      },
     );
   };
 
@@ -180,7 +220,10 @@ export function Login({
       provider: provider.id,
       ...(gateSlug ? { gateSlug } : {}),
     }).then(
-      () => { trace?.putAttribute('result', 'redirect'); trace?.stop(); },
+      () => {
+        trace?.putAttribute('result', 'redirect');
+        trace?.stop();
+      },
       (err) => {
         trace?.putAttribute('result', 'error');
         trace?.stop();
@@ -203,12 +246,21 @@ export function Login({
       await api('POST', '/api/passkey/session', { response });
     } catch (err) {
       if (err instanceof ApiError && err.body.unknownCredential) {
-        sendSignal({ signalName: 'unknownCredential', rpID: optionsJSON.rpId || window.location.hostname, credentialID: response.id })
-          .catch(() => { /* not supported */ });
+        sendSignal({
+          signalName: 'unknownCredential',
+          rpID: optionsJSON.rpId || window.location.hostname,
+          credentialID: response.id,
+        }).catch(() => {
+          /* not supported */
+        });
       }
       throw err;
     }
-    logWebEvent('auth_sign_in', { method: 'passkey', surface: detectWebSurface(), result: 'success' });
+    logWebEvent('auth_sign_in', {
+      method: 'passkey',
+      surface: detectWebSurface(),
+      result: 'success',
+    });
     onSignedIn();
   }
 
@@ -230,7 +282,10 @@ export function Login({
         trace?.stop();
       }
     },
-    onError: (err) => { setError(passkeyError(err)); setBusy(false); },
+    onError: (err) => {
+      setError(passkeyError(err));
+      setBusy(false);
+    },
   });
 
   /**
@@ -238,29 +293,31 @@ export function Login({
    *
    * @returns Computed result.
    */
-  const withPasskey = () => autofill.whilePaused(async () => {
-    setBusy(true);
-    setError('');
-    const trace = startWebTrace('auth_sign_in');
-    trace?.putAttribute('method', 'passkey');
-    trace?.putAttribute('surface', detectWebSurface());
-    try {
-      const optionsJSON = await api<PasskeyOptions>('POST', '/api/passkey/options', {});
-      await passkeySession(optionsJSON, await startAuthentication({ optionsJSON }));
-      trace?.putAttribute('result', 'success');
-    } catch (err) {
-      trace?.putAttribute('result', isPasskeyCancelled(err) ? 'cancelled' : 'error');
-      setError(passkeyError(err));
-    } finally {
-      trace?.stop();
-      setBusy(false);
-    }
-  });
+  const withPasskey = () =>
+    autofill.whilePaused(async () => {
+      setBusy(true);
+      setError('');
+      const trace = startWebTrace('auth_sign_in');
+      trace?.putAttribute('method', 'passkey');
+      trace?.putAttribute('surface', detectWebSurface());
+      try {
+        const optionsJSON = await api<PasskeyOptions>('POST', '/api/passkey/options', {});
+        await passkeySession(optionsJSON, await startAuthentication({ optionsJSON }));
+        trace?.putAttribute('result', 'success');
+      } catch (err) {
+        trace?.putAttribute('result', isPasskeyCancelled(err) ? 'cancelled' : 'error');
+        setError(passkeyError(err));
+      } finally {
+        trace?.stop();
+        setBusy(false);
+      }
+    });
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (ssoState.hidePassword) {
-      const soleProvider = ssoState.primaryProviders.length === 1 ? ssoState.primaryProviders[0] : undefined;
+      const soleProvider =
+        ssoState.primaryProviders.length === 1 ? ssoState.primaryProviders[0] : undefined;
       if (soleProvider) {
         launchSso(soleProvider);
       }
@@ -295,7 +352,9 @@ export function Login({
       <Surface level={1} pad={24}>
         {forgot ? (
           <Stack gap={16}>
-            <Typography variant="headlineSmall" as="h1">Reset your password</Typography>
+            <Typography variant="headlineSmall" as="h1">
+              Reset your password
+            </Typography>
             <ForgotPassword onBack={() => setForgot(false)} />
           </Stack>
         ) : (
@@ -323,12 +382,17 @@ export function Login({
                   </Typography>
                 </Stack>
               ) : (
-                <Typography variant="headlineSmall" as="h1">DoorKing Gate Portal</Typography>
+                <Typography variant="headlineSmall" as="h1">
+                  DoorKing Gate Portal
+                </Typography>
               )}
               <Typography variant="bodyMedium" tone="muted">
                 <strong>Residents:</strong> sign in with your email and password (or passkey).{' '}
-                <strong>Administrators &amp; staff:</strong> sign in with your account{ssoState.providers.length > 0 ? ' or work sign-in below' : ''}.{' '}
-                <Link href="/help" target="_blank" rel="noopener">User guide</Link>
+                <strong>Administrators &amp; staff:</strong> sign in with your account
+                {ssoState.providers.length > 0 ? ' or work sign-in below' : ''}.{' '}
+                <Link href="/help" target="_blank" rel="noopener">
+                  User guide
+                </Link>
               </Typography>
               <NativeField
                 label="Email or username"
@@ -383,7 +447,13 @@ export function Login({
                   ))}
                 </Stack>
               ) : (
-                <Button type="submit" variant="filled" loading={busy} disabled={busy} className="dk-btn-full">
+                <Button
+                  type="submit"
+                  variant="filled"
+                  loading={busy}
+                  disabled={busy}
+                  className="dk-btn-full"
+                >
                   Sign in
                 </Button>
               )}
@@ -401,7 +471,9 @@ export function Login({
               {ssoState.secondaryProviders.length > 0 && (
                 <Stack gap={12} style={{ transition: 'opacity 180ms ease' }}>
                   <Divider style={{ marginBlock: 4 }} />
-                  <Typography variant="bodySmall" tone="muted">Staff &amp; administrators only</Typography>
+                  <Typography variant="bodySmall" tone="muted">
+                    Staff &amp; administrators only
+                  </Typography>
                   {ssoState.secondaryProviders.map((provider) => (
                     <Button
                       key={provider.id}
@@ -419,7 +491,10 @@ export function Login({
               {emailEnabled && !ssoState.hidePassword && (
                 <Link
                   onClick={() => setForgot(true)}
-                  style={{ alignSelf: 'flex-start', fontSize: 'var(--mtrl-sys-typescale-body-medium-font-size)' }}
+                  style={{
+                    alignSelf: 'flex-start',
+                    fontSize: 'var(--mtrl-sys-typescale-body-medium-font-size)',
+                  }}
                 >
                   Forgot your password?
                 </Link>
@@ -428,7 +503,9 @@ export function Login({
                 <Stack gap={10}>
                   <Divider style={{ marginBlock: 4 }} />
                   <Stack gap={2}>
-                    <Typography variant="titleSmall" as="h2">Resident Portal Sign-In</Typography>
+                    <Typography variant="titleSmall" as="h2">
+                      Resident Portal Sign-In
+                    </Typography>
                     <Typography variant="bodySmall" tone="muted">
                       For residents only &mdash; staff &amp; admins should sign in above
                     </Typography>
@@ -445,7 +522,9 @@ export function Login({
                 <Alert
                   severity="error"
                   role="alert"
-                  onClose={!error && socialError && onClearSocialError ? onClearSocialError : undefined}
+                  onClose={
+                    !error && socialError && onClearSocialError ? onClearSocialError : undefined
+                  }
                 >
                   {error || socialError}
                 </Alert>

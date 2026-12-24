@@ -51,7 +51,12 @@ export function Alert({
         <div className="dk-alert-actions">
           {action}
           {onClose && (
-            <button type="button" className="dk-alert-close" aria-label={closeLabel} onClick={onClose}>
+            <button
+              type="button"
+              className="dk-alert-close"
+              aria-label={closeLabel}
+              onClick={onClose}
+            >
               <Icon name="close" size={18} />
             </button>
           )}

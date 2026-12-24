@@ -40,7 +40,12 @@ interface AuditProps {
 type AuditTab = 'dormant' | 'dormantCards' | 'dormantCodes' | 'unknown' | 'codes' | 'traffic';
 
 const AUDIT_TAB_KEYS: readonly AuditTab[] = [
-  'dormant', 'dormantCards', 'dormantCodes', 'unknown', 'codes', 'traffic',
+  'dormant',
+  'dormantCards',
+  'dormantCodes',
+  'unknown',
+  'codes',
+  'traffic',
 ];
 
 function isAuditTab(value: string | null | undefined): value is AuditTab {
@@ -90,11 +95,20 @@ export function Audit({ gapi, residents, onOpenResident, onOpenSnap }: AuditProp
       if (reqId.current === id) setLoading(false);
     }
   }, [gapi, days]);
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    void load();
+  }, [load]);
 
-  const byCode = useMemo(() => new Map(residents.map((res) => [res.directoryCode, res])), [residents]);
-  const openByCode = (code: string) => { const found = byCode.get(code); if (found) onOpenResident(found); };
-  const openMinuteSnap = (card: UnknownCardActivity) => onOpenSnap({ minute: card.lastMinute, cardNumber: card.cardNumber });
+  const byCode = useMemo(
+    () => new Map(residents.map((res) => [res.directoryCode, res])),
+    [residents],
+  );
+  const openByCode = (code: string) => {
+    const found = byCode.get(code);
+    if (found) onOpenResident(found);
+  };
+  const openMinuteSnap = (card: UnknownCardActivity) =>
+    onOpenSnap({ minute: card.lastMinute, cardNumber: card.cardNumber });
 
   const dormantCards = audit?.dormantCards ?? [];
   const dormantCodes = audit?.dormantCodes ?? [];
@@ -126,7 +140,9 @@ export function Audit({ gapi, residents, onOpenResident, onOpenSnap }: AuditProp
 
         {audit && (
           <>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
+            <div
+              style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}
+            >
               {[
                 ['Total Events', audit.traffic.totalEvents.toLocaleString()],
                 ['Admits', audit.traffic.admits.toLocaleString()],
@@ -134,8 +150,14 @@ export function Audit({ gapi, residents, onOpenResident, onOpenSnap }: AuditProp
                 ['Open Cycles', audit.traffic.openCycles.toLocaleString()],
               ].map(([label, val]) => (
                 <Surface key={label} level={1} radius="md" pad={16}>
-                  <Typography as="span" variant="bodySmall" tone="muted">{label}</Typography>
-                  <Typography variant="headlineSmall" tabularNums style={{ fontWeight: 500, marginTop: 4 }}>
+                  <Typography as="span" variant="bodySmall" tone="muted">
+                    {label}
+                  </Typography>
+                  <Typography
+                    variant="headlineSmall"
+                    tabularNums
+                    style={{ fontWeight: 500, marginTop: 4 }}
+                  >
                     {val}
                   </Typography>
                 </Surface>
@@ -166,32 +188,55 @@ export function Audit({ gapi, residents, onOpenResident, onOpenSnap }: AuditProp
               <Stack gap={10}>
                 {audit.dormant.length === 0 ? (
                   <Surface level={1} radius="md" pad={16}>
-                    <Typography variant="bodyMedium">No dormant residents in the last {days} days.</Typography>
+                    <Typography variant="bodyMedium">
+                      No dormant residents in the last {days} days.
+                    </Typography>
                   </Surface>
-                ) : audit.dormant.map((entry) => (
-                  <Surface key={entry.directoryCode} level={1} radius="md" pad={0} style={{ overflow: 'hidden' }}>
-                    <InteractiveRow
-                      onClick={() => openByCode(entry.directoryCode)}
-                      style={{ flexDirection: 'column', alignItems: 'stretch', gap: 8, padding: 16 }}
+                ) : (
+                  audit.dormant.map((entry) => (
+                    <Surface
+                      key={entry.directoryCode}
+                      level={1}
+                      radius="md"
+                      pad={0}
+                      style={{ overflow: 'hidden' }}
                     >
-                      <Inline as="span" justify="space-between" align="center" gap={8}>
-                        <Typography as="span" variant="titleSmall" style={{ fontWeight: 600 }}>
-                          {entry.name || `Unit ${entry.directoryCode}`}
-                        </Typography>
-                        <StatusChip size="sm" tone="primary" label={`Unit ${entry.directoryCode}`} />
-                      </Inline>
-                      <Inline as="span" gap={6} wrap>
-                        <StatusChip size="sm" label={entry.type} />
-                        {entry.entryCode && <StatusChip size="sm" tone="success" label={`#${entry.entryCode}`} />}
-                        <StatusChip
-                          size="sm"
-                          tone="warning"
-                          label={entry.lastSeen ? `Last seen ${fmtDate(entry.lastSeen)}` : 'Never seen'}
-                        />
-                      </Inline>
-                    </InteractiveRow>
-                  </Surface>
-                ))}
+                      <InteractiveRow
+                        onClick={() => openByCode(entry.directoryCode)}
+                        style={{
+                          flexDirection: 'column',
+                          alignItems: 'stretch',
+                          gap: 8,
+                          padding: 16,
+                        }}
+                      >
+                        <Inline as="span" justify="space-between" align="center" gap={8}>
+                          <Typography as="span" variant="titleSmall" style={{ fontWeight: 600 }}>
+                            {entry.name || `Unit ${entry.directoryCode}`}
+                          </Typography>
+                          <StatusChip
+                            size="sm"
+                            tone="primary"
+                            label={`Unit ${entry.directoryCode}`}
+                          />
+                        </Inline>
+                        <Inline as="span" gap={6} wrap>
+                          <StatusChip size="sm" label={entry.type} />
+                          {entry.entryCode && (
+                            <StatusChip size="sm" tone="success" label={`#${entry.entryCode}`} />
+                          )}
+                          <StatusChip
+                            size="sm"
+                            tone="warning"
+                            label={
+                              entry.lastSeen ? `Last seen ${fmtDate(entry.lastSeen)}` : 'Never seen'
+                            }
+                          />
+                        </Inline>
+                      </InteractiveRow>
+                    </Surface>
+                  ))
+                )}
               </Stack>
             )}
 
@@ -199,45 +244,61 @@ export function Audit({ gapi, residents, onOpenResident, onOpenSnap }: AuditProp
               <Stack gap={10}>
                 {dormantCards.length === 0 ? (
                   <Surface level={1} radius="md" pad={16}>
-                    <Typography variant="bodyMedium">No dormant cards in the last {days} days.</Typography>
+                    <Typography variant="bodyMedium">
+                      No dormant cards in the last {days} days.
+                    </Typography>
                   </Surface>
-                ) : dormantCards.map((entry) => {
-                  const body = (
-                    <Stack as="span" gap={8} style={{ width: '100%' }}>
-                      <Inline as="span" justify="space-between" align="center" gap={8}>
-                        <Typography as="span" variant="titleSmall" style={{ fontWeight: 600 }}>Card #{entry.cardNumber}</Typography>
-                        <StatusChip
-                          size="sm"
-                          tone={entry.directoryCode ? 'primary' : 'neutral'}
-                          label={entry.directoryCode ? `Unit ${entry.directoryCode}` : 'Unassigned'}
-                        />
-                      </Inline>
-                      <Inline as="span" gap={6} wrap>
-                        {entry.name && <StatusChip size="sm" label={entry.name} />}
-                        {entry.type && <StatusChip size="sm" label={entry.type} />}
-                        <StatusChip
-                          size="sm"
-                          tone="warning"
-                          label={entry.lastSeen ? `Last seen ${fmtDate(entry.lastSeen)}` : 'Never seen'}
-                        />
-                      </Inline>
-                    </Stack>
-                  );
-                  return (
-                    <Surface key={`${entry.directoryCode}-${entry.cardNumber}`} level={1} radius="md" pad={0} style={{ overflow: 'hidden' }}>
-                      {entry.directoryCode ? (
-                        <InteractiveRow
-                          onClick={() => openByCode(entry.directoryCode)}
-                          style={{ flexDirection: 'column', alignItems: 'stretch', padding: 16 }}
-                        >
-                          {body}
-                        </InteractiveRow>
-                      ) : (
-                        <div style={{ padding: 16 }}>{body}</div>
-                      )}
-                    </Surface>
-                  );
-                })}
+                ) : (
+                  dormantCards.map((entry) => {
+                    const body = (
+                      <Stack as="span" gap={8} style={{ width: '100%' }}>
+                        <Inline as="span" justify="space-between" align="center" gap={8}>
+                          <Typography as="span" variant="titleSmall" style={{ fontWeight: 600 }}>
+                            Card #{entry.cardNumber}
+                          </Typography>
+                          <StatusChip
+                            size="sm"
+                            tone={entry.directoryCode ? 'primary' : 'neutral'}
+                            label={
+                              entry.directoryCode ? `Unit ${entry.directoryCode}` : 'Unassigned'
+                            }
+                          />
+                        </Inline>
+                        <Inline as="span" gap={6} wrap>
+                          {entry.name && <StatusChip size="sm" label={entry.name} />}
+                          {entry.type && <StatusChip size="sm" label={entry.type} />}
+                          <StatusChip
+                            size="sm"
+                            tone="warning"
+                            label={
+                              entry.lastSeen ? `Last seen ${fmtDate(entry.lastSeen)}` : 'Never seen'
+                            }
+                          />
+                        </Inline>
+                      </Stack>
+                    );
+                    return (
+                      <Surface
+                        key={`${entry.directoryCode}-${entry.cardNumber}`}
+                        level={1}
+                        radius="md"
+                        pad={0}
+                        style={{ overflow: 'hidden' }}
+                      >
+                        {entry.directoryCode ? (
+                          <InteractiveRow
+                            onClick={() => openByCode(entry.directoryCode)}
+                            style={{ flexDirection: 'column', alignItems: 'stretch', padding: 16 }}
+                          >
+                            {body}
+                          </InteractiveRow>
+                        ) : (
+                          <div style={{ padding: 16 }}>{body}</div>
+                        )}
+                      </Surface>
+                    );
+                  })
+                )}
               </Stack>
             )}
 
@@ -245,43 +306,58 @@ export function Audit({ gapi, residents, onOpenResident, onOpenSnap }: AuditProp
               <Stack gap={10}>
                 {dormantCodes.length === 0 ? (
                   <Surface level={1} radius="md" pad={16}>
-                    <Typography variant="bodyMedium">No dormant entry codes in the last {days} days.</Typography>
+                    <Typography variant="bodyMedium">
+                      No dormant entry codes in the last {days} days.
+                    </Typography>
                   </Surface>
-                ) : dormantCodes.map((entry) => {
-                  const body = (
-                    <Stack as="span" gap={8} style={{ width: '100%' }}>
-                      <Inline as="span" justify="space-between" align="center" gap={8}>
-                        <Typography as="span" variant="titleSmall" style={{ fontWeight: 600 }}>
-                          {entry.name || (entry.directoryCode ? `Unit ${entry.directoryCode}` : 'Unassigned')}
-                        </Typography>
-                        <StatusChip size="sm" tone="primary" label={`#${entry.entryCode}`} />
-                      </Inline>
-                      <Inline as="span" gap={6} wrap>
-                        {entry.directoryCode && <StatusChip size="sm" label={`Unit ${entry.directoryCode}`} />}
-                        {entry.type && <StatusChip size="sm" label={entry.type} />}
-                        <StatusChip
-                          size="sm"
-                          tone="warning"
-                          label={entry.lastSeen ? `Last seen ${fmtDate(entry.lastSeen)}` : 'Never seen'}
-                        />
-                      </Inline>
-                    </Stack>
-                  );
-                  return (
-                    <Surface key={`${entry.directoryCode}-${entry.entryCode}`} level={1} radius="md" pad={0} style={{ overflow: 'hidden' }}>
-                      {entry.directoryCode ? (
-                        <InteractiveRow
-                          onClick={() => openByCode(entry.directoryCode)}
-                          style={{ flexDirection: 'column', alignItems: 'stretch', padding: 16 }}
-                        >
-                          {body}
-                        </InteractiveRow>
-                      ) : (
-                        <div style={{ padding: 16 }}>{body}</div>
-                      )}
-                    </Surface>
-                  );
-                })}
+                ) : (
+                  dormantCodes.map((entry) => {
+                    const body = (
+                      <Stack as="span" gap={8} style={{ width: '100%' }}>
+                        <Inline as="span" justify="space-between" align="center" gap={8}>
+                          <Typography as="span" variant="titleSmall" style={{ fontWeight: 600 }}>
+                            {entry.name ||
+                              (entry.directoryCode ? `Unit ${entry.directoryCode}` : 'Unassigned')}
+                          </Typography>
+                          <StatusChip size="sm" tone="primary" label={`#${entry.entryCode}`} />
+                        </Inline>
+                        <Inline as="span" gap={6} wrap>
+                          {entry.directoryCode && (
+                            <StatusChip size="sm" label={`Unit ${entry.directoryCode}`} />
+                          )}
+                          {entry.type && <StatusChip size="sm" label={entry.type} />}
+                          <StatusChip
+                            size="sm"
+                            tone="warning"
+                            label={
+                              entry.lastSeen ? `Last seen ${fmtDate(entry.lastSeen)}` : 'Never seen'
+                            }
+                          />
+                        </Inline>
+                      </Stack>
+                    );
+                    return (
+                      <Surface
+                        key={`${entry.directoryCode}-${entry.entryCode}`}
+                        level={1}
+                        radius="md"
+                        pad={0}
+                        style={{ overflow: 'hidden' }}
+                      >
+                        {entry.directoryCode ? (
+                          <InteractiveRow
+                            onClick={() => openByCode(entry.directoryCode)}
+                            style={{ flexDirection: 'column', alignItems: 'stretch', padding: 16 }}
+                          >
+                            {body}
+                          </InteractiveRow>
+                        ) : (
+                          <div style={{ padding: 16 }}>{body}</div>
+                        )}
+                      </Surface>
+                    );
+                  })
+                )}
               </Stack>
             )}
 
@@ -289,26 +365,40 @@ export function Audit({ gapi, residents, onOpenResident, onOpenSnap }: AuditProp
               <Stack gap={10}>
                 {audit.unknownCards.length === 0 ? (
                   <Surface level={1} radius="md" pad={16}>
-                    <Typography variant="bodyMedium">No unknown card activity in the last {days} days.</Typography>
+                    <Typography variant="bodyMedium">
+                      No unknown card activity in the last {days} days.
+                    </Typography>
                   </Surface>
-                ) : audit.unknownCards.map((card) => (
-                  <Surface key={card.cardNumber} level={1} radius="md" pad={16}>
-                    <Stack gap={8}>
-                      <Inline justify="space-between" align="center" gap={8}>
-                        <Typography variant="titleSmall" style={{ fontWeight: 600 }}>Card #{card.cardNumber}</Typography>
-                        <StatusChip size="sm" tone="warning" label={`${card.uses} uses`} />
-                      </Inline>
-                      <Inline gap={6} wrap align="center">
-                        {card.admits > 0 && <StatusChip size="sm" tone="success" label={`${card.admits} admit`} />}
-                        {card.denies > 0 && <StatusChip size="sm" tone="error" label={`${card.denies} deny`} />}
-                        {card.lastSeen && <StatusChip size="sm" label={`Last ${fmtDate(card.lastSeen)}`} />}
-                        {card.hasSnapshot && (
-                          <Button size="s" variant="tonal" onClick={() => openMinuteSnap(card)}>Snapshot</Button>
-                        )}
-                      </Inline>
-                    </Stack>
-                  </Surface>
-                ))}
+                ) : (
+                  audit.unknownCards.map((card) => (
+                    <Surface key={card.cardNumber} level={1} radius="md" pad={16}>
+                      <Stack gap={8}>
+                        <Inline justify="space-between" align="center" gap={8}>
+                          <Typography variant="titleSmall" style={{ fontWeight: 600 }}>
+                            Card #{card.cardNumber}
+                          </Typography>
+                          <StatusChip size="sm" tone="warning" label={`${card.uses} uses`} />
+                        </Inline>
+                        <Inline gap={6} wrap align="center">
+                          {card.admits > 0 && (
+                            <StatusChip size="sm" tone="success" label={`${card.admits} admit`} />
+                          )}
+                          {card.denies > 0 && (
+                            <StatusChip size="sm" tone="error" label={`${card.denies} deny`} />
+                          )}
+                          {card.lastSeen && (
+                            <StatusChip size="sm" label={`Last ${fmtDate(card.lastSeen)}`} />
+                          )}
+                          {card.hasSnapshot && (
+                            <Button size="s" variant="tonal" onClick={() => openMinuteSnap(card)}>
+                              Snapshot
+                            </Button>
+                          )}
+                        </Inline>
+                      </Stack>
+                    </Surface>
+                  ))
+                )}
               </Stack>
             )}
 
@@ -316,29 +406,54 @@ export function Audit({ gapi, residents, onOpenResident, onOpenSnap }: AuditProp
               <Stack gap={10}>
                 {audit.entryCodes.length === 0 ? (
                   <Surface level={1} radius="md" pad={16}>
-                    <Typography variant="bodyMedium">No entry code usage recorded in the last {days} days.</Typography>
+                    <Typography variant="bodyMedium">
+                      No entry code usage recorded in the last {days} days.
+                    </Typography>
                   </Surface>
-                ) : audit.entryCodes.map((entry) => (
-                  <Surface key={`${entry.directoryCode}-${entry.entryCode}`} level={1} radius="md" pad={0} style={{ overflow: 'hidden' }}>
-                    <InteractiveRow
-                      onClick={() => openByCode(entry.directoryCode)}
-                      style={{ flexDirection: 'column', alignItems: 'stretch', gap: 8, padding: 16 }}
+                ) : (
+                  audit.entryCodes.map((entry) => (
+                    <Surface
+                      key={`${entry.directoryCode}-${entry.entryCode}`}
+                      level={1}
+                      radius="md"
+                      pad={0}
+                      style={{ overflow: 'hidden' }}
                     >
-                      <Inline as="span" justify="space-between" align="center" gap={8}>
-                        <Typography as="span" variant="titleSmall" style={{ fontWeight: 600 }}>
-                          {entry.name || `Unit ${entry.directoryCode}`}
-                        </Typography>
-                        <StatusChip size="sm" tone={entry.flagged ? 'error' : 'primary'} label={`#${entry.entryCode}`} />
-                      </Inline>
-                      <Inline as="span" gap={6} wrap>
-                        <StatusChip size="sm" label={`${entry.uses} uses`} />
-                        <StatusChip size="sm" label={`${entry.distinctDays} days`} />
-                        {entry.offHoursUses > 0 && <StatusChip size="sm" tone="warning" label={`${entry.offHoursUses} off-hours`} />}
-                        {entry.flagged && <StatusChip size="sm" tone="error" label="Flagged" />}
-                      </Inline>
-                    </InteractiveRow>
-                  </Surface>
-                ))}
+                      <InteractiveRow
+                        onClick={() => openByCode(entry.directoryCode)}
+                        style={{
+                          flexDirection: 'column',
+                          alignItems: 'stretch',
+                          gap: 8,
+                          padding: 16,
+                        }}
+                      >
+                        <Inline as="span" justify="space-between" align="center" gap={8}>
+                          <Typography as="span" variant="titleSmall" style={{ fontWeight: 600 }}>
+                            {entry.name || `Unit ${entry.directoryCode}`}
+                          </Typography>
+                          <StatusChip
+                            size="sm"
+                            tone={entry.flagged ? 'error' : 'primary'}
+                            label={`#${entry.entryCode}`}
+                          />
+                        </Inline>
+                        <Inline as="span" gap={6} wrap>
+                          <StatusChip size="sm" label={`${entry.uses} uses`} />
+                          <StatusChip size="sm" label={`${entry.distinctDays} days`} />
+                          {entry.offHoursUses > 0 && (
+                            <StatusChip
+                              size="sm"
+                              tone="warning"
+                              label={`${entry.offHoursUses} off-hours`}
+                            />
+                          )}
+                          {entry.flagged && <StatusChip size="sm" tone="error" label="Flagged" />}
+                        </Inline>
+                      </InteractiveRow>
+                    </Surface>
+                  ))
+                )}
               </Stack>
             )}
 
@@ -346,23 +461,33 @@ export function Audit({ gapi, residents, onOpenResident, onOpenSnap }: AuditProp
               <Stack gap={10}>
                 {audit.traffic.byDay.length === 0 ? (
                   <Surface level={1} radius="md" pad={16}>
-                    <Typography variant="bodyMedium">No daily volume recorded in the last 30 days.</Typography>
+                    <Typography variant="bodyMedium">
+                      No daily volume recorded in the last 30 days.
+                    </Typography>
                   </Surface>
-                ) : [...audit.traffic.byDay].reverse().map((day) => (
-                  <Surface key={day.date} level={1} radius="md" pad={14}>
-                    <Inline justify="space-between" align="center" gap={8}>
-                      <Typography variant="titleSmall" style={{ fontWeight: 600 }}>{day.date}</Typography>
-                      <Inline gap={6} wrap>
-                        <StatusChip size="sm" tone="success" label={`${day.admits} admit${day.admits === 1 ? '' : 's'}`} />
-                        <StatusChip
-                          size="sm"
-                          tone={day.denies > 0 ? 'error' : 'neutral'}
-                          label={`${day.denies} ${day.denies === 1 ? 'deny' : 'denies'}`}
-                        />
+                ) : (
+                  [...audit.traffic.byDay].reverse().map((day) => (
+                    <Surface key={day.date} level={1} radius="md" pad={14}>
+                      <Inline justify="space-between" align="center" gap={8}>
+                        <Typography variant="titleSmall" style={{ fontWeight: 600 }}>
+                          {day.date}
+                        </Typography>
+                        <Inline gap={6} wrap>
+                          <StatusChip
+                            size="sm"
+                            tone="success"
+                            label={`${day.admits} admit${day.admits === 1 ? '' : 's'}`}
+                          />
+                          <StatusChip
+                            size="sm"
+                            tone={day.denies > 0 ? 'error' : 'neutral'}
+                            label={`${day.denies} ${day.denies === 1 ? 'deny' : 'denies'}`}
+                          />
+                        </Inline>
                       </Inline>
-                    </Inline>
-                  </Surface>
-                ))}
+                    </Surface>
+                  ))
+                )}
               </Stack>
             )}
           </>
@@ -373,7 +498,9 @@ export function Audit({ gapi, residents, onOpenResident, onOpenSnap }: AuditProp
 
   return (
     <Stack gap={16}>
-      <Typography as="h1" variant="headlineSmall">Insights</Typography>
+      <Typography as="h1" variant="headlineSmall">
+        Insights
+      </Typography>
       <Inline gap={12} wrap align="center">
         <Select
           variant="filled"
@@ -388,37 +515,77 @@ export function Audit({ gapi, residents, onOpenResident, onOpenSnap }: AuditProp
             <SelectOption key={val} value={val} label={label} />
           ))}
         </Select>
-        <Button variant="tonal" disabled={loading} onClick={load}>Refresh</Button>
-        {loading && <Typography as="span" variant="bodyMedium" tone="muted">Loading…</Typography>}
+        <Button variant="tonal" disabled={loading} onClick={load}>
+          Refresh
+        </Button>
+        {loading && (
+          <Typography as="span" variant="bodyMedium" tone="muted">
+            Loading…
+          </Typography>
+        )}
       </Inline>
       {error && <Alert severity="error">{error}</Alert>}
 
       {audit && (
         <>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 16 }}>
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))',
+              gap: 16,
+            }}
+          >
             <Surface level={1} radius="lg" pad={16}>
-              <Typography as="span" variant="bodySmall" tone="muted">Total Events</Typography>
-              <Typography variant="headlineMedium" tabularNums>{audit.traffic.totalEvents.toLocaleString()}</Typography>
-              <Typography as="span" variant="bodySmall" tone="muted">Last {audit.days} days</Typography>
+              <Typography as="span" variant="bodySmall" tone="muted">
+                Total Events
+              </Typography>
+              <Typography variant="headlineMedium" tabularNums>
+                {audit.traffic.totalEvents.toLocaleString()}
+              </Typography>
+              <Typography as="span" variant="bodySmall" tone="muted">
+                Last {audit.days} days
+              </Typography>
             </Surface>
             <Surface level={1} radius="lg" pad={16}>
-              <Typography as="span" variant="bodySmall" tone="muted">Admits</Typography>
-              <Typography variant="headlineMedium" tabularNums tone={audit.traffic.admits ? 'success' : undefined}>
+              <Typography as="span" variant="bodySmall" tone="muted">
+                Admits
+              </Typography>
+              <Typography
+                variant="headlineMedium"
+                tabularNums
+                tone={audit.traffic.admits ? 'success' : undefined}
+              >
                 {audit.traffic.admits.toLocaleString()}
               </Typography>
-              <Typography as="span" variant="bodySmall" tone="muted">Last {audit.days} days</Typography>
+              <Typography as="span" variant="bodySmall" tone="muted">
+                Last {audit.days} days
+              </Typography>
             </Surface>
             <Surface level={1} radius="lg" pad={16}>
-              <Typography as="span" variant="bodySmall" tone="muted">Denies</Typography>
-              <Typography variant="headlineMedium" tabularNums tone={audit.traffic.denies ? 'error' : undefined}>
+              <Typography as="span" variant="bodySmall" tone="muted">
+                Denies
+              </Typography>
+              <Typography
+                variant="headlineMedium"
+                tabularNums
+                tone={audit.traffic.denies ? 'error' : undefined}
+              >
                 {audit.traffic.denies.toLocaleString()}
               </Typography>
-              <Typography as="span" variant="bodySmall" tone="muted">Last {audit.days} days</Typography>
+              <Typography as="span" variant="bodySmall" tone="muted">
+                Last {audit.days} days
+              </Typography>
             </Surface>
             <Surface level={1} radius="lg" pad={16}>
-              <Typography as="span" variant="bodySmall" tone="muted">Open Cycles</Typography>
-              <Typography variant="headlineMedium" tabularNums>{audit.traffic.openCycles.toLocaleString()}</Typography>
-              <Typography as="span" variant="bodySmall" tone="muted">Last {audit.days} days</Typography>
+              <Typography as="span" variant="bodySmall" tone="muted">
+                Open Cycles
+              </Typography>
+              <Typography variant="headlineMedium" tabularNums>
+                {audit.traffic.openCycles.toLocaleString()}
+              </Typography>
+              <Typography as="span" variant="bodySmall" tone="muted">
+                Last {audit.days} days
+              </Typography>
             </Surface>
           </div>
 
@@ -446,11 +613,14 @@ export function Audit({ gapi, residents, onOpenResident, onOpenSnap }: AuditProp
           {tab === 'dormant' && (
             <Stack gap={12}>
               <Typography variant="bodyMedium" tone="muted">
-                Active residents and vendors with cards or an entry code who have had zero recorded events in the last {audit.days} days.
+                Active residents and vendors with cards or an entry code who have had zero recorded
+                events in the last {audit.days} days.
               </Typography>
               {audit.dormant.length === 0 ? (
                 <Surface level={1} radius="md" pad={16}>
-                  <Typography variant="bodyMedium" tone="muted">No dormant residents found.</Typography>
+                  <Typography variant="bodyMedium" tone="muted">
+                    No dormant residents found.
+                  </Typography>
                 </Surface>
               ) : (
                 <TableContainer>
@@ -477,7 +647,9 @@ export function Audit({ gapi, residents, onOpenResident, onOpenSnap }: AuditProp
                           <TableCell label="Type">{entry.type}</TableCell>
                           <TableCell label="Entry code">{entry.entryCode || '—'}</TableCell>
                           <TableCell label="Cards">{entry.cards.join(', ') || '—'}</TableCell>
-                          <TableCell label="Last seen">{entry.lastSeen ? fmtTime(entry.lastSeen) : 'Never'}</TableCell>
+                          <TableCell label="Last seen">
+                            {entry.lastSeen ? fmtTime(entry.lastSeen) : 'Never'}
+                          </TableCell>
                         </TableRow>
                       ))}
                     </TableBody>
@@ -494,7 +666,9 @@ export function Audit({ gapi, residents, onOpenResident, onOpenSnap }: AuditProp
               </Typography>
               {dormantCards.length === 0 ? (
                 <Surface level={1} radius="md" pad={16}>
-                  <Typography variant="bodyMedium" tone="muted">No dormant cards found.</Typography>
+                  <Typography variant="bodyMedium" tone="muted">
+                    No dormant cards found.
+                  </Typography>
                 </Surface>
               ) : (
                 <TableContainer>
@@ -520,10 +694,16 @@ export function Audit({ gapi, residents, onOpenResident, onOpenSnap }: AuditProp
                               <Link onClick={() => openByCode(entry.directoryCode)}>
                                 {entry.name || entry.directoryCode} ({entry.directoryCode})
                               </Link>
-                            ) : <Typography as="span" variant="bodyMedium" tone="muted">Unassigned</Typography>}
+                            ) : (
+                              <Typography as="span" variant="bodyMedium" tone="muted">
+                                Unassigned
+                              </Typography>
+                            )}
                           </TableCell>
                           <TableCell label="Type">{entry.type || '—'}</TableCell>
-                          <TableCell label="Last seen">{entry.lastSeen ? fmtTime(entry.lastSeen) : 'Never'}</TableCell>
+                          <TableCell label="Last seen">
+                            {entry.lastSeen ? fmtTime(entry.lastSeen) : 'Never'}
+                          </TableCell>
                         </TableRow>
                       ))}
                     </TableBody>
@@ -540,7 +720,9 @@ export function Audit({ gapi, residents, onOpenResident, onOpenSnap }: AuditProp
               </Typography>
               {dormantCodes.length === 0 ? (
                 <Surface level={1} radius="md" pad={16}>
-                  <Typography variant="bodyMedium" tone="muted">No dormant entry codes found.</Typography>
+                  <Typography variant="bodyMedium" tone="muted">
+                    No dormant entry codes found.
+                  </Typography>
                 </Surface>
               ) : (
                 <TableContainer>
@@ -566,10 +748,16 @@ export function Audit({ gapi, residents, onOpenResident, onOpenSnap }: AuditProp
                               <Link onClick={() => openByCode(entry.directoryCode)}>
                                 {entry.name || entry.directoryCode} ({entry.directoryCode})
                               </Link>
-                            ) : <Typography as="span" variant="bodyMedium" tone="muted">Unassigned</Typography>}
+                            ) : (
+                              <Typography as="span" variant="bodyMedium" tone="muted">
+                                Unassigned
+                              </Typography>
+                            )}
                           </TableCell>
                           <TableCell label="Type">{entry.type || '—'}</TableCell>
-                          <TableCell label="Last seen">{entry.lastSeen ? fmtTime(entry.lastSeen) : 'Never'}</TableCell>
+                          <TableCell label="Last seen">
+                            {entry.lastSeen ? fmtTime(entry.lastSeen) : 'Never'}
+                          </TableCell>
                         </TableRow>
                       ))}
                     </TableBody>
@@ -582,11 +770,14 @@ export function Audit({ gapi, residents, onOpenResident, onOpenSnap }: AuditProp
           {tab === 'unknown' && (
             <Stack gap={12}>
               <Typography variant="bodyMedium" tone="muted">
-                Card numbers seen in transaction history during the last {audit.days} days that are not assigned to any resident in the working copy.
+                Card numbers seen in transaction history during the last {audit.days} days that are
+                not assigned to any resident in the working copy.
               </Typography>
               {audit.unknownCards.length === 0 ? (
                 <Surface level={1} radius="md" pad={16}>
-                  <Typography variant="bodyMedium" tone="muted">No unknown cards seen.</Typography>
+                  <Typography variant="bodyMedium" tone="muted">
+                    No unknown cards seen.
+                  </Typography>
                 </Surface>
               ) : (
                 <TableContainer>
@@ -609,12 +800,20 @@ export function Audit({ gapi, residents, onOpenResident, onOpenSnap }: AuditProp
                             </Typography>
                           </TableCell>
                           <TableCell label="Uses">{card.uses}</TableCell>
-                          <TableCell label="Admits / Denies">{card.admits} / {card.denies}</TableCell>
+                          <TableCell label="Admits / Denies">
+                            {card.admits} / {card.denies}
+                          </TableCell>
                           <TableCell label="Last seen">{fmtTime(card.lastSeen)}</TableCell>
                           <TableCell label="Camera">
-                            {card.hasSnapshot
-                              ? <Button size="s" variant="tonal" onClick={() => openMinuteSnap(card)}>View snapshot</Button>
-                              : <Typography as="span" variant="bodySmall" tone="muted">—</Typography>}
+                            {card.hasSnapshot ? (
+                              <Button size="s" variant="tonal" onClick={() => openMinuteSnap(card)}>
+                                View snapshot
+                              </Button>
+                            ) : (
+                              <Typography as="span" variant="bodySmall" tone="muted">
+                                —
+                              </Typography>
+                            )}
                           </TableCell>
                         </TableRow>
                       ))}
@@ -628,11 +827,14 @@ export function Audit({ gapi, residents, onOpenResident, onOpenSnap }: AuditProp
           {tab === 'codes' && (
             <Stack gap={12}>
               <Typography variant="bodyMedium" tone="muted">
-                Admitted entry codes ranked by usage in the last {audit.days} days. High-frequency or heavy off-hours codes are flagged as potential leaks.
+                Admitted entry codes ranked by usage in the last {audit.days} days. High-frequency
+                or heavy off-hours codes are flagged as potential leaks.
               </Typography>
               {audit.entryCodes.length === 0 ? (
                 <Surface level={1} radius="md" pad={16}>
-                  <Typography variant="bodyMedium" tone="muted">No admitted entry-code uses in this period.</Typography>
+                  <Typography variant="bodyMedium" tone="muted">
+                    No admitted entry-code uses in this period.
+                  </Typography>
                 </Surface>
               ) : (
                 <TableContainer>
@@ -660,15 +862,21 @@ export function Audit({ gapi, residents, onOpenResident, onOpenSnap }: AuditProp
                               <Link onClick={() => openByCode(entry.directoryCode)}>
                                 {entry.name || entry.directoryCode} ({entry.directoryCode})
                               </Link>
-                            ) : <Typography as="span" variant="bodyMedium" tone="muted">Unassigned</Typography>}
+                            ) : (
+                              <Typography as="span" variant="bodyMedium" tone="muted">
+                                Unassigned
+                              </Typography>
+                            )}
                           </TableCell>
                           <TableCell label="Uses">{entry.uses}</TableCell>
                           <TableCell label="Active days">{entry.distinctDays}</TableCell>
                           <TableCell label="Off-hours (11p–5a)">{entry.offHoursUses}</TableCell>
                           <TableCell label="Status">
-                            {entry.flagged
-                              ? <StatusChip size="sm" tone="error" label="High usage" />
-                              : <StatusChip size="sm" label="Normal" />}
+                            {entry.flagged ? (
+                              <StatusChip size="sm" tone="error" label="High usage" />
+                            ) : (
+                              <StatusChip size="sm" label="Normal" />
+                            )}
                           </TableCell>
                         </TableRow>
                       ))}
@@ -681,10 +889,14 @@ export function Audit({ gapi, residents, onOpenResident, onOpenSnap }: AuditProp
 
           {tab === 'traffic' && (
             <Stack gap={12}>
-              <Typography as="h2" variant="titleLarge">Daily Volume (last 30 days)</Typography>
+              <Typography as="h2" variant="titleLarge">
+                Daily Volume (last 30 days)
+              </Typography>
               {audit.traffic.byDay.length === 0 ? (
                 <Surface level={1} radius="md" pad={16}>
-                  <Typography variant="bodyMedium" tone="muted">No daily volume recorded in this period.</Typography>
+                  <Typography variant="bodyMedium" tone="muted">
+                    No daily volume recorded in this period.
+                  </Typography>
                 </Surface>
               ) : (
                 <TableContainer>

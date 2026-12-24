@@ -41,7 +41,9 @@ describe('relayNames1812', () => {
     assert.deepEqual(build1812RelayNamePatch(0, 'North Gate', '  North Gate  '), {});
     assert.deepEqual(build1812RelayNamePatch(0, '', '   '), {});
     assert.deepEqual(build1812RelayNamePatch(0, 'North Gate', ''), { relay0Name: '' });
-    assert.deepEqual(build1812RelayNamePatch(2, 'Old', 'South Entrance Gate'), { relay2Name: 'South Entrance' });
+    assert.deepEqual(build1812RelayNamePatch(2, 'Old', 'South Entrance Gate'), {
+      relay2Name: 'South Entrance',
+    });
     assert.deepEqual(build1812RelayNamePatch(7, 'Back', 'Pool Gate'), { relay7Name: 'Pool Gate' });
   });
 
@@ -53,8 +55,14 @@ describe('relayNames1812', () => {
 
   it('returns family-aware unavailable notes including rs232', () => {
     assert.equal(liveRelaysUnavailableNote('rs232', 'series1812'), SERIES1812_RS232_RELAYS_NOTE);
-    assert.equal(liveRelaysUnavailableNote('local_serial', 'series1812'), SERIES1812_LOCAL_SERIAL_RELAYS_NOTE);
-    assert.equal(liveRelaysUnavailableNote('im_server_modem', 'series1812'), SERIES1812_IM_SERVER_RELAYS_NOTE);
+    assert.equal(
+      liveRelaysUnavailableNote('local_serial', 'series1812'),
+      SERIES1812_LOCAL_SERIAL_RELAYS_NOTE,
+    );
+    assert.equal(
+      liveRelaysUnavailableNote('im_server_modem', 'series1812'),
+      SERIES1812_IM_SERVER_RELAYS_NOTE,
+    );
     assert.match(liveRelaysUnavailableNote('im_server_modem', 'series30'), /IM Server Modem/);
     assert.match(liveRelaysUnavailableNote('local_serial', 'series30'), /Web Serial/);
   });

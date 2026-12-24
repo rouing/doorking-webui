@@ -12,10 +12,12 @@ const INVERSE_BANNER_VARS: CssVarStyle = {
   '--mtrl-sys-color-primary': 'var(--mtrl-sys-color-inverse-primary)',
   '--mtrl-sys-color-on-primary': 'var(--mtrl-sys-color-inverse-surface)',
   '--mtrl-sys-color-on-surface': 'var(--mtrl-sys-color-inverse-on-surface)',
-  '--mtrl-sys-color-secondary-container': 'color-mix(in srgb, var(--mtrl-sys-color-inverse-on-surface) 16%, transparent)',
+  '--mtrl-sys-color-secondary-container':
+    'color-mix(in srgb, var(--mtrl-sys-color-inverse-on-surface) 16%, transparent)',
   '--mtrl-sys-color-on-secondary-container': 'var(--mtrl-sys-color-inverse-on-surface)',
   '--mtrl-sys-color-on-surface-variant': 'var(--mtrl-sys-color-inverse-on-surface)',
-  '--mtrl-sys-color-outline-variant': 'color-mix(in srgb, var(--mtrl-sys-color-inverse-on-surface) 38%, transparent)',
+  '--mtrl-sys-color-outline-variant':
+    'color-mix(in srgb, var(--mtrl-sys-color-inverse-on-surface) 38%, transparent)',
 };
 
 /**
@@ -29,7 +31,10 @@ export function UpdateNotice({ hasBottomNav = false }: { hasBottomNav?: boolean 
   const phone = usePhone();
   const liftAboveNav = phone || hasBottomNav;
   const [registration, setRegistration] = useState<ServiceWorkerRegistration | null>(null);
-  const { needRefresh: [needRefresh, setNeedRefresh], updateServiceWorker } = useRegisterSW({
+  const {
+    needRefresh: [needRefresh, setNeedRefresh],
+    updateServiceWorker,
+  } = useRegisterSW({
     onRegisteredSW(_url, reg) {
       setRegistration(reg ?? null);
     },
@@ -39,7 +44,9 @@ export function UpdateNotice({ hasBottomNav = false }: { hasBottomNav?: boolean 
     if (!registration) return undefined;
     const check = () => {
       if (navigator.onLine && document.visibilityState === 'visible') {
-        registration.update().catch(() => { /* server not reachable: try again later */ });
+        registration.update().catch(() => {
+          /* server not reachable: try again later */
+        });
       }
     };
     const timer = window.setInterval(check, CHECK_MS);
@@ -82,7 +89,8 @@ export function UpdateNotice({ hasBottomNav = false }: { hasBottomNav?: boolean 
       <Inline gap={10} align="center" style={{ flex: '1 1 240px', minWidth: 0 }}>
         <Icon name="infoOutline" size={20} />
         <Typography variant="bodyMedium" as="span">
-          A new version of this page is available. Unsaved edits on the page are lost when it reloads.
+          A new version of this page is available. Unsaved edits on the page are lost when it
+          reloads.
         </Typography>
       </Inline>
       <Inline gap={4} align="center" style={{ marginLeft: 'auto', flexShrink: 0 }}>

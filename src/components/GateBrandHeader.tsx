@@ -66,42 +66,47 @@ export function GateBrandHeader({
   const baseMaxHeight = maxHeight ?? (surface === 'hero' ? 48 : 32);
   const baseMaxWidth = maxWidth ?? (surface === 'hero' ? 220 : 160);
   const imgMaxHeight = isBanner
-    ? (surface === 'hero' ? Math.max(baseMaxHeight, 56) : Math.max(baseMaxHeight, 28))
+    ? surface === 'hero'
+      ? Math.max(baseMaxHeight, 56)
+      : Math.max(baseMaxHeight, 28)
     : baseMaxHeight;
   const imgMaxWidth = isBanner
-    ? (surface === 'hero' ? Math.max(baseMaxWidth, 320) : Math.max(baseMaxWidth, 160))
+    ? surface === 'hero'
+      ? Math.max(baseMaxWidth, 320)
+      : Math.max(baseMaxWidth, 160)
     : baseMaxWidth;
 
   const LogoContainer = showName ? 'span' : titleAs;
-  const logoElement = showLogo && safeLogoUrl ? (
-    <LogoContainer
-      style={{
-        margin: 0,
-        display: 'inline-flex',
-        alignItems: 'center',
-        justifyContent: 'flex-start',
-        flexShrink: showName && !isBanner ? 0 : 1,
-        minWidth: 0,
-        maxWidth: `min(${imgMaxWidth}px, 100%)`,
-      }}
-    >
-      <img
-        key={safeLogoUrl}
-        src={safeLogoUrl}
-        alt={siteName}
-        onError={() => setImgFailed(true)}
+  const logoElement =
+    showLogo && safeLogoUrl ? (
+      <LogoContainer
         style={{
-          maxHeight: imgMaxHeight,
-          maxWidth: '100%',
+          margin: 0,
+          display: 'inline-flex',
+          alignItems: 'center',
+          justifyContent: 'flex-start',
+          flexShrink: showName && !isBanner ? 0 : 1,
           minWidth: 0,
-          width: 'auto',
-          height: 'auto',
-          objectFit: 'contain',
-          display: 'block',
+          maxWidth: `min(${imgMaxWidth}px, 100%)`,
         }}
-      />
-    </LogoContainer>
-  ) : null;
+      >
+        <img
+          key={safeLogoUrl}
+          src={safeLogoUrl}
+          alt={siteName}
+          onError={() => setImgFailed(true)}
+          style={{
+            maxHeight: imgMaxHeight,
+            maxWidth: '100%',
+            minWidth: 0,
+            width: 'auto',
+            height: 'auto',
+            objectFit: 'contain',
+            display: 'block',
+          }}
+        />
+      </LogoContainer>
+    ) : null;
 
   return (
     <Inline

@@ -12,15 +12,7 @@ import { downloadBlob } from '../csv.ts';
 import { useBackLayer } from '../back.ts';
 import { usePhone } from '../phone.ts';
 import { Field } from './fields.tsx';
-import {
-  Alert,
-  FieldRow,
-  Inline,
-  OverlayHost,
-  Stack,
-  TextArea,
-  Typography,
-} from '../ui/index.ts';
+import { Alert, FieldRow, Inline, OverlayHost, Stack, TextArea, Typography } from '../ui/index.ts';
 
 export interface WelcomeResidentInfo {
   name: string;
@@ -54,7 +46,14 @@ const DIALOG_FIELDS_STYLE: CSSProperties = {
  * @returns Rendered React element.
  */
 export function WelcomeInstructionsDialog({
-  open, onOpenChange, phone, siteName, resident, defaultAdminPhone, defaultGrantDigit, onAdminPhoneSaved,
+  open,
+  onOpenChange,
+  phone,
+  siteName,
+  resident,
+  defaultAdminPhone,
+  defaultGrantDigit,
+  onAdminPhoneSaved,
 }: WelcomeInstructionsDialogProps) {
   const readOnly = useReadOnly();
   const phoneMode = usePhone();
@@ -68,8 +67,15 @@ export function WelcomeInstructionsDialog({
   const [info, setInfo] = useState('');
   const [error, setError] = useState('');
 
-  useBackLayer(open, () => { if (!busyPdf) onOpenChange(false); });
-  useEffect(() => () => { window.clearTimeout(copiedTimer.current); }, []);
+  useBackLayer(open, () => {
+    if (!busyPdf) onOpenChange(false);
+  });
+  useEffect(
+    () => () => {
+      window.clearTimeout(copiedTimer.current);
+    },
+    [],
+  );
 
   useEffect(() => {
     if (!open) return;
@@ -79,7 +85,14 @@ export function WelcomeInstructionsDialog({
     setCopied(false);
     setInfo('');
     setError('');
-  }, [open, defaultAdminPhone, defaultGrantDigit, resident.directoryCode, resident.name, resident.entryCode]);
+  }, [
+    open,
+    defaultAdminPhone,
+    defaultGrantDigit,
+    resident.directoryCode,
+    resident.name,
+    resident.entryCode,
+  ]);
 
   const generated = buildWelcomeMessage({
     siteName,
@@ -112,15 +125,20 @@ export function WelcomeInstructionsDialog({
     setInfo('');
     setError('');
     try {
-      const shouldSave = !readOnly && saveAdminPhone && adminPhone.trim() !== defaultAdminPhone.trim();
-      const { blob, headers } = await apiBlob('POST', gateUrl(phone, '/residents/instructions.pdf'), {
-        residentName: resident.name,
-        directoryCode: resident.directoryCode,
-        entryCode: resident.entryCode,
-        adminPhone: adminPhone.trim(),
-        grantAccessDigit: grantDigit.trim() || '9',
-        saveAdminPhone: shouldSave,
-      });
+      const shouldSave =
+        !readOnly && saveAdminPhone && adminPhone.trim() !== defaultAdminPhone.trim();
+      const { blob, headers } = await apiBlob(
+        'POST',
+        gateUrl(phone, '/residents/instructions.pdf'),
+        {
+          residentName: resident.name,
+          directoryCode: resident.directoryCode,
+          entryCode: resident.entryCode,
+          adminPhone: adminPhone.trim(),
+          grantAccessDigit: grantDigit.trim() || '9',
+          saveAdminPhone: shouldSave,
+        },
+      );
       const disposition = headers.get('Content-Disposition') || '';
       const match = /filename="([^"]+)"/.exec(disposition);
       const filename = match?.[1] ?? 'ResidentInstructions.pdf';
@@ -141,8 +159,12 @@ export function WelcomeInstructionsDialog({
         size="medium"
         noCloseOnScrimClick
         headline={`Resident welcome & instructions${resident.name ? ` · ${resident.name}` : ''}`}
-        onCancel={(event) => { if (busyPdf) event.preventDefault(); }}
-        onClose={() => { if (!busyPdf) onOpenChange(false); }}
+        onCancel={(event) => {
+          if (busyPdf) event.preventDefault();
+        }}
+        onClose={() => {
+          if (!busyPdf) onOpenChange(false);
+        }}
         actions={
           <Inline gap={8} align="center" justify="space-between" wrap style={{ width: '100%' }}>
             <Inline gap={8} align="center" wrap>
@@ -153,17 +175,22 @@ export function WelcomeInstructionsDialog({
                 {copied ? 'Copied!' : 'Copy welcome message'}
               </Button>
               {customMessage !== null && (
-                <Button variant="text" size="xs" onClick={() => setCustomMessage(null)}>Reset text</Button>
+                <Button variant="text" size="xs" onClick={() => setCustomMessage(null)}>
+                  Reset text
+                </Button>
               )}
             </Inline>
-            <Button variant="text" disabled={busyPdf} onClick={() => onOpenChange(false)}>Close</Button>
+            <Button variant="text" disabled={busyPdf} onClick={() => onOpenChange(false)}>
+              Close
+            </Button>
           </Inline>
         }
       >
         <Stack gap={16} onClick={(event) => event.stopPropagation()}>
           <Typography variant="bodyMedium" tone="muted">
-            Copy a ready-to-send welcome message or download the pre-filled DoorKing <strong>ResidentInstructions.pdf</strong> handout
-            (with manager phone, Touch-Tone grant access digit, directory code, and 4-digit entry code filled in).
+            Copy a ready-to-send welcome message or download the pre-filled DoorKing{' '}
+            <strong>ResidentInstructions.pdf</strong> handout (with manager phone, Touch-Tone grant
+            access digit, directory code, and 4-digit entry code filled in).
           </Typography>
           <div style={DIALOG_FIELDS_STYLE}>
             <Field label="Building manager / HOA phone #">
@@ -175,7 +202,10 @@ export function WelcomeInstructionsDialog({
                 ariaLabel="Building manager or HOA phone number"
                 disabled={busyPdf}
                 style={{ width: '100%' }}
-                onInput={(event) => { setAdminPhone(event.detail.value); setCustomMessage(null); }}
+                onInput={(event) => {
+                  setAdminPhone(event.detail.value);
+                  setCustomMessage(null);
+                }}
               />
               {!readOnly && (
                 <FieldRow
@@ -206,7 +236,10 @@ export function WelcomeInstructionsDialog({
                 supportingText="Pre-filled from Relay 0 tone open setting."
                 disabled={busyPdf}
                 style={{ width: '100%' }}
-                onInput={(event) => { setGrantDigit(event.detail.value); setCustomMessage(null); }}
+                onInput={(event) => {
+                  setGrantDigit(event.detail.value);
+                  setCustomMessage(null);
+                }}
               />
             </Field>
           </div>

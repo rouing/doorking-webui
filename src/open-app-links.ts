@@ -72,7 +72,10 @@ export function consumeOpenAppParams(env: OpenAppConsumeEnv): OpenAppParams {
 }
 
 // Builds the shared custom-scheme host and query string from the trusted page origin.
-function buildDeepLinkTarget(origin: string, params: OpenAppParams): { host: 'invite' | 'configure'; query: string } {
+function buildDeepLinkTarget(
+  origin: string,
+  params: OpenAppParams,
+): { host: 'invite' | 'configure'; query: string } {
   if (params.inviteToken) {
     return {
       host: 'invite',
@@ -93,7 +96,11 @@ export function buildDoorkingDeepLink(origin: string, params: OpenAppParams): st
 }
 
 // Builds an Android Chrome `intent://` URI targeting `com.doorking.gate` with a browser fallback URL.
-export function buildAndroidIntentUri(origin: string, params: OpenAppParams, fallbackUrl: string): string {
+export function buildAndroidIntentUri(
+  origin: string,
+  params: OpenAppParams,
+  fallbackUrl: string,
+): string {
   const { host, query } = buildDeepLinkTarget(origin, params);
   return `intent://${host}?${query}#Intent;scheme=doorking;package=${ANDROID_PACKAGE};S.browser_fallback_url=${encodeURIComponent(fallbackUrl)};end`;
 }
@@ -119,13 +126,20 @@ export function resolveAppUrl(origin: string, rawUrl: string): string {
 }
 
 // Builds the same-origin path used when the user chooses to continue in the web browser.
-export function buildWebContinuePath(inviteToken: string | null, gateSlug: string | null = null): string {
+export function buildWebContinuePath(
+  inviteToken: string | null,
+  gateSlug: string | null = null,
+): string {
   const gateQuery = gateSlug ? `?gate=${encodeURIComponent(gateSlug)}` : '';
   return inviteToken ? `/${gateQuery}#invite=${encodeURIComponent(inviteToken)}` : `/${gateQuery}`;
 }
 
 // Selects the Android intent browser fallback URL: Play Store -> direct APK -> web app.
-export function resolveAndroidFallbackUrl(origin: string, apps: AppDownloadLinks, inviteToken: string | null): string {
+export function resolveAndroidFallbackUrl(
+  origin: string,
+  apps: AppDownloadLinks,
+  inviteToken: string | null,
+): string {
   const playUrl = resolveAppUrl(origin, apps.androidPlayUrl);
   if (playUrl) return playUrl;
   const apkUrl = resolveAppUrl(origin, apps.androidDownloadUrl);

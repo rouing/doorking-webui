@@ -31,11 +31,15 @@ function isWideDialog(maxWidth: string | undefined): boolean {
 export function useConfirm(): [ReactNode, (ask: ConfirmAsk) => Promise<boolean>] {
   const [ask, setAsk] = useState<ConfirmAsk | null>(null);
   const resolve = useRef<((ok: boolean) => void) | null>(null);
-  const confirm = useCallback((next: ConfirmAsk) => new Promise<boolean>((res) => {
-    if (resolve.current) resolve.current(false);
-    resolve.current = res;
-    setAsk(next);
-  }), []);
+  const confirm = useCallback(
+    (next: ConfirmAsk) =>
+      new Promise<boolean>((res) => {
+        if (resolve.current) resolve.current(false);
+        resolve.current = res;
+        setAsk(next);
+      }),
+    [],
+  );
   const close = (ok: boolean) => {
     const fn = resolve.current;
     resolve.current = null;
@@ -45,9 +49,10 @@ export function useConfirm(): [ReactNode, (ask: ConfirmAsk) => Promise<boolean>]
   useBackLayer(ask !== null, () => close(false));
 
   const wide = isWideDialog(ask?.maxWidth);
-  const dialogStyle = wide && ask?.maxWidth
-    ? ({ '--dk-dialog-max-width': ask.maxWidth } as CSSProperties)
-    : undefined;
+  const dialogStyle =
+    wide && ask?.maxWidth
+      ? ({ '--dk-dialog-max-width': ask.maxWidth } as CSSProperties)
+      : undefined;
 
   const dialog = (
     <OverlayHost open={ask !== null}>
@@ -60,7 +65,9 @@ export function useConfirm(): [ReactNode, (ask: ConfirmAsk) => Promise<boolean>]
         onClose={() => close(false)}
         actions={
           <>
-            <Button variant="text" onClick={() => close(false)}>Cancel</Button>
+            <Button variant="text" onClick={() => close(false)}>
+              Cancel
+            </Button>
             <Button
               variant="filled"
               className={ask?.color === 'red' ? 'dk-tone-error' : undefined}

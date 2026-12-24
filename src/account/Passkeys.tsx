@@ -5,7 +5,13 @@
  */
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { Button, Dialog, Divider, LoadingIndicator, TextField, Tooltip } from 'material/react';
-import { browserSupportsWebAuthn, getBrowserCapabilities, sendSignal, startAuthentication, startRegistration } from '@simplewebauthn/browser';
+import {
+  browserSupportsWebAuthn,
+  getBrowserCapabilities,
+  sendSignal,
+  startAuthentication,
+  startRegistration,
+} from '@simplewebauthn/browser';
 import type { PasskeyInfo } from '../types.ts';
 import { api, errorText, onStepUp } from '../api.ts';
 import { useBackLayer } from '../back.ts';
@@ -14,7 +20,14 @@ import { fmtTime } from '../format.ts';
 import { usePhone } from '../phone.ts';
 import { Field } from '../panes/fields.tsx';
 import {
-  Alert, ICON_SVG, Inline, OverlayHost, Stack, StatusChip, Surface, Typography,
+  Alert,
+  ICON_SVG,
+  Inline,
+  OverlayHost,
+  Stack,
+  StatusChip,
+  Surface,
+  Typography,
 } from '../ui/index.ts';
 import { ApproveDevice, APPROVAL_KEY } from './ApproveDevice.tsx';
 import { HiddenFormSubmit, PasswordField } from './passwords.tsx';
@@ -59,7 +72,8 @@ export function describeDevice(userAgent?: string): string {
  */
 export function passkeyError(err: unknown): string {
   const name = err instanceof Error ? err.name : '';
-  if (name === 'NotAllowedError' || name === 'AbortError') return 'The passkey request was cancelled or timed out.';
+  if (name === 'NotAllowedError' || name === 'AbortError')
+    return 'The passkey request was cancelled or timed out.';
   if (name === 'InvalidStateError') return 'This device already has a passkey for your account.';
   return errorText(err);
 }
@@ -83,8 +97,12 @@ function syncWithBrowser(reply: PasskeysReply): void {
     signalName: 'allAcceptedCredentials',
     rpID,
     userID: reply.userHandle,
-    allAcceptedCredentialIDs: reply.passkeys.filter((passkey) => passkey.site === rpID).map((passkey) => passkey.id),
-  }).catch(() => { /* not supported */ });
+    allAcceptedCredentialIDs: reply.passkeys
+      .filter((passkey) => passkey.site === rpID)
+      .map((passkey) => passkey.id),
+  }).catch(() => {
+    /* not supported */
+  });
 }
 
 /**
@@ -94,11 +112,27 @@ function syncWithBrowser(reply: PasskeysReply): void {
  */
 export async function savePasskeyAfterSignIn(): Promise<void> {
   try {
-    if (!browserSupportsWebAuthn() || (await getBrowserCapabilities()).conditionalCreate !== 'supported') return;
-    const optionsJSON = await api<Parameters<typeof startRegistration>[0]['optionsJSON']>('POST', '/api/me/passkeys/options', { auto: true });
+    if (
+      !browserSupportsWebAuthn() ||
+      (await getBrowserCapabilities()).conditionalCreate !== 'supported'
+    )
+      return;
+    const optionsJSON = await api<Parameters<typeof startRegistration>[0]['optionsJSON']>(
+      'POST',
+      '/api/me/passkeys/options',
+      { auto: true },
+    );
     const response = await startRegistration({ optionsJSON, useAutoRegister: true });
-    syncWithBrowser(await api<PasskeysReply>('POST', '/api/me/passkeys', { name: 'Saved after sign-in', response, auto: true }));
-  } catch { /* not this time */ }
+    syncWithBrowser(
+      await api<PasskeysReply>('POST', '/api/me/passkeys', {
+        name: 'Saved after sign-in',
+        response,
+        auto: true,
+      }),
+    );
+  } catch {
+    /* not this time */
+  }
 }
 
 /**
@@ -127,16 +161,21 @@ function SyncedPasskeyBadge() {
 export function StepUpDialog() {
   const [ask, setAsk] = useState<{ hasPasskey: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
-  const [feedback, setFeedback] = useState<{ severity: 'info' | 'error'; text: string } | null>(null);
+  const [feedback, setFeedback] = useState<{ severity: 'info' | 'error'; text: string } | null>(
+    null,
+  );
   const pendingResolve = useRef<((ok: boolean) => void) | null>(null);
 
   useEffect(() => {
-    onStepUp((reply) => new Promise<boolean>((resolve) => {
-      pendingResolve.current?.(false);
-      pendingResolve.current = resolve;
-      setFeedback(null);
-      setAsk({ hasPasskey: reply.hasPasskey === true });
-    }));
+    onStepUp(
+      (reply) =>
+        new Promise<boolean>((resolve) => {
+          pendingResolve.current?.(false);
+          pendingResolve.current = resolve;
+          setFeedback(null);
+          setAsk({ hasPasskey: reply.hasPasskey === true });
+        }),
+    );
     return () => {
       onStepUp(() => Promise.resolve(false));
       const resolve = pendingResolve.current;
@@ -157,10 +196,16 @@ export function StepUpDialog() {
 
   async function confirmIt() {
     setBusy(true);
-    setFeedback({ severity: 'info', text: 'Follow your browser\'s prompt…' });
+    setFeedback({ severity: 'info', text: "Follow your browser's prompt…" });
     try {
-      const optionsJSON = await api<Parameters<typeof startAuthentication>[0]['optionsJSON']>('POST', '/api/me/step-up/options', {});
-      await api('POST', '/api/me/step-up', { response: await startAuthentication({ optionsJSON }) });
+      const optionsJSON = await api<Parameters<typeof startAuthentication>[0]['optionsJSON']>(
+        'POST',
+        '/api/me/step-up/options',
+        {},
+      );
+      await api('POST', '/api/me/step-up', {
+        response: await startAuthentication({ optionsJSON }),
+      });
       close(true);
     } catch (err) {
       setFeedback({ severity: 'error', text: passkeyError(err) });
@@ -173,7 +218,7 @@ export function StepUpDialog() {
       <Dialog
         open
         size="medium"
-        headline={ask?.hasPasskey ? 'Confirm it\'s you' : 'A passkey is needed'}
+        headline={ask?.hasPasskey ? "Confirm it's you" : 'A passkey is needed'}
         onClose={() => close(false)}
         actions={
           <>
@@ -185,7 +230,9 @@ export function StepUpDialog() {
                 variant="filled"
                 loading={busy}
                 disabled={busy || !browserSupportsWebAuthn()}
-                onClick={() => { void confirmIt(); }}
+                onClick={() => {
+                  void confirmIt();
+                }}
               >
                 Confirm with passkey
               </Button>
@@ -196,16 +243,20 @@ export function StepUpDialog() {
         <Stack gap={16}>
           <Typography variant="bodyMedium" tone="muted">
             {ask?.hasPasskey
-              ? 'Changes like this one need a quick confirmation with your passkey (fingerprint, face or device PIN). It covers your next changes for a few hours. No passkey on this device? In the browser\'s prompt, choose a phone or tablet and scan its QR code with the phone that has your passkey.'
+              ? "Changes like this one need a quick confirmation with your passkey (fingerprint, face or device PIN). It covers your next changes for a few hours. No passkey on this device? In the browser's prompt, choose a phone or tablet and scan its QR code with the phone that has your passkey."
               : 'Changes like this one need a passkey. Add one in User Settings, under Passkeys, then try again.'}
           </Typography>
           {ask?.hasPasskey && !browserSupportsWebAuthn() && (
             <Alert severity="info">
-              Passkeys aren&apos;t supported in this browser or context. Open this site over HTTPS in a supported browser to confirm with your passkey.
+              Passkeys aren&apos;t supported in this browser or context. Open this site over HTTPS
+              in a supported browser to confirm with your passkey.
             </Alert>
           )}
           {feedback && (
-            <Alert severity={feedback.severity} role={feedback.severity === 'error' ? 'alert' : 'status'}>
+            <Alert
+              severity={feedback.severity}
+              role={feedback.severity === 'error' ? 'alert' : 'status'}
+            >
               {feedback.text}
             </Alert>
           )}
@@ -235,9 +286,16 @@ export function Passkeys({ askPassword, stepUpMinutes }: PasskeysProps) {
   const [name, setName] = useState('');
   const [password, setPassword] = useState('');
   const [approval, setApproval] = useState(() => {
-    try { return sessionStorage.getItem(APPROVAL_KEY) || ''; } catch { return ''; }
+    try {
+      return sessionStorage.getItem(APPROVAL_KEY) || '';
+    } catch {
+      return '';
+    }
   }); // a code from another device
-  const [feedback, setFeedback] = useState<{ severity: 'info' | 'success' | 'error'; text: string } | null>(null);
+  const [feedback, setFeedback] = useState<{
+    severity: 'info' | 'success' | 'error';
+    text: string;
+  } | null>(null);
   const [busy, setBusy] = useState(false);
   const [removingId, setRemovingId] = useState('');
   const [renaming, setRenaming] = useState<PasskeyInfo | null>(null);
@@ -254,12 +312,20 @@ export function Passkeys({ askPassword, stepUpMinutes }: PasskeysProps) {
 
   const show = useCallback((reply: PasskeysReply) => {
     setList(reply.passkeys);
-    if (typeof reply.pushApprovalAvailable === 'boolean') setPushApprovalAvailable(reply.pushApprovalAvailable);
+    if (typeof reply.pushApprovalAvailable === 'boolean')
+      setPushApprovalAvailable(reply.pushApprovalAvailable);
     syncWithBrowser(reply);
   }, []);
-  const load = useCallback(() => api<PasskeysReply>('GET', '/api/me/passkeys')
-    .then(show, (err) => setFeedback({ severity: 'error', text: errorText(err) })), [show]);
-  useEffect(() => { void load(); }, [load]);
+  const load = useCallback(
+    () =>
+      api<PasskeysReply>('GET', '/api/me/passkeys').then(show, (err) =>
+        setFeedback({ severity: 'error', text: errorText(err) }),
+      ),
+    [show],
+  );
+  useEffect(() => {
+    void load();
+  }, [load]);
 
   const closeRename = () => {
     if (renamingBusy) return;
@@ -271,7 +337,7 @@ export function Passkeys({ askPassword, stepUpMinutes }: PasskeysProps) {
   async function registerPasskey(approvalOverride?: string) {
     const code = (approvalOverride ?? approval).trim();
     setBusy(true);
-    setFeedback({ severity: 'info', text: 'Follow your browser\'s prompt…' });
+    setFeedback({ severity: 'info', text: "Follow your browser's prompt…" });
     try {
       const optionsJSON = await api<Parameters<typeof startRegistration>[0]['optionsJSON']>(
         'POST',
@@ -280,11 +346,23 @@ export function Passkeys({ askPassword, stepUpMinutes }: PasskeysProps) {
       );
       setPassword('');
       const response = await startRegistration({ optionsJSON });
-      show(await api<PasskeysReply>('POST', '/api/me/passkeys', { name: nameRef.current.trim(), response }));
+      show(
+        await api<PasskeysReply>('POST', '/api/me/passkeys', {
+          name: nameRef.current.trim(),
+          response,
+        }),
+      );
       setName('');
       setApproval('');
-      try { sessionStorage.removeItem(APPROVAL_KEY); } catch { /* storage blocked */ }
-      setFeedback({ severity: 'success', text: 'Passkey added. You can now use "Sign in with a passkey".' });
+      try {
+        sessionStorage.removeItem(APPROVAL_KEY);
+      } catch {
+        /* storage blocked */
+      }
+      setFeedback({
+        severity: 'success',
+        text: 'Passkey added. You can now use "Sign in with a passkey".',
+      });
     } catch (err) {
       setFeedback({ severity: 'error', text: passkeyError(err) });
     }
@@ -294,14 +372,15 @@ export function Passkeys({ askPassword, stepUpMinutes }: PasskeysProps) {
   const registerPasskeyRef = useRef(registerPasskey);
   registerPasskeyRef.current = registerPasskey;
 
-  const { pendingPush, pushStarting, pushSecondsLeft, requestPushApproval, cancelPushApproval } = usePushApproval({
-    deviceLabel: describeDevice,
-    onApproved: (approvalCode) => {
-      setApproval(approvalCode);
-      void registerPasskeyRef.current(approvalCode);
-    },
-    onFeedback: setFeedback,
-  });
+  const { pendingPush, pushStarting, pushSecondsLeft, requestPushApproval, cancelPushApproval } =
+    usePushApproval({
+      deviceLabel: describeDevice,
+      onApproved: (approvalCode) => {
+        setApproval(approvalCode);
+        void registerPasskeyRef.current(approvalCode);
+      },
+      onFeedback: setFeedback,
+    });
 
   function add(event: FormEvent) {
     event.preventDefault();
@@ -317,11 +396,18 @@ export function Passkeys({ askPassword, stepUpMinutes }: PasskeysProps) {
   async function saveRename() {
     if (!renaming) return;
     const next = renameValue.trim();
-    if (!next || next === renaming.name) { closeRename(); return; }
+    if (!next || next === renaming.name) {
+      closeRename();
+      return;
+    }
     setRenamingBusy(true);
     setRenameError('');
     try {
-      show(await api<PasskeysReply>('PUT', `/api/me/passkeys/${encodeURIComponent(renaming.id)}`, { name: next }));
+      show(
+        await api<PasskeysReply>('PUT', `/api/me/passkeys/${encodeURIComponent(renaming.id)}`, {
+          name: next,
+        }),
+      );
       setRenaming(null);
       setFeedback({ severity: 'success', text: `Renamed passkey to "${next}".` });
     } catch (err) {
@@ -337,15 +423,20 @@ export function Passkeys({ askPassword, stepUpMinutes }: PasskeysProps) {
   };
 
   const remove = async (passkey: PasskeyInfo) => {
-    if (!await confirm({
-      title: `Remove the passkey "${passkey.name}"?`,
-      action: 'Remove',
-      color: 'red',
-      body: 'It will no longer sign you in. Also delete it from the device or password manager that holds it.',
-    })) return;
+    if (
+      !(await confirm({
+        title: `Remove the passkey "${passkey.name}"?`,
+        action: 'Remove',
+        color: 'red',
+        body: 'It will no longer sign you in. Also delete it from the device or password manager that holds it.',
+      }))
+    )
+      return;
     setRemovingId(passkey.id);
     try {
-      show(await api<PasskeysReply>('DELETE', `/api/me/passkeys/${encodeURIComponent(passkey.id)}`));
+      show(
+        await api<PasskeysReply>('DELETE', `/api/me/passkeys/${encodeURIComponent(passkey.id)}`),
+      );
       setFeedback({ severity: 'success', text: `Removed "${passkey.name}".` });
     } catch (err) {
       setFeedback({ severity: 'error', text: errorText(err) });
@@ -354,20 +445,26 @@ export function Passkeys({ askPassword, stepUpMinutes }: PasskeysProps) {
     }
   };
 
-  const canSaveRename = !renamingBusy && Boolean(renameValue.trim()) && renameValue.trim() !== renaming?.name;
+  const canSaveRename =
+    !renamingBusy && Boolean(renameValue.trim()) && renameValue.trim() !== renaming?.name;
 
   return (
     <Surface level={1} pad={20}>
       {dialog}
       <Stack gap={16}>
-        <Typography variant="titleLarge" as="h2">Passkeys</Typography>
-        <Typography variant="bodyMedium" tone="muted">
-          Sign in with your fingerprint, face or device PIN instead of typing your password. Your other ways to sign in keep working too. A
-          passkey works on the address it was added on ({window.location.host}).
+        <Typography variant="titleLarge" as="h2">
+          Passkeys
         </Typography>
         <Typography variant="bodyMedium" tone="muted">
-          Sending changes to a gate, scheduled transfers, gate users, API keys, the gate&apos;s DKS login and linking a sign-in need a passkey: you
-          confirm with it, and that covers your changes for {stepUpMinutes % 60 ? `${stepUpMinutes} minutes` : `${stepUpMinutes / 60} hours`}.
+          Sign in with your fingerprint, face or device PIN instead of typing your password. Your
+          other ways to sign in keep working too. A passkey works on the address it was added on (
+          {window.location.host}).
+        </Typography>
+        <Typography variant="bodyMedium" tone="muted">
+          Sending changes to a gate, scheduled transfers, gate users, API keys, the gate&apos;s DKS
+          login and linking a sign-in need a passkey: you confirm with it, and that covers your
+          changes for{' '}
+          {stepUpMinutes % 60 ? `${stepUpMinutes} minutes` : `${stepUpMinutes / 60} hours`}.
         </Typography>
         {list.length > 0 && (
           <Stack gap={10}>
@@ -380,7 +477,8 @@ export function Passkeys({ askPassword, stepUpMinutes }: PasskeysProps) {
                       {passkey.synced && <SyncedPasskeyBadge />}
                     </Inline>
                     <Typography variant="bodySmall" tone="muted">
-                      {passkey.site} · Added {fmtTime(passkey.createdAt)} · Last used {passkey.lastUsedAt ? fmtTime(passkey.lastUsedAt) : 'never'}
+                      {passkey.site} · Added {fmtTime(passkey.createdAt)} · Last used{' '}
+                      {passkey.lastUsedAt ? fmtTime(passkey.lastUsedAt) : 'never'}
                     </Typography>
                   </div>
                   <Inline gap={8} style={{ flexShrink: 0 }}>
@@ -395,7 +493,9 @@ export function Passkeys({ askPassword, stepUpMinutes }: PasskeysProps) {
                       className="dk-tone-error"
                       loading={removingId === passkey.id}
                       disabled={removingId !== ''}
-                      onClick={() => { void remove(passkey); }}
+                      onClick={() => {
+                        void remove(passkey);
+                      }}
                     >
                       Remove
                     </Button>
@@ -445,7 +545,12 @@ export function Passkeys({ askPassword, stepUpMinutes }: PasskeysProps) {
                     />
                   </div>
                 )}
-                <Button type="submit" variant="filled" loading={busy} disabled={busy || Boolean(pendingPush)}>
+                <Button
+                  type="submit"
+                  variant="filled"
+                  loading={busy}
+                  disabled={busy || Boolean(pendingPush)}
+                >
                   Add a passkey
                 </Button>
               </Inline>
@@ -456,7 +561,8 @@ export function Passkeys({ askPassword, stepUpMinutes }: PasskeysProps) {
                   <Stack gap={2} style={{ flex: '1 1 14rem', minWidth: 0 }}>
                     <Typography variant="titleSmall">Approve on your Android phone</Typography>
                     <Typography variant="bodyMedium" tone="muted">
-                      Send a push notification to your Android app to approve this device without typing a code.
+                      Send a push notification to your Android app to approve this device without
+                      typing a code.
                     </Typography>
                   </Stack>
                   <Button
@@ -464,7 +570,9 @@ export function Passkeys({ askPassword, stepUpMinutes }: PasskeysProps) {
                     loading={pushStarting}
                     disabled={busy || pushStarting}
                     icon={ICON_SVG.phoneAndroidOutlined}
-                    onClick={() => { void requestPushApproval(); }}
+                    onClick={() => {
+                      void requestPushApproval();
+                    }}
                     style={{ flexShrink: 0 }}
                   >
                     Approve with Android app
@@ -472,61 +580,75 @@ export function Passkeys({ askPassword, stepUpMinutes }: PasskeysProps) {
                 </Inline>
               </Surface>
             )}
-            {pendingPush && (() => {
-              const matchText = String(pendingPush.numberMatch).padStart(2, '0');
-              return (
-                <Surface
-                  level={2}
-                  pad={16}
-                  radius="md"
-                  style={{ border: '1px solid var(--mtrl-sys-color-primary)' }}
-                >
-                  <Inline gap={20} align="center" wrap>
-                    <div
-                      aria-label={`Verification number ${matchText}`}
-                      style={{
-                        minWidth: 76,
-                        padding: '10px 16px',
-                        borderRadius: 'var(--mtrl-sys-shape-corner-small)',
-                        backgroundColor: 'var(--mtrl-sys-color-primary)',
-                        color: 'var(--mtrl-sys-color-on-primary)',
-                        textAlign: 'center',
-                        fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
-                        fontSize: '2.25rem',
-                        fontWeight: 700,
-                        lineHeight: 1,
-                        fontVariantNumeric: 'tabular-nums',
-                        letterSpacing: '0.06em',
-                        flexShrink: 0,
-                      }}
-                    >
-                      {matchText}
-                    </div>
-                    <Stack gap={6} style={{ flex: '1 1 14rem', minWidth: 0 }}>
-                      <Typography variant="titleMedium">
-                        Open the notification on your Android phone and tap {matchText}
-                      </Typography>
-                      <Inline gap={8} align="center">
-                        <LoadingIndicator size={16} aria-label="Waiting for approval" />
-                        <Typography variant="bodyMedium" tone="muted" tabularNums>
-                          Waiting for approval{pushSecondsLeft > 0 ? ` · Expires in ${formatCountdown(pushSecondsLeft)}` : '…'}
+            {pendingPush &&
+              (() => {
+                const matchText = String(pendingPush.numberMatch).padStart(2, '0');
+                return (
+                  <Surface
+                    level={2}
+                    pad={16}
+                    radius="md"
+                    style={{ border: '1px solid var(--mtrl-sys-color-primary)' }}
+                  >
+                    <Inline gap={20} align="center" wrap>
+                      <div
+                        aria-label={`Verification number ${matchText}`}
+                        style={{
+                          minWidth: 76,
+                          padding: '10px 16px',
+                          borderRadius: 'var(--mtrl-sys-shape-corner-small)',
+                          backgroundColor: 'var(--mtrl-sys-color-primary)',
+                          color: 'var(--mtrl-sys-color-on-primary)',
+                          textAlign: 'center',
+                          fontFamily:
+                            'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+                          fontSize: '2.25rem',
+                          fontWeight: 700,
+                          lineHeight: 1,
+                          fontVariantNumeric: 'tabular-nums',
+                          letterSpacing: '0.06em',
+                          flexShrink: 0,
+                        }}
+                      >
+                        {matchText}
+                      </div>
+                      <Stack gap={6} style={{ flex: '1 1 14rem', minWidth: 0 }}>
+                        <Typography variant="titleMedium">
+                          Open the notification on your Android phone and tap {matchText}
                         </Typography>
-                      </Inline>
-                    </Stack>
-                    <Button variant="tonal" onClick={cancelPushApproval} style={{ flexShrink: 0 }}>
-                      Cancel
-                    </Button>
-                  </Inline>
-                </Surface>
-              );
-            })()}
+                        <Inline gap={8} align="center">
+                          <LoadingIndicator size={16} aria-label="Waiting for approval" />
+                          <Typography variant="bodyMedium" tone="muted" tabularNums>
+                            Waiting for approval
+                            {pushSecondsLeft > 0
+                              ? ` · Expires in ${formatCountdown(pushSecondsLeft)}`
+                              : '…'}
+                          </Typography>
+                        </Inline>
+                      </Stack>
+                      <Button
+                        variant="tonal"
+                        onClick={cancelPushApproval}
+                        style={{ flexShrink: 0 }}
+                      >
+                        Cancel
+                      </Button>
+                    </Inline>
+                  </Surface>
+                );
+              })()}
           </Stack>
         )}
         {!browserSupportsWebAuthn() && (
-          <Typography variant="bodyMedium" tone="muted">This browser doesn&apos;t support passkeys.</Typography>
+          <Typography variant="bodyMedium" tone="muted">
+            This browser doesn&apos;t support passkeys.
+          </Typography>
         )}
         {feedback && (
-          <Alert severity={feedback.severity} role={feedback.severity === 'error' ? 'alert' : 'status'}>
+          <Alert
+            severity={feedback.severity}
+            role={feedback.severity === 'error' ? 'alert' : 'status'}
+          >
             {feedback.text}
           </Alert>
         )}
@@ -545,16 +667,22 @@ export function Passkeys({ askPassword, stepUpMinutes }: PasskeysProps) {
             size="medium"
             headline="Rename passkey"
             noCloseOnScrimClick
-            onCancel={(event) => { if (renamingBusy) event.preventDefault(); }}
+            onCancel={(event) => {
+              if (renamingBusy) event.preventDefault();
+            }}
             onClose={closeRename}
             actions={
               <>
-                <Button variant="text" onClick={closeRename} disabled={renamingBusy}>Cancel</Button>
+                <Button variant="text" onClick={closeRename} disabled={renamingBusy}>
+                  Cancel
+                </Button>
                 <Button
                   variant="filled"
                   loading={renamingBusy}
                   disabled={!canSaveRename}
-                  onClick={() => { void saveRename(); }}
+                  onClick={() => {
+                    void saveRename();
+                  }}
                 >
                   Save
                 </Button>
@@ -575,7 +703,11 @@ export function Passkeys({ askPassword, stepUpMinutes }: PasskeysProps) {
                   onInput={(event) => setRenameValue(event.detail.value)}
                   style={{ width: '100%' }}
                 />
-                {renameError && <Alert severity="error" role="alert">{renameError}</Alert>}
+                {renameError && (
+                  <Alert severity="error" role="alert">
+                    {renameError}
+                  </Alert>
+                )}
               </Stack>
             </form>
           </Dialog>

@@ -42,10 +42,18 @@ function MoreRow({ title, subtitle, icon, onClick }: MoreItemProps) {
     <InteractiveRow onClick={onClick} style={{ padding: '12px 16px', gap: 14, borderRadius: 0 }}>
       <Icon name={icon} size={22} style={{ color: 'var(--mtrl-sys-color-primary)' }} />
       <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
-        <Typography variant="titleSmall" as="span">{title}</Typography>
-        <Typography variant="bodySmall" as="span" tone="muted">{subtitle}</Typography>
+        <Typography variant="titleSmall" as="span">
+          {title}
+        </Typography>
+        <Typography variant="bodySmall" as="span" tone="muted">
+          {subtitle}
+        </Typography>
       </span>
-      <Icon name="chevronRight" size={20} style={{ color: 'var(--mtrl-sys-color-on-surface-variant)' }} />
+      <Icon
+        name="chevronRight"
+        size={20}
+        style={{ color: 'var(--mtrl-sys-color-on-surface-variant)' }}
+      />
     </InteractiveRow>
   );
 }
@@ -98,7 +106,11 @@ export function PhoneMorePage({
           <Divider />
           <MoreRow
             title="Board Settings"
-            subtitle={is1812 ? 'Relays, Time Zones, Call Forward & Gate Settings' : 'Relays, Facility codes, Holidays, Security, Hold open, Display, APB, Device Assoc.'}
+            subtitle={
+              is1812
+                ? 'Relays, Time Zones, Call Forward & Gate Settings'
+                : 'Relays, Facility codes, Holidays, Security, Hold open, Display, APB, Device Assoc.'
+            }
             icon="tuneOutlined"
             onClick={() => onGo('relaySettings')}
           />

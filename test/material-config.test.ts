@@ -85,9 +85,14 @@ function collectMaterialImports(program: AstNode): Map<string, string> {
     if (src !== 'material/react') continue;
     const specifiers = Array.isArray(stmt.specifiers) ? stmt.specifiers : [];
     for (const spec of specifiers) {
-      if (!isAstNode(spec) || spec.type !== 'ImportSpecifier' || spec.importKind === 'type') continue;
-      const imported = isAstNode(spec.imported) && typeof spec.imported.name === 'string' ? spec.imported.name : null;
-      const local = isAstNode(spec.local) && typeof spec.local.name === 'string' ? spec.local.name : null;
+      if (!isAstNode(spec) || spec.type !== 'ImportSpecifier' || spec.importKind === 'type')
+        continue;
+      const imported =
+        isAstNode(spec.imported) && typeof spec.imported.name === 'string'
+          ? spec.imported.name
+          : null;
+      const local =
+        isAstNode(spec.local) && typeof spec.local.name === 'string' ? spec.local.name : null;
       if (imported && local) localToExported.set(local, imported);
     }
   }
@@ -96,7 +101,8 @@ function collectMaterialImports(program: AstNode): Map<string, string> {
 
 function jsxAttrName(attr: AstNode): string | null {
   if (attr.type !== 'JSXAttribute' || !isAstNode(attr.name)) return null;
-  if (attr.name.type === 'JSXIdentifier' && typeof attr.name.name === 'string') return attr.name.name;
+  if (attr.name.type === 'JSXIdentifier' && typeof attr.name.name === 'string')
+    return attr.name.name;
   return null;
 }
 
@@ -106,7 +112,12 @@ function isStaticStringValue(value: unknown): boolean {
   if (value.type !== 'JSXExpressionContainer' || !isAstNode(value.expression)) return false;
   const expr = value.expression;
   if (expr.type === 'Literal' && typeof expr.value === 'string') return true;
-  if (expr.type === 'TemplateLiteral' && Array.isArray(expr.expressions) && expr.expressions.length === 0) return true;
+  if (
+    expr.type === 'TemplateLiteral' &&
+    Array.isArray(expr.expressions) &&
+    expr.expressions.length === 0
+  )
+    return true;
   return false;
 }
 
@@ -138,14 +149,21 @@ function hasNonEmptyNameValue(value: unknown): boolean {
   if (value.type !== 'JSXExpressionContainer' || !isAstNode(value.expression)) return false;
   const expr = value.expression;
   if (expr.type === 'Literal') return typeof expr.value === 'string' && expr.value.trim() !== '';
-  return expr.type !== 'JSXElement' && expr.type !== 'JSXFragment' && expr.type !== 'JSXEmptyExpression';
+  return (
+    expr.type !== 'JSXElement' && expr.type !== 'JSXFragment' && expr.type !== 'JSXEmptyExpression'
+  );
 }
 
 function collectFieldRowNamedControls(ast: AstNode): WeakSet<AstNode> {
   const namedControls = new WeakSet<AstNode>();
   walkAst(ast, (node) => {
     if (node.type !== 'JSXOpeningElement') return;
-    if (!isAstNode(node.name) || node.name.type !== 'JSXIdentifier' || node.name.name !== 'FieldRow') return;
+    if (
+      !isAstNode(node.name) ||
+      node.name.type !== 'JSXIdentifier' ||
+      node.name.name !== 'FieldRow'
+    )
+      return;
     const attrs = Array.isArray(node.attributes) ? node.attributes : [];
     let labelAttr: AstNode | null = null;
     let controlAttr: AstNode | null = null;
@@ -156,14 +174,20 @@ function collectFieldRowNamedControls(ast: AstNode): WeakSet<AstNode> {
       if (name === 'control') controlAttr = attr;
     }
     if (
-      !labelAttr
-      || !controlAttr
-      || !hasNonEmptyNameValue(labelAttr.value)
-      || !isNonReactiveAriaLabelValue(labelAttr.value)
-    ) return;
-    if (!isAstNode(controlAttr.value) || controlAttr.value.type !== 'JSXExpressionContainer') return;
+      !labelAttr ||
+      !controlAttr ||
+      !hasNonEmptyNameValue(labelAttr.value) ||
+      !isNonReactiveAriaLabelValue(labelAttr.value)
+    )
+      return;
+    if (!isAstNode(controlAttr.value) || controlAttr.value.type !== 'JSXExpressionContainer')
+      return;
     const controlExpr = controlAttr.value.expression;
-    if (isAstNode(controlExpr) && controlExpr.type === 'JSXElement' && isAstNode(controlExpr.openingElement)) {
+    if (
+      isAstNode(controlExpr) &&
+      controlExpr.type === 'JSXElement' &&
+      isAstNode(controlExpr.openingElement)
+    ) {
       namedControls.add(controlExpr.openingElement);
     }
   });
@@ -172,13 +196,15 @@ function collectFieldRowNamedControls(ast: AstNode): WeakSet<AstNode> {
 
 function isStaticBooleanValue(value: unknown): boolean {
   if (value === null || value === undefined) return true;
-  if (!isAstNode(value) || value.type !== 'JSXExpressionContainer' || !isAstNode(value.expression)) return false;
+  if (!isAstNode(value) || value.type !== 'JSXExpressionContainer' || !isAstNode(value.expression))
+    return false;
   return value.expression.type === 'Literal' && typeof value.expression.value === 'boolean';
 }
 
 function isAllowedButtonIcon(value: unknown): boolean {
   if (isStaticStringValue(value)) return true;
-  if (!isAstNode(value) || value.type !== 'JSXExpressionContainer' || !isAstNode(value.expression)) return false;
+  if (!isAstNode(value) || value.type !== 'JSXExpressionContainer' || !isAstNode(value.expression))
+    return false;
   const expr = value.expression;
   if (expr.type === 'CallExpression') return true;
   if (expr.type === 'MemberExpression' && !expr.computed && isAstNode(expr.object)) {
@@ -195,7 +221,12 @@ function checkOpeningElement(
   fieldRowNamedControls: WeakSet<AstNode>,
   violations: string[],
 ): void {
-  if (!isAstNode(node.name) || node.name.type !== 'JSXIdentifier' || typeof node.name.name !== 'string') return;
+  if (
+    !isAstNode(node.name) ||
+    node.name.type !== 'JSXIdentifier' ||
+    typeof node.name.name !== 'string'
+  )
+    return;
   const component = imports.get(node.name.name);
   if (!component) return;
   const attrs = Array.isArray(node.attributes) ? node.attributes : [];
@@ -208,24 +239,28 @@ function checkOpeningElement(
       hasAccessibleName = true;
     }
     const line = lineAt(source, typeof attr.start === 'number' ? attr.start : 0);
-    if (component === 'Dialog' && Object.hasOwn(DIALOG_STATIC_PROPS, name) && !isStaticBooleanValue(attr.value)) {
+    if (
+      component === 'Dialog' &&
+      Object.hasOwn(DIALOG_STATIC_PROPS, name) &&
+      !isStaticBooleanValue(attr.value)
+    ) {
       violations.push(
         `${file}:${line} <Dialog ${name}={...}> must be static (use static noCloseOnScrimClick + onCancel preventDefault)`,
       );
     }
     if (
-      Object.hasOwn(STRICT_STATIC_ARIA_LABEL_COMPONENTS, component)
-      && Object.hasOwn(STATIC_ARIA_LABEL_PROPS, name)
-      && !isStaticStringValue(attr.value)
+      Object.hasOwn(STRICT_STATIC_ARIA_LABEL_COMPONENTS, component) &&
+      Object.hasOwn(STATIC_ARIA_LABEL_PROPS, name) &&
+      !isStaticStringValue(attr.value)
     ) {
       violations.push(
         `${file}:${line} <${component} ${name}={...}> must be a static string literal (no dynamic expressions)`,
       );
     }
     if (
-      Object.hasOwn(NON_REACTIVE_ARIA_LABEL_COMPONENTS, component)
-      && Object.hasOwn(STATIC_ARIA_LABEL_PROPS, name)
-      && !isNonReactiveAriaLabelValue(attr.value)
+      Object.hasOwn(NON_REACTIVE_ARIA_LABEL_COMPONENTS, component) &&
+      Object.hasOwn(STATIC_ARIA_LABEL_PROPS, name) &&
+      !isNonReactiveAriaLabelValue(attr.value)
     ) {
       violations.push(
         `${file}:${line} <${component} ${name}={...}> must not use a reactive ConditionalExpression/LogicalExpression (per-instance string/template/identifier/member allowed)`,

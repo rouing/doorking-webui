@@ -4,7 +4,14 @@
  * The open gate's data and connection, and the sidebar's spacing, for GateApp.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { CameraSettings, DataReply, GatePrefs, Job, PortalStatusReply, ResidentsReply } from './types.ts';
+import type {
+  CameraSettings,
+  DataReply,
+  GatePrefs,
+  Job,
+  PortalStatusReply,
+  ResidentsReply,
+} from './types.ts';
 import { ApiError, errorText, gateUrl, type GateApi } from './api.ts';
 import { detectWebSurface, startWebTrace, type WebTraceHandle } from './firebase.ts';
 
@@ -33,28 +40,39 @@ export function useGateData(gapi: GateApi, afterLoad: () => void) {
     const trace = startWebTrace('screen_refresh');
     trace?.putAttribute('screen', 'staff_gate');
     const failures: string[] = [];
-    const get = <T,>(path: string, empty: T) => gapi<T>('GET', path).catch((err) => {
-      const missing = err instanceof ApiError && err.status === 404;
-      if (!missing) failures.push(errorText(err));
-      return missing ? empty : undefined;
-    });
+    const get = <T>(path: string, empty: T) =>
+      gapi<T>('GET', path).catch((err) => {
+        const missing = err instanceof ApiError && err.status === 404;
+        if (!missing) failures.push(errorText(err));
+        return missing ? empty : undefined;
+      });
     try {
-      const [dataReply, residentsReply, prefsReply, camerasReply] = await Promise.all([get<DataReply | null>('/data', null),
-        get<ResidentsReply | null>('/residents', null), get<GatePrefs>('/prefs', {}), get<{ settings: CameraSettings | null } | null>('/cameras', null)]);
+      const [dataReply, residentsReply, prefsReply, camerasReply] = await Promise.all([
+        get<DataReply | null>('/data', null),
+        get<ResidentsReply | null>('/residents', null),
+        get<GatePrefs>('/prefs', {}),
+        get<{ settings: CameraSettings | null } | null>('/cameras', null),
+      ]);
       if (loadReqId.current !== reqId) {
         trace?.putAttribute('result', 'superseded');
         return;
       }
       if (dataReply !== undefined) setData(dataReply);
-      if (residentsReply !== undefined) setResidents(residentsReply && residentsReply.rows ? residentsReply : null);
+      if (residentsReply !== undefined)
+        setResidents(residentsReply && residentsReply.rows ? residentsReply : null);
       if (prefsReply !== undefined) setPrefs(prefsReply);
       if (camerasReply !== undefined) {
         const next = camerasReply ? camerasReply.settings : null;
         setCameras((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
       }
-      setLoadError(failures.length ? `Couldn't load the gate's data: ${[...new Set(failures)].join('; ')}` : '');
+      setLoadError(
+        failures.length
+          ? `Couldn't load the gate's data: ${[...new Set(failures)].join('; ')}`
+          : '',
+      );
       trace?.putAttribute('result', failures.length ? 'error' : 'success');
-      if (dataReply?.transactions?.rows) trace?.putMetric('tx_count', dataReply.transactions.rows.length);
+      if (dataReply?.transactions?.rows)
+        trace?.putMetric('tx_count', dataReply.transactions.rows.length);
       if (residentsReply?.rows) trace?.putMetric('resident_count', residentsReply.rows.length);
       if (failures.length) trace?.putMetric('failure_count', failures.length);
       after.current();
@@ -129,8 +147,11 @@ const DEFAULT_RECONNECT_DELAYS_MS = [5000, 10000, 15000];
  */
 export function openVisibilitySse(opts: VisibilitySseOptions): VisibilitySseHandle {
   const intervalMs = opts.fallbackIntervalMs ?? 4000;
-  const reconnectDelays = opts.reconnectDelaysMs?.length ? opts.reconnectDelaysMs : DEFAULT_RECONNECT_DELAYS_MS;
-  const EventSourceImpl = opts.EventSourceCtor ?? (typeof EventSource !== 'undefined' ? EventSource : undefined);
+  const reconnectDelays = opts.reconnectDelaysMs?.length
+    ? opts.reconnectDelaysMs
+    : DEFAULT_RECONNECT_DELAYS_MS;
+  const EventSourceImpl =
+    opts.EventSourceCtor ?? (typeof EventSource !== 'undefined' ? EventSource : undefined);
   const doc = opts.doc ?? (typeof document !== 'undefined' ? document : undefined);
   const isVisible = () => !doc || doc.visibilityState === 'visible';
 
@@ -260,7 +281,11 @@ export function extractJobPayload(data: unknown): Job | null {
   const obj = data as { job?: unknown; state?: unknown };
   const candidate = (obj.job && typeof obj.job === 'object' ? obj.job : obj) as Partial<Job>;
   if (typeof candidate.state !== 'string' || !VALID_JOB_STATES.has(candidate.state)) return null;
-  return { ...candidate, state: candidate.state, log: Array.isArray(candidate.log) ? candidate.log : [] } as Job;
+  return {
+    ...candidate,
+    state: candidate.state,
+    log: Array.isArray(candidate.log) ? candidate.log : [],
+  } as Job;
 }
 
 /** Validates and normalizes a `PortalStatusReply` SSE payload (defaulting `cooldownSeconds` to 0 for staff streams). */
@@ -274,7 +299,9 @@ export function parsePortalStatus(data: unknown): PortalStatusReply | null {
     ...(obj.percent !== undefined ? { percent: obj.percent } : {}),
     ...(obj.phase !== undefined ? { phase: obj.phase } : {}),
     cooldownSeconds: typeof obj.cooldownSeconds === 'number' ? obj.cooldownSeconds : 0,
-    ...(typeof obj.liveRelaysSupported === 'boolean' ? { liveRelaysSupported: obj.liveRelaysSupported } : {}),
+    ...(typeof obj.liveRelaysSupported === 'boolean'
+      ? { liveRelaysSupported: obj.liveRelaysSupported }
+      : {}),
   };
 }
 
@@ -301,48 +328,54 @@ export function useGateJob(phone: string, gapi: GateApi, events: GateJobEvents) 
   const on = useRef(events);
   on.current = events;
 
-  const finishJobTrace = useCallback((result: 'success' | 'error' | 'abandoned' | 'replaced', logLines?: number) => {
-    const active = jobTraceRef.current;
-    if (!active) return;
-    jobTraceRef.current = null;
-    jobTraceWhatRef.current = '';
-    active.putAttribute('result', result);
-    if (typeof logLines === 'number') active.putMetric('log_lines', logLines);
-    active.stop();
-  }, []);
+  const finishJobTrace = useCallback(
+    (result: 'success' | 'error' | 'abandoned' | 'replaced', logLines?: number) => {
+      const active = jobTraceRef.current;
+      if (!active) return;
+      jobTraceRef.current = null;
+      jobTraceWhatRef.current = '';
+      active.putAttribute('result', result);
+      if (typeof logLines === 'number') active.putMetric('log_lines', logLines);
+      active.stop();
+    },
+    [],
+  );
 
-  const applyJob = useCallback((latest: Job) => {
-    const prev = prevState.current;
-    prevState.current = latest.state;
-    setJob(latest);
-    if (latest.state === 'running') {
-      if (lastFinished.current === undefined) lastFinished.current = '';
-      const what = latest.what || 'unknown';
-      if (!jobTraceRef.current || jobTraceWhatRef.current !== what) {
-        if (jobTraceRef.current) finishJobTrace('replaced');
-        const nextTrace = startWebTrace('gate_job');
-        nextTrace?.putAttribute('what', what);
-        nextTrace?.putAttribute('surface', detectWebSurface());
-        jobTraceRef.current = nextTrace;
-        jobTraceWhatRef.current = what;
+  const applyJob = useCallback(
+    (latest: Job) => {
+      const prev = prevState.current;
+      prevState.current = latest.state;
+      setJob(latest);
+      if (latest.state === 'running') {
+        if (lastFinished.current === undefined) lastFinished.current = '';
+        const what = latest.what || 'unknown';
+        if (!jobTraceRef.current || jobTraceWhatRef.current !== what) {
+          if (jobTraceRef.current) finishJobTrace('replaced');
+          const nextTrace = startWebTrace('gate_job');
+          nextTrace?.putAttribute('what', what);
+          nextTrace?.putAttribute('surface', detectWebSurface());
+          jobTraceRef.current = nextTrace;
+          jobTraceWhatRef.current = what;
+        }
+        on.current.onRunning();
+        return;
       }
-      on.current.onRunning();
-      return;
-    }
-    if (latest.state === 'done' || latest.state === 'failed') {
-      finishJobTrace(latest.state === 'done' ? 'success' : 'error', latest.log.length);
-    }
-    const finishedAt = latest.finishedAt || '';
-    const first = lastFinished.current === undefined;
-    if (finishedAt && finishedAt === lastFinished.current && prev !== 'running') return;
-    if (finishedAt) lastFinished.current = finishedAt;
-    else if (first) lastFinished.current = '';
-    const transitionedFromRunning = prev === 'running';
-    if (transitionedFromRunning || (!first && Boolean(finishedAt))) {
-      if (latest.state === 'done') on.current.onFinished(latest);
-      else if (latest.state === 'failed') on.current.onFailed?.(latest);
-    }
-  }, [finishJobTrace]);
+      if (latest.state === 'done' || latest.state === 'failed') {
+        finishJobTrace(latest.state === 'done' ? 'success' : 'error', latest.log.length);
+      }
+      const finishedAt = latest.finishedAt || '';
+      const first = lastFinished.current === undefined;
+      if (finishedAt && finishedAt === lastFinished.current && prev !== 'running') return;
+      if (finishedAt) lastFinished.current = finishedAt;
+      else if (first) lastFinished.current = '';
+      const transitionedFromRunning = prev === 'running';
+      if (transitionedFromRunning || (!first && Boolean(finishedAt))) {
+        if (latest.state === 'done') on.current.onFinished(latest);
+        else if (latest.state === 'failed') on.current.onFailed?.(latest);
+      }
+    },
+    [finishJobTrace],
+  );
 
   const pollOnce = useCallback(async () => {
     const gen = pollGen.current;
@@ -385,7 +418,9 @@ export function useGateJob(phone: string, gapi: GateApi, events: GateJobEvents) 
           if (nextJob) applyJob(nextJob);
         },
       },
-      onFallbackPoll: () => { void pollOnce(); },
+      onFallbackPoll: () => {
+        void pollOnce();
+      },
       fallbackIntervalMs: 4000,
     });
   }, [phone, stop, applyJob, pollOnce]);

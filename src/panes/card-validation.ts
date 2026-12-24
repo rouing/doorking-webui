@@ -10,8 +10,7 @@ export { MAX_CARD_NUMBER, MIN_CARD_NUMBER };
 export const CARD_RANGE_ERROR = `Device codes are 00000-${MAX_CARD_NUMBER}`;
 
 export type CardValidationResult =
-  | { ok: true; value: string; number: number }
-  | { ok: false; error: string };
+  { ok: true; value: string; number: number } | { ok: false; error: string };
 
 /**
  * Validates and normalizes a DoorKing device (card) number (`00000–65405`).

@@ -43,11 +43,11 @@ export const BLE_PAIRING_ERROR_MESSAGE =
 /** Whether the browser supports Web Bluetooth in the current secure context. */
 export function isWebBluetoothSupported(): boolean {
   return (
-    typeof navigator !== 'undefined'
-    && 'bluetooth' in navigator
-    && navigator.bluetooth !== null
-    && navigator.bluetooth !== undefined
-    && (typeof window === 'undefined' || window.isSecureContext)
+    typeof navigator !== 'undefined' &&
+    'bluetooth' in navigator &&
+    navigator.bluetooth !== null &&
+    navigator.bluetooth !== undefined &&
+    (typeof window === 'undefined' || window.isSecureContext)
   );
 }
 
@@ -58,7 +58,9 @@ export function isWebBluetoothSupported(): boolean {
 export function requestBridgeBluetoothDevice(): Promise<BluetoothDevice> {
   if (!isWebBluetoothSupported() || !navigator.bluetooth) {
     return Promise.reject(
-      new Error('Web Bluetooth is not supported in this browser. Use Chrome or Edge on desktop or Android over HTTPS.'),
+      new Error(
+        'Web Bluetooth is not supported in this browser. Use Chrome or Edge on desktop or Android over HTTPS.',
+      ),
     );
   }
   return navigator.bluetooth.requestDevice({
@@ -154,7 +156,10 @@ export function encodeBleSec2Frame(channel: number, payload: Uint8Array): Uint8A
   return out;
 }
 
-export function chunkBleBytes(bytes: Uint8Array, maxChunkBytes = BLE_PLAIN_CHUNK_BYTES): Uint8Array[] {
+export function chunkBleBytes(
+  bytes: Uint8Array,
+  maxChunkBytes = BLE_PLAIN_CHUNK_BYTES,
+): Uint8Array[] {
   if (maxChunkBytes < 1) {
     throw new RangeError('maxChunkBytes must be at least 1');
   }
@@ -194,9 +199,9 @@ export class BleSec2FrameReassembler {
       const hi = this.buf[1];
       const lo = this.buf[2];
       if (
-        (channel !== BLE_CHAN_SEC2_SESSION && channel !== BLE_CHAN_SEC2_CMD)
-        || hi === undefined
-        || lo === undefined
+        (channel !== BLE_CHAN_SEC2_SESSION && channel !== BLE_CHAN_SEC2_CMD) ||
+        hi === undefined ||
+        lo === undefined
       ) {
         this.reset();
         throw new BridgeProvisioningError('sec2_invalid_payload');
@@ -263,7 +268,11 @@ export async function connectBridgeBluetooth(
   const chunkBytes = opts.chunkBytes ?? BLE_PLAIN_CHUNK_BYTES;
 
   if (device.gatt.connected) {
-    try { device.gatt.disconnect(); } catch { /* ignore */ }
+    try {
+      device.gatt.disconnect();
+    } catch {
+      /* ignore */
+    }
     await new Promise((r) => setTimeout(r, 150));
   }
   let gatt: BluetoothRemoteGATTServer;
@@ -272,7 +281,11 @@ export async function connectBridgeBluetooth(
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     if (/already in progress/i.test(msg)) {
-      try { device.gatt.disconnect(); } catch { /* ignore */ }
+      try {
+        device.gatt.disconnect();
+      } catch {
+        /* ignore */
+      }
       await new Promise((r) => setTimeout(r, 400));
       gatt = await device.gatt.connect();
     } else {
@@ -296,7 +309,11 @@ export async function connectBridgeBluetooth(
       otaChar = null;
     }
   } catch (err) {
-    try { gatt.disconnect(); } catch { /* ignore */ }
+    try {
+      gatt.disconnect();
+    } catch {
+      /* ignore */
+    }
     throw err;
   }
 
@@ -311,7 +328,8 @@ export async function connectBridgeBluetooth(
 
   const frameReassembler = new BleSec2FrameReassembler();
   const frameQueue: BleSec2Frame[] = [];
-  let frameWaiter: { resolve: (frame: BleSec2Frame) => void; reject: (err: Error) => void } | null = null;
+  let frameWaiter: { resolve: (frame: BleSec2Frame) => void; reject: (err: Error) => void } | null =
+    null;
 
   interface BleOtaAck {
     ok: boolean;
@@ -320,7 +338,8 @@ export async function connectBridgeBluetooth(
     expectedOffset?: number;
   }
   const otaAckQueue: BleOtaAck[] = [];
-  let otaAckWaiter: { resolve: (ack: BleOtaAck) => void; reject: (err: Error) => void } | null = null;
+  let otaAckWaiter: { resolve: (ack: BleOtaAck) => void; reject: (err: Error) => void } | null =
+    null;
   let otaInProgress = false;
   let otaAborted = false;
 
@@ -356,7 +375,9 @@ export async function connectBridgeBluetooth(
           try {
             const parsed = JSON.parse(text) as { ok?: boolean; error?: string };
             plainError = parsed.ok === false && parsed.error ? parsed.error : null;
-          } catch { /* fall through to frame parser */ }
+          } catch {
+            /* fall through to frame parser */
+          }
           if (plainError) {
             failWaiter(new BridgeProvisioningError(plainError));
             return;
@@ -409,7 +430,11 @@ export async function connectBridgeBluetooth(
     await controlChar.startNotifications();
   } catch (err) {
     detachListeners();
-    try { gatt.disconnect(); } catch { /* ignore */ }
+    try {
+      gatt.disconnect();
+    } catch {
+      /* ignore */
+    }
     throw err;
   }
 
@@ -514,9 +539,9 @@ export async function connectBridgeBluetooth(
         const parsed = JSON.parse(td.decode(payload)) as { ok?: boolean; error?: string };
         if (parsed.ok === false && parsed.error) {
           if (
-            parsed.error === 'sec2_session_expired'
-            || parsed.error === 'sec2_auth_failed'
-            || parsed.error === 'sec2_invalid_payload'
+            parsed.error === 'sec2_session_expired' ||
+            parsed.error === 'sec2_auth_failed' ||
+            parsed.error === 'sec2_invalid_payload'
           ) {
             resetSec2Cipher();
           }
@@ -604,10 +629,14 @@ export async function connectBridgeBluetooth(
     failWaiter(new Error('Bluetooth session closed.'));
     try {
       await controlChar.stopNotifications();
-    } catch { /* ignore */ }
+    } catch {
+      /* ignore */
+    }
     try {
       gatt.disconnect();
-    } catch { /* ignore */ }
+    } catch {
+      /* ignore */
+    }
   };
 
   let currentInfo: BridgeProvisionInfo;
@@ -678,7 +707,11 @@ export async function connectBridgeBluetooth(
     return new Promise<BleOtaAck>((resolve, reject) => {
       const timer = setTimeout(() => {
         if (otaAckWaiter) otaAckWaiter = null;
-        reject(new Error(`Bluetooth OTA timed out waiting for bridge acknowledgement after ${timeoutMs} ms.`));
+        reject(
+          new Error(
+            `Bluetooth OTA timed out waiting for bridge acknowledgement after ${timeoutMs} ms.`,
+          ),
+        );
       }, timeoutMs);
       otaAckWaiter = {
         resolve: (ack: BleOtaAck) => {
@@ -787,9 +820,11 @@ export async function connectBridgeBluetooth(
         size: bytes.byteLength,
         sha256,
       });
-      const beginObj = (beginRaw && typeof beginRaw === 'object' ? beginRaw : null) as
-        | { ok?: boolean; error?: string; maxChunk?: number }
-        | null;
+      const beginObj = (beginRaw && typeof beginRaw === 'object' ? beginRaw : null) as {
+        ok?: boolean;
+        error?: string;
+        maxChunk?: number;
+      } | null;
       if (!beginObj || beginObj.ok !== true) {
         throw new BridgeProvisioningError(
           typeof beginObj?.error === 'string' && beginObj.error ? beginObj.error : 'internal_error',
@@ -829,7 +864,7 @@ export async function connectBridgeBluetooth(
           bytes: offset,
           total: bytes.byteLength,
           percent: Math.min(100, Math.round((offset / bytes.byteLength) * 100)),
-          kbps: (offset / 1024) / elapsedSec,
+          kbps: offset / 1024 / elapsedSec,
         });
 
         const nextWindow = Math.floor(offset / BLE_OTA_WINDOW_BYTES);
@@ -864,9 +899,15 @@ export async function connectBridgeBluetooth(
 
   return {
     device,
-    get info() { return currentInfo; },
-    get sec2Required() { return currentInfo.sec2Required; },
-    get sec2Authenticated() { return sec2Cipher !== null; },
+    get info() {
+      return currentInfo;
+    },
+    get sec2Required() {
+      return currentInfo.sec2Required;
+    },
+    get sec2Authenticated() {
+      return sec2Cipher !== null;
+    },
     authenticateSec2,
     readInfo,
     configure,

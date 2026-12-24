@@ -75,7 +75,9 @@ export function Typography<T extends ElementType = 'p'>({
     mono ? 'dk-type-mono' : '',
     tabularNums ? 'dk-type-tabular' : '',
     className,
-  ].filter(Boolean).join(' ');
+  ]
+    .filter(Boolean)
+    .join(' ');
   return (
     <Component className={classes} style={style} {...rest}>
       {children}

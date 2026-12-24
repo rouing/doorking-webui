@@ -30,7 +30,15 @@ interface GateUsersCardProps {
   onSessionChange: () => void;
 }
 
-function EditUserButton({ username, disabled, onClick }: { username: string; disabled: boolean; onClick: () => void }) {
+function EditUserButton({
+  username,
+  disabled,
+  onClick,
+}: {
+  username: string;
+  disabled: boolean;
+  onClick: () => void;
+}) {
   const id = useId();
   return (
     <>
@@ -56,7 +64,15 @@ function EditUserButton({ username, disabled, onClick }: { username: string; dis
  * @param props - Component props.
  * @returns Rendered React element.
  */
-export function GateUsersCard({ gapi, me, emailEnabled, ssoProviders = [], refreshKey = 0, onReload, onSessionChange }: GateUsersCardProps) {
+export function GateUsersCard({
+  gapi,
+  me,
+  emailEnabled,
+  ssoProviders = [],
+  refreshKey = 0,
+  onReload,
+  onSessionChange,
+}: GateUsersCardProps) {
   const isAdmin = useIsAdmin();
   const pageDisabled = usePageDisabled();
   const [expanded, setExpanded] = useState(false);
@@ -89,14 +105,22 @@ export function GateUsersCard({ gapi, me, emailEnabled, ssoProviders = [], refre
   }, [gapi]);
   useEffect(() => {
     void load();
-    return () => { reqId.current += 1; };
+    return () => {
+      reqId.current += 1;
+    };
   }, [refreshKey, load]);
-  useEffect(() => { setShown(USERS_PAGE); }, [filter]);
+  useEffect(() => {
+    setShown(USERS_PAGE);
+  }, [filter]);
 
-  const editingUser = editingUsername ? users.find((u) => u.username === editingUsername) || null : null;
+  const editingUser = editingUsername
+    ? users.find((u) => u.username === editingUsername) || null
+    : null;
   const staffCount = users.filter((u) => u.role !== 'resident').length;
   const residentCount = users.length - staffCount;
-  const filtered = users.filter((u) => (filter === 'all' ? true : filter === 'resident' ? u.role === 'resident' : u.role !== 'resident'));
+  const filtered = users.filter((u) =>
+    filter === 'all' ? true : filter === 'resident' ? u.role === 'resident' : u.role !== 'resident',
+  );
   const visible = filtered.slice(0, shown);
 
   return (
@@ -109,7 +133,11 @@ export function GateUsersCard({ gapi, me, emailEnabled, ssoProviders = [], refre
           ssoProviders={ssoProviders}
           gapi={gapi}
           onClose={() => setEditingUsername(null)}
-          onUsersUpdated={(nextUsers) => { setUsers(nextUsers); setLoaded(true); setError(''); }}
+          onUsersUpdated={(nextUsers) => {
+            setUsers(nextUsers);
+            setLoaded(true);
+            setError('');
+          }}
           onRemoved={(removedUser, reply) => {
             setUsers(reply.users);
             setLoaded(true);
@@ -136,7 +164,11 @@ export function GateUsersCard({ gapi, me, emailEnabled, ssoProviders = [], refre
             </Typography>
             {loaded && <StatusChip size="sm" tone="primary" label={`${staffCount} staff`} />}
             {loaded && residentCount > 0 && (
-              <StatusChip size="sm" tone="success" label={`${residentCount} resident${residentCount === 1 ? '' : 's'}`} />
+              <StatusChip
+                size="sm"
+                tone="success"
+                label={`${residentCount} resident${residentCount === 1 ? '' : 's'}`}
+              />
             )}
           </Inline>
         }
@@ -144,7 +176,8 @@ export function GateUsersCard({ gapi, me, emailEnabled, ssoProviders = [], refre
         <Stack gap={16}>
           <Inline gap={12} align="center" justify="space-between" wrap>
             <Typography variant="bodyMedium" tone="muted">
-              <strong>Admin</strong>: full access. <strong>Editor</strong>: edits working copy only. <strong>Read only</strong>: view, pull &amp; cameras.
+              <strong>Admin</strong>: full access. <strong>Editor</strong>: edits working copy only.{' '}
+              <strong>Read only</strong>: view, pull &amp; cameras.
             </Typography>
             <ButtonGroup
               kind="connected"
@@ -165,15 +198,18 @@ export function GateUsersCard({ gapi, me, emailEnabled, ssoProviders = [], refre
             </ButtonGroup>
           </Inline>
           {loaded && !filtered.length ? (
-            <Typography variant="bodyMedium" tone="muted">No gate users in this view.</Typography>
+            <Typography variant="bodyMedium" tone="muted">
+              No gate users in this view.
+            </Typography>
           ) : (
             <Stack gap={8}>
               {visible.map((user) => {
                 const mfa = mfaCounts(user);
                 const emailText = userEmailDisplay(user);
-                const ssoModeBadge = isAdmin && ssoProviders.length > 0 && user.role !== 'resident'
-                  ? ssoModeBadgeLabel(user.ssoMode)
-                  : null;
+                const ssoModeBadge =
+                  isAdmin && ssoProviders.length > 0 && user.role !== 'resident'
+                    ? ssoModeBadgeLabel(user.ssoMode)
+                    : null;
                 const assignedProvider = user.ssoProviderId
                   ? ssoProviders.find((p) => p.id === user.ssoProviderId)
                   : undefined;
@@ -183,7 +219,9 @@ export function GateUsersCard({ gapi, me, emailEnabled, ssoProviders = [], refre
                     <Stack gap={8}>
                       <Inline gap={8} align="center" justify="space-between">
                         <Inline gap={6} align="center" wrap style={{ minWidth: 0 }}>
-                          <Typography variant="titleSmall" style={{ fontWeight: 600 }}>{user.username}</Typography>
+                          <Typography variant="titleSmall" style={{ fontWeight: 600 }}>
+                            {user.username}
+                          </Typography>
                           {user.username === me && <StatusChip size="sm" label="you" />}
                           <StatusChip
                             size="sm"
@@ -191,22 +229,40 @@ export function GateUsersCard({ gapi, me, emailEnabled, ssoProviders = [], refre
                             label={roleLabel(user.role)}
                           />
                           {user.ssoProviders && user.ssoProviders.length > 0 && (
-                            <TooltipChip label="SSO" tone="primary" tip={`Linked SSO: ${user.ssoProviders.join(', ')}`} />
+                            <TooltipChip
+                              label="SSO"
+                              tone="primary"
+                              tip={`Linked SSO: ${user.ssoProviders.join(', ')}`}
+                            />
                           )}
                           {ssoModeBadge && (
                             <TooltipChip
                               label={ssoModeBadge}
                               tone="primary"
-                              tip={assignedProvider ? `${ssoModeBadge} (${assignedProvider.name})` : ssoModeBadge}
+                              tip={
+                                assignedProvider
+                                  ? `${ssoModeBadge} (${assignedProvider.name})`
+                                  : ssoModeBadge
+                              }
                             />
                           )}
                           {user.invited && <StatusChip size="sm" label="Invited" tone="warning" />}
                           {mfa.total > 0 && (
-                            <TooltipChip label={`MFA (${mfa.total})`} tone="primary" tip={`MFA: ${mfa.summary}`} />
+                            <TooltipChip
+                              label={`MFA (${mfa.total})`}
+                              tone="primary"
+                              tip={`MFA: ${mfa.summary}`}
+                            />
                           )}
-                          {user.portalUnits && user.portalUnits.map((unit) => (
-                            <StatusChip key={unit} size="sm" tone="success" label={`Unit ${unit}`} />
-                          ))}
+                          {user.portalUnits &&
+                            user.portalUnits.map((unit) => (
+                              <StatusChip
+                                key={unit}
+                                size="sm"
+                                tone="success"
+                                label={`Unit ${unit}`}
+                              />
+                            ))}
                         </Inline>
                         {isAdmin && user.username !== me && (
                           <EditUserButton
@@ -218,10 +274,14 @@ export function GateUsersCard({ gapi, me, emailEnabled, ssoProviders = [], refre
                       </Inline>
                       <Inline gap={8} align="center" wrap>
                         {emailText && (
-                          <Typography as="span" variant="labelSmall" tone="muted">{emailText}</Typography>
+                          <Typography as="span" variant="labelSmall" tone="muted">
+                            {emailText}
+                          </Typography>
                         )}
                         {user.phone && (
-                          <Link href={`tel:${user.phone}`} style={{ fontSize: '0.75rem' }}>{fmtIntlPhone(user.phone)}</Link>
+                          <Link href={`tel:${user.phone}`} style={{ fontSize: '0.75rem' }}>
+                            {fmtIntlPhone(user.phone)}
+                          </Link>
                         )}
                         <Typography
                           as="span"
@@ -253,7 +313,11 @@ export function GateUsersCard({ gapi, me, emailEnabled, ssoProviders = [], refre
               </Typography>
             </Inline>
           )}
-          {info && <Typography variant="bodyMedium" tone="muted">{info}</Typography>}
+          {info && (
+            <Typography variant="bodyMedium" tone="muted">
+              {info}
+            </Typography>
+          )}
           {error && <Alert severity="error">{error}</Alert>}
         </Stack>
       </Accordion>

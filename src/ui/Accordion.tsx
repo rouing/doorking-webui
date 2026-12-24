@@ -43,7 +43,9 @@ export function Accordion({
 
   useEffect(() => {
     if (!unmountOnExit || open || !keepMounted) return;
-    const reduced = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const reduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     const timer = window.setTimeout(() => setKeepMounted(false), reduced ? 0 : UNMOUNT_FALLBACK_MS);
     return () => window.clearTimeout(timer);
   }, [unmountOnExit, open, keepMounted]);
@@ -59,8 +61,12 @@ export function Accordion({
   };
 
   const classes = ['dk-accordion', className].filter(Boolean).join(' ');
-  const chevronClasses = ['dk-accordion-chevron', open ? 'dk-accordion-chevron-open' : ''].filter(Boolean).join(' ');
-  const panelClasses = ['dk-accordion-panel', open ? 'dk-accordion-panel-open' : ''].filter(Boolean).join(' ');
+  const chevronClasses = ['dk-accordion-chevron', open ? 'dk-accordion-chevron-open' : '']
+    .filter(Boolean)
+    .join(' ');
+  const panelClasses = ['dk-accordion-panel', open ? 'dk-accordion-panel-open' : '']
+    .filter(Boolean)
+    .join(' ');
 
   return (
     <section className={classes} style={style}>
@@ -87,7 +93,12 @@ export function Accordion({
         className={panelClasses}
         inert={!open ? true : undefined}
         onTransitionEnd={(event) => {
-          if (unmountOnExit && !open && event.target === event.currentTarget && event.propertyName === 'grid-template-rows') {
+          if (
+            unmountOnExit &&
+            !open &&
+            event.target === event.currentTarget &&
+            event.propertyName === 'grid-template-rows'
+          ) {
             setKeepMounted(false);
           }
         }}

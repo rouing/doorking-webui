@@ -64,10 +64,11 @@ function makeUser(overrides: Partial<GateUser> = {}): GateUser {
 }
 
 test('mergeSsoProviders deduplicates by id while preserving order', () => {
-  assert.deepEqual(
-    mergeSsoProviders([GLOBAL_GOOGLE, GATE_OKTA], [GATE_OKTA, GATE_ENTRA]),
-    [GLOBAL_GOOGLE, GATE_OKTA, GATE_ENTRA],
-  );
+  assert.deepEqual(mergeSsoProviders([GLOBAL_GOOGLE, GATE_OKTA], [GATE_OKTA, GATE_ENTRA]), [
+    GLOBAL_GOOGLE,
+    GATE_OKTA,
+    GATE_ENTRA,
+  ]);
   assert.deepEqual(mergeSsoProviders([], [GATE_OKTA, GATE_OKTA]), [GATE_OKTA]);
   assert.deepEqual(mergeSsoProviders([], []), []);
 });
@@ -164,7 +165,10 @@ test('SSO presets apply defaults cleanly and validateIssuerUrl enforces HTTPS an
   assert.equal(isEntraIssuer(entraDraft.issuer), true);
   assert.ok(validateIssuerUrl(entraDraft.issuer)?.includes('placeholder'));
 
-  const customNamed = applySsoPreset({ ...createEmptyProviderDraft(), name: 'Acme Corp Login' }, 'okta');
+  const customNamed = applySsoPreset(
+    { ...createEmptyProviderDraft(), name: 'Acme Corp Login' },
+    'okta',
+  );
   assert.equal(customNamed.name, 'Acme Corp Login');
   assert.equal(customNamed.issuer, 'https://<your-domain>.okta.com/oauth2/default');
   assert.ok(validateIssuerUrl(customNamed.issuer)?.includes('placeholder'));
@@ -184,20 +188,25 @@ test('SSO presets apply defaults cleanly and validateIssuerUrl enforces HTTPS an
   ]) {
     assert.notEqual(validateIssuerUrl(bad), null, `expected issuer error for ${bad}`);
   }
-  assert.equal(validateIssuerUrl('https://login.microsoftonline.com/11111111-2222-3333-4444-555555555555/v2.0'), null);
+  assert.equal(
+    validateIssuerUrl(
+      'https://login.microsoftonline.com/11111111-2222-3333-4444-555555555555/v2.0',
+    ),
+    null,
+  );
 });
 
 test('parseDomainList and parseStrongAcrs normalize, deduplicate, and catch invalid domains', () => {
-  assert.deepEqual(parseDomainList('  @Acme.COM, subsidiary.org; acme.com\nbad_domain  localhost '), {
-    domains: ['acme.com', 'subsidiary.org'],
-    invalid: ['bad_domain', 'localhost'],
-  });
+  assert.deepEqual(
+    parseDomainList('  @Acme.COM, subsidiary.org; acme.com\nbad_domain  localhost '),
+    {
+      domains: ['acme.com', 'subsidiary.org'],
+      invalid: ['bad_domain', 'localhost'],
+    },
+  );
   assert.deepEqual(parseDomainList(''), { domains: [], invalid: [] });
 
-  assert.deepEqual(
-    parseStrongAcrs(' urn:mfa:1 , phr\nurn:mfa:1 ,  '),
-    ['urn:mfa:1', 'phr'],
-  );
+  assert.deepEqual(parseStrongAcrs(' urn:mfa:1 , phr\nurn:mfa:1 ,  '), ['urn:mfa:1', 'phr']);
 });
 
 test('roleMapToRows and rowsToRoleMap round-trip claim and group mappings', () => {
@@ -258,18 +267,24 @@ test('validateProviderDraft and buildProviderPayload enforce defaults, autoCreat
   assert.equal(editPayloadKeepSecret.maxAgeHours, 12);
 
   // Edit mode includes clientSecret when explicitly entered.
-  const editPayloadRotateSecret = buildProviderPayload({ ...editDraft, clientSecret: '  new-secret  ' }, 'edit');
+  const editPayloadRotateSecret = buildProviderPayload(
+    { ...editDraft, clientSecret: '  new-secret  ' },
+    'edit',
+  );
   assert.equal(editPayloadRotateSecret.clientSecret, 'new-secret');
 
   // Create mode includes clientSecret (even empty for PKCE-only clients).
-  const createPayload = buildProviderPayload({
-    ...empty,
-    name: 'Google Workspace',
-    issuer: 'https://accounts.google.com',
-    clientId: 'cid-123',
-    clientSecret: 'sec-456',
-    allowedDomainsText: 'acme.com',
-  }, 'create');
+  const createPayload = buildProviderPayload(
+    {
+      ...empty,
+      name: 'Google Workspace',
+      issuer: 'https://accounts.google.com',
+      clientId: 'cid-123',
+      clientSecret: 'sec-456',
+      allowedDomainsText: 'acme.com',
+    },
+    'create',
+  );
   assert.equal(createPayload.clientSecret, 'sec-456');
   assert.equal(createPayload.showOnLogin, false);
   assert.equal(createPayload.nativeGoogle, false);

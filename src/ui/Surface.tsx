@@ -48,8 +48,11 @@ export function Surface<T extends ElementType = 'div'>({
   ...rest
 }: SurfaceProps<T>) {
   const Component: ElementType = as ?? 'div';
-  const classes = ['dk-surface', LEVEL_CLASS[level], RADIUS_CLASS[radius], className].filter(Boolean).join(' ');
-  const mergedStyle: CSSProperties | undefined = pad === undefined ? style : { padding: pad, ...style };
+  const classes = ['dk-surface', LEVEL_CLASS[level], RADIUS_CLASS[radius], className]
+    .filter(Boolean)
+    .join(' ');
+  const mergedStyle: CSSProperties | undefined =
+    pad === undefined ? style : { padding: pad, ...style };
   return (
     <Component className={classes} style={mergedStyle} {...rest}>
       {children}

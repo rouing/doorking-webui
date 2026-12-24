@@ -41,7 +41,10 @@ function isPortalTab(value: string): value is PortalTab {
   return value === 'gate' || value === 'activity' || value === 'requests' || value === 'account';
 }
 
-function formatRerollNotice(reply: { syncedToGate: boolean | 'sending'; nextScheduledSend: string | null }): string {
+function formatRerollNotice(reply: {
+  syncedToGate: boolean | 'sending';
+  nextScheduledSend: string | null;
+}): string {
   if (reply.syncedToGate === 'sending') {
     return 'New gate code generated and sending to the gate now…';
   }
@@ -70,12 +73,15 @@ function formatVisibilityNotice(
 
 function installTipForBrowser(): string {
   if (typeof window === 'undefined' || typeof navigator === 'undefined') return '';
-  const standalone = window.matchMedia?.('(display-mode: standalone)').matches
-    || (navigator as Navigator & { standalone?: boolean }).standalone === true;
+  const standalone =
+    window.matchMedia?.('(display-mode: standalone)').matches ||
+    (navigator as Navigator & { standalone?: boolean }).standalone === true;
   if (standalone) return '';
   const ua = navigator.userAgent || '';
-  if (/iPhone|iPad/i.test(ua)) return 'Install on your iPhone: tap Share → Add to Home Screen in Safari, then open the new icon for 1-tap access and push notifications.';
-  if (/Android/i.test(ua)) return 'Install on Android: tap the browser menu (⋮) → Install app for 1-tap Home Screen access and push notifications.';
+  if (/iPhone|iPad/i.test(ua))
+    return 'Install on your iPhone: tap Share → Add to Home Screen in Safari, then open the new icon for 1-tap access and push notifications.';
+  if (/Android/i.test(ua))
+    return 'Install on Android: tap the browser menu (⋮) → Install app for 1-tap Home Screen access and push notifications.';
   return '';
 }
 
@@ -105,16 +111,17 @@ export function ResidentPortal({
   const [submittingRequest, setSubmittingRequest] = useState(false);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
-  const [installTip, setInstallTip] = useState(() => (lsGet('dk-hide-install-tip', false) ? '' : installTipForBrowser()));
+  const [installTip, setInstallTip] = useState(() =>
+    lsGet('dk-hide-install-tip', false) ? '' : installTipForBrowser(),
+  );
   const [dialog, confirm] = useConfirm();
 
   const goTab = (next: PortalTab) => {
     const prev = tabRef.current;
     if (prev === next) return;
     const history = tabHistoryRef.current;
-    const nextHistory = history[history.length - 1] === prev
-      ? history
-      : [...history, prev].slice(-MAX_TAB_HISTORY);
+    const nextHistory =
+      history[history.length - 1] === prev ? history : [...history, prev].slice(-MAX_TAB_HISTORY);
     tabHistoryRef.current = nextHistory;
     tabRef.current = next;
     setTabHistory(nextHistory);
@@ -138,7 +145,12 @@ export function ResidentPortal({
   useBackLayer(Boolean(onBackToStaff), () => onBackToStaff?.());
   useBackLayer(tabHistory.length > 0, goBackTab);
 
-  useEffect(() => () => { window.clearTimeout(copiedTimer.current); }, []);
+  useEffect(
+    () => () => {
+      window.clearTimeout(copiedTimer.current);
+    },
+    [],
+  );
 
   const data = usePortalData({
     gatePhone: gate.phoneNumber,
@@ -151,12 +163,15 @@ export function ResidentPortal({
 
   const buzzOpen = async (relay: number, relayName: string) => {
     if (!data.me || data.offline) return;
-    if (!await confirm({
-      title: `Open ${relayName}?`,
-      action: `Open ${relayName}`,
-      color: 'blue',
-      body: `This will momentarily open ${relayName} now and log a "Portal Open" entry for unit ${data.me.unit.directoryCode}.`,
-    })) return;
+    if (
+      !(await confirm({
+        title: `Open ${relayName}?`,
+        action: `Open ${relayName}`,
+        color: 'blue',
+        body: `This will momentarily open ${relayName} now and log a "Portal Open" entry for unit ${data.me.unit.directoryCode}.`,
+      }))
+    )
+      return;
     setBuzzingRelay(relay);
     setNotice('');
     setError('');
@@ -164,9 +179,14 @@ export function ResidentPortal({
     const trace = startWebTrace('gate_buzz_e2e');
     trace?.putAttribute('surface', surface);
     try {
-      const reply = await api<{ ok: boolean; alreadyOpen: boolean; cooldownSeconds?: number }>('POST', portalUrl(gate.phoneNumber, '/buzz'), {
-        relay, code: data.me.unit.directoryCode,
-      });
+      const reply = await api<{ ok: boolean; alreadyOpen: boolean; cooldownSeconds?: number }>(
+        'POST',
+        portalUrl(gate.phoneNumber, '/buzz'),
+        {
+          relay,
+          code: data.me.unit.directoryCode,
+        },
+      );
       trace?.putAttribute('result', 'success');
       trace?.stop();
       logWebEvent('gate_buzz', { surface, result: 'success' });
@@ -190,24 +210,30 @@ export function ResidentPortal({
 
   const rerollCode = async (): Promise<boolean> => {
     if (!data.me || data.offline) return false;
-    if (!await confirm({
-      title: 'Get a new 4-digit gate code?',
-      action: 'Get a new gate code',
-      color: 'blue',
-      body: `Your current entry code will be replaced with a new random 4-digit code (${data.me.reroll.remainingToday} of ${data.me.reroll.maxPerDay} daily changes left).`
-        + (data.me.reroll.nextScheduledSend
-          ? ` Changes are scheduled to sync to the gate at ${new Date(data.me.reroll.nextScheduledSend).toLocaleString()}, or sooner if management sends manually.`
-          : ' Management will be notified to send your new code to the gate.'),
-    })) return false;
+    if (
+      !(await confirm({
+        title: 'Get a new 4-digit gate code?',
+        action: 'Get a new gate code',
+        color: 'blue',
+        body:
+          `Your current entry code will be replaced with a new random 4-digit code (${data.me.reroll.remainingToday} of ${data.me.reroll.maxPerDay} daily changes left).` +
+          (data.me.reroll.nextScheduledSend
+            ? ` Changes are scheduled to sync to the gate at ${new Date(data.me.reroll.nextScheduledSend).toLocaleString()}, or sooner if management sends manually.`
+            : ' Management will be notified to send your new code to the gate.'),
+      }))
+    )
+      return false;
     setRerolling(true);
     setNotice('');
     setError('');
     const trace = startWebTrace('portal_code_reroll');
     trace?.putAttribute('surface', detectWebSurface());
     try {
-      const reply = await api<{ entryCode: string; syncedToGate: boolean | 'sending'; nextScheduledSend: string | null }>(
-        'POST', portalUrl(gate.phoneNumber, '/reroll-code'), { code: data.me.unit.directoryCode },
-      );
+      const reply = await api<{
+        entryCode: string;
+        syncedToGate: boolean | 'sending';
+        nextScheduledSend: string | null;
+      }>('POST', portalUrl(gate.phoneNumber, '/reroll-code'), { code: data.me.unit.directoryCode });
       trace?.putAttribute('result', 'success');
       trace?.stop();
       setNotice(formatRerollNotice(reply));
@@ -230,9 +256,14 @@ export function ResidentPortal({
     setNotice('');
     setError('');
     try {
-      const reply = await api<{ hidden: boolean; syncedToGate?: boolean | 'sending'; nextScheduledSend?: string | null }>(
-        'POST', portalUrl(gate.phoneNumber, '/visibility'), { hidden: nextHidden, code: data.me.unit.directoryCode },
-      );
+      const reply = await api<{
+        hidden: boolean;
+        syncedToGate?: boolean | 'sending';
+        nextScheduledSend?: string | null;
+      }>('POST', portalUrl(gate.phoneNumber, '/visibility'), {
+        hidden: nextHidden,
+        code: data.me.unit.directoryCode,
+      });
       setNotice(formatVisibilityNotice(nextHidden, reply));
       await Promise.all([data.loadMe(), data.loadStatus()]);
     } catch (err) {
@@ -290,7 +321,15 @@ export function ResidentPortal({
     }
   };
 
-  const submitRequest = async ({ kind, phone, note }: { kind: ResidentRequest['kind']; phone: string; note: string }): Promise<boolean> => {
+  const submitRequest = async ({
+    kind,
+    phone,
+    note,
+  }: {
+    kind: ResidentRequest['kind'];
+    phone: string;
+    note: string;
+  }): Promise<boolean> => {
     if (!data.me || data.offline) return false;
     setSubmittingRequest(true);
     setError('');
@@ -413,18 +452,31 @@ export function ResidentPortal({
             <HiddenStaffGatesBanner onSignOut={signOut} />
           )}
           {data.offline && (
-            <Alert severity="warning">You&apos;re offline. Showing cached unit details (entry code hidden while offline).</Alert>
+            <Alert severity="warning">
+              You&apos;re offline. Showing cached unit details (entry code hidden while offline).
+            </Alert>
           )}
           {installTip && (
             <Alert
               severity="info"
-              onClose={() => { lsSet('dk-hide-install-tip', true); setInstallTip(''); }}
+              onClose={() => {
+                lsSet('dk-hide-install-tip', true);
+                setInstallTip('');
+              }}
             >
               {installTip}
             </Alert>
           )}
-          {notice && <Alert severity="success" onClose={() => setNotice('')}>{notice}</Alert>}
-          {error && <Alert severity="error" onClose={() => setError('')}>{error}</Alert>}
+          {notice && (
+            <Alert severity="success" onClose={() => setNotice('')}>
+              {notice}
+            </Alert>
+          )}
+          {error && (
+            <Alert severity="error" onClose={() => setError('')}>
+              {error}
+            </Alert>
+          )}
 
           {tab === 'gate' && (
             <PortalGateTab
@@ -506,10 +558,30 @@ export function ResidentPortal({
             if (isPortalTab(next)) goTab(next);
           }}
         >
-          <NavigationBarItem value="gate" label="Gate" icon={ICON_SVG.doorFront} selectedIcon={ICON_SVG.doorFront} />
-          <NavigationBarItem value="activity" label="Activity" icon={ICON_SVG.historyOutlined} selectedIcon={ICON_SVG.history} />
-          <NavigationBarItem value="requests" label="Requests" icon={ICON_SVG.editNote} selectedIcon={ICON_SVG.editNote} />
-          <NavigationBarItem value="account" label="Account" icon={ICON_SVG.personOutlined} selectedIcon={ICON_SVG.person} />
+          <NavigationBarItem
+            value="gate"
+            label="Gate"
+            icon={ICON_SVG.doorFront}
+            selectedIcon={ICON_SVG.doorFront}
+          />
+          <NavigationBarItem
+            value="activity"
+            label="Activity"
+            icon={ICON_SVG.historyOutlined}
+            selectedIcon={ICON_SVG.history}
+          />
+          <NavigationBarItem
+            value="requests"
+            label="Requests"
+            icon={ICON_SVG.editNote}
+            selectedIcon={ICON_SVG.editNote}
+          />
+          <NavigationBarItem
+            value="account"
+            label="Account"
+            icon={ICON_SVG.personOutlined}
+            selectedIcon={ICON_SVG.person}
+          />
         </NavigationBar>
       </div>
     </div>

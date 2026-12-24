@@ -3,7 +3,13 @@
  *
  * Horizontal control-and-label pair with optional trailing `help` slot.
  */
-import { cloneElement, isValidElement, type CSSProperties, type ReactElement, type ReactNode } from 'react';
+import {
+  cloneElement,
+  isValidElement,
+  type CSSProperties,
+  type ReactElement,
+  type ReactNode,
+} from 'react';
 
 export interface FieldRowProps {
   control: ReactNode;
@@ -37,7 +43,9 @@ export function FieldRow({
   className,
   style,
 }: FieldRowProps) {
-  const classes = ['dk-field-row', disabled ? 'dk-field-row-disabled' : '', className].filter(Boolean).join(' ');
+  const classes = ['dk-field-row', disabled ? 'dk-field-row-disabled' : '', className]
+    .filter(Boolean)
+    .join(' ');
   const resolvedControl = withAccessibleName(control, label);
   return (
     <div className={classes} style={style}>

@@ -51,21 +51,48 @@ export function LastEdit({ resident, gapi, version }: LastEditProps) {
   useBackLayer(open, () => setOpen(false));
   useEffect(() => {
     let live = true;
-    gapi<{ changes: EntryChange[] }>('GET', `/residents/${encodeURIComponent(resident.directoryCode)}/history`)
-      .then((reply) => { if (live) { setChanges(reply.changes); setError(''); } }, (err) => { if (live) setError(errorText(err)); });
-    return () => { live = false; };
+    gapi<{ changes: EntryChange[] }>(
+      'GET',
+      `/residents/${encodeURIComponent(resident.directoryCode)}/history`,
+    ).then(
+      (reply) => {
+        if (live) {
+          setChanges(reply.changes);
+          setError('');
+        }
+      },
+      (err) => {
+        if (live) setError(errorText(err));
+      },
+    );
+    return () => {
+      live = false;
+    };
   }, [gapi, resident.directoryCode, version]);
-  if (error) return <Alert severity="error" style={{ paddingBlock: 4 }}>Change history unavailable: {error}</Alert>;
+  if (error)
+    return (
+      <Alert severity="error" style={{ paddingBlock: 4 }}>
+        Change history unavailable: {error}
+      </Alert>
+    );
   const last = changes?.[0];
   if (!last) return null;
   return (
     <>
       <Link
         title="See every recorded change to this entry"
-        onClick={(event) => { event.stopPropagation(); setOpen(true); }}
-        style={{ fontSize: 'var(--mtrl-sys-typescale-body-medium-font-size)', verticalAlign: 'baseline', textAlign: 'left' }}
+        onClick={(event) => {
+          event.stopPropagation();
+          setOpen(true);
+        }}
+        style={{
+          fontSize: 'var(--mtrl-sys-typescale-body-medium-font-size)',
+          verticalAlign: 'baseline',
+          textAlign: 'left',
+        }}
       >
-        Last edited by {last.user} · {fmtTime(last.time)}{changes.length > 1 ? ` (${changes.length} changes)` : ''}
+        Last edited by {last.user} · {fmtTime(last.time)}
+        {changes.length > 1 ? ` (${changes.length} changes)` : ''}
       </Link>
       <OverlayHost open={open}>
         <Dialog
@@ -75,15 +102,23 @@ export function LastEdit({ resident, gapi, version }: LastEditProps) {
           style={DIALOG_WIDE_STYLE}
           headline={`Changes to directory code ${resident.directoryCode}${resident.name ? ` (${resident.name})` : ''}`}
           onClose={() => setOpen(false)}
-          actions={<Button variant="text" onClick={() => setOpen(false)}>Close</Button>}
+          actions={
+            <Button variant="text" onClick={() => setOpen(false)}>
+              Close
+            </Button>
+          }
         >
           <Stack gap={16} onClick={(event) => event.stopPropagation()}>
             {changes.map((change) => (
               <Surface key={change.id} level={4} radius="md" pad={16}>
                 <Stack gap={8}>
                   <Inline gap={8} align="center" wrap>
-                    <Typography variant="bodyMedium" as="span" style={{ fontWeight: 500 }}>{fmtTime(change.time)}</Typography>
-                    <Typography variant="bodyMedium" as="span">by {change.user}</Typography>
+                    <Typography variant="bodyMedium" as="span" style={{ fontWeight: 500 }}>
+                      {fmtTime(change.time)}
+                    </Typography>
+                    <Typography variant="bodyMedium" as="span">
+                      by {change.user}
+                    </Typography>
                     <StatusChip size="sm" label={ACTIONS[change.action] || change.action} />
                     {change.change !== 'changed' && (
                       <StatusChip
@@ -101,13 +136,17 @@ export function LastEdit({ resident, gapi, version }: LastEditProps) {
                       />
                     )}
                   </Inline>
-                  <Typography variant="bodySmall" tone="muted">{change.summary}</Typography>
+                  <Typography variant="bodySmall" tone="muted">
+                    {change.summary}
+                  </Typography>
                   {change.fields.length > 0 && (
                     <DataTable>
                       <TableHead style={{ backgroundColor: 'transparent' }}>
                         <TableRow>
                           {['What', 'Before', 'After'].map((header) => (
-                            <TableCell header key={header}>{header}</TableCell>
+                            <TableCell header key={header}>
+                              {header}
+                            </TableCell>
                           ))}
                         </TableRow>
                       </TableHead>
@@ -116,7 +155,9 @@ export function LastEdit({ resident, gapi, version }: LastEditProps) {
                           <TableRow key={i}>
                             <TableCell label="What">{field.field}</TableCell>
                             <TableCell label="Before">
-                              <Typography variant="bodyMedium" tone="muted" as="span">{field.from || '—'}</Typography>
+                              <Typography variant="bodyMedium" tone="muted" as="span">
+                                {field.from || '—'}
+                              </Typography>
                             </TableCell>
                             <TableCell label="After">{field.to || '—'}</TableCell>
                           </TableRow>
@@ -158,10 +199,15 @@ const RECENT_TONE_VAR = {
 
 const normalizeDirCode = (code: string) => code.trim().replace(/^0+/, '') || code.trim();
 
-function recentTransactionsForResident(tx: TransactionRow[] | null, directoryCode: string): TransactionRow[] {
+function recentTransactionsForResident(
+  tx: TransactionRow[] | null,
+  directoryCode: string,
+): TransactionRow[] {
   if (!tx) return [];
   const target = normalizeDirCode(directoryCode);
-  const matching = tx.filter((t) => t.directoryCode && normalizeDirCode(t.directoryCode) === target);
+  const matching = tx.filter(
+    (t) => t.directoryCode && normalizeDirCode(t.directoryCode) === target,
+  );
   return hidePortalHoldNoise(matching).slice(0, 5);
 }
 
@@ -174,15 +220,29 @@ export function RecentTransactions({ resident, tx, snaps, onOpenSnap }: RecentTr
     () => recentTransactionsForResident(tx, resident.directoryCode),
     [tx, resident.directoryCode],
   );
-  if (!tx) return <Typography variant="bodyMedium" tone="muted">No transactions yet. Pull transactions from the gate.</Typography>;
-  if (!recent.length) return <Typography variant="bodyMedium" tone="muted">No transactions for this entry.</Typography>;
-  const cols = snaps.settings ? [...RECENT_TX_COLS, ['Camera', 'snap'] as [string, string]] : RECENT_TX_COLS;
+  if (!tx)
+    return (
+      <Typography variant="bodyMedium" tone="muted">
+        No transactions yet. Pull transactions from the gate.
+      </Typography>
+    );
+  if (!recent.length)
+    return (
+      <Typography variant="bodyMedium" tone="muted">
+        No transactions for this entry.
+      </Typography>
+    );
+  const cols = snaps.settings
+    ? [...RECENT_TX_COLS, ['Camera', 'snap'] as [string, string]]
+    : RECENT_TX_COLS;
   return (
     <DataTable>
       <TableHead>
         <TableRow>
           {cols.map(([header]) => (
-            <TableCell header key={header}>{header}</TableCell>
+            <TableCell header key={header}>
+              {header}
+            </TableCell>
           ))}
         </TableRow>
       </TableHead>
@@ -192,7 +252,13 @@ export function RecentTransactions({ resident, tx, snaps, onOpenSnap }: RecentTr
           return (
             <TableRow
               key={`${transaction.raw}-${i}`}
-              style={tone ? { backgroundColor: `color-mix(in srgb, ${RECENT_TONE_VAR[tone]} 12%, transparent)` } : undefined}
+              style={
+                tone
+                  ? {
+                      backgroundColor: `color-mix(in srgb, ${RECENT_TONE_VAR[tone]} 12%, transparent)`,
+                    }
+                  : undefined
+              }
             >
               {cols.map(([label, key]) => (
                 <TableCell key={key} label={label}>
@@ -217,7 +283,12 @@ export function RecentTransactions({ resident, tx, snaps, onOpenSnap }: RecentTr
  * Collapsible mobile Recent Transactions section rendered directly inside the expanded `Surface level={1}`
  * resident card (D2 flattening: zero intermediate container levels; transaction rows render on `Surface level={2}`).
  */
-export function MobileRecentTransactions({ resident, tx, snaps, onOpenSnap }: RecentTransactionsProps) {
+export function MobileRecentTransactions({
+  resident,
+  tx,
+  snaps,
+  onOpenSnap,
+}: RecentTransactionsProps) {
   const caps = useGateCapabilities();
   const [expanded, setExpanded] = useState(false);
   const recent = useMemo(
@@ -251,8 +322,8 @@ export function MobileRecentTransactions({ resident, tx, snaps, onOpenSnap }: Re
           />
         </Inline>
       </InteractiveRow>
-      {expanded && (
-        !tx ? (
+      {expanded &&
+        (!tx ? (
           <Typography variant="bodySmall" tone="muted" style={{ paddingInline: 6 }}>
             Pull transactions from the Gate tab to see recent activity.
           </Typography>
@@ -274,8 +345,7 @@ export function MobileRecentTransactions({ resident, tx, snaps, onOpenSnap }: Re
               />
             ))}
           </Stack>
-        )
-      )}
+        ))}
     </Stack>
   );
 }

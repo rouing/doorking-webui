@@ -103,7 +103,11 @@ export function useBridgeAdminRadio({
       setRadioDraft({ ...(reply.live ?? reply.cached ?? {}) });
     } catch (err) {
       if (!mountedRef.current) return;
-      setFeedback({ severity: 'error', text: `Could not load radio settings: ${errorText(err)}`, offerStatus: true });
+      setFeedback({
+        severity: 'error',
+        text: `Could not load radio settings: ${errorText(err)}`,
+        offerStatus: true,
+      });
     } finally {
       if (mountedRef.current) setRadioLoading(false);
     }
@@ -125,7 +129,14 @@ export function useBridgeAdminRadio({
         hasPayload: radioDiffResult.count > 0 && !radioDiffResult.tooMany,
         hasErrors: Object.keys(radioRangeErrors).length > 0,
       }),
-    [adminState.radioDisabled, radioAck, radioBusy, radioDiffResult.count, radioDiffResult.tooMany, radioRangeErrors],
+    [
+      adminState.radioDisabled,
+      radioAck,
+      radioBusy,
+      radioDiffResult.count,
+      radioDiffResult.tooMany,
+      radioRangeErrors,
+    ],
   );
 
   const handleSaveRadio = async () => {
@@ -145,16 +156,17 @@ export function useBridgeAdminRadio({
       setFeedback({ severity: 'success', text: 'Radio settings applied to bridge stick.' });
       onChanged?.();
     } catch (err) {
-      setFeedback({ severity: 'error', text: `Radio update failed: ${errorText(err)}`, offerStatus: true });
+      setFeedback({
+        severity: 'error',
+        text: `Radio update failed: ${errorText(err)}`,
+        offerStatus: true,
+      });
     } finally {
       setRadioBusy(false);
     }
   };
 
-  const atValidation = useMemo(
-    () => validateRc9AtCommands(atText.split(/\r?\n/)),
-    [atText],
-  );
+  const atValidation = useMemo(() => validateRc9AtCommands(atText.split(/\r?\n/)), [atText]);
   const atSubmitGate = useMemo(
     () =>
       canSubmitRadioAction({
@@ -177,12 +189,19 @@ export function useBridgeAdminRadio({
     setRadioBusy(true);
     setFeedback(null);
     try {
-      const reply = await client.runRadioAt({ commands: atValidation.commands, farUnitAcknowledged: true });
+      const reply = await client.runRadioAt({
+        commands: atValidation.commands,
+        farUnitAcknowledged: true,
+      });
       setAtResults(reply.results ?? []);
       setFeedback({ severity: 'success', text: 'AT commands completed.' });
       onChanged?.();
     } catch (err) {
-      setFeedback({ severity: 'error', text: `AT command failed: ${errorText(err)}`, offerStatus: true });
+      setFeedback({
+        severity: 'error',
+        text: `AT command failed: ${errorText(err)}`,
+        offerStatus: true,
+      });
     } finally {
       setRadioBusy(false);
     }
@@ -210,7 +229,11 @@ export function useBridgeAdminRadio({
       void loadRadio();
       onChanged?.();
     } catch (err) {
-      setFeedback({ severity: 'error', text: `Radio recovery failed: ${errorText(err)}`, offerStatus: true });
+      setFeedback({
+        severity: 'error',
+        text: `Radio recovery failed: ${errorText(err)}`,
+        offerStatus: true,
+      });
     } finally {
       setRadioBusy(false);
     }
@@ -226,21 +249,22 @@ export function useBridgeAdminRadio({
     [e220Config, e220Draft],
   );
   const e220Errors = useMemo(
-    () => (e220Draft && e220Band ? validateE220Draft(e220Draft, e220Band.maxChannel, e220KeyText) : {}),
+    () =>
+      e220Draft && e220Band ? validateE220Draft(e220Draft, e220Band.maxChannel, e220KeyText) : {},
     [e220Band, e220Draft, e220KeyText],
   );
   const hasE220Errors = Object.keys(e220Errors).length > 0;
 
   const e220MatchesPreset = Boolean(
-    e220Draft
-    && e220Draft.baudIdx === E220_DOORKING_PRESET.baudIdx
-    && e220Draft.parityIdx === E220_DOORKING_PRESET.parityIdx
-    && e220Draft.airRateIdx === E220_DOORKING_PRESET.airRateIdx
-    && e220Draft.packetSizeIdx === E220_DOORKING_PRESET.packetSizeIdx
-    && e220Draft.powerIdx === E220_DOORKING_PRESET.powerIdx
-    && e220Draft.rssiByte === E220_DOORKING_PRESET.rssiByte
-    && e220Draft.fixedMode === E220_DOORKING_PRESET.fixedMode
-    && e220Draft.channelRssi === E220_DOORKING_PRESET.channelRssi,
+    e220Draft &&
+    e220Draft.baudIdx === E220_DOORKING_PRESET.baudIdx &&
+    e220Draft.parityIdx === E220_DOORKING_PRESET.parityIdx &&
+    e220Draft.airRateIdx === E220_DOORKING_PRESET.airRateIdx &&
+    e220Draft.packetSizeIdx === E220_DOORKING_PRESET.packetSizeIdx &&
+    e220Draft.powerIdx === E220_DOORKING_PRESET.powerIdx &&
+    e220Draft.rssiByte === E220_DOORKING_PRESET.rssiByte &&
+    e220Draft.fixedMode === E220_DOORKING_PRESET.fixedMode &&
+    e220Draft.channelRssi === E220_DOORKING_PRESET.channelRssi,
   );
 
   const handleReadE220 = async () => {
@@ -274,14 +298,14 @@ export function useBridgeAdminRadio({
   };
 
   const handleSaveE220 = async () => {
-    if (adminState.writesDisabled || e220Loading || e220Saving || !e220Draft || hasE220Errors) return;
+    if (adminState.writesDisabled || e220Loading || e220Saving || !e220Draft || hasE220Errors)
+      return;
     setE220Saving(true);
     setE220Error(null);
     setFeedback(null);
     const trimmedKey = e220KeyText.trim();
-    const payload: BridgeE220WriteRequest = trimmedKey !== ''
-      ? { ...e220Draft, key: Number(trimmedKey) }
-      : { ...e220Draft };
+    const payload: BridgeE220WriteRequest =
+      trimmedKey !== '' ? { ...e220Draft, key: Number(trimmedKey) } : { ...e220Draft };
     try {
       const saved = await setBridgeE220Config(phone, bridge.id, payload);
       if (!mountedRef.current) return;

@@ -4,7 +4,15 @@ import type { BridgeBoardVariant } from '../../types.ts';
 import { formatBoardVariant, formatKeySource } from '../../lib/shared.ts';
 import { Field } from '../../panes/fields.tsx';
 import { usePhone } from '../../phone.ts';
-import { FieldRow, Inline, NativeField, Stack, StatusChip, Surface, Typography } from '../../ui/index.ts';
+import {
+  FieldRow,
+  Inline,
+  NativeField,
+  Stack,
+  StatusChip,
+  Surface,
+  Typography,
+} from '../../ui/index.ts';
 import {
   BridgeProvisioningError,
   SERVER_HOST_ERROR,
@@ -16,9 +24,8 @@ import {
 import type { BleOtaProgress } from '../../bridge/web-bluetooth.ts';
 
 export function isSec2LockError(err: unknown): boolean {
-  const code = err instanceof BridgeProvisioningError
-    ? err.code
-    : (err as { code?: unknown } | null)?.code;
+  const code =
+    err instanceof BridgeProvisioningError ? err.code : (err as { code?: unknown } | null)?.code;
   return typeof code === 'string' && (code === 'auth_required' || code.startsWith('sec2_'));
 }
 
@@ -29,10 +36,10 @@ export function isChooserCancelled(err: unknown): boolean {
   const msg = typeof rawMessage === 'string' ? rawMessage.toLowerCase() : '';
   if (name === 'NotFoundError' || name === 'AbortError') return true;
   return (
-    msg.includes('user cancelled')
-    || msg.includes('user canceled')
-    || msg.includes('no port selected')
-    || msg.includes('no device selected')
+    msg.includes('user cancelled') ||
+    msg.includes('user canceled') ||
+    msg.includes('no port selected') ||
+    msg.includes('no device selected')
   );
 }
 
@@ -49,7 +56,10 @@ export interface ConfigDraft {
   wifiClear: boolean;
 }
 
-export function makeInitialDraft(info: BridgeProvisionInfo, defaultBridgeHost?: string | null): ConfigDraft {
+export function makeInitialDraft(
+  info: BridgeProvisionInfo,
+  defaultBridgeHost?: string | null,
+): ConfigDraft {
   return {
     serverHost: defaultBridgeHost?.trim() || info.server.host || '',
     hostname: info.network.hostname || '',
@@ -96,7 +106,11 @@ export function buildPayloadFromDraft(
   return payload;
 }
 
-export function hasConfigChanges(draft: ConfigDraft, info: BridgeProvisionInfo, hasWifi: boolean): boolean {
+export function hasConfigChanges(
+  draft: ConfigDraft,
+  info: BridgeProvisionInfo,
+  hasWifi: boolean,
+): boolean {
   const currentTrimmed = (info.server.host ?? '').trim();
   const nextTrimmed = draft.serverHost.trim();
   const currentServerHost = parseBridgeAuthority(currentTrimmed) ?? currentTrimmed;
@@ -104,12 +118,13 @@ export function hasConfigChanges(draft: ConfigDraft, info: BridgeProvisionInfo, 
   if (!currentServerHost || nextServerHost !== currentServerHost) return true;
   if (draft.hostname.trim() !== (info.network.hostname || '').trim()) return true;
   if (draft.ethUseStatic !== (info.network.ipv4Mode === 'static')) return true;
-  if (draft.ethUseStatic && (
-    draft.ethIp.trim() !== ''
-    || draft.ethNetmask.trim() !== ''
-    || draft.ethGateway.trim() !== ''
-    || draft.ethDns.trim() !== ''
-  )) {
+  if (
+    draft.ethUseStatic &&
+    (draft.ethIp.trim() !== '' ||
+      draft.ethNetmask.trim() !== '' ||
+      draft.ethGateway.trim() !== '' ||
+      draft.ethDns.trim() !== '')
+  ) {
     return true;
   }
   if (hasWifi && (draft.wifiClear || draft.wifiSsid.trim() !== '' || draft.wifiPass !== '')) {
@@ -160,14 +175,20 @@ export function BridgeInfoSummary({ info }: { info: BridgeProvisionInfo }) {
   );
 }
 
-export interface Feedback { severity: 'success' | 'error' | 'info' | 'warning'; text: string }
+export interface Feedback {
+  severity: 'success' | 'error' | 'info' | 'warning';
+  text: string;
+}
 
 export interface CarrierConnection {
   info: BridgeProvisionInfo;
   refresh?: () => Promise<BridgeProvisionInfo>;
   authenticateSec2?: (username: string, password: string) => Promise<void>;
   identify: () => Promise<{ ok: true }>;
-  configure: (payload: BridgeConfigurePayload, currentInfo: BridgeProvisionInfo) => Promise<BridgeConfigureResponse>;
+  configure: (
+    payload: BridgeConfigurePayload,
+    currentInfo: BridgeProvisionInfo,
+  ) => Promise<BridgeConfigureResponse>;
   flashOta?: (
     bytes: Uint8Array,
     boardVariant: string,
@@ -245,7 +266,13 @@ export function ConfigFields({
       />
 
       {draft.ethUseStatic && (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 12 }}>
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))',
+            gap: 12,
+          }}
+        >
           <Field label="IP address">
             <TextField
               variant="filled"
@@ -295,8 +322,16 @@ export function ConfigFields({
 
       {hasWifi && (
         <Stack gap={10}>
-          <Typography as="span" variant="titleSmall">Wi-Fi (<code>p4-wifi6</code> / <code>p4-nano</code>)</Typography>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12 }}>
+          <Typography as="span" variant="titleSmall">
+            Wi-Fi (<code>p4-wifi6</code> / <code>p4-nano</code>)
+          </Typography>
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
+              gap: 12,
+            }}
+          >
             <Field label="Wi-Fi SSID">
               <TextField
                 variant="filled"

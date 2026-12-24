@@ -34,9 +34,18 @@ test('pageShown gates security page solely on supportsSecurityLevels capability'
   assert.equal(pageShown('security', false, null), true);
   assert.equal(pageShown('security', false, { supportsSecurityLevels: true }), true);
   assert.equal(pageShown('security', false, { systemFamily: 'series1812' }), true);
-  assert.equal(pageShown('security', false, { systemFamily: 'series1812', supportsSecurityLevels: false }), false);
-  assert.equal(pageShown('security', false, { systemFamily: 'series30', supportsSecurityLevels: false }), false);
-  assert.equal(pageShown('security', false, { systemFamily: 'series4e', supportsSecurityLevels: false }), false);
+  assert.equal(
+    pageShown('security', false, { systemFamily: 'series1812', supportsSecurityLevels: false }),
+    false,
+  );
+  assert.equal(
+    pageShown('security', false, { systemFamily: 'series30', supportsSecurityLevels: false }),
+    false,
+  );
+  assert.equal(
+    pageShown('security', false, { systemFamily: 'series4e', supportsSecurityLevels: false }),
+    false,
+  );
 });
 
 test('pageShown hides Series-30-only pages on series1812 gates and shows them on series30/series4e', () => {
@@ -57,7 +66,17 @@ test('pageShown hides Series-30-only pages on series1812 gates and shows them on
 });
 
 test('pageShown keeps core shared pages visible across all gate families', () => {
-  const shared: NavKey[] = ['residents', 'transactions', 'audit', 'relays', 'gateSettings', 'history', 'schedules', 'prefs', 'user'];
+  const shared: NavKey[] = [
+    'residents',
+    'transactions',
+    'audit',
+    'relays',
+    'gateSettings',
+    'history',
+    'schedules',
+    'prefs',
+    'user',
+  ];
   for (const key of shared) {
     assert.equal(pageShown(key, false, { systemFamily: 'series30' }), true, `${key} series30`);
     assert.equal(pageShown(key, false, { systemFamily: 'series1812' }), true, `${key} series1812`);
@@ -69,7 +88,17 @@ test('isBoardSettingPage matches BOARD_SETTING_TABS exactly and every nav key ha
   for (const key of tabKeys) {
     assert.equal(isBoardSettingPage(key), true, `${key} should be a board setting page`);
   }
-  for (const key of ['residents', 'vendors', 'transactions', 'audit', 'relays', 'history', 'schedules', 'prefs', 'user'] as NavKey[]) {
+  for (const key of [
+    'residents',
+    'vendors',
+    'transactions',
+    'audit',
+    'relays',
+    'history',
+    'schedules',
+    'prefs',
+    'user',
+  ] as NavKey[]) {
     assert.equal(isBoardSettingPage(key), false, `${key} should not be a board setting page`);
   }
   for (const item of [...NAV, ...PINNED_NAV]) {

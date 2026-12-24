@@ -7,7 +7,14 @@
  * minute's start) with its first frame in ch<N>.jpg.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { CameraChannel, CameraSettings, SnapshotMinute, SnapshotRun, SnapshotsReply, TransactionRow } from '../types.ts';
+import type {
+  CameraChannel,
+  CameraSettings,
+  SnapshotMinute,
+  SnapshotRun,
+  SnapshotsReply,
+  TransactionRow,
+} from '../types.ts';
 import { errorText, gateUrl, type GateApi } from '../api.ts';
 import { startWebTrace } from '../firebase.ts';
 import { fmtTime } from '../format.ts';
@@ -26,7 +33,8 @@ export const fileChannel = (file: string) => {
   return match ? Number(match[1]) : 0;
 };
 
-export const fmtMinute = (minute: string) => `${minute.slice(0, 4)}-${minute.slice(4, 6)}-${minute.slice(6, 8)} ${minute.slice(9, 11)}:${minute.slice(11)}`;
+export const fmtMinute = (minute: string) =>
+  `${minute.slice(0, 4)}-${minute.slice(4, 6)}-${minute.slice(6, 8)} ${minute.slice(9, 11)}:${minute.slice(11)}`;
 
 export function frameCaption(file: string) {
   if (isVideo(file)) return '2-minute video';
@@ -42,11 +50,19 @@ export function shiftedTime(minute: string, file: string, shift: number) {
   if (!minMatch || !fileMatch) return '';
   const [, year = 0, month = 1, day = 1, hour = 0, minuteOfHour = 0] = minMatch.map(Number);
   const [, after, seconds] = fileMatch;
-  return new Date(year, month - 1, day, hour, minuteOfHour, (after ? 60 : 0) + Number(seconds) + shift)
-    .toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' });
+  return new Date(
+    year,
+    month - 1,
+    day,
+    hour,
+    minuteOfHour,
+    (after ? 60 : 0) + Number(seconds) + shift,
+  ).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' });
 }
 
-export function transactionRelays(transaction?: Pick<TransactionRow, 'relays' | 'relay'> | null): Set<number | null> {
+export function transactionRelays(
+  transaction?: Pick<TransactionRow, 'relays' | 'relay'> | null,
+): Set<number | null> {
   if (Array.isArray(transaction?.relays)) {
     return new Set<number | null>(transaction.relays.length ? transaction.relays : [null]);
   }
@@ -106,20 +122,27 @@ function runText(run: SnapshotRun | null, noun: string): string {
   if (!run) return '';
   const progress = run.progress;
   const left = progress ? progress.minutes - progress.minutesDone : 0;
-  const counts = run.result ? `${run.result.done} saved, ${run.result.partial || 0} missing some frames, ${run.result.failed} without a picture` : '';
+  const counts = run.result
+    ? `${run.result.done} saved, ${run.result.partial || 0} missing some frames, ${run.result.failed} without a picture`
+    : '';
   const at = fmtTime(run.finishedAt);
   if (run.state === 'running') {
-    return `${run.stopping ? 'Stopping' : 'Getting'} camera snapshots… ${progress ? `${progress.framesDone} of ${progress.frames} ${noun}, ${progress.minutesDone} of ${progress.minutes} minutes. ` : ''}`
-      + (run.log.length ? run.log[run.log.length - 1] : '');
+    return (
+      `${run.stopping ? 'Stopping' : 'Getting'} camera snapshots… ${progress ? `${progress.framesDone} of ${progress.frames} ${noun}, ${progress.minutesDone} of ${progress.minutes} minutes. ` : ''}` +
+      (run.log.length ? run.log[run.log.length - 1] : '')
+    );
   }
   if (run.state === 'failed') return `Camera snapshots failed: ${run.error}`;
   if (!run.result) return '';
-  if (run.state === 'stopped') return `Camera snapshots stopped: ${counts}; ${left} minutes left for the next run (${at})`;
+  if (run.state === 'stopped')
+    return `Camera snapshots stopped: ${counts}; ${left} minutes left for the next run (${at})`;
   if (!run.result.minutes) {
-    return run.result.error ? `Camera snapshots: ${run.result.error} (${at})`
+    return run.result.error
+      ? `Camera snapshots: ${run.result.error} (${at})`
       : `Camera snapshots: no transactions needing pictures in the look-back period (${at})`;
   }
-  if (run.result.error) return `Camera snapshots ended early: ${run.result.error}. ${counts}; ${left} minutes left for the next run (${at})`;
+  if (run.result.error)
+    return `Camera snapshots ended early: ${run.result.error}. ${counts}; ${left} minutes left for the next run (${at})`;
   return `Camera snapshots: ${counts} (${at})`;
 }
 
@@ -173,14 +196,22 @@ export function useSnapshots(phone: string, gapi: GateApi, settings: CameraSetti
     const out = await gapi<SnapshotsReply>('GET', '/snapshots').catch(() => null);
     if (gen !== pollGen.current) return;
     if (!out) {
-      if (runActive.current && isVisible()) timer.current = setTimeout(() => { void load(); }, 2000);
+      if (runActive.current && isVisible())
+        timer.current = setTimeout(() => {
+          void load();
+        }, 2000);
       return;
     }
     runActive.current = Boolean(out.run && out.run.state === 'running');
-    setSnapshots((prev) => (JSON.stringify(prev) === JSON.stringify(out.snapshots) ? prev : out.snapshots));
+    setSnapshots((prev) =>
+      JSON.stringify(prev) === JSON.stringify(out.snapshots) ? prev : out.snapshots,
+    );
     const nextRun = out.run ?? null;
     setRun((prev) => (JSON.stringify(prev) === JSON.stringify(nextRun) ? prev : nextRun));
-    if (runActive.current && isVisible()) timer.current = setTimeout(() => { void load(); }, 2000);
+    if (runActive.current && isVisible())
+      timer.current = setTimeout(() => {
+        void load();
+      }, 2000);
   }, [gapi, settings]);
 
   useEffect(() => {
@@ -195,39 +226,57 @@ export function useSnapshots(phone: string, gapi: GateApi, settings: CameraSetti
         clearTimeout(timer.current);
       }
     };
-    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisibility);
+    if (typeof document !== 'undefined')
+      document.addEventListener('visibilitychange', onVisibility);
     return () => {
       pollGen.current += 1;
       clearTimeout(timer.current);
-      if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisibility);
+      if (typeof document !== 'undefined')
+        document.removeEventListener('visibilitychange', onVisibility);
     };
   }, [load]);
 
-  const act = useCallback(async (fn: () => Promise<unknown>, prefix = '') => {
-    try { setNote(''); await fn(); await load(); } catch (err) { setNote(`${prefix}${errorText(err)}`); }
-  }, [load]);
+  const act = useCallback(
+    async (fn: () => Promise<unknown>, prefix = '') => {
+      try {
+        setNote('');
+        await fn();
+        await load();
+      } catch (err) {
+        setNote(`${prefix}${errorText(err)}`);
+      }
+    },
+    [load],
+  );
 
-  const refresh = useCallback(async (minute: string, file: string) => {
-    const key = `${minute}/${file}`;
-    setRefreshing((current) => ({ ...current, [key]: true }));
-    setErrors(({ [key]: _, ...rest }) => rest);
-    const trace = startWebTrace('media_refresh');
-    trace?.putAttribute('kind', isVideo(file) ? 'clip' : 'snapshot');
-    trace?.putAttribute('surface', 'staff');
-    try {
-      const out = await gapi<{ snapshot: SnapshotMinute }>('POST', `/snapshots/${minute}/${encodeURIComponent(file)}/refresh`, {});
-      setSnapshots((current) => ({ ...current, [minute]: out.snapshot }));
-      setVersions((current) => ({ ...current, [key]: Date.now() }));
-      trace?.putAttribute('result', 'success');
-    } catch (err) {
-      trace?.putAttribute('result', 'error');
-      setErrors((current) => ({ ...current, [key]: errorText(err) }));
-      setNote(`${fmtMinute(minute)} ${frameCaption(file)}: not refreshed (${errorText(err)})`);
-    } finally {
-      trace?.stop();
-    }
-    setRefreshing(({ [key]: _, ...rest }) => rest);
-  }, [gapi]);
+  const refresh = useCallback(
+    async (minute: string, file: string) => {
+      const key = `${minute}/${file}`;
+      setRefreshing((current) => ({ ...current, [key]: true }));
+      setErrors(({ [key]: _, ...rest }) => rest);
+      const trace = startWebTrace('media_refresh');
+      trace?.putAttribute('kind', isVideo(file) ? 'clip' : 'snapshot');
+      trace?.putAttribute('surface', 'staff');
+      try {
+        const out = await gapi<{ snapshot: SnapshotMinute }>(
+          'POST',
+          `/snapshots/${minute}/${encodeURIComponent(file)}/refresh`,
+          {},
+        );
+        setSnapshots((current) => ({ ...current, [minute]: out.snapshot }));
+        setVersions((current) => ({ ...current, [key]: Date.now() }));
+        trace?.putAttribute('result', 'success');
+      } catch (err) {
+        trace?.putAttribute('result', 'error');
+        setErrors((current) => ({ ...current, [key]: errorText(err) }));
+        setNote(`${fmtMinute(minute)} ${frameCaption(file)}: not refreshed (${errorText(err)})`);
+      } finally {
+        trace?.stop();
+      }
+      setRefreshing(({ [key]: _, ...rest }) => rest);
+    },
+    [gapi],
+  );
 
   /**
    * URL of file (or of url, e.g. a video's picture) with the refresh version of file.
@@ -237,16 +286,23 @@ export function useSnapshots(phone: string, gapi: GateApi, settings: CameraSetti
    * @param [url] - Target URL.
    * @returns Computed result.
    */
-  const src = useCallback((minute: string, file: string, url = file) => gateUrl(phone, `/snapshots/${minute}/${url}`)
-    + (versions[`${minute}/${file}`] ? `?v=${versions[`${minute}/${file}`]}` : ''), [phone, versions]);
+  const src = useCallback(
+    (minute: string, file: string, url = file) =>
+      gateUrl(phone, `/snapshots/${minute}/${url}`) +
+      (versions[`${minute}/${file}`] ? `?v=${versions[`${minute}/${file}`]}` : ''),
+    [phone, versions],
+  );
 
   const channelName = useCallback(
-    (wanted: number) => (settings && settings.channels.find((channel) => channel.channel === wanted)?.name) || `Channel ${wanted}`,
+    (wanted: number) =>
+      (settings && settings.channels.find((channel) => channel.channel === wanted)?.name) ||
+      `Channel ${wanted}`,
     [settings],
   );
   const runAll = useCallback(() => act(() => gapi('POST', '/snapshots/run', {})), [act, gapi]);
   const runMinute = useCallback(
-    (minute: string) => act(() => gapi('POST', '/snapshots/run', { minute }), `${fmtMinute(minute)}: `),
+    (minute: string) =>
+      act(() => gapi('POST', '/snapshots/run', { minute }), `${fmtMinute(minute)}: `),
     [act, gapi],
   );
   const stop = useCallback(() => act(() => gapi('POST', '/snapshots/stop', {})), [act, gapi]);
@@ -274,5 +330,21 @@ export function useSnapshots(phone: string, gapi: GateApi, settings: CameraSetti
       runMinute,
       stop,
     };
-  }, [settings, snapshots, run, video, noun, refreshing, errors, src, refresh, load, note, channelName, runAll, runMinute, stop]);
+  }, [
+    settings,
+    snapshots,
+    run,
+    video,
+    noun,
+    refreshing,
+    errors,
+    src,
+    refresh,
+    load,
+    note,
+    channelName,
+    runAll,
+    runMinute,
+    stop,
+  ]);
 }

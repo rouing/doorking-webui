@@ -62,7 +62,9 @@ const PAIRED_ROLES: ReadonlyArray<readonly [keyof M3ColorScheme, keyof M3ColorSc
 
 function extractCssVars(cssBlock: string): Map<string, string> {
   const vars = new Map<string, string>();
-  for (const match of cssBlock.matchAll(/(--(?:mtrl-sys-color|dk-color)-[a-z0-9-]+)\s*:\s*([^;]+);/g)) {
+  for (const match of cssBlock.matchAll(
+    /(--(?:mtrl-sys-color|dk-color)-[a-z0-9-]+)\s*:\s*([^;]+);/g,
+  )) {
     vars.set(must(match[1]), must(match[2]).trim());
   }
   return vars;
@@ -117,7 +119,10 @@ test('CIE L* surface ladder is strictly monotonic across 6 core steps with valid
 });
 
 test('all 8 foreground roles achieve WCAG 2.1 AA >= 4.5:1 on all 8 surfaces in Light and Dark', () => {
-  for (const [mode, scheme] of [['Light', M3_LIGHT], ['Dark', M3_DARK]] as const) {
+  for (const [mode, scheme] of [
+    ['Light', M3_LIGHT],
+    ['Dark', M3_DARK],
+  ] as const) {
     for (const fg of FOREGROUND_ROLES) {
       for (const bg of ALL_SURFACES) {
         const ratio = contrastRatio(scheme[fg], scheme[bg]);
@@ -131,7 +136,10 @@ test('all 8 foreground roles achieve WCAG 2.1 AA >= 4.5:1 on all 8 surfaces in L
 });
 
 test('outline achieves >= 3.0:1 non-text contrast on all 6 core surfaces in Light and Dark', () => {
-  for (const [mode, scheme] of [['Light', M3_LIGHT], ['Dark', M3_DARK]] as const) {
+  for (const [mode, scheme] of [
+    ['Light', M3_LIGHT],
+    ['Dark', M3_DARK],
+  ] as const) {
     for (const surface of M3_SURFACE_LADDER) {
       const ratio = contrastRatio(scheme.outline, scheme[surface]);
       assert.ok(
@@ -143,7 +151,10 @@ test('outline achieves >= 3.0:1 non-text contrast on all 6 core surfaces in Ligh
 });
 
 test('all 14 paired on* / container / inverse roles achieve WCAG 2.1 AA >= 4.5:1 in Light and Dark', () => {
-  for (const [mode, scheme] of [['Light', M3_LIGHT], ['Dark', M3_DARK]] as const) {
+  for (const [mode, scheme] of [
+    ['Light', M3_LIGHT],
+    ['Dark', M3_DARK],
+  ] as const) {
     for (const [fg, bg] of PAIRED_ROLES) {
       const ratio = contrastRatio(scheme[fg], scheme[bg]);
       assert.ok(
@@ -167,7 +178,9 @@ test('tokens.css matches M3_LIGHT and M3_DARK hex values verbatim in both modes'
   const lightVars = extractCssVars(lightBlock);
   const darkVars = extractCssVars(darkBlock);
 
-  for (const [key, cssVar] of Object.entries(M3_CSS_TOKEN_MAP) as Array<[keyof M3ColorScheme, string]>) {
+  for (const [key, cssVar] of Object.entries(M3_CSS_TOKEN_MAP) as Array<
+    [keyof M3ColorScheme, string]
+  >) {
     assert.equal(
       lightVars.get(cssVar)?.toUpperCase(),
       M3_LIGHT[key].toUpperCase(),
@@ -182,10 +195,14 @@ test('tokens.css matches M3_LIGHT and M3_DARK hex values verbatim in both modes'
 });
 
 test('tokens.css overrides 100% of --mtrl-sys-color-* tokens declared in material base-elements.css in both modes', () => {
-  const baselineVars = [...new Set(
-    [...BASE_ELEMENTS_CSS.matchAll(/--mtrl-sys-color-[a-z0-9-]+/g)].map((m) => m[0]),
-  )].sort();
-  assert.equal(baselineVars.length, 53, `Expected 53 baseline --mtrl-sys-color-* tokens, found ${baselineVars.length}`);
+  const baselineVars = [
+    ...new Set([...BASE_ELEMENTS_CSS.matchAll(/--mtrl-sys-color-[a-z0-9-]+/g)].map((m) => m[0])),
+  ].sort();
+  assert.equal(
+    baselineVars.length,
+    53,
+    `Expected 53 baseline --mtrl-sys-color-* tokens, found ${baselineVars.length}`,
+  );
 
   const lightVars = extractCssVars(
     extractSelectorBlock(TOKENS_CSS, /:root,\s*:root\[data-theme-mode="light"\]\s*\{([^}]+)\}/),
@@ -197,6 +214,10 @@ test('tokens.css overrides 100% of --mtrl-sys-color-* tokens declared in materia
   const missingLight = baselineVars.filter((v) => !lightVars.has(v));
   const missingDark = baselineVars.filter((v) => !darkVars.has(v));
 
-  assert.deepEqual(missingLight, [], `Light mode missing baseline tokens: ${missingLight.join(', ')}`);
+  assert.deepEqual(
+    missingLight,
+    [],
+    `Light mode missing baseline tokens: ${missingLight.join(', ')}`,
+  );
   assert.deepEqual(missingDark, [], `Dark mode missing baseline tokens: ${missingDark.join(', ')}`);
 });

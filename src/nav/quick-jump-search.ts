@@ -9,8 +9,22 @@ import { isEmptySlot, phoneFull } from '../format.ts';
 import { NAV, pageShown, PINNED_NAV, type NavKey } from './pages.ts';
 
 export type QuickJumpHit =
-  | { kind: 'resident'; id: string; title: string; subtitle: string; score: number; resident: ResidentRow }
-  | { kind: 'transaction'; id: string; title: string; subtitle: string; score: number; transaction: TransactionRow }
+  | {
+      kind: 'resident';
+      id: string;
+      title: string;
+      subtitle: string;
+      score: number;
+      resident: ResidentRow;
+    }
+  | {
+      kind: 'transaction';
+      id: string;
+      title: string;
+      subtitle: string;
+      score: number;
+      transaction: TransactionRow;
+    }
   | { kind: 'page'; id: string; title: string; subtitle: string; score: number; page: NavKey };
 
 const MAX_RESULTS = 20;
@@ -28,7 +42,12 @@ const MAX_RESULTS = 20;
  */
 export function searchGate(
   query: string,
-  { residents, transactions, elevators, capabilities }: {
+  {
+    residents,
+    transactions,
+    elevators,
+    capabilities,
+  }: {
     residents: ResidentRow[];
     transactions: TransactionRow[];
     elevators: boolean;
@@ -39,11 +58,19 @@ export function searchGate(
   const digits = trimmed.replace(/\D/g, '');
   const hits: QuickJumpHit[] = [];
 
-  const navPages: { key: NavKey; label: string }[] = [...NAV, ...PINNED_NAV]
-    .flatMap((item) => ('key' in item && pageShown(item.key, elevators, capabilities) ? [{ key: item.key, label: item.label }] : []));
+  const navPages: { key: NavKey; label: string }[] = [...NAV, ...PINNED_NAV].flatMap((item) =>
+    'key' in item && pageShown(item.key, elevators, capabilities)
+      ? [{ key: item.key, label: item.label }]
+      : [],
+  );
   if (!trimmed) {
     return navPages.slice(0, 10).map((item) => ({
-      kind: 'page', id: `page-${item.key}`, title: item.label, subtitle: 'Page', score: 10, page: item.key,
+      kind: 'page',
+      id: `page-${item.key}`,
+      title: item.label,
+      subtitle: 'Page',
+      score: 10,
+      page: item.key,
     }));
   }
 
@@ -51,7 +78,10 @@ export function searchGate(
     const label = item.label.toLowerCase();
     if (label === trimmed || label.startsWith(trimmed) || label.includes(trimmed)) {
       hits.push({
-        kind: 'page', id: `page-${item.key}`, title: item.label, subtitle: 'Page',
+        kind: 'page',
+        id: `page-${item.key}`,
+        title: item.label,
+        subtitle: 'Page',
         score: label === trimmed ? 85 : label.startsWith(trimmed) ? 65 : 40,
         page: item.key,
       });
@@ -72,20 +102,25 @@ export function searchGate(
     const note = (resident.note || '').toLowerCase();
 
     let score = 0;
-    if (digits && (
-      cards.some((card) => card === digits || card.replace(/^0+/, '') === digits)
-      || entry === digits
-      || (deviceNumber && (deviceNumber === digits || deviceNumberNoZero === digits))
-    )) score = 100;
+    if (
+      digits &&
+      (cards.some((card) => card === digits || card.replace(/^0+/, '') === digits) ||
+        entry === digits ||
+        (deviceNumber && (deviceNumber === digits || deviceNumberNoZero === digits)))
+    )
+      score = 100;
     else if (digits && (code === digits || codeNoZero === digits)) score = 95;
     else if (name.startsWith(trimmed)) score = 80;
     else if (name.includes(trimmed)) score = 70;
-    else if (digits && digits.length >= 3 && (
-      phoneDigits.includes(digits)
-      || cards.some((card) => card.includes(digits))
-      || entry.includes(digits)
-      || deviceNumber.includes(digits)
-    )) score = 60;
+    else if (
+      digits &&
+      digits.length >= 3 &&
+      (phoneDigits.includes(digits) ||
+        cards.some((card) => card.includes(digits)) ||
+        entry.includes(digits) ||
+        deviceNumber.includes(digits))
+    )
+      score = 60;
     else if ((devType && devType.includes(trimmed)) || note.includes(trimmed)) score = 50;
 
     if (!score) continue;
@@ -97,11 +132,18 @@ export function searchGate(
         ? `${resident.devType} ${resident.deviceNumber}`
         : resident.deviceNumber && `Device ${resident.deviceNumber}`,
       phoneFull(resident),
-      resident.cards.length && `Cards ${resident.cards.slice(0, 3).join(', ')}${resident.cards.length > 3 ? '…' : ''}`,
-    ].filter(Boolean).join(' · ');
+      resident.cards.length &&
+        `Cards ${resident.cards.slice(0, 3).join(', ')}${resident.cards.length > 3 ? '…' : ''}`,
+    ]
+      .filter(Boolean)
+      .join(' · ');
     hits.push({
-      kind: 'resident', id: `res-${resident.directoryCode}`, title: resident.name || `Directory code ${resident.directoryCode}`,
-      subtitle: details, score, resident,
+      kind: 'resident',
+      id: `res-${resident.directoryCode}`,
+      title: resident.name || `Directory code ${resident.directoryCode}`,
+      subtitle: details,
+      score,
+      resident,
     });
   }
 
@@ -109,7 +151,8 @@ export function searchGate(
   for (let index = 0; index < transactions.length && txAdded < 6; index++) {
     const tx = transactions[index];
     if (!tx) continue;
-    const hay = `${tx.date} ${tx.time} ${tx.eventType} ${tx.number || ''} ${tx.name} ${tx.access} ${tx.directoryCode}`.toLowerCase();
+    const hay =
+      `${tx.date} ${tx.time} ${tx.eventType} ${tx.number || ''} ${tx.name} ${tx.access} ${tx.directoryCode}`.toLowerCase();
     if (!hay.includes(trimmed)) continue;
     txAdded++;
     hits.push({
@@ -122,5 +165,7 @@ export function searchGate(
     });
   }
 
-  return hits.sort((first, second) => second.score - first.score || first.title.localeCompare(second.title)).slice(0, MAX_RESULTS);
+  return hits
+    .sort((first, second) => second.score - first.score || first.title.localeCompare(second.title))
+    .slice(0, MAX_RESULTS);
 }

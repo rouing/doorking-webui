@@ -11,28 +11,42 @@ const proxyToApi = { target: API, changeOrigin: true, headers: { origin: API } }
 
 export default defineConfig({
   root: fileURLToPath(new URL('.', import.meta.url)),
-  plugins: [react(), VitePWA({
-    strategies: 'injectManifest',
-    srcDir: 'src',
-    filename: 'sw.ts',
-    registerType: 'prompt',
-    injectRegister: false,
-    includeAssets: ['favicon.ico', 'apple-touch-icon-180x180.png', 'icon.svg'],
-    manifest: {
-      name: 'Doorking Gate', short_name: 'Doorking Gate', description: 'Manage DoorKing gates through DKS Cloud',
-      theme_color: '#0090ff', background_color: '#0090ff',
-      display: 'standalone', orientation: 'portrait', start_url: '/', scope: '/',
-      icons: [
-        { src: 'pwa-64x64.png', sizes: '64x64', type: 'image/png' },
-        { src: 'pwa-192x192.png', sizes: '192x192', type: 'image/png' },
-        { src: 'pwa-512x512.png', sizes: '512x512', type: 'image/png' },
-        { src: 'maskable-icon-512x512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
-      ],
-    },
-    injectManifest: {
-      globPatterns: ['**/*.{js,css,html,svg,png,ico,woff2}'],
-    },
-  })],
+  plugins: [
+    react(),
+    VitePWA({
+      strategies: 'injectManifest',
+      srcDir: 'src',
+      filename: 'sw.ts',
+      registerType: 'prompt',
+      injectRegister: false,
+      includeAssets: ['favicon.ico', 'apple-touch-icon-180x180.png', 'icon.svg'],
+      manifest: {
+        name: 'Doorking Gate',
+        short_name: 'Doorking Gate',
+        description: 'Manage DoorKing gates through DKS Cloud',
+        theme_color: '#0090ff',
+        background_color: '#0090ff',
+        display: 'standalone',
+        orientation: 'portrait',
+        start_url: '/',
+        scope: '/',
+        icons: [
+          { src: 'pwa-64x64.png', sizes: '64x64', type: 'image/png' },
+          { src: 'pwa-192x192.png', sizes: '192x192', type: 'image/png' },
+          { src: 'pwa-512x512.png', sizes: '512x512', type: 'image/png' },
+          {
+            src: 'maskable-icon-512x512.png',
+            sizes: '512x512',
+            type: 'image/png',
+            purpose: 'maskable',
+          },
+        ],
+      },
+      injectManifest: {
+        globPatterns: ['**/*.{js,css,html,svg,png,ico,woff2}'],
+      },
+    }),
+  ],
   build: {
     outDir: fileURLToPath(new URL('./dist', import.meta.url)),
     emptyOutDir: true,
@@ -41,7 +55,11 @@ export default defineConfig({
         // Keep vendor libraries in separate chunks so each precached file stays well under Workbox's 2 MiB limit.
         codeSplitting: {
           groups: [
-            { name: 'vendor-react', test: /[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/, priority: 30 },
+            {
+              name: 'vendor-react',
+              test: /[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/,
+              priority: 30,
+            },
             { name: 'vendor-material', test: /[\\/]node_modules[\\/]material[\\/]/, priority: 20 },
           ],
         },

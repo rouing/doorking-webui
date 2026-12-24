@@ -1,6 +1,12 @@
 import { Fragment, type CSSProperties } from 'react';
 import { Button } from 'material/react';
-import type { DeviceRange, GateFeatures, ResidentRow, ResidentsReply, TransactionRow } from '../../types.ts';
+import type {
+  DeviceRange,
+  GateFeatures,
+  ResidentRow,
+  ResidentsReply,
+  TransactionRow,
+} from '../../types.ts';
 import { dirCell } from '../../format.ts';
 import { hasDirCodeAnomaly1812 } from '../resident1812.ts';
 import { nextSort, SortHead, type Column, type Sort } from '../../table.tsx';
@@ -112,17 +118,19 @@ export function DirectoryDesktopTable({
           cols={cols}
           sort={sort}
           onSort={(column) => setSort(nextSort(sort, column))}
-          leading={!readOnly ? (
-            <TableCell header style={{ width: 28 }}>
-              <input
-                type="checkbox"
-                className="dk-checkbox"
-                checked={allVisibleSelected}
-                aria-label="Select all visible"
-                onChange={toggleAllVisible}
-              />
-            </TableCell>
-          ) : undefined}
+          leading={
+            !readOnly ? (
+              <TableCell header style={{ width: 28 }}>
+                <input
+                  type="checkbox"
+                  className="dk-checkbox"
+                  checked={allVisibleSelected}
+                  aria-label="Select all visible"
+                  onChange={toggleAllVisible}
+                />
+              </TableCell>
+            ) : undefined
+          }
         />
         <TableBody>
           {visibleRows.map((resident) => {
@@ -132,115 +140,154 @@ export function DirectoryDesktopTable({
               setEditing(false);
             };
             return (
-            <Fragment key={resident.directoryCode}>
-              <TableRow
-                hover
-                className="card-row"
-                data-code={resident.directoryCode}
-                data-open={isRowOpen || undefined}
-                onClick={toggleRow}
-                style={{
-                  cursor: 'pointer',
-                  backgroundColor: resident.directoryCode === highlight
-                    ? 'color-mix(in srgb, var(--mtrl-sys-color-primary) 14%, transparent)'
-                    : undefined,
-                  color: resident.hidden && kind === 'residents'
-                    ? 'var(--mtrl-sys-color-on-surface-variant)'
-                    : undefined,
-                }}
-              >
-                {!readOnly && (
-                  <TableCell onClick={(event) => event.stopPropagation()}>
-                    <input
-                      type="checkbox"
-                      className="dk-checkbox"
-                      checked={selected.has(resident.directoryCode)}
-                      aria-label={`Select ${resident.directoryCode}`}
-                      onChange={() => toggleSelected(resident.directoryCode)}
-                    />
-                  </TableCell>
-                )}
-                {cols.map(([label, k]) => {
-                  const isAnomaly = is1812 && k === 'directoryCode' && hasDirCodeAnomaly1812(resident);
-                  const isDup = dupCell(resident, k);
-                  const cellStyle = isDup ? DUP_CELL_STYLE : isAnomaly ? ANOMALY_CELL_STYLE : undefined;
-                  const cellTitle = isDup
-                    ? 'Also used by another entry'
-                    : isAnomaly
-                      ? `Raw DirCode byte ${resident.dirCodeByte} does not match expected ${(resident.slotIndex ?? 0) + 1}`
-                      : undefined;
-                  const codeLabel = is1812
-                    ? (isAnomaly ? `${resident.directoryCode} (byte ${resident.dirCodeByte})` : dirCell1812(resident, k))
-                    : dirCell(resident, k);
-                  return (
-                    <TableCell key={k} label={label} data-col={k} style={cellStyle} title={cellTitle}>
-                      {k === 'cards' ? <CardList cards={resident.cards} devices={devices} dups={dups.card} />
-                        : k === 'note' ? <div className="note-cell" title={resident.note || undefined}>{resident.note}</div>
-                          : k === 'directoryCode' ? (
-                            <button
-                              type="button"
-                              className={cellStyle ? 'dk-inline-btn dk-inline-btn-flat' : 'dk-inline-btn'}
-                              aria-expanded={isRowOpen}
-                              aria-label={`${isRowOpen ? 'Collapse' : 'Expand'} details for ${resident.directoryCode}${resident.name ? ` (${resident.name})` : ''}`}
-                              onClick={(event) => { event.stopPropagation(); toggleRow(); }}
-                            >
-                              {codeLabel}
-                            </button>
-                          )
-                            : is1812 ? dirCell1812(resident, k)
-                              : dirCell(resident, k)}
-                    </TableCell>
-                  );
-                })}
-              </TableRow>
-              {isRowOpen && (
-                <TableRow className="detail-row">
-                  <TableCell
-                    colSpan={cols.length + (!readOnly ? 1 : 0)}
-                    style={{ backgroundColor: 'var(--mtrl-sys-color-surface-container-low)' }}
-                  >
-                    {editing && list ? (
-                      <ResidentForm
-                        key={resident.directoryCode}
-                        resident={resident}
-                        vendor={vendor}
-                        is1812={is1812}
-                        entryCodeDigits={codeDigits}
-                        gatePhone={gatePhone}
-                        siteName={account}
-                        dirDigits={list.dirDigits}
-                        emptyCodes={list.emptyCodes}
-                        adminPhone={adminPhone}
-                        grantAccessDigit={grantAccessDigit}
-                        devices={devices}
-                        features={features}
-                        gapi={gapi}
-                        onDone={async (warning) => { await onReload(); setEditing(false); if (warning) onFormWarning(warning); }}
-                        onAdminPhoneSaved={onReload}
-                        onCancel={() => setEditing(false)}
+              <Fragment key={resident.directoryCode}>
+                <TableRow
+                  hover
+                  className="card-row"
+                  data-code={resident.directoryCode}
+                  data-open={isRowOpen || undefined}
+                  onClick={toggleRow}
+                  style={{
+                    cursor: 'pointer',
+                    backgroundColor:
+                      resident.directoryCode === highlight
+                        ? 'color-mix(in srgb, var(--mtrl-sys-color-primary) 14%, transparent)'
+                        : undefined,
+                    color:
+                      resident.hidden && kind === 'residents'
+                        ? 'var(--mtrl-sys-color-on-surface-variant)'
+                        : undefined,
+                  }}
+                >
+                  {!readOnly && (
+                    <TableCell onClick={(event) => event.stopPropagation()}>
+                      <input
+                        type="checkbox"
+                        className="dk-checkbox"
+                        checked={selected.has(resident.directoryCode)}
+                        aria-label={`Select ${resident.directoryCode}`}
+                        onChange={() => toggleSelected(resident.directoryCode)}
                       />
-                    ) : (
-                      <Stack gap={12}>
-                        <Inline gap={12} align="center" wrap>
-                          {!readOnly && (
-                            <Button variant="filled" size="xs" onClick={() => setEditing(true)}>
-                              Edit
-                            </Button>
-                          )}
-                          {!vendor && (
-                            <Button variant="tonal" size="xs" onClick={() => onWelcome(resident)}>
-                              Welcome &amp; PDF…
-                            </Button>
-                          )}
-                          <LastEdit resident={resident} gapi={gapi} version={list ? String(list.saved) : ''} />
-                        </Inline>
-                        <RecentTransactions resident={resident} tx={tx} snaps={snaps} onOpenSnap={onOpenSnap} />
-                      </Stack>
-                    )}
-                  </TableCell>
+                    </TableCell>
+                  )}
+                  {cols.map(([label, k]) => {
+                    const isAnomaly =
+                      is1812 && k === 'directoryCode' && hasDirCodeAnomaly1812(resident);
+                    const isDup = dupCell(resident, k);
+                    const cellStyle = isDup
+                      ? DUP_CELL_STYLE
+                      : isAnomaly
+                        ? ANOMALY_CELL_STYLE
+                        : undefined;
+                    const cellTitle = isDup
+                      ? 'Also used by another entry'
+                      : isAnomaly
+                        ? `Raw DirCode byte ${resident.dirCodeByte} does not match expected ${(resident.slotIndex ?? 0) + 1}`
+                        : undefined;
+                    const codeLabel = is1812
+                      ? isAnomaly
+                        ? `${resident.directoryCode} (byte ${resident.dirCodeByte})`
+                        : dirCell1812(resident, k)
+                      : dirCell(resident, k);
+                    return (
+                      <TableCell
+                        key={k}
+                        label={label}
+                        data-col={k}
+                        style={cellStyle}
+                        title={cellTitle}
+                      >
+                        {k === 'cards' ? (
+                          <CardList cards={resident.cards} devices={devices} dups={dups.card} />
+                        ) : k === 'note' ? (
+                          <div className="note-cell" title={resident.note || undefined}>
+                            {resident.note}
+                          </div>
+                        ) : k === 'directoryCode' ? (
+                          <button
+                            type="button"
+                            className={
+                              cellStyle ? 'dk-inline-btn dk-inline-btn-flat' : 'dk-inline-btn'
+                            }
+                            aria-expanded={isRowOpen}
+                            aria-label={`${isRowOpen ? 'Collapse' : 'Expand'} details for ${resident.directoryCode}${resident.name ? ` (${resident.name})` : ''}`}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              toggleRow();
+                            }}
+                          >
+                            {codeLabel}
+                          </button>
+                        ) : is1812 ? (
+                          dirCell1812(resident, k)
+                        ) : (
+                          dirCell(resident, k)
+                        )}
+                      </TableCell>
+                    );
+                  })}
                 </TableRow>
-              )}
-            </Fragment>
+                {isRowOpen && (
+                  <TableRow className="detail-row">
+                    <TableCell
+                      colSpan={cols.length + (!readOnly ? 1 : 0)}
+                      style={{ backgroundColor: 'var(--mtrl-sys-color-surface-container-low)' }}
+                    >
+                      {editing && list ? (
+                        <ResidentForm
+                          key={resident.directoryCode}
+                          resident={resident}
+                          vendor={vendor}
+                          is1812={is1812}
+                          entryCodeDigits={codeDigits}
+                          gatePhone={gatePhone}
+                          siteName={account}
+                          dirDigits={list.dirDigits}
+                          emptyCodes={list.emptyCodes}
+                          adminPhone={adminPhone}
+                          grantAccessDigit={grantAccessDigit}
+                          devices={devices}
+                          features={features}
+                          gapi={gapi}
+                          onDone={async (warning) => {
+                            await onReload();
+                            setEditing(false);
+                            if (warning) onFormWarning(warning);
+                          }}
+                          onAdminPhoneSaved={onReload}
+                          onCancel={() => setEditing(false)}
+                        />
+                      ) : (
+                        <Stack gap={12}>
+                          <Inline gap={12} align="center" wrap>
+                            {!readOnly && (
+                              <Button variant="filled" size="xs" onClick={() => setEditing(true)}>
+                                Edit
+                              </Button>
+                            )}
+                            {!vendor && (
+                              <Button variant="tonal" size="xs" onClick={() => onWelcome(resident)}>
+                                Welcome &amp; PDF…
+                              </Button>
+                            )}
+                            <LastEdit
+                              resident={resident}
+                              gapi={gapi}
+                              version={list ? String(list.saved) : ''}
+                            />
+                          </Inline>
+                          <RecentTransactions
+                            resident={resident}
+                            tx={tx}
+                            snaps={snaps}
+                            onOpenSnap={onOpenSnap}
+                          />
+                        </Stack>
+                      )}
+                    </TableCell>
+                  </TableRow>
+                )}
+              </Fragment>
             );
           })}
         </TableBody>

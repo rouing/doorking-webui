@@ -8,9 +8,21 @@ import { Button, Divider, Select, SelectOption, TextField } from 'material/react
 import type { PortalMeReply, ResidentRequest } from '../types.ts';
 import { fmtPhone, parseNanpPhone } from '../lib/shared.ts';
 import { fmtTime } from '../format.ts';
-import { PHONE_MAX_LENGTH_1812, phoneAllowedForSlot1812, validatePhone1812 } from '../panes/resident1812.ts';
 import {
-  Alert, ICON_SVG, Inline, Skeleton, Stack, StatusChip, Surface, Typography, type StatusChipTone,
+  PHONE_MAX_LENGTH_1812,
+  phoneAllowedForSlot1812,
+  validatePhone1812,
+} from '../panes/resident1812.ts';
+import {
+  Alert,
+  ICON_SVG,
+  Inline,
+  Skeleton,
+  Stack,
+  StatusChip,
+  Surface,
+  Typography,
+  type StatusChipTone,
 } from '../ui/index.ts';
 
 type RequestKind = ResidentRequest['kind'];
@@ -34,8 +46,10 @@ function validatePhoneRequest(
 ): string {
   if (is1812) {
     if (!phoneSlotAllowed) {
-      return validatePhone1812(phone || '1', directoryCode)
-        || 'Phone numbers are only supported on directory codes 24..50.';
+      return (
+        validatePhone1812(phone || '1', directoryCode) ||
+        'Phone numbers are only supported on directory codes 24..50.'
+      );
     }
     const phoneErr = validatePhone1812(phone, directoryCode);
     if (phoneErr || !phone.trim()) {
@@ -83,7 +97,14 @@ interface PortalRequestsTabProps {
 }
 
 export function PortalRequestsTab({
-  me, loadingMe, requests, loadingRequests, offline, submitting, onRefresh, onSubmit,
+  me,
+  loadingMe,
+  requests,
+  loadingRequests,
+  offline,
+  submitting,
+  onRefresh,
+  onSubmit,
 }: PortalRequestsTabProps) {
   const [reqKind, setReqKind] = useState<RequestKind>('phone');
   const [reqPhone, setReqPhone] = useState('');
@@ -112,7 +133,12 @@ export function PortalRequestsTab({
   const handleSubmit = async (event: SyntheticEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (activeKind === 'phone') {
-      const phoneErr = validatePhoneRequest(is1812, phoneSlotAllowed, me.unit.directoryCode, reqPhone);
+      const phoneErr = validatePhoneRequest(
+        is1812,
+        phoneSlotAllowed,
+        me.unit.directoryCode,
+        reqPhone,
+      );
       if (phoneErr) {
         setReqPhoneError(phoneErr);
         return;
@@ -131,7 +157,9 @@ export function PortalRequestsTab({
         <Surface level={1} pad={16}>
           <form onSubmit={handleSubmit} autoComplete="off">
             <Stack gap={16}>
-              <Typography variant="titleLarge" as="h2">Request a Change</Typography>
+              <Typography variant="titleLarge" as="h2">
+                Request a Change
+              </Typography>
               <Select
                 label="What do you need?"
                 value={activeKind}
@@ -144,7 +172,9 @@ export function PortalRequestsTab({
                 }}
               >
                 <SelectOption value="phone" label={REQUEST_KIND_LABELS.phone} />
-                {showHiddenOption && <SelectOption value="hidden" label={REQUEST_KIND_LABELS.hidden} />}
+                {showHiddenOption && (
+                  <SelectOption value="hidden" label={REQUEST_KIND_LABELS.hidden} />
+                )}
                 <SelectOption value="cardIssue" label={REQUEST_KIND_LABELS.cardIssue} />
                 <SelectOption value="other" label={REQUEST_KIND_LABELS.other} />
               </Select>
@@ -158,7 +188,12 @@ export function PortalRequestsTab({
                   required
                   disabled={!phoneSlotAllowed}
                   error={Boolean(reqPhoneError) || !phoneSlotAllowed}
-                  supportingText={phoneSupportingText(reqPhoneError, phoneSlotAllowed, is1812, me.unit.directoryCode)}
+                  supportingText={phoneSupportingText(
+                    reqPhoneError,
+                    phoneSlotAllowed,
+                    is1812,
+                    me.unit.directoryCode,
+                  )}
                   inputmode="tel"
                   maxlength={is1812 ? PHONE_MAX_LENGTH_1812 : undefined}
                   style={{ width: '100%' }}
@@ -193,10 +228,14 @@ export function PortalRequestsTab({
       ) : (
         <Surface level={1} pad={16}>
           <Stack gap={10}>
-            <Typography variant="titleLarge" as="h2">Change Requests</Typography>
+            <Typography variant="titleLarge" as="h2">
+              Change Requests
+            </Typography>
             <Alert severity="info">
               Online change requests are currently turned off for this community.
-              {me.gate.adminPhone ? ` Contact management at ${fmtPhone(me.gate.adminPhone)} for updates.` : ' Contact management directly for updates.'}
+              {me.gate.adminPhone
+                ? ` Contact management at ${fmtPhone(me.gate.adminPhone)} for updates.`
+                : ' Contact management directly for updates.'}
             </Alert>
           </Stack>
         </Surface>
@@ -205,7 +244,9 @@ export function PortalRequestsTab({
       <Surface level={1} pad={16}>
         <Stack gap={12}>
           <Inline gap={8} align="center" justify="space-between">
-            <Typography variant="titleLarge" as="h2">Your Past Requests</Typography>
+            <Typography variant="titleLarge" as="h2">
+              Your Past Requests
+            </Typography>
             <Button
               size="xs"
               variant="tonal"
@@ -234,10 +275,13 @@ export function PortalRequestsTab({
                   <Inline gap={12} justify="space-between" align="flex-start" wrap>
                     <div style={{ minWidth: 0, flex: '1 1 200px' }}>
                       <Typography variant="bodyMedium">
-                        <strong>{REQUEST_KIND_LABELS[req.kind] || req.kind}</strong> · {fmtTime(req.createdAt)}
+                        <strong>{REQUEST_KIND_LABELS[req.kind] || req.kind}</strong> ·{' '}
+                        {fmtTime(req.createdAt)}
                       </Typography>
                       {req.note && (
-                        <Typography variant="bodyMedium" tone="muted">{req.note}</Typography>
+                        <Typography variant="bodyMedium" tone="muted">
+                          {req.note}
+                        </Typography>
                       )}
                       {req.reviewNote && (
                         <Typography variant="bodySmall" tone="muted" style={{ display: 'block' }}>

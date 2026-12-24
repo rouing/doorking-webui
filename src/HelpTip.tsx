@@ -1,11 +1,19 @@
-import { useId, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent } from 'react';
+import {
+  useId,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type KeyboardEvent,
+  type MouseEvent,
+} from 'react';
 import { Tooltip } from 'material/react';
 import { HELP } from './help.ts';
 import { Icon, Popover, Typography } from './ui/index.ts';
 
-const NO_HOVER_QUERY = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
-  ? window.matchMedia('(hover: none)')
-  : null;
+const NO_HOVER_QUERY =
+  typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+    ? window.matchMedia('(hover: none)')
+    : null;
 
 function useTouchPointer(): boolean {
   return useSyncExternalStore(

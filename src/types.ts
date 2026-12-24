@@ -115,7 +115,9 @@ export interface PushSubscriptionInfo {
 }
 
 export type ResidentRequestKind = 'phone' | 'hidden' | 'cardIssue' | 'other';
-export interface ResidentRequestPayload { [key: string]: unknown }
+export interface ResidentRequestPayload {
+  [key: string]: unknown;
+}
 export type ResidentRequestStatus = 'pending' | 'approved' | 'rejected';
 
 export interface ResidentRequest {
@@ -320,9 +322,20 @@ export interface GateConfig {
   interface1816: 'Y' | 'N';
 }
 
-export interface DeviceRange { name: string; from: string; to: string }
-export interface GateFeatures { floors: boolean; elevators: boolean }
-export interface GateTracker { enabled: boolean; tracker1: boolean; tracker2: boolean }
+export interface DeviceRange {
+  name: string;
+  from: string;
+  to: string;
+}
+export interface GateFeatures {
+  floors: boolean;
+  elevators: boolean;
+}
+export interface GateTracker {
+  enabled: boolean;
+  tracker1: boolean;
+  tracker2: boolean;
+}
 
 export interface ResidentPortalPrefs {
   enabled: boolean;
@@ -452,7 +465,13 @@ export interface DataReply {
   apbEnabled?: boolean;
 }
 
-export interface ConflictView { kind: 'resident' | 'card' | 'setting'; key: string; label: string; gate: string; mine: string }
+export interface ConflictView {
+  kind: 'resident' | 'card' | 'setting';
+  key: string;
+  label: string;
+  gate: string;
+  mine: string;
+}
 
 export interface ResidentsReply {
   rows: ResidentRow[];
@@ -464,13 +483,28 @@ export interface ResidentsReply {
   cache: { exists: boolean; edited: boolean; conflicts: ConflictView[] };
   pulled: string;
   saved: string;
-  duplicates: { kind: 'directoryCode' | 'entryCode' | 'card' | 'device'; value: string; devType?: 'card' | 'transmitter' | 'access_code' | 'other'; holders: string[]; text: string }[];
+  duplicates: {
+    kind: 'directoryCode' | 'entryCode' | 'card' | 'device';
+    value: string;
+    devType?: 'card' | 'transmitter' | 'access_code' | 'other';
+    holders: string[];
+    text: string;
+  }[];
   grantAccessDigit?: string;
 }
 
 export interface GateSettingRow {
-  key: string; group: string; name: string; offset: number; size: number; value: string; gate: string;
-  editable: boolean; secret: boolean; note: string | null; maxLength: number | null;
+  key: string;
+  group: string;
+  name: string;
+  offset: number;
+  size: number;
+  value: string;
+  gate: string;
+  editable: boolean;
+  secret: boolean;
+  note: string | null;
+  maxLength: number | null;
   requires?: keyof GateCapabilities;
   kind: GateSettingKind;
   min?: number;
@@ -527,7 +561,10 @@ export interface GateInfo extends ProtocolGateInfo {
   serialBaud?: number;
 }
 
-export interface ProfileCheck { state: 'ok' | 'mismatch' | 'unknown'; chip: number | null }
+export interface ProfileCheck {
+  state: 'ok' | 'mismatch' | 'unknown';
+  chip: number | null;
+}
 export interface RelayHold {
   phone: string;
   relay: number;
@@ -954,7 +991,15 @@ export interface TransportsInfo {
 }
 
 export interface GateUser {
-  username: string; email: string; pendingEmail: string; phone: string; invited: boolean; role: GateRole; grantedBy: string; grantedAt: string; lastSignIn: string | null;
+  username: string;
+  email: string;
+  pendingEmail: string;
+  phone: string;
+  invited: boolean;
+  role: GateRole;
+  grantedBy: string;
+  grantedAt: string;
+  lastSignIn: string | null;
   ssoProviders?: string[];
   ssoProviderId?: string | null;
   ssoMode?: SsoMode;
@@ -964,15 +1009,34 @@ export interface GateUser {
 }
 
 export interface ApiKeyInfo {
-  id: string; name: string; role: GateRole; scopes: ApiKeyScope[] | null; createdBy: string; createdAt: string; expiresAt: string | null; lastUsedAt: string | null;
+  id: string;
+  name: string;
+  role: GateRole;
+  scopes: ApiKeyScope[] | null;
+  createdBy: string;
+  createdAt: string;
+  expiresAt: string | null;
+  lastUsedAt: string | null;
 }
 
 export interface GateLogin {
-  dksUser: string; dksPasswordSet: boolean; systemFamily: SystemFamily; boardInfo?: BoardInfo | null;
-  boardModel?: BoardModel | null; boardRevision?: BoardRevision | null; memPlus?: MemPlus | null;
-  profileCheck?: ProfileCheck; relayHolds: RelayHold[]; firmwareRange?: [number, number] | null;
-  connType?: ConnType; capabilities?: GateCapabilities;
-  dksPhone?: string; netHost?: string; netPort?: number; serialDevice?: string; serialBaud?: number;
+  dksUser: string;
+  dksPasswordSet: boolean;
+  systemFamily: SystemFamily;
+  boardInfo?: BoardInfo | null;
+  boardModel?: BoardModel | null;
+  boardRevision?: BoardRevision | null;
+  memPlus?: MemPlus | null;
+  profileCheck?: ProfileCheck;
+  relayHolds: RelayHold[];
+  firmwareRange?: [number, number] | null;
+  connType?: ConnType;
+  capabilities?: GateCapabilities;
+  dksPhone?: string;
+  netHost?: string;
+  netPort?: number;
+  serialDevice?: string;
+  serialBaud?: number;
   bridge?: BridgeDeviceInfo;
 }
 
@@ -985,49 +1049,49 @@ export interface AppDownloadLinks {
 
 export type SessionReply =
   | {
-    loggedIn: false;
-    setup?: boolean;
-    emailEnabled: boolean;
-    sso: SsoProviderInfo[];
-    social?: PublicSocialProviderInfo[];
-    apps?: AppDownloadLinks;
-    branding?: GateBranding | null;
-  }
+      loggedIn: false;
+      setup?: boolean;
+      emailEnabled: boolean;
+      sso: SsoProviderInfo[];
+      social?: PublicSocialProviderInfo[];
+      apps?: AppDownloadLinks;
+      branding?: GateBranding | null;
+    }
   | {
-    loggedIn: true;
-    user: string;
-    email: string;
-    pendingEmail: string;
-    phone: string;
-    dark: boolean;
-    notifyAccess: boolean;
-    notifyAlerts: boolean;
-    alertPrefs?: AlertPrefs;
-    emailEnabled: boolean;
-    mustChangePassword: boolean;
-    sso: SsoProviderInfo[];
-    social?: PublicSocialProviderInfo[];
-    authClass?: SessionAuthClass;
-    accountSecurityLocked?: boolean;
-    hasHiddenStaffGates?: boolean;
-    apps?: AppDownloadLinks;
-    branding?: GateBranding | null;
-    hasPassword: boolean;
-    passwordAllowed: boolean;
-    hasPasskey: boolean;
-    stepUpMinutes: number;
-    strongUntil: string | null;
-    isResidentOnly?: boolean;
-    hasPortalUnit?: boolean;
-    hubOrigin?: string | null;
-    verifiedGateCount?: number;
-    transports?: TransportsInfo;
-    gate: GateInfo | null;
-    defaults: GateConfig;
-    boardModels?: { model: BoardModel; systemFamily: SystemFamily }[];
-    boardRevisions?: BoardRevision[];
-    holidayList: { name: string; month: number; day: number }[];
-  };
+      loggedIn: true;
+      user: string;
+      email: string;
+      pendingEmail: string;
+      phone: string;
+      dark: boolean;
+      notifyAccess: boolean;
+      notifyAlerts: boolean;
+      alertPrefs?: AlertPrefs;
+      emailEnabled: boolean;
+      mustChangePassword: boolean;
+      sso: SsoProviderInfo[];
+      social?: PublicSocialProviderInfo[];
+      authClass?: SessionAuthClass;
+      accountSecurityLocked?: boolean;
+      hasHiddenStaffGates?: boolean;
+      apps?: AppDownloadLinks;
+      branding?: GateBranding | null;
+      hasPassword: boolean;
+      passwordAllowed: boolean;
+      hasPasskey: boolean;
+      stepUpMinutes: number;
+      strongUntil: string | null;
+      isResidentOnly?: boolean;
+      hasPortalUnit?: boolean;
+      hubOrigin?: string | null;
+      verifiedGateCount?: number;
+      transports?: TransportsInfo;
+      gate: GateInfo | null;
+      defaults: GateConfig;
+      boardModels?: { model: BoardModel; systemFamily: SystemFamily }[];
+      boardRevisions?: BoardRevision[];
+      holidayList: { name: string; month: number; day: number }[];
+    };
 
 export interface HistoryEvent {
   id: string;
@@ -1037,16 +1101,29 @@ export interface HistoryEvent {
   summary: string;
   result?: string;
   error?: string;
-  details?: { key: string; label: string; change: string; fields: { field: string; from: string; to: string }[] }[];
+  details?: {
+    key: string;
+    label: string;
+    change: string;
+    fields: { field: string; from: string; to: string }[];
+  }[];
   revertOf?: string;
   revertible: boolean;
   revertedBy: { id: string; user: string; time: string } | null;
 }
 
-export interface HistoryReply { events: HistoryEvent[]; users: GateUser[] }
+export interface HistoryReply {
+  events: HistoryEvent[];
+  users: GateUser[];
+}
 
 export interface EntryChange {
-  id: string; time: string; user: string; action: string; summary: string; change: string;
+  id: string;
+  time: string;
+  user: string;
+  action: string;
+  summary: string;
+  change: string;
   fields: { field: string; from: string; to: string }[];
   revertedBy: { id: string; user: string; time: string } | null;
 }
@@ -1073,9 +1150,15 @@ export interface Schedule extends ScheduleInput {
   queued?: boolean;
 }
 
-export interface SchedulesReply { schedules: Schedule[] }
+export interface SchedulesReply {
+  schedules: Schedule[];
+}
 
-export interface CameraChannel { channel: number; name: string; relays?: number[] }
+export interface CameraChannel {
+  channel: number;
+  name: string;
+  relays?: number[];
+}
 
 export interface CameraSettings {
   enabled: boolean;
@@ -1115,16 +1198,35 @@ export interface SnapshotRun {
   stopping?: boolean;
   error?: string;
   progress?: {
-    minutes: number; minutesDone: number; frames: number; framesDone: number; current: string | null;
+    minutes: number;
+    minutesDone: number;
+    frames: number;
+    framesDone: number;
+    current: string | null;
     byMinute: Record<string, { frames: number; done: number }>;
   };
-  result?: { minutes: number; done: number; partial: number; failed: number; stopped: boolean; error?: string } | null;
+  result?: {
+    minutes: number;
+    done: number;
+    partial: number;
+    failed: number;
+    stopped: boolean;
+    error?: string;
+  } | null;
 }
 
-export interface SnapshotsReply { snapshots: Record<string, SnapshotMinute>; run: SnapshotRun | null }
+export interface SnapshotsReply {
+  snapshots: Record<string, SnapshotMinute>;
+  run: SnapshotRun | null;
+}
 
 // code '2' indicates an expansion relay comm error (state 'Unknown') on 1812 boards.
-export interface Relay { relay: number; code: '0' | '1' | '2' | (string & {}); state: string; name: string }
+export interface Relay {
+  relay: number;
+  code: '0' | '1' | '2' | (string & {});
+  state: string;
+  name: string;
+}
 export type RelayStatus = Relay;
 
 export interface RelayTimer {
@@ -1214,11 +1316,7 @@ export interface AccessAuditReply {
 }
 
 export type WebhookEvent =
-  | 'pull.completed'
-  | 'send.completed'
-  | 'send.failed'
-  | 'relay.changed'
-  | 'suspicious.reported';
+  'pull.completed' | 'send.completed' | 'send.failed' | 'relay.changed' | 'suspicious.reported';
 
 export interface WebhookInfo {
   id: string;
@@ -1262,7 +1360,13 @@ export interface PortalMeReply {
     email: string;
   };
   portal: ResidentPortalPrefs & { buzzRelayLabels: { relay: number; name: string }[] };
-  reroll: { usedToday: number; maxPerDay: number; remainingToday: number; pendingSend: boolean; nextScheduledSend: string | null };
+  reroll: {
+    usedToday: number;
+    maxPerDay: number;
+    remainingToday: number;
+    pendingSend: boolean;
+    nextScheduledSend: string | null;
+  };
 }
 
 export interface PortalActivityReply {

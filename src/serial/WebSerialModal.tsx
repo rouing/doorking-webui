@@ -34,7 +34,12 @@ import { useBackLayer } from '../back.ts';
 import { useConfirm } from '../Confirm.tsx';
 import { Series30Error } from '@rouing/doorking-protocol/series30';
 import { relayLabel } from '../format.ts';
-import { FULL_IMAGE_SYNC_1812_NOTE, FULL_IMAGE_SYNC_NOTE, LOCAL_SERIAL_UNSUPPORTED_NOTE, serialBaudChoices } from '../lib/shared.ts';
+import {
+  FULL_IMAGE_SYNC_1812_NOTE,
+  FULL_IMAGE_SYNC_NOTE,
+  LOCAL_SERIAL_UNSUPPORTED_NOTE,
+  serialBaudChoices,
+} from '../lib/shared.ts';
 import { ChangesDiffTable } from '../panes/ChangesDiffTable.tsx';
 import { OverwriteConfirmBody } from '../panes/WorkingCopyBar.tsx';
 import {
@@ -74,7 +79,8 @@ export interface WebSerialModalProps {
   onSynced: (summary: string) => Promise<void> | void;
 }
 
-const SERIES1812_WRITES_DISABLED_NOTE = 'Sending changes to 1812 gates is currently disabled on this server.';
+const SERIES1812_WRITES_DISABLED_NOTE =
+  'Sending changes to 1812 gates is currently disabled on this server.';
 
 const MODE_TITLES: Record<WebSerialMode, string> = {
   residents: 'Pull residents via Local RS-232',
@@ -84,7 +90,9 @@ const MODE_TITLES: Record<WebSerialMode, string> = {
 };
 
 function isWebSerialMode(value: string): value is WebSerialMode {
-  return value === 'residents' || value === 'transactions' || value === 'send' || value === 'relays';
+  return (
+    value === 'residents' || value === 'transactions' || value === 'send' || value === 'relays'
+  );
 }
 
 const PHASE_LABELS: Record<LocalSyncPhase, string> = {
@@ -129,13 +137,16 @@ export function WebSerialModal({
   const baudChoicesRef = useRef({ offeredBauds, defaultBaud });
   baudChoicesRef.current = { offeredBauds, defaultBaud };
   const writesEnabled = caps.writesEnabled !== false;
-  const effectiveInitialMode: WebSerialMode = !localRelaysAllowed && initialMode === 'relays' ? 'residents' : initialMode;
+  const effectiveInitialMode: WebSerialMode =
+    !localRelaysAllowed && initialMode === 'relays' ? 'residents' : initialMode;
   const [mode, setMode] = useState<WebSerialMode>(effectiveInitialMode);
   const [baudRate, setBaudRate] = useState<SerialBaudRate>(() => {
     const saved = loadWebSerialPrefs(gate.phoneNumber, gate.serialBaud, gate.systemFamily).baudRate;
     return pickBaud(saved, offeredBauds, defaultBaud);
   });
-  const [flowControl, setFlowControl] = useState<SerialFlowControl>(() => loadWebSerialPrefs(gate.phoneNumber, gate.serialBaud, gate.systemFamily).flowControl);
+  const [flowControl, setFlowControl] = useState<SerialFlowControl>(
+    () => loadWebSerialPrefs(gate.phoneNumber, gate.serialBaud, gate.systemFamily).flowControl,
+  );
   const [port, setPort] = useState<SerialPort | null>(null);
   const [running, setRunning] = useState(false);
   const [phase, setPhase] = useState<LocalSyncPhase | null>(null);
@@ -157,7 +168,13 @@ export function WebSerialModal({
     if (!open) return;
     setMode(effectiveInitialMode);
     const saved = loadWebSerialPrefs(gate.phoneNumber, gate.serialBaud, gate.systemFamily);
-    setBaudRate(pickBaud(saved.baudRate, baudChoicesRef.current.offeredBauds, baudChoicesRef.current.defaultBaud));
+    setBaudRate(
+      pickBaud(
+        saved.baudRate,
+        baudChoicesRef.current.offeredBauds,
+        baudChoicesRef.current.defaultBaud,
+      ),
+    );
     setFlowControl(saved.flowControl);
     setError('');
     setOobError('');
@@ -174,7 +191,9 @@ export function WebSerialModal({
         const first = ports[0];
         if (alive && first) setPort((cur) => cur ?? first);
       });
-      return () => { alive = false; };
+      return () => {
+        alive = false;
+      };
     }
     return undefined;
   }, [open, effectiveInitialMode, gate.phoneNumber, gate.serialBaud, gate.systemFamily, supported]);
@@ -193,11 +212,21 @@ export function WebSerialModal({
     let alive = true;
     setPreviewLoading(true);
     setError('');
-    void gapi<SendPreview>('GET', '/send').then(
-      (preview) => { if (alive) setSendPreview(preview); },
-      (err) => { if (alive) setError(errorText(err)); },
-    ).finally(() => { if (alive) setPreviewLoading(false); });
-    return () => { alive = false; };
+    void gapi<SendPreview>('GET', '/send')
+      .then(
+        (preview) => {
+          if (alive) setSendPreview(preview);
+        },
+        (err) => {
+          if (alive) setError(errorText(err));
+        },
+      )
+      .finally(() => {
+        if (alive) setPreviewLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
   }, [open, mode, canSend, readOnly, isAdmin, writesEnabled, gapi]);
 
   // Fetch per-user hiddenRelays when in 'relays' mode.
@@ -205,10 +234,16 @@ export function WebSerialModal({
     if (!open || mode !== 'relays') return;
     let alive = true;
     void api<{ hiddenRelays?: Record<string, number[]> }>('GET', '/api/me').then(
-      (me) => { if (alive) setHiddenRelays(me.hiddenRelays?.[gate.phoneNumber] ?? []); },
-      () => { if (alive) setHiddenRelays([]); },
+      (me) => {
+        if (alive) setHiddenRelays(me.hiddenRelays?.[gate.phoneNumber] ?? []);
+      },
+      () => {
+        if (alive) setHiddenRelays([]);
+      },
     );
-    return () => { alive = false; };
+    return () => {
+      alive = false;
+    };
   }, [open, mode, gate.phoneNumber]);
 
   const appendLog = useCallback((line: string) => {
@@ -306,10 +341,16 @@ export function WebSerialModal({
         // Server already ran applyResidentsPull on verification mismatch; sync UI state & preview.
         try {
           await onSynced?.('Send verification mismatch; refreshed working copy from gate.');
-        } catch { /* keep the 409 error visible */ }
+        } catch {
+          /* keep the 409 error visible */
+        }
         void gapi<SendPreview>('GET', '/send').then(
-          (preview) => { setSendPreview(preview); },
-          () => { setSendPreview(null); },
+          (preview) => {
+            setSendPreview(preview);
+          },
+          () => {
+            setSendPreview(null);
+          },
         );
       }
     } finally {
@@ -321,8 +362,12 @@ export function WebSerialModal({
 
   const refreshSendPreview = () => {
     void gapi<SendPreview>('GET', '/send').then(
-      (preview) => { setSendPreview(preview); },
-      () => { setSendPreview(null); },
+      (preview) => {
+        setSendPreview(preview);
+      },
+      () => {
+        setSendPreview(null);
+      },
     );
   };
 
@@ -332,25 +377,31 @@ export function WebSerialModal({
     const chosen = await ensurePortInGesture();
     if (!chosen) return;
 
-    await runWithPort(chosen, async (commonOpts) => {
-      if (mode === 'residents' || mode === 'transactions') {
-        const reply = await runWebSerialPull(gate.phoneNumber, mode, commonOpts);
-        setSummary(reply.summary || (mode === 'residents' ? 'Residents pulled.' : 'Activity pulled.'));
-        await onSynced(reply.summary || 'Local RS-232 sync completed.');
-        return;
-      }
-      if (mode === 'send') {
-        const reply = await runWebSerialSend(gate.phoneNumber, {
-          ...commonOpts,
-          expectedChangedBlocks: sendPreview?.changedBlocks,
-        });
-        setSummary(reply.summary || 'Working copy sent and verified.');
-        await onSynced(reply.summary || 'Local RS-232 send verified.');
-        return;
-      }
-      const codes = await runWebSerialRelaysRead(commonOpts);
-      setRelayCodes(codes);
-    }, mode === 'send');
+    await runWithPort(
+      chosen,
+      async (commonOpts) => {
+        if (mode === 'residents' || mode === 'transactions') {
+          const reply = await runWebSerialPull(gate.phoneNumber, mode, commonOpts);
+          setSummary(
+            reply.summary || (mode === 'residents' ? 'Residents pulled.' : 'Activity pulled.'),
+          );
+          await onSynced(reply.summary || 'Local RS-232 sync completed.');
+          return;
+        }
+        if (mode === 'send') {
+          const reply = await runWebSerialSend(gate.phoneNumber, {
+            ...commonOpts,
+            expectedChangedBlocks: sendPreview?.changedBlocks,
+          });
+          setSummary(reply.summary || 'Working copy sent and verified.');
+          await onSynced(reply.summary || 'Local RS-232 send verified.');
+          return;
+        }
+        const codes = await runWebSerialRelaysRead(commonOpts);
+        setRelayCodes(codes);
+      },
+      mode === 'send',
+    );
   };
 
   const handleOobPull = async () => {
@@ -377,21 +428,25 @@ export function WebSerialModal({
       body: <OverwriteConfirmBody />,
     });
     if (!ok) return;
-    await runWithPort(chosen, async (commonOpts) => {
-      const reply = await runWebSerialSend(gate.phoneNumber, {
-        ...commonOpts,
-        expectedChangedBlocks: sendPreview?.changedBlocks,
-        forceOverwrite: true,
-      });
-      setSummary(reply.summary || 'Working copy sent and verified.');
-      await onSynced(reply.summary || 'Local RS-232 send verified.');
-    }, true);
+    await runWithPort(
+      chosen,
+      async (commonOpts) => {
+        const reply = await runWebSerialSend(gate.phoneNumber, {
+          ...commonOpts,
+          expectedChangedBlocks: sendPreview?.changedBlocks,
+          forceOverwrite: true,
+        });
+        setSummary(reply.summary || 'Working copy sent and verified.');
+        await onSynced(reply.summary || 'Local RS-232 send verified.');
+      },
+      true,
+    );
   };
 
   const handleToggleRelay = async (relayNum: number) => {
     if (running || !relayCodes || !isAdmin || readOnly) return;
     // CRITICAL: Check/select serial port BEFORE awaiting confirm() while still inside the click user gesture.
-    const chosen = port ?? await handleSelectPort();
+    const chosen = port ?? (await handleSelectPort());
     if (!chosen) return;
 
     const on = relayCodes[relayNum] !== '1';
@@ -433,11 +488,19 @@ export function WebSerialModal({
   const openableRelays = gate.openableRelays;
   const visibleRelays = openableRelays.filter((r) => !hiddenRelays.includes(r));
   const displayedRelays = visibleRelays.length > 0 ? visibleRelays : openableRelays;
-  const changedBlocks = sendPreview ? Object.entries(sendPreview.changedBlocks).filter(([, list]) => list.length > 0) : [];
+  const changedBlocks = sendPreview
+    ? Object.entries(sendPreview.changedBlocks).filter(([, list]) => list.length > 0)
+    : [];
   const profileBlockers = sendPreview?.profileBlockers ?? [];
-  const sendBlocked = mode === 'send' && (
-    !isAdmin || readOnly || !canSend || !writesEnabled || previewLoading || !sendPreview || profileBlockers.length > 0
-  );
+  const sendBlocked =
+    mode === 'send' &&
+    (!isAdmin ||
+      readOnly ||
+      !canSend ||
+      !writesEnabled ||
+      previewLoading ||
+      !sendPreview ||
+      profileBlockers.length > 0);
 
   const progressLabel = phase ? PHASE_LABELS[phase] : progress === 100 ? 'Complete' : 'Working…';
 
@@ -452,7 +515,9 @@ export function WebSerialModal({
           style={{ '--dk-dialog-max-width': '640px' } as CSSProperties}
           divider
           noCloseOnScrimClick
-          onCancel={(event) => { if (running) event.preventDefault(); }}
+          onCancel={(event) => {
+            if (running) event.preventDefault();
+          }}
           onClose={handleClose}
           headline={
             <Inline gap={8} align="center">
@@ -477,7 +542,9 @@ export function WebSerialModal({
                   icon={ICON_SVG.refresh}
                   loading={running}
                   disabled={running || !supported}
-                  onClick={() => { void startTransfer(); }}
+                  onClick={() => {
+                    void startTransfer();
+                  }}
                 >
                   {relayCodes ? 'Refresh relays' : 'Connect & read relays'}
                 </Button>
@@ -486,7 +553,9 @@ export function WebSerialModal({
                   variant="filled"
                   loading={running}
                   disabled={running || !supported || sendBlocked}
-                  onClick={() => { void startTransfer(); }}
+                  onClick={() => {
+                    void startTransfer();
+                  }}
                 >
                   {mode === 'residents'
                     ? 'Pull residents'
@@ -540,7 +609,13 @@ export function WebSerialModal({
 
             <Surface level={4} pad={14} radius="lg">
               <Stack gap={12}>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12 }}>
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
+                    gap: 12,
+                  }}
+                >
                   <Select
                     variant="filled"
                     label="Baud rate"
@@ -548,7 +623,8 @@ export function WebSerialModal({
                     disabled={running || !supported}
                     onChange={(event) => {
                       const next = Number(event.detail.value);
-                      if (offeredBauds.some((b) => b === next)) updateBaud(pickBaud(next, offeredBauds, baudRate));
+                      if (offeredBauds.some((b) => b === next))
+                        updateBaud(pickBaud(next, offeredBauds, baudRate));
                     }}
                   >
                     {offeredBauds.map((b) => (
@@ -574,13 +650,17 @@ export function WebSerialModal({
                     size="sm"
                     icon="usb"
                     tone={port ? 'success' : 'neutral'}
-                    label={port ? `Selected: ${formatSerialPortLabel(port)}` : 'No serial port selected'}
+                    label={
+                      port ? `Selected: ${formatSerialPortLabel(port)}` : 'No serial port selected'
+                    }
                   />
                   <Button
                     size="s"
                     variant="tonal"
                     disabled={running || !supported}
-                    onClick={() => { void handleSelectPort(); }}
+                    onClick={() => {
+                      void handleSelectPort();
+                    }}
                   >
                     {port ? 'Change port' : 'Select port'}
                   </Button>
@@ -590,34 +670,45 @@ export function WebSerialModal({
 
             {mode === 'send' && (
               <Stack gap={10}>
-                {!writesEnabled && (
-                  <Alert severity="info">
-                    {SERIES1812_WRITES_DISABLED_NOTE}
-                  </Alert>
-                )}
+                {!writesEnabled && <Alert severity="info">{SERIES1812_WRITES_DISABLED_NOTE}</Alert>}
                 {writesEnabled && !canSend && (
                   <Alert severity="info">
-                    No unsent working-copy changes are ready to send (or there are unresolved conflicts on the Residents page).
+                    No unsent working-copy changes are ready to send (or there are unresolved
+                    conflicts on the Residents page).
                   </Alert>
                 )}
                 {writesEnabled && canSend && previewLoading && (
-                  <Typography variant="bodyMedium" tone="muted">Loading send preview…</Typography>
+                  <Typography variant="bodyMedium" tone="muted">
+                    Loading send preview…
+                  </Typography>
                 )}
                 {sendPreview && (
                   <Stack gap={8}>
                     <Alert severity="warning">
-                      <strong>This changes the physical gate.</strong> {is1812 ? FULL_IMAGE_SYNC_1812_NOTE : FULL_IMAGE_SYNC_NOTE} A check pull runs immediately afterward to verify.
+                      <strong>This changes the physical gate.</strong>{' '}
+                      {is1812 ? FULL_IMAGE_SYNC_1812_NOTE : FULL_IMAGE_SYNC_NOTE} A check pull runs
+                      immediately afterward to verify.
                     </Alert>
                     {profileBlockers.length > 0 && (
                       <Alert severity="error">
                         <Stack gap={4}>
                           <strong>Send blocked by gate profile restrictions:</strong>
-                          <ChangesDiffTable changes={profileBlockers} fromLabel="Gate" toLabel="New" maxHeight={180} />
+                          <ChangesDiffTable
+                            changes={profileBlockers}
+                            fromLabel="Gate"
+                            toLabel="New"
+                            maxHeight={180}
+                          />
                         </Stack>
                       </Alert>
                     )}
                     {sendPreview.changes && sendPreview.changes.length > 0 && (
-                      <ChangesDiffTable changes={sendPreview.changes} fromLabel="Gate" toLabel="New" maxHeight={200} />
+                      <ChangesDiffTable
+                        changes={sendPreview.changes}
+                        fromLabel="Gate"
+                        toLabel="New"
+                        maxHeight={200}
+                      />
                     )}
                     {changedBlocks.length > 0 && (
                       <Stack gap={2}>
@@ -630,18 +721,23 @@ export function WebSerialModal({
                     )}
                   </Stack>
                 )}
-                {running && (phase === 'writing' || phase === 'verifying' || phase === 'committing') && (
-                  <Alert severity="warning">
-                    <strong>Do not disconnect the USB/RS-232 cable or close this tab until the transfer finishes.</strong>
-                  </Alert>
-                )}
+                {running &&
+                  (phase === 'writing' || phase === 'verifying' || phase === 'committing') && (
+                    <Alert severity="warning">
+                      <strong>
+                        Do not disconnect the USB/RS-232 cable or close this tab until the transfer
+                        finishes.
+                      </strong>
+                    </Alert>
+                  )}
               </Stack>
             )}
 
             {mode === 'relays' && (
               <Stack gap={12}>
                 <Typography variant="bodyMedium" tone="muted">
-                  Reads and controls relays directly over RS-232 while plugged in. Every toggle is immediately re-read and logged to gate history.
+                  Reads and controls relays directly over RS-232 while plugged in. Every toggle is
+                  immediately re-read and logged to gate history.
                 </Typography>
                 {relayCodes && (
                   <Inline gap={10} wrap>
@@ -656,15 +752,33 @@ export function WebSerialModal({
                           size="m"
                           className={heldOpen ? 'dk-tone-warning' : undefined}
                           disabled={running || !isAdmin || readOnly}
-                          onClick={() => { void handleToggleRelay(r); }}
+                          onClick={() => {
+                            void handleToggleRelay(r);
+                          }}
                           style={{ minWidth: 165 }}
                         >
                           <Inline gap={8} align="center" as="span">
                             <Icon name={heldOpen ? 'lockOpenOutlined' : 'lockOutlined'} size={18} />
-                            <span style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', textAlign: 'left', lineHeight: 1.25 }}>
-                              <Typography as="span" variant="titleSmall" style={{ fontWeight: 700 }}>{label}</Typography>
+                            <span
+                              style={{
+                                display: 'flex',
+                                flexDirection: 'column',
+                                alignItems: 'flex-start',
+                                textAlign: 'left',
+                                lineHeight: 1.25,
+                              }}
+                            >
+                              <Typography
+                                as="span"
+                                variant="titleSmall"
+                                style={{ fontWeight: 700 }}
+                              >
+                                {label}
+                              </Typography>
                               <Typography as="span" variant="bodySmall" style={{ opacity: 0.85 }}>
-                                {heldOpen ? 'Held open — tap to release' : 'Closed — tap to hold open'}
+                                {heldOpen
+                                  ? 'Held open — tap to release'
+                                  : 'Closed — tap to hold open'}
                               </Typography>
                             </span>
                           </Inline>
@@ -745,7 +859,9 @@ export function WebSerialModal({
                       size="s"
                       variant="tonal"
                       disabled={running || !supported}
-                      onClick={() => { void handleOobPull(); }}
+                      onClick={() => {
+                        void handleOobPull();
+                      }}
                     >
                       Pull
                     </Button>
@@ -755,7 +871,9 @@ export function WebSerialModal({
                         variant="filled"
                         className="dk-tone-error"
                         disabled={running || !supported}
-                        onClick={() => { void handleOobOverwrite(); }}
+                        onClick={() => {
+                          void handleOobOverwrite();
+                        }}
                       >
                         Overwrite anyway
                       </Button>

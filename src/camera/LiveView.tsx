@@ -8,7 +8,9 @@ import { startWebTrace, type WebTraceHandle } from '../firebase.ts';
 import { Alert, ICON_SVG, Inline, Stack, Surface, Typography } from '../ui/index.ts';
 
 const PAUSE_MS = 10 * 60000;
-type Status = { kind: 'connecting' | 'playing' } | { kind: 'stopped'; text: string; retry: boolean; isError?: boolean };
+type Status =
+  | { kind: 'connecting' | 'playing' }
+  | { kind: 'stopped'; text: string; retry: boolean; isError?: boolean };
 
 interface LiveViewProps {
   phone: string;
@@ -21,7 +23,12 @@ interface LiveViewProps {
  * Live camera: the top-right camera button opens a window with the server's MJPEG stream in an <img>.
  * Closing or minimizing the window ends the stream, and it pauses after 10 minutes.
  */
-export function LiveView({ phone, settings, hideFloatingToggle = false, openSignal = 0 }: LiveViewProps) {
+export function LiveView({
+  phone,
+  settings,
+  hideFloatingToggle = false,
+  openSignal = 0,
+}: LiveViewProps) {
   const [dock, setDock] = useState<'closed' | 'min' | 'open'>('closed');
   useBackLayer(dock === 'open', () => setDock('closed'), undefined, { escape: true });
   const [channel, setChannel] = useState(String(settings.channels[0]?.channel ?? 1));
@@ -50,7 +57,8 @@ export function LiveView({ phone, settings, hideFloatingToggle = false, openSign
   }, [openSignal]);
 
   useEffect(() => {
-    if (!settings.channels.some((saved) => String(saved.channel) === channel)) setChannel(String(settings.channels[0]?.channel ?? 1));
+    if (!settings.channels.some((saved) => String(saved.channel) === channel))
+      setChannel(String(settings.channels[0]?.channel ?? 1));
   }, [settings, channel]);
 
   const isStopped = status.kind === 'stopped';
@@ -64,7 +72,10 @@ export function LiveView({ phone, settings, hideFloatingToggle = false, openSign
         setStatus({ kind: 'playing' });
       }
     }, 300);
-    const pause = setTimeout(() => setStatus({ kind: 'stopped', text: 'Live view paused after 10 minutes.', retry: true }), PAUSE_MS);
+    const pause = setTimeout(
+      () => setStatus({ kind: 'stopped', text: 'Live view paused after 10 minutes.', retry: true }),
+      PAUSE_MS,
+    );
     const onVisibility = () => {
       if (document.visibilityState !== 'visible') {
         setStatus({ kind: 'stopped', text: 'Live view paused in background.', retry: true });
@@ -78,9 +89,14 @@ export function LiveView({ phone, settings, hideFloatingToggle = false, openSign
     };
   }, [dock, attempt, isStopped]);
 
-  const start = () => { setStatus({ kind: 'connecting' }); setAttempt(Date.now()); };
+  const start = () => {
+    setStatus({ kind: 'connecting' });
+    setAttempt(Date.now());
+  };
   const streaming = dock === 'open' && !isStopped;
-  const src = streaming ? gateUrl(phone, `/cameras/live/${channel}?quality=${quality}&t=${attempt}`) : undefined;
+  const src = streaming
+    ? gateUrl(phone, `/cameras/live/${channel}?quality=${quality}&t=${attempt}`)
+    : undefined;
 
   useEffect(() => {
     if (!src) return undefined;
@@ -104,7 +120,10 @@ export function LiveView({ phone, settings, hideFloatingToggle = false, openSign
   }, [src]);
 
   const toggleOpen = () => {
-    if (dock === 'open') { setDock('closed'); return; }
+    if (dock === 'open') {
+      setDock('closed');
+      return;
+    }
     setDock('open');
     start();
   };
@@ -122,34 +141,43 @@ export function LiveView({ phone, settings, hideFloatingToggle = false, openSign
           className="live-toggle"
           style={{
             borderRadius: '50%',
-            boxShadow: '0 4px 12px color-mix(in srgb, var(--mtrl-sys-color-shadow) 22%, transparent)',
+            boxShadow:
+              '0 4px 12px color-mix(in srgb, var(--mtrl-sys-color-shadow) 22%, transparent)',
           }}
         />
       )}
       {dock !== 'closed' && (
-        <Surface
-          level={3}
-          pad={12}
-          radius="lg"
-          className="live-window"
-        >
+        <Surface level={3} pad={12} radius="lg" className="live-window">
           <Inline gap={8} wrap align="center" style={{ marginBottom: dock === 'open' ? 8 : 0 }}>
-            <Typography variant="titleSmall" style={{ fontWeight: 700 }}>View Camera</Typography>
+            <Typography variant="titleSmall" style={{ fontWeight: 700 }}>
+              View Camera
+            </Typography>
             {settings.channels.length > 1 && (
               <Choice
                 title="Channel"
                 ariaLabel="Channel"
                 value={channel}
-                onChange={(value) => { setChannel(value); start(); }}
-                options={settings.channels.map((ch) => [String(ch.channel), ch.name || `Channel ${ch.channel}`] as const)}
+                onChange={(value) => {
+                  setChannel(value);
+                  start();
+                }}
+                options={settings.channels.map(
+                  (ch) => [String(ch.channel), ch.name || `Channel ${ch.channel}`] as const,
+                )}
               />
             )}
             <Choice
               title="Quality"
               ariaLabel="Quality"
               value={quality}
-              onChange={(value) => { setQuality(value); start(); }}
-              options={[['low', 'Low quality'], ['high', 'High quality']]}
+              onChange={(value) => {
+                setQuality(value);
+                start();
+              }}
+              options={[
+                ['low', 'Low quality'],
+                ['high', 'High quality'],
+              ]}
             />
             <div style={{ flexGrow: 1 }} />
             <IconButton
@@ -158,7 +186,10 @@ export function LiveView({ phone, settings, hideFloatingToggle = false, openSign
               ariaLabel={dock === 'min' ? 'Restore' : 'Minimize'}
               title={dock === 'min' ? 'Restore' : 'Minimize'}
               icon={dock === 'min' ? ICON_SVG.openInFull : ICON_SVG.remove}
-              onClick={() => { setDock(dock === 'min' ? 'open' : 'min'); if (dock === 'min') start(); }}
+              onClick={() => {
+                setDock(dock === 'min' ? 'open' : 'min');
+                if (dock === 'min') start();
+              }}
             />
             <IconButton
               variant="standard"

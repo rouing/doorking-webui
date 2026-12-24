@@ -9,14 +9,7 @@ import type { GateActions, WorkingCopyState } from '../panes/WorkingCopyBar.tsx'
 import { LOCAL_SERIAL_UNSUPPORTED_NOTE, serverInitiated } from '../lib/shared.ts';
 import { isWebSerialSupported } from '../serial/web-serial-stream.ts';
 import type { WebSerialMode } from '../serial/WebSerialModal.tsx';
-import {
-  ICON_SVG,
-  Inline,
-  InteractiveRow,
-  Stack,
-  StatusChip,
-  Typography,
-} from '../ui/index.ts';
+import { ICON_SVG, Inline, InteractiveRow, Stack, StatusChip, Typography } from '../ui/index.ts';
 import { GateSwitcher } from './GateSwitcher.tsx';
 import { NAV, pageShown, PINNED_NAV, type NavKey } from './pages.ts';
 
@@ -77,7 +70,9 @@ function NavButton({ label, current, onClick }: NavButtonProps) {
         padding: '6px 12px',
         minHeight: 34,
         backgroundColor: current ? 'var(--mtrl-sys-color-secondary-container)' : undefined,
-        color: current ? 'var(--mtrl-sys-color-on-secondary-container)' : 'var(--mtrl-sys-color-on-surface)',
+        color: current
+          ? 'var(--mtrl-sys-color-on-secondary-container)'
+          : 'var(--mtrl-sys-color-on-surface)',
       }}
     >
       <Typography variant="bodyMedium" as="span" style={{ fontWeight: current ? 600 : 400 }}>
@@ -106,8 +101,20 @@ interface GateConnectionProps {
  * The desktop sidebar's gate connection: only shows actions that are currently clickable (save/discard unsaved edits,
  * Send to gate / Reset to gate when available, pulls when idle), plus the running or last connection status.
  */
-function GateConnection({ job, progressShown, actions, readOnly, isAdmin, draft, onPull, onShowProgress,
-  onNotify, serverInitiated: isServer, writesEnabled = true, onOpenWebSerial }: GateConnectionProps) {
+function GateConnection({
+  job,
+  progressShown,
+  actions,
+  readOnly,
+  isAdmin,
+  draft,
+  onPull,
+  onShowProgress,
+  onNotify,
+  serverInitiated: isServer,
+  writesEnabled = true,
+  onOpenWebSerial,
+}: GateConnectionProps) {
   const sendTipId = useId();
   const pullResTipId = useId();
   const pullActTipId = useId();
@@ -115,10 +122,16 @@ function GateConnection({ job, progressShown, actions, readOnly, isAdmin, draft,
   const statusLabel = jobLabel(job);
   const webSerial = isWebSerialSupported();
   const localDisabledReason = !isServer
-    ? (!isAdmin ? 'Ask a gate admin to connect via Local RS-232.' : !webSerial ? LOCAL_SERIAL_UNSUPPORTED_NOTE : '')
+    ? !isAdmin
+      ? 'Ask a gate admin to connect via Local RS-232.'
+      : !webSerial
+        ? LOCAL_SERIAL_UNSUPPORTED_NOTE
+        : ''
     : '';
   const localBlocked = !isServer && Boolean(localDisabledReason || !onOpenWebSerial);
-  const writesDisabledReason = !writesEnabled ? 'Sending changes to this gate is currently disabled on this server.' : '';
+  const writesDisabledReason = !writesEnabled
+    ? 'Sending changes to this gate is currently disabled on this server.'
+    : '';
   const sendDisabled = localBlocked || !writesEnabled;
   const sendDisabledReason = writesDisabledReason || (localBlocked ? localDisabledReason : '');
   const showSave = !readOnly && Boolean(draft && draft.unsaved > 0 && !draft.blocked);
@@ -133,7 +146,12 @@ function GateConnection({ job, progressShown, actions, readOnly, isAdmin, draft,
       <Typography
         variant="labelSmall"
         tone="muted"
-        style={{ paddingInline: 4, textTransform: 'uppercase', letterSpacing: '0.06em', fontWeight: 700 }}
+        style={{
+          paddingInline: 4,
+          textTransform: 'uppercase',
+          letterSpacing: '0.06em',
+          fontWeight: 700,
+        }}
       >
         Gate connection
       </Typography>
@@ -142,7 +160,9 @@ function GateConnection({ job, progressShown, actions, readOnly, isAdmin, draft,
           variant="filled"
           size="xs"
           className="dk-btn-full dk-tone-success"
-          onClick={() => { void draft.save(); }}
+          onClick={() => {
+            void draft.save();
+          }}
         >
           Save to working copy ({draft.unsaved})
         </Button>
@@ -177,7 +197,9 @@ function GateConnection({ job, progressShown, actions, readOnly, isAdmin, draft,
               Send to gate
             </Button>
           </span>
-          {sendDisabledReason && <Tooltip for={sendTipId} text={sendDisabledReason} position="right" />}
+          {sendDisabledReason && (
+            <Tooltip for={sendTipId} text={sendDisabledReason} position="right" />
+          )}
         </>
       )}
       {!readOnly && isAdmin && !writesEnabled && (
@@ -190,7 +212,10 @@ function GateConnection({ job, progressShown, actions, readOnly, isAdmin, draft,
           variant="tonal"
           size="xs"
           className="dk-btn-full dk-tone-error"
-          onClick={() => { onNotify(''); void actions.reset(); }}
+          onClick={() => {
+            onNotify('');
+            void actions.reset();
+          }}
         >
           Reset to Gate
         </Button>
@@ -214,7 +239,9 @@ function GateConnection({ job, progressShown, actions, readOnly, isAdmin, draft,
               Pull residents
             </Button>
           </span>
-          {localBlocked && localDisabledReason && <Tooltip for={pullResTipId} text={localDisabledReason} position="right" />}
+          {localBlocked && localDisabledReason && (
+            <Tooltip for={pullResTipId} text={localDisabledReason} position="right" />
+          )}
           <span id={pullActTipId} style={{ display: 'block', width: '100%' }}>
             <Button
               variant="tonal"
@@ -232,9 +259,15 @@ function GateConnection({ job, progressShown, actions, readOnly, isAdmin, draft,
               Pull activity
             </Button>
           </span>
-          {localBlocked && localDisabledReason && <Tooltip for={pullActTipId} text={localDisabledReason} position="right" />}
           {localBlocked && localDisabledReason && (
-            <Typography variant="bodySmall" tone="muted" style={{ paddingInline: 4, lineHeight: 1.35 }}>
+            <Tooltip for={pullActTipId} text={localDisabledReason} position="right" />
+          )}
+          {localBlocked && localDisabledReason && (
+            <Typography
+              variant="bodySmall"
+              tone="muted"
+              style={{ paddingInline: 4, lineHeight: 1.35 }}
+            >
               {localDisabledReason}
             </Typography>
           )}
@@ -255,10 +288,17 @@ function GateConnection({ job, progressShown, actions, readOnly, isAdmin, draft,
       {(statusLabel || showProgress) && (
         <Stack gap={4} align="stretch">
           {statusLabel && job && (
-            <StatusChip size="sm" tone={JOB_TONES[job.state]} label={statusLabel} style={{ width: '100%', justifyContent: 'center' }} />
+            <StatusChip
+              size="sm"
+              tone={JOB_TONES[job.state]}
+              label={statusLabel}
+              style={{ width: '100%', justifyContent: 'center' }}
+            />
           )}
           {showProgress && (
-            <Button variant="text" size="xs" className="dk-btn-full" onClick={onShowProgress}>Show progress</Button>
+            <Button variant="text" size="xs" className="dk-btn-full" onClick={onShowProgress}>
+              Show progress
+            </Button>
           )}
         </Stack>
       )}
@@ -293,17 +333,46 @@ function GateConnection({ job, progressShown, actions, readOnly, isAdmin, draft,
  * @param props.onSignOut - On sign out.
  * @returns Rendered React element.
  */
-export function SidebarItems({ gate, user, page, elevators, capabilities, job, progressShown, actions, readOnly, isAdmin, workingCopy, draft, onGo,
-  onOpenSearch, onSwitchGate, onAllGates, onPull, onShowProgress, onNotify, onOpenPortal, onOpenWebSerial, onSignOut }: SidebarItemsProps) {
+export function SidebarItems({
+  gate,
+  user,
+  page,
+  elevators,
+  capabilities,
+  job,
+  progressShown,
+  actions,
+  readOnly,
+  isAdmin,
+  workingCopy,
+  draft,
+  onGo,
+  onOpenSearch,
+  onSwitchGate,
+  onAllGates,
+  onPull,
+  onShowProgress,
+  onNotify,
+  onOpenPortal,
+  onOpenWebSerial,
+  onSignOut,
+}: SidebarItemsProps) {
   return (
     <>
-      <div className="sidebar-nav" style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 6 }}>
+      <div
+        className="sidebar-nav"
+        style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 6 }}
+      >
         <GateSwitcher gate={gate} onSwitch={onSwitchGate} onAllGates={onAllGates} />
         <Inline gap={4} align="center" style={{ paddingInline: 8 }}>
           <Typography
             variant="bodySmall"
             as="span"
-            style={{ color: WORKING_COPY_COLOR[workingCopy.color], display: 'inline-flex', alignItems: 'center' }}
+            style={{
+              color: WORKING_COPY_COLOR[workingCopy.color],
+              display: 'inline-flex',
+              alignItems: 'center',
+            }}
           >
             <span
               style={{
@@ -344,8 +413,8 @@ export function SidebarItems({ gate, user, page, elevators, capabilities, job, p
           </Button>
         )}
         <nav aria-label="Gate pages" style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-          {NAV.map((item) => ('section' in item
-            ? (
+          {NAV.map((item) =>
+            'section' in item ? (
               <Typography
                 key={item.section}
                 variant="labelSmall"
@@ -359,8 +428,17 @@ export function SidebarItems({ gate, user, page, elevators, capabilities, job, p
               >
                 {item.section}
               </Typography>
-            )
-            : pageShown(item.key, elevators, capabilities) && <NavButton key={item.key} label={item.label} current={page === item.key} onClick={() => onGo(item.key)} />))}
+            ) : (
+              pageShown(item.key, elevators, capabilities) && (
+                <NavButton
+                  key={item.key}
+                  label={item.label}
+                  current={page === item.key}
+                  onClick={() => onGo(item.key)}
+                />
+              )
+            ),
+          )}
         </nav>
       </div>
       <div
@@ -373,17 +451,34 @@ export function SidebarItems({ gate, user, page, elevators, capabilities, job, p
           borderTop: '1px solid var(--mtrl-sys-color-outline-variant)',
         }}
       >
-        <nav aria-label="Tools and settings" style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-          {PINNED_NAV.map((item) => <NavButton key={item.key} label={item.label} current={page === item.key} onClick={() => onGo(item.key)} />)}
+        <nav
+          aria-label="Tools and settings"
+          style={{ display: 'flex', flexDirection: 'column', gap: 2 }}
+        >
+          {PINNED_NAV.map((item) => (
+            <NavButton
+              key={item.key}
+              label={item.label}
+              current={page === item.key}
+              onClick={() => onGo(item.key)}
+            />
+          ))}
           <a
             href="/help"
             target="_blank"
             rel="noopener"
             title="Open the user guide in a new tab"
             className="dk-interactive-row"
-            style={{ borderRadius: 9999, padding: '6px 12px', minHeight: 34, textDecoration: 'none' }}
+            style={{
+              borderRadius: 9999,
+              padding: '6px 12px',
+              minHeight: 34,
+              textDecoration: 'none',
+            }}
           >
-            <Typography variant="bodyMedium" as="span">Help ↗</Typography>
+            <Typography variant="bodyMedium" as="span">
+              Help ↗
+            </Typography>
           </a>
         </nav>
         <GateConnection
@@ -412,7 +507,9 @@ export function SidebarItems({ gate, user, page, elevators, capabilities, job, p
           >
             User Settings
           </Button>
-          <Button size="xs" variant="tonal" onClick={onSignOut}>Sign out</Button>
+          <Button size="xs" variant="tonal" onClick={onSignOut}>
+            Sign out
+          </Button>
         </Inline>
       </div>
     </>

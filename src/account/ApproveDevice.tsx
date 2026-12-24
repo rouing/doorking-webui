@@ -14,7 +14,10 @@ import { Alert, Inline, Stack, Typography } from '../ui/index.ts';
 
 export const APPROVAL_KEY = 'dk-approve'; // sessionStorage: a code from a scanned QR code
 
-interface Approval { code: string; expiresAt: string }
+interface Approval {
+  code: string;
+  expiresAt: string;
+}
 
 const shown = (code: string) => `${code.slice(0, 4)}-${code.slice(4)}`;
 
@@ -32,9 +35,19 @@ interface ApprovalQrProps {
 function ApprovalQr({ code }: ApprovalQrProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
-    if (canvas.current) QRCode.toCanvas(canvas.current, `${window.location.origin}/#approve=${code}`, { width: 180, margin: 1 }).catch(() => {});
+    if (canvas.current)
+      QRCode.toCanvas(canvas.current, `${window.location.origin}/#approve=${code}`, {
+        width: 180,
+        margin: 1,
+      }).catch(() => {});
   }, [code]);
-  return <canvas ref={canvas} aria-label="QR code with the approval code" style={{ borderRadius: 8, background: '#fff' }} />;
+  return (
+    <canvas
+      ref={canvas}
+      aria-label="QR code with the approval code"
+      style={{ borderRadius: 8, background: '#fff' }}
+    />
+  );
 }
 
 /**
@@ -49,34 +62,56 @@ export function ApproveDevice() {
   const create = async () => {
     setError('');
     setBusy(true);
-    try { setApproval(await api<Approval>('POST', '/api/me/passkeys/approval', {})); } catch (err) { setError(errorText(err)); }
+    try {
+      setApproval(await api<Approval>('POST', '/api/me/passkeys/approval', {}));
+    } catch (err) {
+      setError(errorText(err));
+    }
     setBusy(false);
   };
   return (
     <Stack gap={12}>
       <Typography variant="titleSmall">Add a passkey on another device</Typography>
       <Typography variant="bodyMedium" tone="muted">
-        If your new phone or computer has no passkey for this site yet, approve it from here: you get a code for it, valid for 10 minutes.
-        (If your passkey is on a phone, you can also confirm on the new device by choosing a phone or tablet in its browser&apos;s prompt.)
+        If your new phone or computer has no passkey for this site yet, approve it from here: you
+        get a code for it, valid for 10 minutes. (If your passkey is on a phone, you can also
+        confirm on the new device by choosing a phone or tablet in its browser&apos;s prompt.)
       </Typography>
       <Inline gap={12} wrap>
         <Button type="button" variant="tonal" loading={busy} disabled={busy} onClick={create}>
           {approval ? 'New code' : 'Approve another device'}
         </Button>
       </Inline>
-      {error && <Alert severity="error" role="alert">{error}</Alert>}
+      {error && (
+        <Alert severity="error" role="alert">
+          {error}
+        </Alert>
+      )}
       {approval && (
         <Inline gap={24} wrap>
           <ApprovalQr code={approval.code} />
           <Stack gap={4}>
-            <code style={{ fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace', fontSize: '1.75rem', fontWeight: 700, letterSpacing: '0.1em' }}>
+            <code
+              style={{
+                fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+                fontSize: '1.75rem',
+                fontWeight: 700,
+                letterSpacing: '0.1em',
+              }}
+            >
               {shown(approval.code)}
             </code>
             <Typography variant="bodyMedium" tone="muted">
-              Valid until {new Date(approval.expiresAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}.
+              Valid until{' '}
+              {new Date(approval.expiresAt).toLocaleTimeString('en-US', {
+                hour: 'numeric',
+                minute: '2-digit',
+              })}
+              .
             </Typography>
             <Typography variant="bodyMedium" tone="muted">
-              On the new device, scan the QR code with its camera, or sign in there and enter the code under User Settings → Passkeys.
+              On the new device, scan the QR code with its camera, or sign in there and enter the
+              code under User Settings → Passkeys.
             </Typography>
           </Stack>
         </Inline>

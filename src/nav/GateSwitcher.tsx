@@ -38,8 +38,15 @@ export function GateSwitcher({ gate, onSwitch, onAllGates }: GateSwitcherProps) 
   const loadGates = () => {
     const id = ++reqId.current;
     api<{ gates: GateInfo[] }>('GET', '/api/gates').then(
-      (reply) => { if (reqId.current === id) { setGates(reply.gates); setError(''); } },
-      (err) => { if (reqId.current === id) setError(errorText(err)); },
+      (reply) => {
+        if (reqId.current === id) {
+          setGates(reply.gates);
+          setError('');
+        }
+      },
+      (err) => {
+        if (reqId.current === id) setError(errorText(err));
+      },
     );
   };
 
@@ -73,11 +80,13 @@ export function GateSwitcher({ gate, onSwitch, onAllGates }: GateSwitcherProps) 
         aria-label={`${gateLabel(gate)}: switch gate`}
         aria-haspopup="menu"
         aria-expanded={open ? 'true' : undefined}
-        style={{
-          '--mtrl-button-text-color': 'var(--mtrl-sys-color-on-surface)',
-          textAlign: 'left',
-          minHeight: 40,
-        } as CSSProperties}
+        style={
+          {
+            '--mtrl-button-text-color': 'var(--mtrl-sys-color-on-surface)',
+            textAlign: 'left',
+            minHeight: 40,
+          } as CSSProperties
+        }
       >
         <GateBrandHeader
           siteName={gateLabel(gate)}
@@ -124,4 +133,3 @@ export function GateSwitcher({ gate, onSwitch, onAllGates }: GateSwitcherProps) 
     </>
   );
 }
-

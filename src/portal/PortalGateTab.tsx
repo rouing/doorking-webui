@@ -9,9 +9,25 @@ import { useEffect, useState } from 'react';
 import { Button, Chip, Chips, Divider, IconButton, LoadingIndicator, Switch } from 'material/react';
 import type { PortalMeReply, PortalStatusReply } from '../types.ts';
 import { cardKind } from '../format.ts';
-import { buildWelcomeMessage, fmtPhone, isSeries1812, liveRelaysSupported, residentBuzzUnavailableNote } from '../lib/shared.ts';
 import {
-  Alert, FieldRow, ICON_SVG, Icon, Inline, InteractiveRow, Skeleton, Stack, StatusChip, Surface, Typography,
+  buildWelcomeMessage,
+  fmtPhone,
+  isSeries1812,
+  liveRelaysSupported,
+  residentBuzzUnavailableNote,
+} from '../lib/shared.ts';
+import {
+  Alert,
+  FieldRow,
+  ICON_SVG,
+  Icon,
+  Inline,
+  InteractiveRow,
+  Skeleton,
+  Stack,
+  StatusChip,
+  Surface,
+  Typography,
   type IconName,
 } from '../ui/index.ts';
 
@@ -38,26 +54,53 @@ interface BuzzButtonParams {
 }
 
 function resolveBuzzButtonState({
-  name, isBuzzing, is1812, pulseSeconds, offline, isGateOffline, isBusy, percent, isCooldown, cooldownSeconds,
+  name,
+  isBuzzing,
+  is1812,
+  pulseSeconds,
+  offline,
+  isGateOffline,
+  isBusy,
+  percent,
+  isCooldown,
+  cooldownSeconds,
 }: BuzzButtonParams): BuzzButtonState {
   if (isBuzzing) {
-    const label = is1812 ? `Opening ${name} (auto-release in ${pulseSeconds}s)…` : `Opening ${name}…`;
+    const label = is1812
+      ? `Opening ${name} (auto-release in ${pulseSeconds}s)…`
+      : `Opening ${name}…`;
     return { label, icon: 'lockOpen', variant: 'filled', toneClass: 'dk-tone-success' };
   }
   if (offline) {
     return { label: `${name} · Offline`, icon: 'cloudOff', variant: 'tonal', toneClass: undefined };
   }
   if (isGateOffline) {
-    return { label: `${name} · Gate offline`, icon: 'cloudOff', variant: 'tonal', toneClass: undefined };
+    return {
+      label: `${name} · Gate offline`,
+      icon: 'cloudOff',
+      variant: 'tonal',
+      toneClass: undefined,
+    };
   }
   if (isBusy) {
-    const label = percent !== null && percent !== undefined ? `${name} · Busy ${percent}%` : `${name} · Busy`;
+    const label =
+      percent !== null && percent !== undefined ? `${name} · Busy ${percent}%` : `${name} · Busy`;
     return { label, icon: 'hourglassTop', variant: 'filled', toneClass: 'dk-tone-warning' };
   }
   if (isCooldown) {
-    return { label: `${name} · Wait ${cooldownSeconds}s`, icon: 'schedule', variant: 'tonal', toneClass: undefined };
+    return {
+      label: `${name} · Wait ${cooldownSeconds}s`,
+      icon: 'schedule',
+      variant: 'tonal',
+      toneClass: undefined,
+    };
   }
-  return { label: `Open ${name}`, icon: 'lockOpen', variant: 'filled', toneClass: 'dk-tone-success' };
+  return {
+    label: `Open ${name}`,
+    icon: 'lockOpen',
+    variant: 'filled',
+    toneClass: 'dk-tone-success',
+  };
 }
 
 function cardIconName(device: string): IconName {
@@ -86,8 +129,21 @@ interface PortalGateTabProps {
 }
 
 export function PortalGateTab({
-  me, loading, offline, status, buzzingRelay, rerolling, togglingVisibility, downloadingPdf, copied,
-  onSelectUnit, onBuzz, onReroll, onToggleVisibility, onDownloadPdf, onCopy,
+  me,
+  loading,
+  offline,
+  status,
+  buzzingRelay,
+  rerolling,
+  togglingVisibility,
+  downloadingPdf,
+  copied,
+  onSelectUnit,
+  onBuzz,
+  onReroll,
+  onToggleVisibility,
+  onDownloadPdf,
+  onCopy,
 }: PortalGateTabProps) {
   const [showCode, setShowCode] = useState(false);
 
@@ -120,8 +176,12 @@ export function PortalGateTab({
   const cooldownSeconds = status?.cooldownSeconds ?? 0;
   const isCooldown = !isGateOffline && !isBusy && cooldownSeconds > 0;
   const entryCodeDisplay = me.unit.entryCode
-    ? (showCode ? `#${me.unit.entryCode}` : '#••••')
-    : (offline ? 'Hidden offline' : 'None assigned');
+    ? showCode
+      ? `#${me.unit.entryCode}`
+      : '#••••'
+    : offline
+      ? 'Hidden offline'
+      : 'None assigned';
   const welcomeText = buildWelcomeMessage({
     siteName: me.gate.siteName,
     residentName: me.unit.name,
@@ -162,50 +222,58 @@ export function PortalGateTab({
           {`${residentBuzzUnavailableNote(me.gate.capabilities)} Use your entry code or card at the gate.`}
         </Typography>
       )}
-      {buzzSupported && me.portal.buzzEnabled && (me.portal.buzzRelayLabels || []).map(({ relay, name }) => {
-        const isBuzzing = buzzingRelay === relay;
-        const disabled = offline || isGateOffline || isBusy || isCooldown || buzzingRelay !== null;
-        const buzz = resolveBuzzButtonState({
-          name,
-          isBuzzing,
-          is1812,
-          pulseSeconds: me.portal.pulseSeconds,
-          offline,
-          isGateOffline,
-          isBusy,
-          percent: status?.percent,
-          isCooldown,
-          cooldownSeconds,
-        });
-        return (
-          <Button
-            key={relay}
-            variant={buzz.variant}
-            size="m"
-            shape="square"
-            className={['dk-btn-full', buzz.toneClass].filter(Boolean).join(' ')}
-            loading={isBuzzing}
-            disabled={disabled}
-            onClick={() => onBuzz(relay, name)}
-          >
-            <Inline gap={8} align="center" as="span">
-              <Icon name={buzz.icon} size={18} />
-              <span>{buzz.label}</span>
-            </Inline>
-          </Button>
-        );
-      })}
+      {buzzSupported &&
+        me.portal.buzzEnabled &&
+        (me.portal.buzzRelayLabels || []).map(({ relay, name }) => {
+          const isBuzzing = buzzingRelay === relay;
+          const disabled =
+            offline || isGateOffline || isBusy || isCooldown || buzzingRelay !== null;
+          const buzz = resolveBuzzButtonState({
+            name,
+            isBuzzing,
+            is1812,
+            pulseSeconds: me.portal.pulseSeconds,
+            offline,
+            isGateOffline,
+            isBusy,
+            percent: status?.percent,
+            isCooldown,
+            cooldownSeconds,
+          });
+          return (
+            <Button
+              key={relay}
+              variant={buzz.variant}
+              size="m"
+              shape="square"
+              className={['dk-btn-full', buzz.toneClass].filter(Boolean).join(' ')}
+              loading={isBuzzing}
+              disabled={disabled}
+              onClick={() => onBuzz(relay, name)}
+            >
+              <Inline gap={8} align="center" as="span">
+                <Icon name={buzz.icon} size={18} />
+                <span>{buzz.label}</span>
+              </Inline>
+            </Button>
+          );
+        })}
 
-      {is1812 && buzzSupported && me.portal.buzzEnabled && (me.portal.buzzRelayLabels || []).length > 0 && (
-        <Typography variant="bodySmall" tone="muted">
-          Timed hold/release: opens for {me.portal.pulseSeconds}s, then automatically releases.
-        </Typography>
-      )}
+      {is1812 &&
+        buzzSupported &&
+        me.portal.buzzEnabled &&
+        (me.portal.buzzRelayLabels || []).length > 0 && (
+          <Typography variant="bodySmall" tone="muted">
+            Timed hold/release: opens for {me.portal.pulseSeconds}s, then automatically releases.
+          </Typography>
+        )}
 
       <Surface level={1} pad={16}>
         <Stack gap={16}>
           <Inline gap={8} align="center" justify="space-between" wrap>
-            <Typography variant="titleLarge" as="h2">My Gate Access</Typography>
+            <Typography variant="titleLarge" as="h2">
+              My Gate Access
+            </Typography>
             <StatusChip size="sm" tone="primary" label={`Unit #${me.unit.directoryCode}`} />
           </Inline>
 
@@ -240,7 +308,10 @@ export function PortalGateTab({
           {me.reroll.pendingSend && (
             <Alert severity="info">
               Your new gate code is saved and waiting to sync to the gate
-              {me.reroll.nextScheduledSend ? ` (scheduled around ${new Date(me.reroll.nextScheduledSend).toLocaleString()})` : ''}.
+              {me.reroll.nextScheduledSend
+                ? ` (scheduled around ${new Date(me.reroll.nextScheduledSend).toLocaleString()})`
+                : ''}
+              .
             </Alert>
           )}
 
@@ -305,17 +376,30 @@ export function PortalGateTab({
                 }
                 label={
                   <span style={{ display: 'block', minWidth: 0 }}>
-                    <Typography as="span" variant="bodyMedium" style={{ fontWeight: 500, display: 'block' }}>
+                    <Typography
+                      as="span"
+                      variant="bodyMedium"
+                      style={{ fontWeight: 500, display: 'block' }}
+                    >
                       Hide from directory
                     </Typography>
-                    <Typography as="span" variant="bodySmall" tone="muted" style={{ display: 'block' }}>
+                    <Typography
+                      as="span"
+                      variant="bodySmall"
+                      tone="muted"
+                      style={{ display: 'block' }}
+                    >
                       {me.unit.hidden
                         ? 'Unlisted — visitors must dial your directory code directly'
                         : 'Listed — visitors can look up your name at the call box'}
                     </Typography>
                   </span>
                 }
-                help={togglingVisibility ? <LoadingIndicator size={16} aria-label="Updating directory visibility" /> : undefined}
+                help={
+                  togglingVisibility ? (
+                    <LoadingIndicator size={16} aria-label="Updating directory visibility" />
+                  ) : undefined
+                }
               />
             )}
             {me.gate.adminPhone && (
@@ -331,7 +415,9 @@ export function PortalGateTab({
         <Surface level={1} pad={16}>
           <Stack gap={12}>
             <Inline gap={8} align="center" justify="space-between">
-              <Typography variant="titleLarge" as="h2">Assigned remotes &amp; cards</Typography>
+              <Typography variant="titleLarge" as="h2">
+                Assigned remotes &amp; cards
+              </Typography>
               <StatusChip size="sm" tone="primary" label={me.unit.cards.length} />
             </Inline>
             <Stack gap={4}>
@@ -370,10 +456,21 @@ export function PortalGateTab({
                         <Icon name={cardIconName(card.device)} size={18} />
                       </span>
                       <span style={{ display: 'block', flex: 1, minWidth: 0 }}>
-                        <Typography as="span" variant="titleSmall" mono tabularNums style={{ display: 'block' }}>
+                        <Typography
+                          as="span"
+                          variant="titleSmall"
+                          mono
+                          tabularNums
+                          style={{ display: 'block' }}
+                        >
                           #{card.number}
                         </Typography>
-                        <Typography as="span" variant="bodySmall" tone="muted" style={{ display: 'block' }}>
+                        <Typography
+                          as="span"
+                          variant="bodySmall"
+                          tone="muted"
+                          style={{ display: 'block' }}
+                        >
                           {card.device || 'Access Card'}
                         </Typography>
                       </span>
@@ -381,7 +478,9 @@ export function PortalGateTab({
                         name={isCopied ? 'check' : 'contentCopy'}
                         size={18}
                         style={{
-                          color: isCopied ? 'var(--mtrl-sys-color-success)' : 'var(--mtrl-sys-color-on-surface-variant)',
+                          color: isCopied
+                            ? 'var(--mtrl-sys-color-success)'
+                            : 'var(--mtrl-sys-color-on-surface-variant)',
                         }}
                       />
                     </InteractiveRow>

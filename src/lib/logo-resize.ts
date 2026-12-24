@@ -56,7 +56,12 @@ export function fitLogoDimensions(
   if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
     throw new Error('Could not read image dimensions.');
   }
-  if (!Number.isFinite(maxWidth) || !Number.isFinite(maxHeight) || maxWidth <= 0 || maxHeight <= 0) {
+  if (
+    !Number.isFinite(maxWidth) ||
+    !Number.isFinite(maxHeight) ||
+    maxWidth <= 0 ||
+    maxHeight <= 0
+  ) {
     throw new Error('Invalid target dimensions.');
   }
   if (width <= maxWidth && height <= maxHeight) {
@@ -137,7 +142,10 @@ async function decodeImageFile(file: File): Promise<DecodedImage> {
 }
 
 // Validates, proportionally resizes to slot PNG bounds via canvas, and enforces the decoded byte cap.
-export async function prepareGateLogoUpload(file: File, slot: LogoSlot = 'icon'): Promise<PreparedLogo> {
+export async function prepareGateLogoUpload(
+  file: File,
+  slot: LogoSlot = 'icon',
+): Promise<PreparedLogo> {
   const metaError = validateLogoFileMeta(file.type, file.size);
   if (metaError) throw new Error(metaError);
 

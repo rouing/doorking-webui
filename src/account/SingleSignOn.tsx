@@ -40,20 +40,26 @@ export function SingleSignOn({ session }: SingleSignOnProps) {
   const [list, setList] = useState<SsoIdentityInfo[]>([]);
   const [password, setPassword] = useState('');
   const [unlinkingKey, setUnlinkingKey] = useState('');
-  const [feedback, setFeedback] = useState<{ severity: 'info' | 'success' | 'error'; text: string } | null>(null);
+  const [feedback, setFeedback] = useState<{
+    severity: 'info' | 'success' | 'error';
+    text: string;
+  } | null>(null);
   const [dialog, confirm] = useConfirm();
 
   useEffect(() => {
-    void api<{ identities: SsoIdentityInfo[] }>('GET', '/api/me/sso')
-      .then((reply) => setList(reply.identities), (err) => setFeedback({ severity: 'error', text: errorText(err) }));
+    void api<{ identities: SsoIdentityInfo[] }>('GET', '/api/me/sso').then(
+      (reply) => setList(reply.identities),
+      (err) => setFeedback({ severity: 'error', text: errorText(err) }),
+    );
   }, []);
 
   if (!session.sso.length && !list.length) return null;
 
   const linkTo = (provider: string) => {
     setFeedback({ severity: 'info', text: 'Opening the sign-in page…' });
-    void startSso('/api/me/sso/start', { provider, password })
-      .catch((err) => setFeedback({ severity: 'error', text: errorText(err) }));
+    void startSso('/api/me/sso/start', { provider, password }).catch((err) =>
+      setFeedback({ severity: 'error', text: errorText(err) }),
+    );
   };
 
   const onSubmit = (event: FormEvent) => {
@@ -63,12 +69,15 @@ export function SingleSignOn({ session }: SingleSignOnProps) {
   };
 
   const unlink = async (identity: SsoIdentityInfo) => {
-    if (!await confirm({
-      title: `Unlink ${identity.providerName}${identity.email ? ` (${identity.email})` : ''}?`,
-      action: 'Unlink',
-      color: 'red',
-      body: 'It will no longer sign you in to this account.',
-    })) return;
+    if (
+      !(await confirm({
+        title: `Unlink ${identity.providerName}${identity.email ? ` (${identity.email})` : ''}?`,
+        action: 'Unlink',
+        color: 'red',
+        body: 'It will no longer sign you in to this account.',
+      }))
+    )
+      return;
     const key = `${identity.provider}/${identity.subject}`;
     setUnlinkingKey(key);
     try {
@@ -89,9 +98,12 @@ export function SingleSignOn({ session }: SingleSignOnProps) {
     <Surface level={1} pad={20}>
       {dialog}
       <Stack gap={16}>
-        <Typography variant="titleLarge" as="h2">Single sign-on</Typography>
+        <Typography variant="titleLarge" as="h2">
+          Single sign-on
+        </Typography>
         <Typography variant="bodyMedium" tone="muted">
-          Sign in with your work account instead of a password. Link it here once; then use its button on the sign-in page.
+          Sign in with your work account instead of a password. Link it here once; then use its
+          button on the sign-in page.
         </Typography>
         {list.length > 0 && (
           <Stack gap={10}>
@@ -102,10 +114,12 @@ export function SingleSignOn({ session }: SingleSignOnProps) {
                   <Inline gap={12} align="center" justify="space-between" wrap>
                     <div style={{ minWidth: 0, flex: '1 1 12rem' }}>
                       <Typography variant="titleSmall">
-                        {identity.providerName}{identity.email ? ` · ${identity.email}` : ''}
+                        {identity.providerName}
+                        {identity.email ? ` · ${identity.email}` : ''}
                       </Typography>
                       <Typography variant="bodySmall" tone="muted">
-                        Linked {fmtTime(identity.linkedAt)} · Last used {identity.lastUsedAt ? fmtTime(identity.lastUsedAt) : 'never'}
+                        Linked {fmtTime(identity.linkedAt)} · Last used{' '}
+                        {identity.lastUsedAt ? fmtTime(identity.lastUsedAt) : 'never'}
                       </Typography>
                     </div>
                     <Button
@@ -114,7 +128,9 @@ export function SingleSignOn({ session }: SingleSignOnProps) {
                       className="dk-tone-error"
                       loading={unlinkingKey === key}
                       disabled={unlinkingKey !== ''}
-                      onClick={() => { void unlink(identity); }}
+                      onClick={() => {
+                        void unlink(identity);
+                      }}
                     >
                       Unlink
                     </Button>
@@ -139,7 +155,12 @@ export function SingleSignOn({ session }: SingleSignOnProps) {
                 </div>
               )}
               {session.sso.map((provider) => (
-                <Button key={provider.id} type="button" variant="tonal" onClick={() => linkTo(provider.id)}>
+                <Button
+                  key={provider.id}
+                  type="button"
+                  variant="tonal"
+                  onClick={() => linkTo(provider.id)}
+                >
                   Link {provider.name}
                 </Button>
               ))}
@@ -147,7 +168,10 @@ export function SingleSignOn({ session }: SingleSignOnProps) {
           </form>
         )}
         {feedback && (
-          <Alert severity={feedback.severity} role={feedback.severity === 'error' ? 'alert' : 'status'}>
+          <Alert
+            severity={feedback.severity}
+            role={feedback.severity === 'error' ? 'alert' : 'status'}
+          >
             {feedback.text}
           </Alert>
         )}

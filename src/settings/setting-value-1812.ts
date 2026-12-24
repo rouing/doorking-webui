@@ -179,7 +179,8 @@ export function validateRelayMask1812(value: string, maxRelays = 8): string | un
     const token = part.trim();
     if (!INT_RE.test(token)) return `Relays must be numbers from 0 to ${maxRelays - 1}.`;
     const index = Number(token);
-    if (index < 0 || index >= maxRelays) return `Relay ${index} is out of range (0–${maxRelays - 1}).`;
+    if (index < 0 || index >= maxRelays)
+      return `Relay ${index} is out of range (0–${maxRelays - 1}).`;
   }
   return undefined;
 }
@@ -246,7 +247,10 @@ export function validateDate1812(value: string): string | undefined {
 }
 
 // Parse '<devType>:<deviceNumber>' (or '') into structured fields.
-export function parseDevice1812(value: string): { devType: DevType1812 | ''; deviceNumber: string } {
+export function parseDevice1812(value: string): {
+  devType: DevType1812 | '';
+  deviceNumber: string;
+} {
   const trimmed = value.trim();
   if (!trimmed) return { devType: '', deviceNumber: '' };
   const colon = trimmed.indexOf(':');
@@ -277,7 +281,8 @@ export function validateDevice1812(value: string): string | undefined {
   if (!/^\d+$/.test(number)) return 'Device number must be a whole number.';
   const num = Number(number);
   const max = deviceNumberMax1812(rawType as DevType1812);
-  if (num < 0 || num > max) return `Device number must be between 0 and ${max} for ${rawType.replace('_', ' ')}.`;
+  if (num < 0 || num > max)
+    return `Device number must be between 0 and ${max} for ${rawType.replace('_', ' ')}.`;
   return undefined;
 }
 
@@ -385,8 +390,9 @@ export function toneClashes(
 ): { keys: Set<string>; lines: string[] } {
   if (is1812) {
     const editedKeys = Object.keys(settings.edits);
-    const touchesToneOrCount = editedKeys.includes('expansionRelayCount')
-      || editedKeys.some((key) => key.startsWith('relay') && key.includes('Tone'));
+    const touchesToneOrCount =
+      editedKeys.includes('expansionRelayCount') ||
+      editedKeys.some((key) => key.startsWith('relay') && key.includes('Tone'));
     if (!touchesToneOrCount) return { keys: new Set<string>(), lines: [] };
   }
   const expField = is1812 ? settings.field('expansionRelayCount') : undefined;
@@ -406,6 +412,9 @@ export function toneClashes(
   const clashes = [...uses].filter(([, list]) => list.length > 1);
   return {
     keys: new Set(clashes.flatMap(([, list]) => list.map((setting) => setting.key))),
-    lines: clashes.map(([digit, list]) => `Digit ${digit}: ${list.map((setting) => setting.name.replace(' tone open: ', ' ')).join(', ')}`),
+    lines: clashes.map(
+      ([digit, list]) =>
+        `Digit ${digit}: ${list.map((setting) => setting.name.replace(' tone open: ', ' ')).join(', ')}`,
+    ),
   };
 }

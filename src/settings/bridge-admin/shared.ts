@@ -39,9 +39,7 @@ export interface BridgeAdminClient {
   issueLocalAuthGrant: (ttlS?: number) => Promise<BridgeLocalAuthGrant>;
   revealLocalUser: () => Promise<BridgeLocalUserReveal>;
   getAudit: (limit?: number, before?: number | null) => Promise<BridgeAuditPage>;
-  startOta: (
-    releaseId: string,
-  ) => Promise<{
+  startOta: (releaseId: string) => Promise<{
     releaseId: string;
     boardVariant: BridgeBoardVariant;
     version: string;

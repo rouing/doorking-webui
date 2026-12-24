@@ -168,11 +168,11 @@ test('all 14 paired on* / container / inverse roles achieve WCAG 2.1 AA >= 4.5:1
 test('tokens.css matches M3_LIGHT and M3_DARK hex values verbatim in both modes', () => {
   const lightBlock = extractSelectorBlock(
     TOKENS_CSS,
-    /:root,\s*:root\[data-theme-mode="light"\]\s*\{([^}]+)\}/,
+    /:root,\s*:root\[data-theme-mode=['"]light['"]\]\s*\{([^}]+)\}/,
   );
   const darkBlock = extractSelectorBlock(
     TOKENS_CSS,
-    /:root\[data-theme-mode="dark"\]\s*\{([^}]+)\}/,
+    /:root\[data-theme-mode=['"]dark['"]\]\s*\{([^}]+)\}/,
   );
 
   const lightVars = extractCssVars(lightBlock);
@@ -205,10 +205,13 @@ test('tokens.css overrides 100% of --mtrl-sys-color-* tokens declared in materia
   );
 
   const lightVars = extractCssVars(
-    extractSelectorBlock(TOKENS_CSS, /:root,\s*:root\[data-theme-mode="light"\]\s*\{([^}]+)\}/),
+    extractSelectorBlock(
+      TOKENS_CSS,
+      /:root,\s*:root\[data-theme-mode=['"]light['"]\]\s*\{([^}]+)\}/,
+    ),
   );
   const darkVars = extractCssVars(
-    extractSelectorBlock(TOKENS_CSS, /:root\[data-theme-mode="dark"\]\s*\{([^}]+)\}/),
+    extractSelectorBlock(TOKENS_CSS, /:root\[data-theme-mode=['"]dark['"]\]\s*\{([^}]+)\}/),
   );
 
   const missingLight = baselineVars.filter((v) => !lightVars.has(v));

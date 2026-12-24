@@ -242,15 +242,24 @@ docker run -p 8080:8080 doorking-webui
 
 ## Typechecking & Tests
 
-Run TypeScript typechecking across application and test configs plus the Node.js test runner:
+Run icon checks, formatting, linting, TypeScript typechecking across application and test configs, the Node.js test runner, and the production build:
 
 ```bash
 npm run check:icons
+npm run format:check
+npm run lint
 npm run typecheck
 npm test
+npm run build
 ```
 
-`npm test` runs `node --test`, including `test/theme.test.ts` (CIE `L*` surface monotonicity, WCAG 2.1 AA contrast, and `tokens.css` parity against `src/ui/theme.ts` and `material`'s 53 baseline color tokens). After changing the icon manifest in `scripts/gen-icons.mjs`, regenerate `src/ui/icons.tsx` with `npm run gen:icons`.
+`npm test` runs `node --test`, including `test/theme.test.ts` (CIE `L*` surface monotonicity, WCAG 2.1 AA contrast, and `tokens.css` parity against `src/ui/theme.ts` and `material`'s 53 baseline color tokens). After changing the icon manifest in `scripts/gen-icons.mjs`, regenerate `src/ui/icons.tsx` with `npm run gen:icons`. Run `npm run format` to apply Prettier formatting.
+
+To skip the initial formatting commit in `git blame`:
+
+```bash
+git config blame.ignoreRevsFile .git-blame-ignore-revs
+```
 
 ---
 
@@ -271,11 +280,15 @@ npm test
 
 ## Contributing
 
-Issues and pull requests are welcome. Before opening a pull request, verify that typechecks and unit tests pass:
+Issues and pull requests are welcome. Before opening a pull request, verify that icon checks, formatting, linting, typechecks, unit tests, and the build pass:
 
 ```bash
+npm run check:icons
+npm run format:check
+npm run lint
 npm run typecheck
 npm test
+npm run build
 ```
 
 ---

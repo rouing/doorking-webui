@@ -45,7 +45,7 @@ interface ConfigFieldsProps {
   onChange: (cfg: Record<string, string>) => void;
   disabled?: boolean;
   systemFamily?: SystemFamily;
-  capabilities?: Partial<GateCapabilities> | null;
+  capabilities?: GateCapabilities | null;
 }
 
 /**
@@ -73,7 +73,8 @@ export function ConfigFields({
   const is1812 = isSeries1812(systemFamily);
   const keys = is1812 ? SERIES1812_GATE_CONFIG_KEYS : GATE_CONFIG_KEYS;
   const areaCodeField = areaCodeOptionsFor(capabilities, config.areaCodes);
-  const hideApb = capabilities?.supportsApb === false;
+  // null means Add Gate is still loading capabilities; keep APB visible to prevent pop-in flicker.
+  const hideApb = capabilities ? !capabilities.supportsApb : false;
   return (
     <div
       style={{
@@ -181,8 +182,8 @@ export function GateConfig({
 }: GateConfigProps) {
   const pageDisabled = usePageDisabled();
   const caps = useGateCapabilities();
-  const hideApb = caps?.supportsApb === false;
-  const hideTracker = caps?.supportsTracker === false;
+  const hideApb = caps?.supportsApb !== true;
+  const hideTracker = caps?.supportsTracker !== true;
   const effectiveFamily: SystemFamily = systemFamily;
   const is1812 = isSeries1812(effectiveFamily);
   const initialCfg = useCallback(
@@ -416,7 +417,7 @@ export function GateConfig({
         </Stack>
       )}
 
-      {caps?.supportsElevators !== false && (
+      {caps?.supportsElevators === true && (
         <Stack gap={8}>
           <Typography
             variant="bodyMedium"
@@ -463,7 +464,7 @@ export function GateConfig({
         </Stack>
       )}
 
-      {caps?.supportsAreaCodes !== false && areaCodes.length > 0 && (
+      {caps?.supportsAreaCodes === true && areaCodes.length > 0 && (
         <Typography variant="bodyMedium" tone="muted">
           Working copy has {areaCodes.length} area code{areaCodes.length === 1 ? '' : 's'}:{' '}
           {areaCodes.map((areaCode) => `${areaCode.code} (${areaCode.uses})`).join(', ')}. 4-digit
@@ -471,7 +472,7 @@ export function GateConfig({
         </Typography>
       )}
 
-      {caps?.supportsDirDigits !== false && (
+      {caps?.supportsDirDigits === true && (
         <>
           <Inline gap={16} align="flex-end" wrap>
             <Field label="Num of digits in dir code" help="dirDigits">

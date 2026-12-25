@@ -1,7 +1,7 @@
 import { useRef, useState, type CSSProperties } from 'react';
 import { Button, Menu, MenuItem } from 'material/react';
 import type { GateInfo } from '../types.ts';
-import { api, errorText } from '../api.ts';
+import { api, errorText, normalizeGateInfo } from '../api.ts';
 import { useBackLayer } from '../back.ts';
 import { GateBrandHeader } from '../components/GateBrandHeader.tsx';
 import { roleLabel } from '../format.ts';
@@ -40,7 +40,7 @@ export function GateSwitcher({ gate, onSwitch, onAllGates }: GateSwitcherProps) 
     api<{ gates: GateInfo[] }>('GET', '/api/gates').then(
       (reply) => {
         if (reqId.current === id) {
-          setGates(reply.gates);
+          setGates(reply.gates.map(normalizeGateInfo));
           setError('');
         }
       },

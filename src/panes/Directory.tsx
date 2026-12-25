@@ -96,8 +96,8 @@ export function Directory({
 }: DirectoryProps) {
   const caps = useGateCapabilities();
   const is1812 = systemFamily === 'series1812';
-  const codeDigits = entryCodeDigits ?? (is1812 ? DEFAULT_ENTRY_CODE_DIGITS_1812 : 4);
-  const showElevators = caps?.supportsElevators !== false;
+  const codeDigits = entryCodeDigits || (is1812 ? DEFAULT_ENTRY_CODE_DIGITS_1812 : 4);
+  const showElevators = caps?.supportsElevators === true;
   const cols = is1812
     ? COLUMNS_1812
     : COLUMNS[kind].filter(
@@ -498,7 +498,7 @@ export function Directory({
       {!readOnly && (selected.size > 0 || (phone && selectionMode)) && (
         <DirectoryBulkToolbar
           phone={phone}
-          supportsSecurityLevels={caps?.supportsSecurityLevels !== false}
+          supportsSecurityLevels={caps?.supportsSecurityLevels === true}
           selectedCount={selected.size}
           bulkLevel={bulkLevel}
           setBulkLevel={setBulkLevel}

@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert';
+import { normalizeGateCapabilities } from '@rouing/doorking-protocol/contracts';
 import { searchGate } from '../src/nav/quick-jump-search.ts';
 import { must } from './helpers.ts';
 
@@ -64,11 +65,24 @@ test('searchGate ranks exact card/entry/directory code matches above names and p
   const codeHit = must(searchGate('4821', { residents, transactions, elevators: true })[0]);
   assert.strictEqual(codeHit.kind, 'resident');
   if (codeHit.kind === 'resident') assert.strictEqual(codeHit.resident.directoryCode, '101');
-  const pageHit = must(searchGate('holidays', { residents, transactions, elevators: true })[0]);
+  const series30Caps = normalizeGateCapabilities({ systemFamily: 'series30' });
+  const pageHit = must(
+    searchGate('holidays', {
+      residents,
+      transactions,
+      elevators: true,
+      capabilities: series30Caps,
+    })[0],
+  );
   assert.strictEqual(pageHit.kind, 'page');
   if (pageHit.kind === 'page') assert.strictEqual(pageHit.page, 'holidays');
   const gateSettingsHit = must(
-    searchGate('gate settings', { residents, transactions, elevators: true })[0],
+    searchGate('gate settings', {
+      residents,
+      transactions,
+      elevators: true,
+      capabilities: series30Caps,
+    })[0],
   );
   assert.strictEqual(gateSettingsHit.kind, 'page');
   if (gateSettingsHit.kind === 'page') assert.strictEqual(gateSettingsHit.page, 'gateSettings');
@@ -79,12 +93,12 @@ test('searchGate hides Series-30-only pages on Series 1812 capabilities while ke
     residents: [],
     transactions: [],
     elevators: true,
-    capabilities: {
-      systemFamily: 'series1812' as const,
+    capabilities: normalizeGateCapabilities({
+      systemFamily: 'series1812',
       supportsElevators: false,
       supportsApb: false,
       supportsSecurityLevels: false,
-    },
+    }),
   };
   assert.strictEqual(searchGate('display', opts).length, 0);
   assert.strictEqual(searchGate('anti-pass back', opts).length, 0);

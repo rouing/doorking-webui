@@ -10,7 +10,7 @@ import { HelpTip } from '../HelpTip.tsx';
 import { MobileFilterChip } from './MobilePrimitives.tsx';
 import { NOTE_MAX } from '../lib/shared.ts';
 import { WelcomeInstructionsDialog } from './WelcomeInstructionsDialog.tsx';
-import { stripUnsupportedResidentFields } from './resident-payload.ts';
+import { residentFloorPayload, stripUnsupportedResidentFields } from './resident-payload.ts';
 import {
   DEFAULT_ENTRY_CODE_DIGITS_1812,
   DEV_TYPE_LABELS_1812,
@@ -729,9 +729,9 @@ function ResidentFormSeries30({
 }: ResidentFormProps) {
   const phoneMode = usePhone();
   const caps = useGateCapabilities();
-  const showCards = caps?.supportsCards !== false;
-  const showSecurityLevel = caps?.supportsSecurityLevels !== false;
-  const showElevators = caps?.supportsElevators !== false;
+  const showCards = caps?.supportsCards === true;
+  const showSecurityLevel = caps?.supportsSecurityLevels === true;
+  const showElevators = caps?.supportsElevators === true;
   const [code, setCode] = useState(
     resident
       ? resident.directoryCode
@@ -813,7 +813,7 @@ function ResidentFormSeries30({
         hidden: canShow ? hidden : true,
         areaCode: full.slice(0, -7),
         phone: full.slice(-7),
-        floor,
+        floor: residentFloorPayload(floor),
         elevatorRef: Number(elevatorRef),
         email: nextEmail,
         portalEnabled: Boolean(nextEmail && portalEnabled),

@@ -40,11 +40,23 @@ import {
   openWebSerialSession,
   type SerialBaudRate,
   type SerialFlowControl,
+  type WebSerialSession,
 } from './web-serial-stream.ts';
 
 const HEARTBEAT_INTERVAL_MS = 25_000;
+const RELAY_RECOVERY_DEADLINE_MS = 2_000;
+const RELAY_RECOVERY_CLOSE_CAP_MS = 1_250;
 const MAX_CLIENT_LOG_LINES = 200;
 const MAX_HEARTBEAT_LOG_LINES = 50;
+
+export class LocalRelayUnconfirmedError extends Error {
+  readonly codes?: string;
+  constructor(message: string, codes?: string, options?: ErrorOptions) {
+    super(message, options);
+    this.name = 'LocalRelayUnconfirmedError';
+    if (codes !== undefined) this.codes = codes;
+  }
+}
 
 export type LocalSyncPhase = 'connecting' | 'reading' | 'writing' | 'verifying' | 'committing';
 export type ChangedBlocksSummary = Record<string, number[]> | number[];
@@ -582,6 +594,7 @@ export async function runWebSerialAddGate(
     await session.closeSession();
   }
 
+  if (opts.signal?.aborted) throw new Error('Operation cancelled');
   opts.onPhase?.('committing');
   opts.onLog?.('Registering gate on server…');
   const body: Record<string, unknown> = {
@@ -661,6 +674,7 @@ export async function runWebSerialLoginVerify(
     await session.closeSession();
   }
 
+  if (opts.signal?.aborted) throw new Error('Operation cancelled');
   opts.onPhase?.('committing');
   opts.onLog?.('Saving verified connection on server…');
   const body: Record<string, unknown> = {
@@ -703,6 +717,67 @@ export async function runWebSerialRelaysRead(opts: LocalSyncOptions): Promise<st
   }
 }
 
+async function recoverRelayCodes(opts: LocalSyncOptions): Promise<string | undefined> {
+  const recoveryAbort = new AbortController();
+  const deadline = Date.now() + RELAY_RECOVERY_DEADLINE_MS;
+  const abortTimer = setTimeout(() => recoveryAbort.abort(), RELAY_RECOVERY_DEADLINE_MS);
+  const relayPreFlushMs = Math.min(opts.timing?.relayPreFlushMs ?? 250, 250);
+
+  const readOnce = (session: WebSerialSession) => {
+    const remainingMs = Math.max(1, deadline - Date.now());
+    return getRelayCodes(session.connect, {
+      timing: {
+        ...opts.timing,
+        relayPreFlushMs,
+        relayResponseMs: Math.min(opts.timing?.relayResponseMs ?? remainingMs, remainingMs),
+      },
+      signal: recoveryAbort.signal,
+      onStatus: opts.onLog,
+    });
+  };
+
+  const runRecovery = (async (): Promise<string | undefined> => {
+    let session: WebSerialSession | undefined;
+    let codes: string | undefined;
+    try {
+      session = await openWebSerialSession(opts.port, {
+        baudRate: opts.baudRate,
+        flowControl: opts.flowControl,
+        signal: recoveryAbort.signal,
+        writeTimeoutMs: 500,
+        softCloseDelayMs: 0,
+      });
+      const codes1 = await readOnce(session);
+      const codes2 = await readOnce(session);
+      codes = codes1 === codes2 ? codes2 : undefined;
+    } catch {
+      codes = undefined;
+    } finally {
+      if (session) {
+        await session.closeSession();
+        if (session.closeFailed) codes = undefined;
+      }
+    }
+    return recoveryAbort.signal.aborted ? undefined : codes;
+  })();
+
+  let outerTimer: ReturnType<typeof setTimeout> | undefined;
+  const hardCap = new Promise<undefined>((resolve) => {
+    outerTimer = setTimeout(() => {
+      recoveryAbort.abort();
+      resolve(undefined);
+    }, RELAY_RECOVERY_DEADLINE_MS + RELAY_RECOVERY_CLOSE_CAP_MS);
+  });
+
+  try {
+    return await Promise.race([runRecovery, hardCap]);
+  } finally {
+    clearTimeout(abortTimer);
+    clearTimeout(outerTimer);
+    recoveryAbort.abort();
+  }
+}
+
 /**
  * Pre-authorizes a relay toggle with the server (`POST /local-sync/begin { what: 'relays' }`),
  * reads fresh `'K'` states on the open port, toggles the target relay (`'M'`/`'P'`/`'R'`/`'T'`),
@@ -714,77 +789,122 @@ export async function runWebSerialRelaysSet(
   on: boolean,
   opts: LocalSyncOptions,
 ): Promise<{ codes: string; command: string }> {
-  opts.onPhase?.('connecting');
+  let phase: LocalSyncPhase = 'connecting';
+  const setPhase = (next: LocalSyncPhase) => {
+    phase = next;
+    opts.onPhase?.(next);
+  };
+  setPhase('connecting');
   opts.onLog?.(`Authorizing relay ${relay} change with server…`);
   const begin = await api<LocalSyncBeginReply>('POST', gateUrl(phone, '/local-sync/begin'), {
     what: 'relays',
   });
   const leasePath = `/local-sync/${encodeURIComponent(begin.leaseId)}`;
+  // Keep lease alive through recovery and final POST/DELETE without inheriting attachLeaseLifecycle's empty pagehide DELETE.
+  const heartbeatTimer = setInterval(() => {
+    const heartbeatPhase = phase === 'committing' ? 'verifying' : phase;
+    void api('POST', gateUrl(phone, `${leasePath}/heartbeat`), { phase: heartbeatPhase }).catch(
+      () => {
+        /* heartbeat is best-effort */
+      },
+    );
+  }, opts.heartbeatIntervalMs ?? HEARTBEAT_INTERVAL_MS);
 
-  let command: string;
-  let afterCodes: string;
-  let toggled = false;
-  try {
-    opts.onLog?.(`Opening serial port (${opts.baudRate} baud, flow: ${opts.flowControl})…`);
-    const session = await openWebSerialSession(opts.port, {
-      baudRate: opts.baudRate,
-      flowControl: opts.flowControl,
-      signal: opts.signal,
-    });
-    try {
-      opts.onPhase?.('reading');
-      const freshCodes = await getRelayCodes(session.connect, {
-        timing: opts.timing,
-        signal: opts.signal,
-        onStatus: opts.onLog,
-      });
-      const desired = freshCodes.slice(0, relay) + (on ? '1' : '0') + freshCodes.slice(relay + 1);
-
-      opts.onPhase?.('writing');
-      opts.onLog?.(`${on ? 'Holding open' : 'Releasing'} relay ${relay}…`);
-      const res = await setRelayCodes(session.connect, freshCodes, desired, {
-        timing: opts.timing,
-        signal: opts.signal,
-        onStatus: opts.onLog,
-      });
-      toggled = true;
-      command = res.command;
-
-      opts.onPhase?.('reading');
-      afterCodes = await getRelayCodes(session.connect, {
-        timing: opts.timing,
-        signal: opts.signal,
-        onStatus: opts.onLog,
-      });
-    } finally {
-      await session.closeSession();
-    }
-  } catch (err) {
-    const cancelled = Boolean(opts.signal?.aborted) && !toggled;
-    await api(
-      'DELETE',
-      gateUrl(phone, leasePath),
-      cancelled ? {} : { error: errorText(err) },
-    ).catch(() => {});
-    throw err;
-  }
-
-  opts.onPhase?.('committing');
-  try {
-    await api('POST', gateUrl(phone, '/local-sync/relay-event'), {
-      leaseId: begin.leaseId,
+  const sendUnconfirmedDelete = (error: string, codes?: string) =>
+    api('DELETE', gateUrl(phone, leasePath), {
+      error,
+      errorCode: 'LOCAL_RELAY_UNCONFIRMED',
       relay,
       on,
-      command,
-      codes: afterCodes,
-    });
-  } catch (err) {
-    await api('DELETE', gateUrl(phone, leasePath), { error: errorText(err) }).catch(() => {});
-    throw new Error(
-      `Relay changed on the gate, but could not be recorded on the server: ${errorText(err)}`,
-      { cause: err },
-    );
+      ...(codes ? { codes } : {}),
+    }).catch(() => {});
+
+  try {
+    let command: string;
+    let afterCodes: string;
+    let dispatched = false;
+    let writeFailed = false;
+    try {
+      opts.onLog?.(`Opening serial port (${opts.baudRate} baud, flow: ${opts.flowControl})…`);
+      const session = await openWebSerialSession(opts.port, {
+        baudRate: opts.baudRate,
+        flowControl: opts.flowControl,
+        signal: opts.signal,
+      });
+      try {
+        setPhase('reading');
+        const freshCodes = await getRelayCodes(session.connect, {
+          timing: opts.timing,
+          signal: opts.signal,
+          onStatus: opts.onLog,
+        });
+        const desired = freshCodes.slice(0, relay) + (on ? '1' : '0') + freshCodes.slice(relay + 1);
+
+        setPhase('writing');
+        opts.onLog?.(`${on ? 'Holding open' : 'Releasing'} relay ${relay}…`);
+        const res = await setRelayCodes(session.connect, freshCodes, desired, {
+          timing: opts.timing,
+          signal: opts.signal,
+          onStatus: opts.onLog,
+          onDispatched: () => {
+            dispatched = true;
+          },
+        });
+        command = res.command;
+
+        setPhase('reading');
+        afterCodes = await getRelayCodes(session.connect, {
+          timing: opts.timing,
+          signal: opts.signal,
+          onStatus: opts.onLog,
+        });
+      } finally {
+        writeFailed = session.writeFailed;
+        await session.closeSession();
+      }
+    } catch (err) {
+      if (!dispatched) {
+        const cancelled = Boolean(opts.signal?.aborted);
+        await api(
+          'DELETE',
+          gateUrl(phone, leasePath),
+          cancelled ? {} : { error: errorText(err) },
+        ).catch(() => {});
+        throw err;
+      }
+
+      setPhase('reading');
+      const recoveredCodes = writeFailed ? undefined : await recoverRelayCodes(opts);
+      const reason = opts.signal?.aborted ? 'was cancelled' : 'failed';
+      const detail = errorText(err);
+      await sendUnconfirmedDelete(detail, recoveredCodes);
+      const message = recoveredCodes
+        ? `Relay command was sent, then the operation ${reason}. Current relay states were re-read from the gate; verify the board state.`
+        : `Relay command was sent, then the operation ${reason}. Could not confirm the final relay state; refresh relay status before toggling again.`;
+      throw new LocalRelayUnconfirmedError(message, recoveredCodes, { cause: err });
+    }
+
+    setPhase('committing');
+    try {
+      await api('POST', gateUrl(phone, '/local-sync/relay-event'), {
+        leaseId: begin.leaseId,
+        relay,
+        on,
+        command,
+        codes: afterCodes,
+      });
+    } catch (err) {
+      const detail = errorText(err);
+      await sendUnconfirmedDelete(detail, afterCodes);
+      throw new LocalRelayUnconfirmedError(
+        `Relay changed on the gate, but could not be recorded on the server: ${detail}`,
+        afterCodes,
+        { cause: err },
+      );
+    }
+    opts.onLog?.(`Relay ${relay} ${on ? 'held open' : 'released'} (cmd ${command}).`);
+    return { codes: afterCodes, command };
+  } finally {
+    clearInterval(heartbeatTimer);
   }
-  opts.onLog?.(`Relay ${relay} ${on ? 'held open' : 'released'} (cmd ${command}).`);
-  return { codes: afterCodes, command };
 }

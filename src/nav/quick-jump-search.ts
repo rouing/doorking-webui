@@ -51,7 +51,7 @@ export function searchGate(
     residents: ResidentRow[];
     transactions: TransactionRow[];
     elevators: boolean;
-    capabilities?: Partial<GateCapabilities> | null;
+    capabilities?: GateCapabilities | null;
   },
 ): QuickJumpHit[] {
   const trimmed = query.trim().toLowerCase();

@@ -41,9 +41,9 @@ const { ActiveSessionRow } = await ssr.runner.import<
 const { setPhone } = await ssr.runner.import<{ setPhone: (v: boolean) => void }>('/src/phone.ts');
 const { GateCapabilitiesContext } =
   await ssr.runner.import<typeof import('../src/api.ts')>('/src/api.ts');
-const { GateConfig } = await ssr.runner.import<typeof import('../src/settings/GateConfig.tsx')>(
-  '/src/settings/GateConfig.tsx',
-);
+const { ConfigFields, GateConfig } = await ssr.runner.import<
+  typeof import('../src/settings/GateConfig.tsx')
+>('/src/settings/GateConfig.tsx');
 const { Directory } = await ssr.runner.import<typeof import('../src/panes/Directory.tsx')>(
   '/src/panes/Directory.tsx',
 );
@@ -53,6 +53,12 @@ const { Transactions } = await ssr.runner.import<typeof import('../src/panes/Tra
 const { DirectoryBulkToolbar } = await ssr.runner.import<
   typeof import('../src/panes/directory/DirectoryToolbar.tsx')
 >('/src/panes/directory/DirectoryToolbar.tsx');
+const { buildCameraSettingsPayload } = await ssr.runner.import<
+  typeof import('../src/settings/CameraForm.tsx')
+>('/src/settings/CameraForm.tsx');
+const { residentFloorPayload } = await ssr.runner.import<
+  typeof import('../src/panes/resident-payload.ts')
+>('/src/panes/resident-payload.ts');
 
 const capabilities: GateCapabilities = {
   systemFamily: 'series4e',
@@ -89,6 +95,7 @@ const capabilities: GateCapabilities = {
   serialBauds: [9600, 19200],
   localRelays: false,
   manualRelayRefreshOnly: false,
+  liveRelaysMessage: null,
 };
 
 test('switching family resolves an unsupported connection and its capabilities in one GET', async (context) => {
@@ -377,6 +384,27 @@ test('GateConfig gates Floors/Elevators toggles, area-code summary, and dirDigit
   assert.match(on, /Working copy has 1 area code/);
 });
 
+test('ConfigFields shows Anti-passback while capabilities are null and hides it when restricted', () => {
+  const render = (caps: GateCapabilities | null) =>
+    renderToStaticMarkup(
+      createElement(ConfigFields, {
+        config: {
+          siteName: 'Synthetic',
+          memorySize: '1000',
+          areaCodes: '10 Area Codes',
+          antiPassBack: 'N',
+          interface1816: 'N',
+        },
+        onChange: () => {},
+        systemFamily: 'series4e',
+        capabilities: caps,
+      }),
+    );
+
+  assert.match(render(null), /Anti-passback/);
+  assert.doesNotMatch(render({ ...capabilities, supportsApb: false }), /Anti-passback/);
+});
+
 test('Directory hides Floor and Elevator columns when supportsElevators is false', () => {
   const gapi = (() => Promise.resolve({})) as unknown as Parameters<typeof Directory>[0]['gapi'];
   const snaps = { settings: null, run: null, running: false, info: '' } as unknown as Parameters<
@@ -432,4 +460,41 @@ test('Directory hides Floor and Elevator columns when supportsElevators is false
   const on = render({ ...capabilities, supportsElevators: true });
   assert.match(on, />Floor</);
   assert.match(on, />Elevator</);
+});
+
+test('buildCameraSettingsPayload sends JSON numbers and omits blank fields and channel rows', () => {
+  const payload = buildCameraSettingsPayload(
+    {
+      serial: 'SN-1',
+      username: 'admin',
+      password: '',
+      clockOffset: '-5',
+      mode: 'snapshots',
+      frames: '3',
+      framesAfter: '',
+      clipTries: '2',
+      events: 'access',
+      backfillHours: '24',
+      keepDays: '30',
+      enabled: true,
+    },
+    [
+      { channel: ' 2 ', name: 'Entry', relays: [0] },
+      { channel: '   ', name: 'Ignored', relays: [] },
+    ],
+  );
+  assert.equal(payload.clockOffset, -5);
+  assert.equal(payload.frames, 3);
+  assert.equal('framesAfter' in payload, false);
+  assert.equal(payload.clipTries, 2);
+  assert.equal(payload.backfillHours, 24);
+  assert.equal(payload.keepDays, 30);
+  assert.deepEqual(payload.channels, [{ channel: 2, name: 'Entry', relays: [0] }]);
+});
+
+test('residentFloorPayload returns JSON number or empty string', () => {
+  assert.equal(residentFloorPayload(''), '');
+  assert.equal(residentFloorPayload('  '), '');
+  assert.equal(residentFloorPayload('7'), 7);
+  assert.equal(residentFloorPayload(' 12 '), 12);
 });

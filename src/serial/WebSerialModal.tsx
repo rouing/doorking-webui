@@ -38,6 +38,7 @@ import {
   FULL_IMAGE_SYNC_1812_NOTE,
   FULL_IMAGE_SYNC_NOTE,
   LOCAL_SERIAL_UNSUPPORTED_NOTE,
+  selectSerialBaud,
   serialBaudChoices,
 } from '../lib/shared.ts';
 import { ChangesDiffTable } from '../panes/ChangesDiffTable.tsx';
@@ -45,6 +46,7 @@ import { OverwriteConfirmBody } from '../panes/WorkingCopyBar.tsx';
 import {
   isSendVerificationMismatch,
   loadWebSerialPrefs,
+  LocalRelayUnconfirmedError,
   runWebSerialPull,
   runWebSerialRelaysRead,
   runWebSerialRelaysSet,
@@ -106,15 +108,6 @@ const PHASE_LABELS: Record<LocalSyncPhase, string> = {
 /**
  * Dialog driving all browser-side Web Serial transfers and on-site live relay tests.
  */
-function pickBaud(
-  value: number,
-  offeredBauds: readonly SerialBaudRate[],
-  fallback: SerialBaudRate,
-): SerialBaudRate {
-  const match = offeredBauds.find((b) => b === value);
-  return match ?? fallback;
-}
-
 export function WebSerialModal({
   open,
   mode: initialMode,
@@ -132,18 +125,19 @@ export function WebSerialModal({
   const supported = isWebSerialSupported();
   const caps = capabilities ?? gate.capabilities;
   const is1812 = caps.systemFamily === 'series1812';
-  const localRelaysAllowed = caps.localRelays !== false;
+  const localRelaysAllowed = caps.localRelays;
   const { bauds: offeredBauds, defaultBaud } = serialBaudChoices(caps);
   const baudChoicesRef = useRef({ offeredBauds, defaultBaud });
   baudChoicesRef.current = { offeredBauds, defaultBaud };
-  const writesEnabled = caps.writesEnabled !== false;
+  const writesEnabled = caps.writesEnabled;
   const effectiveInitialMode: WebSerialMode =
     !localRelaysAllowed && initialMode === 'relays' ? 'residents' : initialMode;
   const [mode, setMode] = useState<WebSerialMode>(effectiveInitialMode);
-  const [baudRate, setBaudRate] = useState<SerialBaudRate>(() => {
+  const [baudRate, setBaudRate] = useState<SerialBaudRate | null>(() => {
     const saved = loadWebSerialPrefs(gate.phoneNumber, gate.serialBaud, gate.systemFamily).baudRate;
-    return pickBaud(saved, offeredBauds, defaultBaud);
+    return selectSerialBaud(saved, offeredBauds, defaultBaud);
   });
+  const hasAllowedBaud = baudRate !== null && offeredBauds.some((b) => b === baudRate);
   const [flowControl, setFlowControl] = useState<SerialFlowControl>(
     () => loadWebSerialPrefs(gate.phoneNumber, gate.serialBaud, gate.systemFamily).flowControl,
   );
@@ -169,7 +163,7 @@ export function WebSerialModal({
     setMode(effectiveInitialMode);
     const saved = loadWebSerialPrefs(gate.phoneNumber, gate.serialBaud, gate.systemFamily);
     setBaudRate(
-      pickBaud(
+      selectSerialBaud(
         saved.baudRate,
         baudChoicesRef.current.offeredBauds,
         baudChoicesRef.current.defaultBaud,
@@ -257,7 +251,9 @@ export function WebSerialModal({
 
   const updateFlow = (next: SerialFlowControl) => {
     setFlowControl(next);
-    saveWebSerialPrefs(gate.phoneNumber, { baudRate, flowControl: next });
+    if (baudRate !== null && offeredBauds.some((b) => b === baudRate)) {
+      saveWebSerialPrefs(gate.phoneNumber, { baudRate, flowControl: next });
+    }
   };
 
   /** Selects or changes the serial port directly inside a user click gesture. */
@@ -308,6 +304,10 @@ export function WebSerialModal({
     }) => Promise<void>,
     isSend = false,
   ) => {
+    if (baudRate === null || !offeredBauds.some((b) => b === baudRate)) {
+      setError('No serial baud rate is available for this gate.');
+      return;
+    }
     const controller = new AbortController();
     abortRef.current = controller;
     setRunning(true);
@@ -372,7 +372,7 @@ export function WebSerialModal({
   };
 
   const startTransfer = async () => {
-    if (running || !supported) return;
+    if (running || !supported || !hasAllowedBaud) return;
     // CRITICAL: requestSerialPort() MUST run before any api() call to preserve transient user gesture.
     const chosen = await ensurePortInGesture();
     if (!chosen) return;
@@ -405,7 +405,7 @@ export function WebSerialModal({
   };
 
   const handleOobPull = async () => {
-    if (running || !supported) return;
+    if (running || !supported || !hasAllowedBaud) return;
     const chosen = await ensurePortInGesture();
     if (!chosen) return;
     await runWithPort(chosen, async (commonOpts) => {
@@ -417,7 +417,7 @@ export function WebSerialModal({
   };
 
   const handleOobOverwrite = async () => {
-    if (running || !supported || !isAdmin || readOnly) return;
+    if (running || !supported || !hasAllowedBaud || !isAdmin || readOnly) return;
     // CRITICAL: Ensure port is selected before awaiting confirm() while inside the click gesture.
     const chosen = await ensurePortInGesture();
     if (!chosen) return;
@@ -444,7 +444,8 @@ export function WebSerialModal({
   };
 
   const handleToggleRelay = async (relayNum: number) => {
-    if (running || !relayCodes || !isAdmin || readOnly) return;
+    if (running || !relayCodes || !isAdmin || readOnly || !hasAllowedBaud || baudRate === null)
+      return;
     // CRITICAL: Check/select serial port BEFORE awaiting confirm() while still inside the click user gesture.
     const chosen = port ?? (await handleSelectPort());
     if (!chosen) return;
@@ -465,6 +466,7 @@ export function WebSerialModal({
     abortRef.current = controller;
     setRunning(true);
     setError('');
+    setSummary('');
     try {
       const result = await runWebSerialRelaysSet(gate.phoneNumber, relayNum, on, {
         port: chosen,
@@ -477,7 +479,14 @@ export function WebSerialModal({
       setRelayCodes(result.codes);
       setSummary(`${label} ${on ? 'held open' : 'released'} (cmd ${result.command}).`);
     } catch (err) {
-      setError(controller.signal.aborted ? 'Operation cancelled.' : errorText(err));
+      if (err instanceof LocalRelayUnconfirmedError) {
+        setRelayCodes(err.codes ?? null);
+        setError(err.message);
+      } else if (controller.signal.aborted) {
+        setError('Operation cancelled.');
+      } else {
+        setError(errorText(err));
+      }
     } finally {
       abortRef.current = null;
       setRunning(false);
@@ -541,7 +550,7 @@ export function WebSerialModal({
                   variant="filled"
                   icon={ICON_SVG.refresh}
                   loading={running}
-                  disabled={running || !supported}
+                  disabled={running || !supported || !hasAllowedBaud}
                   onClick={() => {
                     void startTransfer();
                   }}
@@ -552,7 +561,7 @@ export function WebSerialModal({
                 <Button
                   variant="filled"
                   loading={running}
-                  disabled={running || !supported || sendBlocked}
+                  disabled={running || !supported || !hasAllowedBaud || sendBlocked}
                   onClick={() => {
                     void startTransfer();
                   }}
@@ -572,6 +581,9 @@ export function WebSerialModal({
               <Alert severity="info">
                 Web Serial is not available in this browser. {LOCAL_SERIAL_UNSUPPORTED_NOTE}
               </Alert>
+            )}
+            {supported && !hasAllowedBaud && (
+              <Alert severity="warning">No serial baud rate is available for this gate.</Alert>
             )}
 
             {allowModeSwitch && (
@@ -619,12 +631,12 @@ export function WebSerialModal({
                   <Select
                     variant="filled"
                     label="Baud rate"
-                    value={String(baudRate)}
-                    disabled={running || !supported}
+                    value={baudRate !== null ? String(baudRate) : ''}
+                    disabled={running || !supported || offeredBauds.length === 0}
                     onChange={(event) => {
                       const next = Number(event.detail.value);
-                      if (offeredBauds.some((b) => b === next))
-                        updateBaud(pickBaud(next, offeredBauds, baudRate));
+                      const chosen = offeredBauds.find((b) => b === next);
+                      if (chosen !== undefined) updateBaud(chosen);
                     }}
                   >
                     {offeredBauds.map((b) => (

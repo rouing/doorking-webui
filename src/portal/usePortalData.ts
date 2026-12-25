@@ -11,7 +11,7 @@ import type {
   PortalStatusReply,
   ResidentRequest,
 } from '../types.ts';
-import { ApiError, api, errorText, lsGet, lsSet } from '../api.ts';
+import { ApiError, api, errorText, lsGet, lsSet, normalizeGateInfo } from '../api.ts';
 import { startWebTrace } from '../firebase.ts';
 import { openVisibilitySse, parsePortalStatus } from '../gate-data.ts';
 
@@ -78,11 +78,12 @@ export function usePortalData({
     const trace = startWebTrace('screen_refresh');
     trace?.putAttribute('screen', 'resident_portal');
     try {
-      const reply = await api<PortalMeReply>('GET', portalUrl(gatePhone, `/me${codeQuery}`));
+      const raw = await api<PortalMeReply>('GET', portalUrl(gatePhone, `/me${codeQuery}`));
       if (meReqId.current !== reqId) {
         trace?.putAttribute('result', 'superseded');
         return;
       }
+      const reply: PortalMeReply = { ...raw, gate: normalizeGateInfo(raw.gate) };
       setMe(reply);
       lsSet(cacheKey, sanitizeForOfflineCache(reply));
       setOffline(false);
@@ -95,7 +96,10 @@ export function usePortalData({
         return;
       }
       trace?.putAttribute('result', 'error');
-      const cached = lsGet<PortalMeReply | null>(cacheKey, null);
+      const rawCached = lsGet<PortalMeReply | null>(cacheKey, null);
+      const cached: PortalMeReply | null = rawCached
+        ? { ...rawCached, gate: normalizeGateInfo(rawCached.gate) }
+        : null;
       if (!(err instanceof ApiError) && (meRef.current || cached)) {
         if (!meRef.current && cached) {
           setMe(cached);

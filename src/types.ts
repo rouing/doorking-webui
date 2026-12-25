@@ -1031,7 +1031,7 @@ export interface GateLogin {
   relayHolds: RelayHold[];
   firmwareRange?: [number, number] | null;
   connType?: ConnType;
-  capabilities?: GateCapabilities;
+  capabilities: GateCapabilities;
   dksPhone?: string;
   netHost?: string;
   netPort?: number;

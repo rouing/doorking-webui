@@ -25,7 +25,7 @@ interface QuickJumpProps {
   residents: ResidentRow[];
   transactions: TransactionRow[];
   elevators: boolean;
-  capabilities?: Partial<GateCapabilities> | null;
+  capabilities?: GateCapabilities | null;
   onGoPage: (page: NavKey) => void;
   onOpenResident: (resident: ResidentRow) => void;
   onOpenTransaction: (transaction: TransactionRow) => void;

@@ -82,18 +82,19 @@ const SERIES30_ONLY_PAGES: Partial<Record<NavKey, true>> = {
   deviceAssociation: true,
 };
 
-// Return whether a page is shown for the gate's features and optional capabilities.
+// Return whether a page is shown for the gate's features and capabilities (fails closed when absent).
 export function pageShown(
   key: NavKey,
   elevators: boolean,
-  capabilities?: Partial<GateCapabilities> | null,
+  capabilities?: GateCapabilities | null,
 ): boolean {
   if (key === 'elevator' || key === 'relayElevator') {
-    const allowed = capabilities?.supportsElevators ?? true;
-    return allowed && elevators;
+    return capabilities?.supportsElevators === true && elevators;
   }
-  if (key === 'apb') return capabilities?.supportsApb ?? true;
-  if (key === 'security' && capabilities?.supportsSecurityLevels === false) return false;
-  if (SERIES30_ONLY_PAGES[key]) return capabilities ? !isSeries1812(capabilities) : true;
+  if (key === 'apb') return capabilities?.supportsApb === true;
+  if (key === 'security') return capabilities?.supportsSecurityLevels === true;
+  if (SERIES30_ONLY_PAGES[key]) {
+    return capabilities !== undefined && capabilities !== null && !isSeries1812(capabilities);
+  }
   return true;
 }

@@ -684,7 +684,7 @@ export function RelaysPage({
           maxRelays={capabilities.maxRelays}
           systemFamily={effectiveFamily}
           manualRelayRefreshOnly={Boolean(caps.manualRelayRefreshOnly)}
-          localRelays={caps.localRelays !== false}
+          localRelays={caps.localRelays}
           onOpenWebSerialRelays={onOpenWebSerialRelays}
         />
       ) : (
@@ -693,7 +693,7 @@ export function RelaysPage({
             <Typography variant="bodyMedium">
               {liveRelaysUnavailableNote(connType, effectiveFamily, caps, boardRevision)}
             </Typography>
-            {caps.localRelays !== false &&
+            {caps.localRelays &&
               isClientConnType(connType) &&
               (isAdmin && webSerial && onOpenWebSerialRelays ? (
                 <div>

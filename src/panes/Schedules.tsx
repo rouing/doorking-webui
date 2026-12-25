@@ -39,7 +39,7 @@ interface SchedulesProps {
   serverInitiated?: boolean;
   systemFamily?: SystemFamily;
   connType?: ConnType;
-  capabilities?: Partial<GateCapabilities>;
+  capabilities?: GateCapabilities | null;
 }
 
 /**
@@ -61,7 +61,7 @@ export function Schedules({
 }: SchedulesProps) {
   const pageDisabled = usePageDisabled();
   const is1812 = isSeries1812(systemFamily ?? capabilities?.systemFamily);
-  const writesEnabled = capabilities?.writesEnabled !== false;
+  const writesEnabled = capabilities?.writesEnabled === true;
   const NAMES: Record<ScheduleAction, string> = {
     send: 'Send to gate',
     residents: 'Pull residents',

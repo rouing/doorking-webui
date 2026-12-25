@@ -683,32 +683,26 @@ test('webSerialVerifyErrorOutcome reports saved profile and reloads login + sess
   assert.deepEqual(webSerialVerifyErrorOutcome(new Error('serial timeout'), true, false), {
     message: 'Board profile saved; master code not verified: serial timeout',
     reloadLogin: true,
-    notifyChange: true,
   });
   assert.deepEqual(webSerialVerifyErrorOutcome(new Error('aborted'), true, true), {
     message: 'Board profile saved; verification cancelled.',
     reloadLogin: true,
-    notifyChange: true,
   });
   const notFoundErr = Object.assign(new Error('No port selected'), { name: 'NotFoundError' });
   assert.deepEqual(webSerialVerifyErrorOutcome(notFoundErr, true, false), {
     message: 'Board profile saved; verification cancelled.',
     reloadLogin: true,
-    notifyChange: true,
   });
   assert.deepEqual(webSerialVerifyErrorOutcome(new Error('serial timeout'), false, false), {
     message: 'Not saved: serial timeout',
     reloadLogin: false,
-    notifyChange: false,
   });
   assert.deepEqual(webSerialVerifyErrorOutcome(new ApiError('Conflict', 409, {}), false, false), {
     message: 'Not saved: Conflict',
     reloadLogin: true,
-    notifyChange: false,
   });
   assert.deepEqual(webSerialVerifyErrorOutcome(new Error('aborted'), false, true), {
     message: 'Verification cancelled.',
     reloadLogin: false,
-    notifyChange: false,
   });
 });

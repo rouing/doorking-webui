@@ -17,13 +17,12 @@ import { stripMaskedSecretEdits } from './setting-value-1812.ts';
  */
 export const gsShow = (value: string) => (value === '' ? '(empty)' : `"${value}"`);
 
-/** Filters setting rows whose `requires` capability flag is explicitly `false`. */
+/** Filters setting rows to those with no `requires` capability or a truthy capability flag. */
 export function filterSettingsByCapabilities(
   fields: GateSettingRow[],
-  capabilities?: Partial<GateCapabilities> | null,
+  capabilities?: GateCapabilities | null,
 ): GateSettingRow[] {
-  if (!capabilities) return fields;
-  return fields.filter((row) => !(row.requires && capabilities[row.requires] === false));
+  return fields.filter((row) => !(row.requires && !capabilities?.[row.requires]));
 }
 
 export type GateSettings = ReturnType<typeof useGateSettings>;

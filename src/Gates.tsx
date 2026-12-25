@@ -20,7 +20,8 @@ import type {
   MemPlus,
   SystemFamily,
 } from './types.ts';
-import { api, errorText, type SocialHashNotice } from './api.ts';
+import { normalizeGateCapabilities } from '@rouing/doorking-protocol/contracts';
+import { api, errorText, normalizeGateInfo, type SocialHashNotice } from './api.ts';
 import { useBackLayer } from './back.ts';
 import { startWebTrace } from './firebase.ts';
 import { useConfirm } from './Confirm.tsx';
@@ -43,6 +44,7 @@ import {
   isDirectConnType,
   isSeries1812,
   LOCAL_SERIAL_UNSUPPORTED_NOTE,
+  selectSerialBaud,
   serialBaudChoices,
   SERIES1812_GATE_CONFIG_KEYS,
   SYSTEM_FAMILY_BADGES,
@@ -57,11 +59,14 @@ import {
   normalizeAreaCodeValue,
   sanitizeGateConfigForCapabilities,
 } from './settings/gate-config-helpers.ts';
-import { runWebSerialAddGate, saveWebSerialPrefs } from './serial/local-sync.ts';
+import {
+  runWebSerialAddGate,
+  saveWebSerialPrefs,
+  type LocalSyncPhase,
+} from './serial/local-sync.ts';
 import {
   isWebSerialSupported,
   requestSerialPort,
-  type SerialBaudRate,
   type SerialFlowControl,
 } from './serial/web-serial-stream.ts';
 import {
@@ -163,7 +168,13 @@ export async function resolveAddGateCapabilities(
   if (boardModel && boardRevision) params.set('boardRevision', boardRevision);
   if (memPlus) params.set('memPlus', memPlus);
   const reply = await api<AddGateCapabilityReply>('GET', `/api/gate-capabilities?${params}`);
-  return { ...inputs, ...reply, memPlus: reply.capabilities.supportsMemPlus ? memPlus : null };
+  const normalizedCaps = normalizeGateCapabilities(reply.capabilities, systemFamily);
+  return {
+    ...inputs,
+    ...reply,
+    capabilities: normalizedCaps,
+    memPlus: normalizedCaps.supportsMemPlus ? memPlus : null,
+  };
 }
 
 /**
@@ -180,7 +191,8 @@ function AddGate({ session, hideHeading = false, onAdded }: AddGateProps) {
   const selection = currentResult?.selection;
   const { systemFamily, connType, boardModel, boardRevision, memPlus } =
     selection ?? capabilityInputs;
-  const displayCaps =
+  // Explicit null while /api/gate-capabilities loads so setup UI never flickers restricted defaults.
+  const previewCaps: GateCapabilities | null =
     selection?.capabilities ??
     (capabilityResult?.selection?.systemFamily === capabilityInputs.systemFamily
       ? capabilityResult.selection.capabilities
@@ -193,10 +205,12 @@ function AddGate({ session, hideHeading = false, onAdded }: AddGateProps) {
   const [job, setJob] = useState<Job | null>(null);
   const [serialLog, setSerialLog] = useState<string[]>([]);
   const [serialProgress, setSerialProgress] = useState<number | null>(null);
+  const [serialPhase, setSerialPhase] = useState<LocalSyncPhase | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const serialAbortRef = useRef<AbortController | null>(null);
+  const serialPhaseRef = useRef<LocalSyncPhase | null>(null);
   const onAddedRef = useRef(onAdded);
   onAddedRef.current = onAdded;
   const set = (key: keyof typeof form, value: string) =>
@@ -252,6 +266,7 @@ function AddGate({ session, hideHeading = false, onAdded }: AddGateProps) {
     return () => {
       mounted.current = false;
       clearTimeout(timer.current);
+      if (serialPhaseRef.current !== 'committing') serialAbortRef.current?.abort();
     };
   }, [poll]);
 
@@ -265,12 +280,12 @@ function AddGate({ session, hideHeading = false, onAdded }: AddGateProps) {
     transports,
     null,
     webSerialSupported,
-    displayCaps?.allowedConnTypes ?? [],
+    previewCaps?.allowedConnTypes ?? [],
   );
-  const { bauds: offeredBauds, defaultBaud } = serialBaudChoices(displayCaps);
-  const effectiveSerialBaud = offeredBauds.some((b) => b === Number(form.serialBaud))
-    ? Number(form.serialBaud)
-    : defaultBaud;
+  const { bauds: offeredBauds, defaultBaud } = serialBaudChoices(previewCaps);
+  const effectiveSerialBaud = selectSerialBaud(Number(form.serialBaud), offeredBauds, defaultBaud);
+  const needsBaud = client || connType === 'rs232';
+  const baudUnavailable = Boolean(selection && needsBaud && effectiveSerialBaud === null);
 
   useEffect(() => {
     let active = true;
@@ -279,11 +294,11 @@ function AddGate({ session, hideHeading = false, onAdded }: AddGateProps) {
         if (!active) return;
         const nextCaps = nextSelection.capabilities;
         const { bauds, defaultBaud: nextDefaultBaud } = serialBaudChoices(nextCaps);
-        setForm((prev) =>
-          bauds.some((b) => b === Number(prev.serialBaud))
-            ? prev
-            : { ...prev, serialBaud: String(nextDefaultBaud) },
-        );
+        setForm((prev) => {
+          const nextBaud = selectSerialBaud(Number(prev.serialBaud), bauds, nextDefaultBaud);
+          const nextStr = nextBaud !== null ? String(nextBaud) : '';
+          return prev.serialBaud === nextStr ? prev : { ...prev, serialBaud: nextStr };
+        });
         if (nextCaps.areaCodeModes.length > 0) {
           setCfg((prev) => {
             const normalizedAreaCodes = normalizeAreaCodeValue(prev.areaCodes ?? '', nextCaps);
@@ -340,6 +355,10 @@ function AddGate({ session, hideHeading = false, onAdded }: AddGateProps) {
         setError(LOCAL_SERIAL_UNSUPPORTED_NOTE);
         return;
       }
+      if (effectiveSerialBaud === null) {
+        setError('No serial baud rate is available for this gate.');
+        return;
+      }
       const code = form.masterCode.trim();
       if (!/^\d{4}$/.test(code)) {
         setError('Master code must be 4 digits.');
@@ -352,13 +371,16 @@ function AddGate({ session, hideHeading = false, onAdded }: AddGateProps) {
         port = await requestSerialPort();
       } catch (err) {
         const name = (err as { name?: string } | null)?.name;
-        if (name !== 'NotFoundError') setError(errorText(err));
+        if (mounted.current && name !== 'NotFoundError') setError(errorText(err));
         return;
       }
-      const baudRate: SerialBaudRate = effectiveSerialBaud === 9600 ? 9600 : 19200;
+      if (!mounted.current) return;
+      const baudRate = effectiveSerialBaud;
       const controller = new AbortController();
       serialAbortRef.current = controller;
+      serialPhaseRef.current = null;
       setBusy(true);
+      setSerialPhase(null);
       setSerialLog([]);
       setSerialProgress(null);
       try {
@@ -375,18 +397,37 @@ function AddGate({ session, hideHeading = false, onAdded }: AddGateProps) {
           firmwareRange: selection.firmwareRange,
           gateConfig: submitCfg,
           signal: controller.signal,
-          onLog: (line) => setSerialLog((prev) => [...prev.slice(-199), line]),
-          onProgress: setSerialProgress,
+          onPhase: (nextPhase) => {
+            serialPhaseRef.current = nextPhase;
+            if (mounted.current) setSerialPhase(nextPhase);
+          },
+          onLog: (line) => {
+            if (mounted.current) setSerialLog((prev) => [...prev.slice(-199), line]);
+          },
+          onProgress: (pct) => {
+            if (mounted.current) setSerialProgress(pct);
+          },
         });
         saveWebSerialPrefs(reply.phoneNumber, { baudRate, flowControl });
-        resetForm();
+        if (mounted.current) resetForm();
         onAddedRef.current(reply.phoneNumber);
       } catch (err) {
-        setError(controller.signal.aborted ? 'Gate add cancelled.' : errorText(err));
+        if (mounted.current) {
+          setError(controller.signal.aborted ? 'Gate add cancelled.' : errorText(err));
+        }
       } finally {
         serialAbortRef.current = null;
-        setBusy(false);
+        serialPhaseRef.current = null;
+        if (mounted.current) {
+          setSerialPhase(null);
+          setBusy(false);
+        }
       }
+      return;
+    }
+
+    if (connType === 'rs232' && effectiveSerialBaud === null) {
+      setError('No serial baud rate is available for this gate.');
       return;
     }
 
@@ -457,7 +498,7 @@ function AddGate({ session, hideHeading = false, onAdded }: AddGateProps) {
             memPlus={memPlus}
             boardModels={session.boardModels}
             boardRevisions={session.boardRevisions}
-            supportsMemPlus={Boolean(displayCaps?.supportsMemPlus)}
+            supportsMemPlus={Boolean(previewCaps?.supportsMemPlus)}
             disabled={busy}
             onChange={(next) => {
               setCapabilityInputs({ ...next, systemFamily, connType });
@@ -469,7 +510,7 @@ function AddGate({ session, hideHeading = false, onAdded }: AddGateProps) {
               <Choice
                 value={connType}
                 ariaLabel="Connection type"
-                disabled={busy || !displayCaps}
+                disabled={busy || !previewCaps}
                 options={availableConnTypes.map((type) => [type, CONN_TYPE_LABELS[type]] as const)}
                 onChange={(next) => {
                   if (next === connType) return;
@@ -571,9 +612,9 @@ function AddGate({ session, hideHeading = false, onAdded }: AddGateProps) {
               </Field>
               <Field label="Baud rate">
                 <Choice
-                  value={String(effectiveSerialBaud)}
+                  value={effectiveSerialBaud !== null ? String(effectiveSerialBaud) : ''}
                   ariaLabel="Baud rate"
-                  disabled={busy}
+                  disabled={busy || offeredBauds.length === 0}
                   options={offeredBauds.map((baud) => String(baud))}
                   onChange={(next) => set('serialBaud', next)}
                 />
@@ -635,9 +676,9 @@ function AddGate({ session, hideHeading = false, onAdded }: AddGateProps) {
             <>
               <Field label="Baud rate">
                 <Choice
-                  value={String(effectiveSerialBaud)}
+                  value={effectiveSerialBaud !== null ? String(effectiveSerialBaud) : ''}
                   ariaLabel="Baud rate"
-                  disabled={busy}
+                  disabled={busy || offeredBauds.length === 0}
                   options={offeredBauds.map((baud) => [String(baud), `${baud} baud`] as const)}
                   onChange={(next) => set('serialBaud', next)}
                 />
@@ -706,6 +747,9 @@ function AddGate({ session, hideHeading = false, onAdded }: AddGateProps) {
             localhost) with a USB-to-RS-232 adapter.
           </Alert>
         )}
+        {baudUnavailable && (
+          <Alert severity="warning">No serial baud rate is available for this gate.</Alert>
+        )}
         {capsError && (
           <Alert severity="error">
             <Inline gap={12} align="center" wrap>
@@ -727,19 +771,20 @@ function AddGate({ session, hideHeading = false, onAdded }: AddGateProps) {
           onChange={setCfg}
           disabled={busy}
           systemFamily={systemFamily}
-          capabilities={displayCaps}
+          capabilities={previewCaps}
         />
         <Inline gap={12} wrap align="center">
           <Button
             type="submit"
             variant="filled"
             loading={busy}
-            disabled={busy || !selection || (client && !webSerialSupported)}
+            disabled={busy || !selection || (client && !webSerialSupported) || baudUnavailable}
           >
             {client ? 'Select Serial Port & Pull Gate' : 'Add gate'}
           </Button>
-          {client && busy && (
+          {client && busy && serialPhase !== 'committing' && (
             <Button
+              type="button"
               variant="tonal"
               className="dk-tone-error"
               onClick={() => serialAbortRef.current?.abort()}
@@ -846,7 +891,7 @@ export function Gates({
     return api<{ gates: GateInfo[] }>('GET', '/api/gates').then(
       (reply) => {
         if (loadReqId.current === id) {
-          setGates(reply.gates);
+          setGates(reply.gates.map(normalizeGateInfo));
           trace?.putAttribute('result', 'success');
           trace?.putMetric('gate_count', reply.gates.length);
           trace?.stop();

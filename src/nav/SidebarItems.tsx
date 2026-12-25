@@ -25,7 +25,7 @@ interface SidebarItemsProps {
   user: string;
   page: NavKey; // the open page
   elevators: boolean; // the gate's Elevators feature (shows the elevator pages)
-  capabilities?: Partial<GateCapabilities> | null;
+  capabilities?: GateCapabilities | null;
   job: Job | null;
   progressShown: boolean; // the progress window is open or minimized
   actions: GateActions;
@@ -492,7 +492,7 @@ export function SidebarItems({
           onShowProgress={onShowProgress}
           onNotify={onNotify}
           serverInitiated={serverInitiated(gate)}
-          writesEnabled={capabilities?.writesEnabled !== false}
+          writesEnabled={capabilities?.writesEnabled === true}
           onOpenWebSerial={onOpenWebSerial}
         />
         <Divider />

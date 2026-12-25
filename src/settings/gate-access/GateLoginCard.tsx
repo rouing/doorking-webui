@@ -11,6 +11,7 @@ import type {
   SystemFamily,
   TransportsInfo,
 } from '../../types.ts';
+import { normalizeGateCapabilities } from '@rouing/doorking-protocol/contracts';
 import { errorText, type GateApi } from '../../api.ts';
 import { fmtTime, relayLabel } from '../../format.ts';
 import {
@@ -28,17 +29,18 @@ import {
   isDirectConnType,
   liveRelaysSupported,
   LOCAL_SERIAL_UNSUPPORTED_NOTE,
+  selectSerialBaud,
   serialBaudChoices,
 } from '../../lib/shared.ts';
 import {
   loadWebSerialPrefs,
   runWebSerialLoginVerify,
   saveWebSerialPrefs,
+  type LocalSyncPhase,
 } from '../../serial/local-sync.ts';
 import {
   isWebSerialSupported,
   requestSerialPort,
-  type SerialBaudRate,
   type SerialFlowControl,
 } from '../../serial/web-serial-stream.ts';
 import { Choice, Field } from '../../panes/fields.tsx';
@@ -120,6 +122,7 @@ export function GateLoginCard({
   const [error, setError] = useState('');
   const [serialLog, setSerialLog] = useState<string[]>([]);
   const [serialProgress, setSerialProgress] = useState<number | null>(null);
+  const [serialPhase, setSerialPhase] = useState<LocalSyncPhase | null>(null);
   const [availableBridges, setAvailableBridges] = useState<BridgeDeviceInfo[]>([]);
   const [bridgeStatus, setBridgeStatus] = useState<{
     bridge: BridgeDeviceInfo | null;
@@ -128,9 +131,15 @@ export function GateLoginCard({
   const [bridgeBusy, setBridgeBusy] = useState(false);
   const [confirmDialog, confirm] = useConfirm();
   const abortRef = useRef<AbortController | null>(null);
+  const serialPhaseRef = useRef<LocalSyncPhase | null>(null);
+  const mountedRef = useRef(true);
   const reqId = useRef(0);
   const fetchLogin = useCallback(async () => {
-    const reply = await gapi<GateLogin>('GET', '/login');
+    const raw = await gapi<GateLogin>('GET', '/login');
+    const reply: GateLogin & { relayHolds: RelayHold[] } = {
+      ...raw,
+      capabilities: normalizeGateCapabilities(raw.capabilities, raw.systemFamily),
+    };
     const nextBridge =
       reply.connType === 'serial_bridge'
         ? await gapi<{ bridges: BridgeDeviceInfo[]; serialBaudWarning?: string }>('GET', '/bridges')
@@ -149,13 +158,13 @@ export function GateLoginCard({
       if (reqId.current === id) {
         const { bauds, defaultBaud } = serialBaudChoices(reply.capabilities);
         const nextForm = loginForm(reply);
-        const parsedBaud = Number(nextForm.serialBaud);
-        if (!bauds.some((baud) => baud === parsedBaud)) nextForm.serialBaud = String(defaultBaud);
+        const nextBaud = selectSerialBaud(Number(nextForm.serialBaud), bauds, defaultBaud);
+        nextForm.serialBaud = nextBaud !== null ? String(nextBaud) : '';
         setLogin(reply);
         setForm(nextForm);
         setBoardModel(reply.boardModel ?? null);
         setBoardRevision(reply.boardModel ? (reply.boardRevision ?? null) : null);
-        setMemPlus(reply.capabilities?.supportsMemPlus ? (reply.memPlus ?? null) : null);
+        setMemPlus(reply.capabilities.supportsMemPlus ? (reply.memPlus ?? null) : null);
         setConnType(reply.connType ?? DEFAULT_CONN_TYPE);
         setFlowControl(loadWebSerialPrefs(phone, reply.serialBaud, reply.systemFamily).flowControl);
         setBridgeStatus(nextBridge);
@@ -178,9 +187,12 @@ export function GateLoginCard({
     }
   }, [fetchLogin]);
   useEffect(() => {
+    mountedRef.current = true;
     void load();
     return () => {
+      mountedRef.current = false;
       reqId.current += 1;
+      if (serialPhaseRef.current !== 'committing') abortRef.current?.abort();
     };
   }, [load]);
   const loadAvailableBridges = useCallback(async () => {
@@ -232,12 +244,11 @@ export function GateLoginCard({
     activeBridge?.wifiRssi !== undefined;
   const canIdentifyLed = Boolean(activeBridge?.features?.includes('identify_led'));
   const liveRelays = liveRelaysSupported(login);
-  const supportsMemPlus = Boolean(login?.capabilities?.supportsMemPlus);
+  const supportsMemPlus = Boolean(login?.capabilities.supportsMemPlus);
   const { bauds: offeredBauds, defaultBaud } = serialBaudChoices(login?.capabilities);
-  const parsedFormBaud = Number(form.serialBaud);
-  const effectiveSerialBaud = offeredBauds.some((baud) => baud === parsedFormBaud)
-    ? parsedFormBaud
-    : defaultBaud;
+  const effectiveSerialBaud = selectSerialBaud(Number(form.serialBaud), offeredBauds, defaultBaud);
+  const needsBaud = client || connType === 'rs232';
+  const baudUnavailable = Boolean(login && needsBaud && effectiveSerialBaud === null);
   const mismatchNotice = login
     ? formatProfileMismatchNotice(login.systemFamily, login.profileCheck)
     : null;
@@ -323,7 +334,10 @@ export function GateLoginCard({
   const save = async () => {
     if (busy) return;
     setError('');
-    const baudRate: SerialBaudRate = effectiveSerialBaud === 9600 ? 9600 : 19200;
+    if (needsBaud && effectiveSerialBaud === null) {
+      setError('No serial baud rate is available for this gate.');
+      return;
+    }
     const profileForm = { boardModel, boardRevision, memPlus };
     const profileDiff = login ? profileDiffPayload(login, profileForm, supportsMemPlus) : {};
     const hasProfileChange = Object.keys(profileDiff).length > 0;
@@ -336,7 +350,7 @@ export function GateLoginCard({
             form.netPort.trim() !== String(login?.netPort ?? defaultNetPortFor(login?.systemFamily))
           : connType === 'rs232'
             ? form.serialDevice.trim() !== (login?.serialDevice ?? '') ||
-              baudRate !== (login?.serialBaud ?? defaultBaud)
+              effectiveSerialBaud !== (login?.serialBaud ?? defaultBaud)
             : form.bridgeDevice !== (login?.bridge?.id ?? '')
         : form.dksUser.trim() !== (login?.dksUser ?? '') ||
           Boolean(form.dksPassword) ||
@@ -344,11 +358,13 @@ export function GateLoginCard({
     );
     const onlyProfileChanged = hasProfileChange && !hasConnectionChange;
     const saveForm =
-      String(effectiveSerialBaud) === form.serialBaud
+      effectiveSerialBaud === null || String(effectiveSerialBaud) === form.serialBaud
         ? form
         : { ...form, serialBaud: String(effectiveSerialBaud) };
 
     if (client) {
+      if (effectiveSerialBaud === null) return;
+      const baudRate = effectiveSerialBaud;
       const prevPrefs = loadWebSerialPrefs(phone, login?.serialBaud, login?.systemFamily);
       const flowChanged = prevPrefs.flowControl !== flowControl;
       const newMasterCode = form.masterCode.trim();
@@ -369,12 +385,15 @@ export function GateLoginCard({
           port = await requestSerialPort();
         } catch (err) {
           const name = (err as { name?: string } | null)?.name;
-          if (name !== 'NotFoundError') setError(errorText(err));
+          if (mountedRef.current && name !== 'NotFoundError') setError(errorText(err));
           return;
         }
+        if (!mountedRef.current) return;
         const controller = new AbortController();
         abortRef.current = controller;
+        serialPhaseRef.current = null;
         setBusy(true);
+        setSerialPhase(null);
         setSerialLog([]);
         setSerialProgress(null);
         let profileSaved = false;
@@ -391,6 +410,9 @@ export function GateLoginCard({
             await gapi('PUT', '/login', preSave);
             profileSaved = true;
           }
+          if (controller.signal.aborted || !mountedRef.current) {
+            throw new Error('Operation cancelled');
+          }
           setInfo('Pulling from gate over Local RS-232 to verify master code…');
           await runWebSerialLoginVerify(phone, {
             port,
@@ -400,22 +422,38 @@ export function GateLoginCard({
             systemFamily: login?.systemFamily,
             firmwareRange: login?.firmwareRange,
             signal: controller.signal,
-            onLog: (line) => setSerialLog((prev) => [...prev.slice(-199), line]),
-            onProgress: setSerialProgress,
+            onPhase: (nextPhase) => {
+              serialPhaseRef.current = nextPhase;
+              if (mountedRef.current) setSerialPhase(nextPhase);
+            },
+            onLog: (line) => {
+              if (mountedRef.current) setSerialLog((prev) => [...prev.slice(-199), line]);
+            },
+            onProgress: (pct) => {
+              if (mountedRef.current) setSerialProgress(pct);
+            },
           });
           saveWebSerialPrefs(phone, { baudRate, flowControl });
-          setInfo('Local RS-232 connection and master code verified and saved.');
-          await load();
+          if (mountedRef.current) {
+            setInfo('Local RS-232 connection and master code verified and saved.');
+            await load();
+          }
           onChange?.();
         } catch (err) {
-          setInfo('');
           const outcome = webSerialVerifyErrorOutcome(err, profileSaved, controller.signal.aborted);
-          setError(outcome.message);
-          if (outcome.reloadLogin) void refreshLoginOnly();
-          if (outcome.notifyChange) onChange?.();
+          if (mountedRef.current) {
+            setInfo('');
+            setError(outcome.message);
+          }
+          if (mountedRef.current && outcome.reloadLogin) void refreshLoginOnly();
+          if (profileSaved) onChange?.();
         } finally {
           abortRef.current = null;
-          setBusy(false);
+          serialPhaseRef.current = null;
+          if (mountedRef.current) {
+            setSerialPhase(null);
+            setBusy(false);
+          }
         }
         return;
       }
@@ -523,7 +561,7 @@ export function GateLoginCard({
                 transports,
                 savedConnType,
                 true,
-                login?.capabilities?.allowedConnTypes,
+                login?.capabilities.allowedConnTypes,
               ).map((type) => [type, CONN_TYPE_LABELS[type]] as const)}
               onChange={(next) => {
                 setConnType(next as ConnType);
@@ -605,9 +643,9 @@ export function GateLoginCard({
             </Field>
             <Field label="Baud rate">
               <Choice
-                value={String(effectiveSerialBaud)}
+                value={effectiveSerialBaud !== null ? String(effectiveSerialBaud) : ''}
                 ariaLabel="Baud rate"
-                disabled={disabled}
+                disabled={disabled || offeredBauds.length === 0}
                 options={offeredBauds.map((baud) => String(baud))}
                 onChange={(next) => set('serialBaud', next)}
               />
@@ -636,9 +674,9 @@ export function GateLoginCard({
           <>
             <Field label="Baud rate">
               <Choice
-                value={String(effectiveSerialBaud)}
+                value={effectiveSerialBaud !== null ? String(effectiveSerialBaud) : ''}
                 ariaLabel="Baud rate"
-                disabled={disabled}
+                disabled={disabled || offeredBauds.length === 0}
                 options={offeredBauds.map((baud) => [String(baud), `${baud} baud`] as const)}
                 onChange={(next) => set('serialBaud', next)}
               />
@@ -842,10 +880,15 @@ export function GateLoginCard({
           {LOCAL_SERIAL_UNSUPPORTED_NOTE}
         </Alert>
       )}
+      {baudUnavailable && (
+        <Alert severity="warning">No serial baud rate is available for this gate.</Alert>
+      )}
       <Inline gap={16} align="center" wrap>
         <Button
           variant="filled"
-          disabled={disabled || (changingMasterOnLocalSerial && !webSerialSupported)}
+          disabled={
+            disabled || (changingMasterOnLocalSerial && !webSerialSupported) || baudUnavailable
+          }
           onClick={() => {
             void save();
           }}
@@ -856,8 +899,9 @@ export function GateLoginCard({
               ? 'Save gate connection'
               : 'Save gate login'}
         </Button>
-        {client && busy && (
+        {client && busy && serialPhase !== 'committing' && (
           <Button
+            type="button"
             variant="tonal"
             className="dk-tone-error"
             onClick={() => abortRef.current?.abort()}

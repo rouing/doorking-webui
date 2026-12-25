@@ -145,8 +145,9 @@ export const trackerOf = (prefs: GatePrefs): GateTracker => {
  */
 export const trackerRelays = (
   tracker: GateTracker,
-  capabilities?: Partial<GateCapabilities> | null,
+  capabilities?: GateCapabilities | null,
 ): number[] => {
+  if (!capabilities) return [];
   const relays = [
     0,
     1,
@@ -154,15 +155,9 @@ export const trackerRelays = (
     ...(tracker.tracker2 ? Array.from({ length: 8 }, (_, i) => 3 + i) : []),
     ...(tracker.tracker1 ? Array.from({ length: 8 }, (_, i) => 11 + i) : []),
   ];
-  if (!capabilities) return relays;
   return relays.filter((relay) => {
-    if (relay === 0 && capabilities.supportsRelay0 === false) return false;
-    if (
-      capabilities.maxRelays !== null &&
-      capabilities.maxRelays !== undefined &&
-      relay >= capabilities.maxRelays
-    )
-      return false;
+    if (relay === 0 && !capabilities.supportsRelay0) return false;
+    if (relay >= capabilities.maxRelays) return false;
     return true;
   });
 };

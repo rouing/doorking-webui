@@ -72,7 +72,6 @@ export function shouldReloadLoginAfterError(err: unknown, mode: 'save' | 'remove
 export interface WebSerialVerifyErrorOutcome {
   message: string;
   reloadLogin: boolean;
-  notifyChange: boolean;
 }
 
 /**
@@ -92,13 +91,11 @@ export function webSerialVerifyErrorOutcome(
         ? 'Board profile saved; verification cancelled.'
         : `Board profile saved; master code not verified: ${errorText(err)}`,
       reloadLogin: true,
-      notifyChange: true,
     };
   }
   return {
     message: cancelled ? 'Verification cancelled.' : `Not saved: ${errorText(err)}`,
     reloadLogin: shouldReloadLoginAfterError(err, 'save'),
-    notifyChange: false,
   };
 }
 

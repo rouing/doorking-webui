@@ -29,6 +29,7 @@ import {
   trackerRelays,
   trackerToggleBody,
 } from '../src/format.ts';
+import { normalizeGateCapabilities } from '@rouing/doorking-protocol/contracts';
 import { pageShown } from '../src/nav/pages.ts';
 import { filterSettingsByCapabilities } from '../src/settings/useGateSettings.ts';
 import { CARD_RANGE_ERROR, validateCardNumber } from '../src/panes/card-validation.ts';
@@ -71,6 +72,7 @@ import {
   parseNanpPhone,
   residentBuzzUnavailableNote,
   resolveAlertPrefs,
+  selectSerialBaud,
   serialBaudChoices,
   SOAP_CONN_TYPES,
   SYSTEM_FAMILY_BADGES,
@@ -1282,18 +1284,26 @@ test('connection type options and capability helpers default to DKS Cellular beh
   assert.equal(CONN_TYPE_LABELS.im_server_modem, 'IM Server Modem');
   for (const type of CONN_TYPES) assert.ok(CONN_TYPE_HELP[type]);
 
-  assert.equal(liveRelaysSupported(undefined), true);
-  assert.equal(liveRelaysSupported(null), true);
-  assert.equal(liveRelaysSupported({}), true);
+  assert.equal(liveRelaysSupported(undefined), false);
+  assert.equal(liveRelaysSupported(null), false);
+  assert.equal(liveRelaysSupported({}), false);
   assert.equal(
     liveRelaysSupported({
-      capabilities: { liveRelays: true, fullImageSync: false, incrementalTransactions: false },
+      capabilities: normalizeGateCapabilities({
+        liveRelays: true,
+        fullImageSync: false,
+        incrementalTransactions: false,
+      }),
     }),
     true,
   );
   assert.equal(
     liveRelaysSupported({
-      capabilities: { liveRelays: false, fullImageSync: false, incrementalTransactions: true },
+      capabilities: normalizeGateCapabilities({
+        liveRelays: false,
+        fullImageSync: false,
+        incrementalTransactions: true,
+      }),
     }),
     false,
   );
@@ -1302,7 +1312,11 @@ test('connection type options and capability helpers default to DKS Cellular beh
   assert.equal(fullImageSync({}), false);
   assert.equal(
     fullImageSync({
-      capabilities: { liveRelays: true, fullImageSync: true, incrementalTransactions: false },
+      capabilities: normalizeGateCapabilities({
+        liveRelays: true,
+        fullImageSync: true,
+        incrementalTransactions: false,
+      }),
     }),
     true,
   );
@@ -1334,10 +1348,22 @@ test('direct connection types: metadata and isDirectConnType', () => {
   for (const type of SOAP_CONN_TYPES) assert.equal(isDirectConnType(type), false);
   assert.equal(isDirectConnType(undefined), false);
   assert.equal(isDirectConnType(null), false);
-  assert.equal(liveRelaysSupported({ capabilities: { liveRelays: false } }), false);
-  assert.equal(liveRelaysSupported({ capabilities: { liveRelays: true } }), true);
-  assert.equal(fullImageSync({ capabilities: { fullImageSync: false } }), false);
-  assert.equal(fullImageSync({ capabilities: { fullImageSync: true } }), true);
+  assert.equal(
+    liveRelaysSupported({ capabilities: normalizeGateCapabilities({ liveRelays: false }) }),
+    false,
+  );
+  assert.equal(
+    liveRelaysSupported({ capabilities: normalizeGateCapabilities({ liveRelays: true }) }),
+    true,
+  );
+  assert.equal(
+    fullImageSync({ capabilities: normalizeGateCapabilities({ fullImageSync: false }) }),
+    false,
+  );
+  assert.equal(
+    fullImageSync({ capabilities: normalizeGateCapabilities({ fullImageSync: true }) }),
+    true,
+  );
 });
 
 test('connTypeOptions consumes server-published allowedConnTypes, transports, and current type', () => {
@@ -1432,7 +1458,10 @@ test('1812 helpers: defaultNetPortFor and isSeries1812', () => {
   assert.equal(isSeries1812('series1812'), true);
   assert.equal(isSeries1812('series30'), false);
   assert.equal(isSeries1812({ systemFamily: 'series1812' }), true);
-  assert.equal(isSeries1812({ capabilities: { systemFamily: 'series1812' } }), true);
+  assert.equal(
+    isSeries1812({ capabilities: normalizeGateCapabilities({ systemFamily: 'series1812' }) }),
+    true,
+  );
   assert.equal(isSeries1812({ systemFamily: 'series30' }), false);
   assert.equal(isSeries1812(undefined), false);
 });
@@ -1745,19 +1774,25 @@ test('Wave 2 capability helpers: normalizeCapabilities, serialBaudChoices, connT
   assert.equal(SYSTEM_FAMILY_LABELS.series30, 'Series 30');
   assert.equal(SYSTEM_FAMILY_LABELS.series1812, 'Series 1812');
 
-  assert.deepEqual(serialBaudChoices(undefined), { bauds: [9600, 19200], defaultBaud: 19200 });
-  assert.deepEqual(serialBaudChoices({ serialBauds: [] }), {
-    bauds: [9600, 19200],
-    defaultBaud: 19200,
+  assert.deepEqual(serialBaudChoices(undefined), { bauds: [], defaultBaud: null });
+  assert.deepEqual(serialBaudChoices(normalizeGateCapabilities({ serialBauds: [] })), {
+    bauds: [],
+    defaultBaud: null,
   });
-  assert.deepEqual(serialBaudChoices({ serialBauds: [9600] }), {
+  assert.deepEqual(serialBaudChoices(normalizeGateCapabilities({ serialBauds: [115200] })), {
+    bauds: [],
+    defaultBaud: null,
+  });
+  assert.deepEqual(serialBaudChoices(normalizeGateCapabilities({ serialBauds: [9600] })), {
     bauds: [9600],
     defaultBaud: 9600,
   });
-  assert.deepEqual(serialBaudChoices({ serialBauds: [19200, 9600] }), {
+  assert.deepEqual(serialBaudChoices(normalizeGateCapabilities({ serialBauds: [19200, 9600] })), {
     bauds: [19200, 9600],
     defaultBaud: 19200,
   });
+  assert.equal(selectSerialBaud(19200, [9600], 9600), 9600);
+  assert.equal(selectSerialBaud(19200, [], null), null);
 
   assert.deepEqual(
     connTypeOptions(
@@ -1783,7 +1818,7 @@ test('Wave 2 capability helpers: normalizeCapabilities, serialBaudChoices, connT
     liveRelaysUnavailableNote(
       'dks_cellular',
       'series30',
-      { liveRelaysReason: 'boardRevision' },
+      normalizeGateCapabilities({ liveRelaysReason: 'boardRevision' }),
       'F',
     ),
     'Live relay control is unavailable for board revision F. Update the board revision under Gate connection in System Settings if the hardware was upgraded.',
@@ -1792,13 +1827,17 @@ test('Wave 2 capability helpers: normalizeCapabilities, serialBaudChoices, connT
     liveRelaysUnavailableNote(
       'dks_cellular',
       'series30',
-      { liveRelaysReason: 'boardRevision' },
+      normalizeGateCapabilities({ liveRelaysReason: 'boardRevision' }),
       null,
     ),
     'Live relay control is not available on this gate.',
   );
   assert.equal(
-    liveRelaysUnavailableNote('rs232', 'series4e', { liveRelaysReason: 'family' }),
+    liveRelaysUnavailableNote(
+      'rs232',
+      'series4e',
+      normalizeGateCapabilities({ liveRelaysReason: 'family' }, 'series4e'),
+    ),
     'Live relay control is not supported on Series 4E gates.',
   );
   assert.equal(
@@ -1806,7 +1845,11 @@ test('Wave 2 capability helpers: normalizeCapabilities, serialBaudChoices, connT
     'Live relay control is not available for IM Server Modem connections.',
   );
   assert.equal(
-    liveRelaysUnavailableNote('im_server_modem', 'series30', { liveRelaysReason: 'connection' }),
+    liveRelaysUnavailableNote(
+      'im_server_modem',
+      'series30',
+      normalizeGateCapabilities({ liveRelaysReason: 'connection' }),
+    ),
     'Live relay control is not available for IM Server Modem connections.',
   );
   assert.equal(
@@ -1817,19 +1860,25 @@ test('Wave 2 capability helpers: normalizeCapabilities, serialBaudChoices, connT
 
   // residentBuzzUnavailableNote never leaks admin Web Serial or modem details.
   assert.equal(
-    residentBuzzUnavailableNote({ liveRelaysReason: 'boardRevision' }),
+    residentBuzzUnavailableNote(normalizeGateCapabilities({ liveRelaysReason: 'boardRevision' })),
     'Live relay control is not available on this gate.',
   );
   assert.equal(
-    residentBuzzUnavailableNote({ liveRelaysReason: 'family', systemFamily: 'series4e' }),
+    residentBuzzUnavailableNote(
+      normalizeGateCapabilities({ liveRelaysReason: 'family', systemFamily: 'series4e' }),
+    ),
     'Live relay control is not supported on Series 4E gates.',
   );
   assert.equal(
-    residentBuzzUnavailableNote({ liveRelaysReason: 'connection', systemFamily: 'series30' }),
+    residentBuzzUnavailableNote(
+      normalizeGateCapabilities({ liveRelaysReason: 'connection', systemFamily: 'series30' }),
+    ),
     "Remote Buzz Me In is not available for this gate's connection type.",
   );
   assert.equal(
-    residentBuzzUnavailableNote({ liveRelaysReason: 'connection', systemFamily: 'series1812' }),
+    residentBuzzUnavailableNote(
+      normalizeGateCapabilities({ liveRelaysReason: 'connection', systemFamily: 'series1812' }),
+    ),
     "Remote Buzz Me In is not available for this gate's connection type.",
   );
   assert.equal(
@@ -1837,7 +1886,7 @@ test('Wave 2 capability helpers: normalizeCapabilities, serialBaudChoices, connT
     "Remote Buzz Me In is not available for this gate's connection type.",
   );
   assert.equal(
-    residentBuzzUnavailableNote({}),
+    residentBuzzUnavailableNote(normalizeGateCapabilities({})),
     "Remote Buzz Me In is not available for this gate's connection type.",
   );
 });
@@ -1863,22 +1912,25 @@ test('Wave 2 relay, settings, and page helpers: trackerToggleBody, trackerRelays
   );
   assert.deepEqual(toggledOff, { enabled: false, tracker1: false, tracker2: false });
 
+  assert.deepEqual(trackerRelays({ enabled: true, tracker1: false, tracker2: true }), []);
   assert.deepEqual(
-    trackerRelays({ enabled: true, tracker1: false, tracker2: true }),
-    [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
-  );
-  assert.deepEqual(
-    trackerRelays({ enabled: true, tracker1: false, tracker2: true }, { supportsRelay0: false }),
+    trackerRelays(
+      { enabled: true, tracker1: false, tracker2: true },
+      normalizeGateCapabilities({ supportsRelay0: false, maxRelays: 19 }),
+    ),
     [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
   );
   assert.deepEqual(
-    trackerRelays({ enabled: true, tracker1: false, tracker2: true }, { maxRelays: 4 }),
+    trackerRelays(
+      { enabled: true, tracker1: false, tracker2: true },
+      normalizeGateCapabilities({ supportsRelay0: true, maxRelays: 4 }),
+    ),
     [0, 1, 2, 3],
   );
   assert.deepEqual(
     trackerRelays(
       { enabled: true, tracker1: true, tracker2: false },
-      { supportsRelay0: false, maxRelays: 3 },
+      normalizeGateCapabilities({ supportsRelay0: false, maxRelays: 3 }),
     ),
     [1, 2],
   );
@@ -1906,19 +1958,30 @@ test('Wave 2 relay, settings, and page helpers: trackerToggleBody, trackerRelays
   ];
   assert.deepEqual(
     filterSettingsByCapabilities(rows, undefined).map((r) => r.key),
-    ['always', 'relay0', 'memPlus', 'apb'],
+    ['always'],
   );
   assert.deepEqual(
-    filterSettingsByCapabilities(rows, { supportsRelay0: false, supportsMemPlus: true }).map(
-      (r) => r.key,
-    ),
+    filterSettingsByCapabilities(
+      rows,
+      normalizeGateCapabilities({
+        supportsRelay0: false,
+        supportsMemPlus: true,
+        supportsApb: true,
+      }),
+    ).map((r) => r.key),
     ['always', 'memPlus', 'apb'],
   );
 
-  assert.equal(pageShown('security', true, undefined), true);
-  assert.equal(pageShown('security', true, {}), true);
-  assert.equal(pageShown('security', true, { supportsSecurityLevels: false }), false);
-  assert.equal(pageShown('security', true, { supportsSecurityLevels: true }), true);
+  assert.equal(pageShown('security', true, undefined), false);
+  assert.equal(pageShown('security', true, normalizeGateCapabilities({})), false);
+  assert.equal(
+    pageShown('security', true, normalizeGateCapabilities({ supportsSecurityLevels: false })),
+    false,
+  );
+  assert.equal(
+    pageShown('security', true, normalizeGateCapabilities({ supportsSecurityLevels: true })),
+    true,
+  );
 });
 
 test('validateRelayEntryCodeRanges matches server checkEntryCodeRanges rules and ignores untouched/hidden peers', () => {
@@ -2085,58 +2148,72 @@ test('doorKingCsv preserves card 0 as 00000 and DEFAULT_DEVICE_ASSOCIATION spans
   assert.deepEqual(DEFAULT_DEVICE_ASSOCIATION, [{ name: 'Cards', from: '00000', to: '65405' }]);
 });
 
-test('stripUnsupportedResidentFields omits only capability-disabled fields', () => {
+test('stripUnsupportedResidentFields omits capability-disabled fields and fails closed when absent', () => {
   const full = {
     name: 'Alice',
     entryCode: '4821',
     cards: ['1001'],
     securityLevel: 1,
-    floor: '3',
+    floor: 3,
     elevatorRef: 2,
     areaCode: '214',
     phone: '5550100',
   };
+  const allOn = normalizeGateCapabilities({
+    supportsCards: true,
+    supportsSecurityLevels: true,
+    supportsElevators: true,
+  });
 
-  assert.deepEqual(stripUnsupportedResidentFields(full, { supportsCards: false }), {
+  assert.deepEqual(stripUnsupportedResidentFields(full, { ...allOn, supportsCards: false }), {
     name: 'Alice',
     entryCode: '4821',
     securityLevel: 1,
-    floor: '3',
+    floor: 3,
     elevatorRef: 2,
     areaCode: '214',
     phone: '5550100',
   });
-  assert.equal('cards' in stripUnsupportedResidentFields(full, { supportsCards: false }), false);
+  assert.equal(
+    'cards' in stripUnsupportedResidentFields(full, { ...allOn, supportsCards: false }),
+    false,
+  );
 
-  const noSecurity = stripUnsupportedResidentFields(full, { supportsSecurityLevels: false });
+  const noSecurity = stripUnsupportedResidentFields(full, {
+    ...allOn,
+    supportsSecurityLevels: false,
+  });
   assert.equal('securityLevel' in noSecurity, false);
   assert.equal('cards' in noSecurity, true);
   assert.equal('floor' in noSecurity, true);
 
-  const noElevators = stripUnsupportedResidentFields(full, { supportsElevators: false });
+  const noElevators = stripUnsupportedResidentFields(full, { ...allOn, supportsElevators: false });
   assert.equal('floor' in noElevators, false);
   assert.equal('elevatorRef' in noElevators, false);
   assert.equal('securityLevel' in noElevators, true);
 
   const vendorBody = { name: 'Acme', entryCode: '9999', cards: ['2002'], securityLevel: 1 };
   assert.deepEqual(
-    stripUnsupportedResidentFields(vendorBody, {
-      supportsCards: false,
-      supportsSecurityLevels: false,
-    }),
+    stripUnsupportedResidentFields(
+      vendorBody,
+      normalizeGateCapabilities({ supportsCards: false, supportsSecurityLevels: false }),
+    ),
     { name: 'Acme', entryCode: '9999' },
   );
 
-  assert.deepEqual(
-    stripUnsupportedResidentFields(full, {
-      supportsCards: true,
-      supportsSecurityLevels: true,
-      supportsElevators: true,
-    }),
-    full,
-  );
-  assert.deepEqual(stripUnsupportedResidentFields(full, null), full);
-  assert.deepEqual(stripUnsupportedResidentFields(full, undefined), full);
+  assert.deepEqual(stripUnsupportedResidentFields(full, allOn), full);
+  assert.deepEqual(stripUnsupportedResidentFields(full, null), {
+    name: 'Alice',
+    entryCode: '4821',
+    areaCode: '214',
+    phone: '5550100',
+  });
+  assert.deepEqual(stripUnsupportedResidentFields(full, undefined), {
+    name: 'Alice',
+    entryCode: '4821',
+    areaCode: '214',
+    phone: '5550100',
+  });
 });
 
 test('sanitizeGateConfigForCapabilities forces antiPassBack N when supportsApb is false', () => {
@@ -2148,46 +2225,65 @@ test('sanitizeGateConfigForCapabilities forces antiPassBack N when supportsApb i
     interface1816: 'N',
   };
 
-  assert.deepEqual(sanitizeGateConfigForCapabilities(cfg, { supportsApb: false }), {
-    ...cfg,
-    antiPassBack: 'N',
-  });
-  assert.equal(sanitizeGateConfigForCapabilities(cfg, { supportsApb: true }).antiPassBack, 'Y');
+  assert.deepEqual(
+    sanitizeGateConfigForCapabilities(cfg, normalizeGateCapabilities({ supportsApb: false })),
+    { ...cfg, antiPassBack: 'N' },
+  );
+  assert.equal(
+    sanitizeGateConfigForCapabilities(cfg, normalizeGateCapabilities({ supportsApb: true }))
+      .antiPassBack,
+    'Y',
+  );
   assert.equal(sanitizeGateConfigForCapabilities(cfg, null).antiPassBack, 'Y');
   assert.equal(sanitizeGateConfigForCapabilities(cfg, undefined).antiPassBack, 'Y');
 
   const alreadyOff: GateConfig = { ...cfg, antiPassBack: 'N' };
-  assert.equal(sanitizeGateConfigForCapabilities(alreadyOff, { supportsApb: false }), alreadyOff);
+  assert.equal(
+    sanitizeGateConfigForCapabilities(
+      alreadyOff,
+      normalizeGateCapabilities({ supportsApb: false }),
+    ),
+    alreadyOff,
+  );
 });
 
 test('areaCodeOptionsFor and normalizeAreaCodeValue enforce areaCodeModes', () => {
-  assert.deepEqual(areaCodeOptionsFor({ areaCodeModes: [10] }), {
+  assert.deepEqual(areaCodeOptionsFor(normalizeGateCapabilities({ areaCodeModes: [10] })), {
     options: ['10 Area Codes'],
     locked: true,
     hidden: false,
   });
-  assert.deepEqual(areaCodeOptionsFor({ areaCodeModes: [10] }, '10 Area Codes'), {
-    options: ['10 Area Codes'],
-    locked: true,
-    hidden: false,
-  });
-  assert.deepEqual(areaCodeOptionsFor({ areaCodeModes: [10] }, '255 Area Codes'), {
-    options: ['255 Area Codes', '10 Area Codes'],
-    locked: false,
-    hidden: false,
-    unlistedStoredValue: '255 Area Codes',
-  });
-  assert.deepEqual(areaCodeOptionsFor({ areaCodeModes: [10] }, '255 Area Codes', false), {
-    options: ['10 Area Codes'],
-    locked: true,
-    hidden: false,
-  });
-  assert.deepEqual(areaCodeOptionsFor({ areaCodeModes: [] }), {
+  assert.deepEqual(
+    areaCodeOptionsFor(normalizeGateCapabilities({ areaCodeModes: [10] }), '10 Area Codes'),
+    {
+      options: ['10 Area Codes'],
+      locked: true,
+      hidden: false,
+    },
+  );
+  assert.deepEqual(
+    areaCodeOptionsFor(normalizeGateCapabilities({ areaCodeModes: [10] }), '255 Area Codes'),
+    {
+      options: ['255 Area Codes', '10 Area Codes'],
+      locked: false,
+      hidden: false,
+      unlistedStoredValue: '255 Area Codes',
+    },
+  );
+  assert.deepEqual(
+    areaCodeOptionsFor(normalizeGateCapabilities({ areaCodeModes: [10] }), '255 Area Codes', false),
+    {
+      options: ['10 Area Codes'],
+      locked: true,
+      hidden: false,
+    },
+  );
+  assert.deepEqual(areaCodeOptionsFor(normalizeGateCapabilities({ areaCodeModes: [] })), {
     options: [],
     locked: false,
     hidden: true,
   });
-  assert.deepEqual(areaCodeOptionsFor({ areaCodeModes: [10, 255] }), {
+  assert.deepEqual(areaCodeOptionsFor(normalizeGateCapabilities({ areaCodeModes: [10, 255] })), {
     options: ['10 Area Codes', '255 Area Codes'],
     locked: false,
     hidden: false,
@@ -2198,15 +2294,27 @@ test('areaCodeOptionsFor and normalizeAreaCodeValue enforce areaCodeModes', () =
     hidden: false,
   });
 
-  assert.equal(normalizeAreaCodeValue('255 Area Codes', { areaCodeModes: [10] }), '10 Area Codes');
   assert.equal(
-    normalizeAreaCodeValue('10 Area Codes', { areaCodeModes: [10, 255] }),
+    normalizeAreaCodeValue('255 Area Codes', normalizeGateCapabilities({ areaCodeModes: [10] })),
     '10 Area Codes',
   );
   assert.equal(
-    normalizeAreaCodeValue('255 Area Codes', { areaCodeModes: [10, 255] }),
+    normalizeAreaCodeValue(
+      '10 Area Codes',
+      normalizeGateCapabilities({ areaCodeModes: [10, 255] }),
+    ),
+    '10 Area Codes',
+  );
+  assert.equal(
+    normalizeAreaCodeValue(
+      '255 Area Codes',
+      normalizeGateCapabilities({ areaCodeModes: [10, 255] }),
+    ),
     '255 Area Codes',
   );
-  assert.equal(normalizeAreaCodeValue('255 Area Codes', { areaCodeModes: [] }), '255 Area Codes');
+  assert.equal(
+    normalizeAreaCodeValue('255 Area Codes', normalizeGateCapabilities({ areaCodeModes: [] })),
+    '255 Area Codes',
+  );
   assert.equal(normalizeAreaCodeValue('255 Area Codes', undefined), '255 Area Codes');
 });

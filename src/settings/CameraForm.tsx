@@ -46,7 +46,22 @@ interface CameraFormProps {
  * Gate cameras: a Dahua/Amcrest recorder reached through Dahua's P2P cloud. The password is never sent back;
  * leaving it blank keeps the saved one.
  */
-const formFromSettings = (saved: CameraSettings | null) => ({
+interface CameraFormValues {
+  serial: string;
+  username: string;
+  password: string;
+  clockOffset: string;
+  mode: CameraSettings['mode'];
+  frames: string;
+  framesAfter: string;
+  clipTries: string;
+  events: CameraSettings['events'];
+  backfillHours: string;
+  keepDays: string;
+  enabled: boolean;
+}
+
+const formFromSettings = (saved: CameraSettings | null): CameraFormValues => ({
   serial: saved?.serial || '',
   username: saved?.username || '',
   password: '',
@@ -60,6 +75,41 @@ const formFromSettings = (saved: CameraSettings | null) => ({
   keepDays: String(saved?.keepDays ?? 0),
   enabled: saved ? saved.enabled !== false : true,
 });
+
+const CAMERA_INT_KEYS = [
+  'clockOffset',
+  'frames',
+  'framesAfter',
+  'clipTries',
+  'backfillHours',
+  'keepDays',
+] as const;
+
+export function buildCameraSettingsPayload(
+  form: CameraFormValues,
+  channels: { channel: string; name: string; relays: number[] }[],
+): Record<string, unknown> {
+  const payload: Record<string, unknown> = {
+    serial: form.serial,
+    username: form.username,
+    password: form.password,
+    mode: form.mode,
+    events: form.events,
+    enabled: form.enabled,
+  };
+  for (const key of CAMERA_INT_KEYS) {
+    const trimmed = form[key].trim();
+    if (trimmed !== '') payload[key] = Number(trimmed);
+  }
+  payload.channels = channels
+    .filter((channel) => channel.channel.trim() !== '')
+    .map((channel) => ({
+      channel: Number(channel.channel.trim()),
+      name: channel.name,
+      relays: channel.relays,
+    }));
+  return payload;
+}
 
 const channelsSignature = (list: { channel: string; name: string; relays: number[] }[]) =>
   JSON.stringify(list.map((c) => [c.channel, c.name, c.relays]));
@@ -188,14 +238,7 @@ export function CameraForm({
         return;
       setInfo('Saving…');
       try {
-        await gapi('PUT', '/cameras', {
-          ...form,
-          channels: channels.map((channel) => ({
-            channel: channel.channel.trim(),
-            name: channel.name,
-            relays: channel.relays,
-          })),
-        });
+        await gapi('PUT', '/cameras', buildCameraSettingsPayload(form, channels));
       } catch (err) {
         setInfo('');
         setError(`Save failed: ${errorText(err)}`);

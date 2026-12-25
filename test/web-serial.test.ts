@@ -12,9 +12,12 @@ import {
   serverInitiated,
 } from '../src/lib/shared.ts';
 import { ApiError } from '../src/api.ts';
+import { normalizeGateCapabilities } from '@rouing/doorking-protocol/contracts';
 import {
   isSendVerificationMismatch,
+  LocalRelayUnconfirmedError,
   runWebSerialAddGate,
+  runWebSerialLoginVerify,
   runWebSerialRelaysSet,
   runWebSerialSend,
 } from '../src/serial/local-sync.ts';
@@ -60,7 +63,11 @@ interface MockSerialPortHandle {
 }
 
 function createMockSerialPort(
-  onWrite?: (chunk: Uint8Array, api: { pushRx: (data: Uint8Array) => void }) => void,
+  onWrite?: (
+    chunk: Uint8Array,
+    api: { pushRx: (data: Uint8Array) => void },
+  ) => void | Promise<void>,
+  opts?: { onClose?: (closeCall: number) => void | Promise<void> },
 ): MockSerialPortHandle {
   const written: Uint8Array[] = [];
   const openCalls: SerialOptions[] = [];
@@ -110,8 +117,7 @@ function createMockSerialPort(
           }
           const copy = chunk.slice();
           written.push(copy);
-          onWrite?.(copy, { pushRx });
-          return undefined;
+          return onWrite?.(copy, { pushRx });
         },
       });
       return Promise.resolve();
@@ -121,7 +127,7 @@ function createMockSerialPort(
       readable = null;
       writable = null;
       rxController = null;
-      return Promise.resolve();
+      return Promise.resolve(opts?.onClose?.(closeCalls));
     },
     setSignals(signals?: SerialOutputSignals) {
       if (signals) signalCalls.push(signals);
@@ -365,29 +371,36 @@ test('shared helpers: isClientConnType, serverInitiated, labels, connTypeOptions
   assert.equal(
     serverInitiated({
       connType: 'dks_cellular',
-      capabilities: {
+      capabilities: normalizeGateCapabilities({
         liveRelays: true,
         fullImageSync: false,
         incrementalTransactions: true,
         serverInitiated: false,
-      },
+      }),
     }),
     false,
   );
   assert.equal(
     serverInitiated({
       connType: 'dks_cellular',
-      capabilities: {
+      capabilities: normalizeGateCapabilities({
         liveRelays: true,
         fullImageSync: false,
         incrementalTransactions: true,
         serverInitiated: true,
-      },
+      }),
     }),
     true,
   );
-  assert.equal(serverInitiated({ connType: 'rs232' }), true);
-  assert.equal(serverInitiated(null), true);
+  assert.equal(
+    serverInitiated({
+      connType: 'local_serial',
+      capabilities: normalizeGateCapabilities({ serverInitiated: true }),
+    }),
+    false,
+  );
+  assert.equal(serverInitiated({ connType: 'rs232' }), false);
+  assert.equal(serverInitiated(null), false);
 
   assert.equal(CONN_TYPE_LABELS.local_serial, 'Local RS-232 (Web Serial)');
   assert.ok(CONN_TYPE_HELP.local_serial.length > 0);
@@ -802,7 +815,8 @@ test('M1: runWebSerialRelaysSet aborts lease cleanly if serial open fails, and w
     globalThis.fetch = originalFetch;
   }
 
-  // Case B: physical toggle succeeds, then /relay-event fails -> clear warning message thrown
+  // Case B (PB-1 e): physical toggle succeeds, then /relay-event fails -> LocalRelayUnconfirmedError + DELETE preserve afterCodes
+  const caseBDeletes: Record<string, unknown>[] = [];
   globalThis.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
     const url = requestUrl(input);
     const method = init?.method ?? 'GET';
@@ -820,6 +834,7 @@ test('M1: runWebSerialRelaysSet aborts lease cleanly if serial open fails, and w
       return Promise.resolve(jsonResponse({ error: 'Server restarting' }, 503));
     }
     if (method === 'DELETE') {
+      caseBDeletes.push(parseRequestBody(init));
       return Promise.resolve(jsonResponse({ ok: true }));
     }
     return Promise.reject(new Error(`Unexpected fetch: ${method} ${url}`));
@@ -834,9 +849,596 @@ test('M1: runWebSerialRelaysSet aborts lease cleanly if serial open fails, and w
           flowControl: 'hardware',
           timing: FAST_TIMING,
         }),
-      /Relay changed on the gate, but could not be recorded on the server: Server restarting/,
+      (err: unknown) =>
+        err instanceof LocalRelayUnconfirmedError &&
+        err.codes === '1000000000000000000' &&
+        /Relay changed on the gate, but could not be recorded on the server: Server restarting/.test(
+          err.message,
+        ),
     );
+    assert.equal(caseBDeletes.length, 1);
+    assert.equal(must(caseBDeletes[0]).errorCode, 'LOCAL_RELAY_UNCONFIRMED');
+    assert.equal(must(caseBDeletes[0]).relay, 0);
+    assert.equal(must(caseBDeletes[0]).on, true);
+    assert.equal(must(caseBDeletes[0]).codes, '1000000000000000000');
   } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('PB-1 (a): abort while command-letter write is pending still sends packed bytes before any recovery K', async () => {
+  const controller = new AbortController();
+  let relayState = packRelays('0'.repeat(19));
+  let mode: 'idle' | 'expect_relay_bytes' = 'idle';
+  let relayBytes: number[] = [];
+  let heldLetter = false;
+
+  const mock = createMockSerialPort((copy, { pushRx }) => {
+    if (copy.length === 1 && copy[0] === S30.K) {
+      pushRx(relayState.slice());
+      return undefined;
+    }
+    if (copy.length === 1 && copy[0] === S30.M && !heldLetter) {
+      heldLetter = true;
+      mode = 'expect_relay_bytes';
+      controller.abort();
+      return new Promise<void>((resolve) => {
+        setTimeout(resolve, 40);
+      });
+    }
+    if (mode === 'expect_relay_bytes') {
+      relayBytes.push(...copy);
+      if (relayBytes.length >= 3) {
+        relayState = Uint8Array.from(relayBytes.slice(0, 3));
+        relayBytes = [];
+        mode = 'idle';
+        pushRx(Uint8Array.of(S30.O));
+      }
+    }
+    return undefined;
+  });
+
+  const deletes: Record<string, unknown>[] = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = requestUrl(input);
+    const method = init?.method ?? 'GET';
+    if (url.endsWith('/local-sync/begin')) {
+      return Promise.resolve(
+        jsonResponse({
+          leaseId: 'lease-pb1-a',
+          what: 'relays',
+          expiresAt: new Date(Date.now() + 60_000).toISOString(),
+          serialBaud: 19200,
+        }),
+      );
+    }
+    if (method === 'DELETE') {
+      deletes.push(parseRequestBody(init));
+      return Promise.resolve(jsonResponse({ ok: true }));
+    }
+    return Promise.reject(new Error(`Unexpected fetch: ${method} ${url}`));
+  };
+
+  try {
+    await assert.rejects(
+      () =>
+        runWebSerialRelaysSet('5551234567', 0, true, {
+          port: mock.port,
+          baudRate: 19200,
+          flowControl: 'hardware',
+          signal: controller.signal,
+          timing: FAST_TIMING,
+        }),
+      (err: unknown) =>
+        err instanceof LocalRelayUnconfirmedError && err.codes === '1000000000000000000',
+    );
+    const writtenBytes = mock.written.flatMap((c) => [...c]);
+    assert.equal(mock.openCalls.length, 2);
+    const cmdM = writtenBytes.indexOf(S30.M);
+    const recoveryK = writtenBytes.indexOf(S30.K, cmdM + 1);
+    const recoveryK2 = writtenBytes.indexOf(S30.K, recoveryK + 1);
+    assert.ok(
+      cmdM >= 0 && recoveryK > cmdM + 3 && recoveryK2 > recoveryK,
+      `expected M + 3 packed bytes before two recovery K reads, got ${writtenBytes.join(',')}`,
+    );
+    assert.equal(must(deletes[0]).errorCode, 'LOCAL_RELAY_UNCONFIRMED');
+    assert.equal(must(deletes[0]).codes, '1000000000000000000');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('PB-1 (b): stalled command-letter write past 500ms cap marks writeFailed, skips recovery K, and omits codes in DELETE', async () => {
+  const controller = new AbortController();
+  const mock = createMockSerialPort((chunk, { pushRx }) => {
+    if (chunk.length === 1 && chunk[0] === S30.K) {
+      pushRx(packRelays('0'.repeat(19)));
+      return undefined;
+    }
+    if (chunk.length === 1 && chunk[0] === S30.M) {
+      controller.abort();
+      return new Promise<void>(() => {
+        /* intentionally stall past 500 ms abort cap */
+      });
+    }
+    return undefined;
+  });
+
+  const deletes: Record<string, unknown>[] = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = requestUrl(input);
+    const method = init?.method ?? 'GET';
+    if (url.endsWith('/local-sync/begin')) {
+      return Promise.resolve(
+        jsonResponse({
+          leaseId: 'lease-pb1-b',
+          what: 'relays',
+          expiresAt: new Date(Date.now() + 60_000).toISOString(),
+          serialBaud: 19200,
+        }),
+      );
+    }
+    if (method === 'DELETE') {
+      deletes.push(parseRequestBody(init));
+      return Promise.resolve(jsonResponse({ ok: true }));
+    }
+    return Promise.reject(new Error(`Unexpected fetch: ${method} ${url}`));
+  };
+
+  try {
+    await assert.rejects(
+      () =>
+        runWebSerialRelaysSet('5551234567', 0, true, {
+          port: mock.port,
+          baudRate: 19200,
+          flowControl: 'hardware',
+          signal: controller.signal,
+          timing: FAST_TIMING,
+        }),
+      (err: unknown) => err instanceof LocalRelayUnconfirmedError && err.codes === undefined,
+    );
+    assert.equal(mock.openCalls.length, 1, 'writeFailed must skip opening second recovery session');
+    assert.equal(must(deletes[0]).errorCode, 'LOCAL_RELAY_UNCONFIRMED');
+    assert.equal('codes' in must(deletes[0]), false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('PB-1 (c+d): post-dispatch cancel recovers codes via second session while heartbeat keeps lease alive', async () => {
+  const controller = new AbortController();
+  let relayState = packRelays('0'.repeat(19));
+  let mode: 'idle' | 'expect_relay_bytes' = 'idle';
+  let relayBytes: number[] = [];
+
+  const mock = createMockSerialPort((copy, { pushRx }) => {
+    if (copy.length === 1 && copy[0] === S30.K) {
+      pushRx(relayState.slice());
+      return;
+    }
+    if (copy.length === 1 && copy[0] === S30.M) {
+      mode = 'expect_relay_bytes';
+      return;
+    }
+    if (mode === 'expect_relay_bytes') {
+      relayBytes.push(...copy);
+      if (relayBytes.length >= 3) {
+        relayState = Uint8Array.from(relayBytes.slice(0, 3));
+        relayBytes = [];
+        mode = 'idle';
+        // Delay reply past heartbeat interval, then cancel before reply completes.
+        setTimeout(() => controller.abort(), 65);
+      }
+    }
+  });
+
+  let heartbeats = 0;
+  let leaseExpiresAt = Date.now() + 50;
+  let deleteStatus = 0;
+  let deleteBody: Record<string, unknown> = {};
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = requestUrl(input);
+    const method = init?.method ?? 'GET';
+    if (url.endsWith('/local-sync/begin')) {
+      return Promise.resolve(
+        jsonResponse({
+          leaseId: 'lease-pb1-cd',
+          what: 'relays',
+          expiresAt: new Date(leaseExpiresAt).toISOString(),
+          serialBaud: 19200,
+        }),
+      );
+    }
+    if (url.endsWith('/heartbeat')) {
+      heartbeats++;
+      leaseExpiresAt = Date.now() + 120;
+      return Promise.resolve(
+        jsonResponse({ ok: true, expiresAt: new Date(leaseExpiresAt).toISOString() }),
+      );
+    }
+    if (method === 'DELETE') {
+      deleteBody = parseRequestBody(init);
+      deleteStatus = Date.now() <= leaseExpiresAt ? 200 : 404;
+      return Promise.resolve(jsonResponse({ ok: deleteStatus === 200 }, deleteStatus));
+    }
+    return Promise.reject(new Error(`Unexpected fetch: ${method} ${url}`));
+  };
+
+  try {
+    await assert.rejects(
+      () =>
+        runWebSerialRelaysSet('5551234567', 0, true, {
+          port: mock.port,
+          baudRate: 19200,
+          flowControl: 'hardware',
+          signal: controller.signal,
+          heartbeatIntervalMs: 20,
+          timing: { ...FAST_TIMING, relayResponseMs: 500 },
+        }),
+      (err: unknown) =>
+        err instanceof LocalRelayUnconfirmedError && err.codes === '1000000000000000000',
+    );
+    assert.equal(mock.openCalls.length, 2);
+    assert.ok(heartbeats >= 1, `expected heartbeat to extend lease, saw ${heartbeats}`);
+    assert.equal(deleteStatus, 200, 'heartbeat must keep lease valid for final DELETE');
+    assert.equal(deleteBody.errorCode, 'LOCAL_RELAY_UNCONFIRMED');
+    assert.equal(deleteBody.codes, '1000000000000000000');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('PB-1: rejecting second recovery port.close() discards codes in DELETE and LocalRelayUnconfirmedError', async () => {
+  const controller = new AbortController();
+  let relayState = packRelays('0'.repeat(19));
+  let mode: 'idle' | 'expect_relay_bytes' = 'idle';
+  let relayBytes: number[] = [];
+
+  const mock = createMockSerialPort(
+    (copy, { pushRx }) => {
+      if (copy.length === 1 && copy[0] === S30.K) {
+        pushRx(relayState.slice());
+        return;
+      }
+      if (copy.length === 1 && copy[0] === S30.M) {
+        mode = 'expect_relay_bytes';
+        controller.abort();
+        return;
+      }
+      if (mode === 'expect_relay_bytes') {
+        relayBytes.push(...copy);
+        if (relayBytes.length >= 3) {
+          relayState = Uint8Array.from(relayBytes.slice(0, 3));
+          relayBytes = [];
+          mode = 'idle';
+          pushRx(Uint8Array.of(S30.O));
+        }
+      }
+    },
+    {
+      onClose: (call) => (call === 2 ? Promise.reject(new Error('port close failed')) : undefined),
+    },
+  );
+
+  const deletes: Record<string, unknown>[] = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = requestUrl(input);
+    const method = init?.method ?? 'GET';
+    if (url.endsWith('/local-sync/begin')) {
+      return Promise.resolve(
+        jsonResponse({
+          leaseId: 'lease-pb1-close-fail',
+          what: 'relays',
+          expiresAt: new Date(Date.now() + 60_000).toISOString(),
+          serialBaud: 19200,
+        }),
+      );
+    }
+    if (method === 'DELETE') {
+      deletes.push(parseRequestBody(init));
+      return Promise.resolve(jsonResponse({ ok: true }));
+    }
+    return Promise.reject(new Error(`Unexpected fetch: ${method} ${url}`));
+  };
+
+  try {
+    await assert.rejects(
+      () =>
+        runWebSerialRelaysSet('5551234567', 0, true, {
+          port: mock.port,
+          baudRate: 19200,
+          flowControl: 'hardware',
+          signal: controller.signal,
+          timing: FAST_TIMING,
+        }),
+      (err: unknown) => err instanceof LocalRelayUnconfirmedError && err.codes === undefined,
+    );
+    assert.equal(mock.openCalls.length, 2);
+    assert.equal(mock.closeCalls, 2);
+    assert.equal(deletes.length, 1);
+    assert.equal(must(deletes[0]).errorCode, 'LOCAL_RELAY_UNCONFIRMED');
+    assert.equal('codes' in must(deletes[0]), false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('A-1: fatal read error after M before packed marks writeFailed, skips recovery K, and omits codes in DELETE', async () => {
+  const mock = createMockSerialPort((copy, { pushRx }) => {
+    if (copy.length === 1 && copy[0] === S30.K) {
+      pushRx(packRelays('0'.repeat(19)));
+      return;
+    }
+    if (copy.length === 1 && copy[0] === S30.M) {
+      setTimeout(() => {
+        mock.errorRx(Object.assign(new Error('Fatal read error'), { name: 'UnknownError' }));
+      }, 10);
+    }
+  });
+
+  const deletes: Record<string, unknown>[] = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = requestUrl(input);
+    const method = init?.method ?? 'GET';
+    if (url.endsWith('/local-sync/begin')) {
+      return Promise.resolve(
+        jsonResponse({
+          leaseId: 'lease-a1',
+          what: 'relays',
+          expiresAt: new Date(Date.now() + 60_000).toISOString(),
+          serialBaud: 19200,
+        }),
+      );
+    }
+    if (method === 'DELETE') {
+      deletes.push(parseRequestBody(init));
+      return Promise.resolve(jsonResponse({ ok: true }));
+    }
+    return Promise.reject(new Error(`Unexpected fetch: ${method} ${url}`));
+  };
+
+  try {
+    await assert.rejects(
+      () =>
+        runWebSerialRelaysSet('5551234567', 0, true, {
+          port: mock.port,
+          baudRate: 19200,
+          flowControl: 'hardware',
+          timing: { ...FAST_TIMING, relaySetDelayMs: 50 },
+        }),
+      (err: unknown) => err instanceof LocalRelayUnconfirmedError && err.codes === undefined,
+    );
+    const writtenBytes = mock.written.flatMap((c) => [...c]);
+    const cmdM = writtenBytes.indexOf(S30.M);
+    assert.equal(mock.openCalls.length, 1);
+    assert.ok(cmdM >= 0 && writtenBytes.indexOf(S30.K, cmdM + 1) === -1);
+    assert.equal(must(deletes[0]).errorCode, 'LOCAL_RELAY_UNCONFIRMED');
+    assert.equal('codes' in must(deletes[0]), false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('A-2: delayed O before first recovery K reply discards unconfirmed codes', async () => {
+  const controller = new AbortController();
+  let relayState = packRelays('0'.repeat(19));
+  let mode: 'idle' | 'expect_relay_bytes' = 'idle';
+  let relayBytes: number[] = [];
+  let kCount = 0;
+
+  const mock = createMockSerialPort((copy, { pushRx }) => {
+    if (copy.length === 1 && copy[0] === S30.K) {
+      kCount++;
+      if (kCount === 2) pushRx(Uint8Array.of(S30.O));
+      pushRx(relayState.slice());
+      return;
+    }
+    if (copy.length === 1 && copy[0] === S30.M) {
+      mode = 'expect_relay_bytes';
+      controller.abort();
+      return;
+    }
+    if (mode === 'expect_relay_bytes') {
+      relayBytes.push(...copy);
+      if (relayBytes.length >= 3) {
+        relayState = Uint8Array.from(relayBytes.slice(0, 3));
+        relayBytes = [];
+        mode = 'idle';
+      }
+    }
+  });
+
+  const deletes: Record<string, unknown>[] = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = requestUrl(input);
+    const method = init?.method ?? 'GET';
+    if (url.endsWith('/local-sync/begin')) {
+      return Promise.resolve(
+        jsonResponse({
+          leaseId: 'lease-a2',
+          what: 'relays',
+          expiresAt: new Date(Date.now() + 60_000).toISOString(),
+          serialBaud: 19200,
+        }),
+      );
+    }
+    if (method === 'DELETE') {
+      deletes.push(parseRequestBody(init));
+      return Promise.resolve(jsonResponse({ ok: true }));
+    }
+    return Promise.reject(new Error(`Unexpected fetch: ${method} ${url}`));
+  };
+
+  try {
+    await assert.rejects(
+      () =>
+        runWebSerialRelaysSet('5551234567', 0, true, {
+          port: mock.port,
+          baudRate: 19200,
+          flowControl: 'hardware',
+          signal: controller.signal,
+          timing: FAST_TIMING,
+        }),
+      (err: unknown) => err instanceof LocalRelayUnconfirmedError && err.codes === undefined,
+    );
+    assert.equal(mock.openCalls.length, 2);
+    assert.equal(kCount, 3);
+    assert.equal(must(deletes[0]).errorCode, 'LOCAL_RELAY_UNCONFIRMED');
+    assert.equal('codes' in must(deletes[0]), false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('A-4: recovery past 2 s deadline with slow close waits for port close before settling', async () => {
+  const controller = new AbortController();
+  let relayState = packRelays('0'.repeat(19));
+  let mode: 'idle' | 'expect_relay_bytes' = 'idle';
+  let relayBytes: number[] = [];
+  let kCount = 0;
+  let secondCloseFinished = false;
+
+  const mock = createMockSerialPort(
+    (copy, { pushRx }) => {
+      if (copy.length === 1 && copy[0] === S30.K) {
+        kCount++;
+        if (kCount === 1) pushRx(relayState.slice());
+        return;
+      }
+      if (copy.length === 1 && copy[0] === S30.M) {
+        mode = 'expect_relay_bytes';
+        controller.abort();
+        return;
+      }
+      if (mode === 'expect_relay_bytes') {
+        relayBytes.push(...copy);
+        if (relayBytes.length >= 3) {
+          relayState = Uint8Array.from(relayBytes.slice(0, 3));
+          relayBytes = [];
+          mode = 'idle';
+          pushRx(Uint8Array.of(S30.O));
+        }
+      }
+    },
+    {
+      onClose: (call) => {
+        if (call === 2) {
+          return new Promise<void>((resolve) => {
+            setTimeout(() => {
+              secondCloseFinished = true;
+              resolve();
+            }, 150);
+          });
+        }
+        return undefined;
+      },
+    },
+  );
+
+  const deletes: Record<string, unknown>[] = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = requestUrl(input);
+    const method = init?.method ?? 'GET';
+    if (url.endsWith('/local-sync/begin')) {
+      return Promise.resolve(
+        jsonResponse({
+          leaseId: 'lease-a4',
+          what: 'relays',
+          expiresAt: new Date(Date.now() + 60_000).toISOString(),
+          serialBaud: 19200,
+        }),
+      );
+    }
+    if (method === 'DELETE') {
+      deletes.push(parseRequestBody(init));
+      return Promise.resolve(jsonResponse({ ok: true }));
+    }
+    return Promise.reject(new Error(`Unexpected fetch: ${method} ${url}`));
+  };
+
+  try {
+    await assert.rejects(
+      () =>
+        runWebSerialRelaysSet('5551234567', 0, true, {
+          port: mock.port,
+          baudRate: 19200,
+          flowControl: 'hardware',
+          signal: controller.signal,
+          timing: { ...FAST_TIMING, relayResponseMs: 5_000 },
+        }),
+      (err: unknown) => err instanceof LocalRelayUnconfirmedError && err.codes === undefined,
+    );
+    assert.equal(secondCloseFinished, true, 'must wait for slow recovery port.close()');
+    assert.equal(mock.openCalls.length, 2);
+    assert.equal(mock.closeCalls, 2);
+    assert.equal(must(deletes[0]).errorCode, 'LOCAL_RELAY_UNCONFIRMED');
+    assert.equal('codes' in must(deletes[0]), false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('PB-11: aborting AddGate or LoginVerify before commit skips server POST', async () => {
+  const image = new Uint8Array(S30_IMAGE_SIZE).fill(0x22);
+  const { mock } = attachMockSeries30Board({ masterCode: '1234', firmware: 0x32, image });
+  let fetchCalls = 0;
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = () => {
+    fetchCalls++;
+    return Promise.resolve(jsonResponse({ ok: true }));
+  };
+
+  const origClose = mock.port.close.bind(mock.port);
+  let abortOnClose: AbortController | null = null;
+  mock.port.close = async () => {
+    abortOnClose?.abort();
+    await origClose();
+  };
+
+  try {
+    const addController = new AbortController();
+    abortOnClose = addController;
+    await assert.rejects(
+      () =>
+        runWebSerialAddGate({
+          port: mock.port,
+          baudRate: 19200,
+          flowControl: 'hardware',
+          masterCode: '1234',
+          systemFamily: 'series30',
+          gateConfig: {},
+          signal: addController.signal,
+          timing: FAST_TIMING,
+        }),
+      /cancelled/i,
+    );
+    assert.equal(fetchCalls, 0);
+
+    const verifyController = new AbortController();
+    abortOnClose = verifyController;
+    await assert.rejects(
+      () =>
+        runWebSerialLoginVerify('5551234567', {
+          port: mock.port,
+          baudRate: 19200,
+          flowControl: 'hardware',
+          masterCode: '1234',
+          systemFamily: 'series30',
+          signal: verifyController.signal,
+          timing: FAST_TIMING,
+        }),
+      /cancelled/i,
+    );
+    assert.equal(fetchCalls, 0);
+  } finally {
+    mock.port.close = origClose;
     globalThis.fetch = originalFetch;
   }
 });

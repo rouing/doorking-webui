@@ -7,6 +7,7 @@ import {
   errorText,
   lsGet,
   lsSet,
+  normalizeGateInfo,
   onSignedOut,
   type InitialEmailLink,
   type InitialHashState,
@@ -143,7 +144,9 @@ function MainApp() {
     trace?.putAttribute('trigger', initial ? 'initial' : 'reload');
     trace?.putAttribute('surface', detectWebSurface());
     try {
-      const reply = await api<SessionReply>('GET', buildSessionUrl(window.location.search));
+      const raw = await api<SessionReply>('GET', buildSessionUrl(window.location.search));
+      const reply: SessionReply =
+        raw.loggedIn && raw.gate ? { ...raw, gate: normalizeGateInfo(raw.gate) } : raw;
       initialLoadDone.current = true;
       if (reply.loggedIn) {
         lsSet('dk-theme', reply.dark);

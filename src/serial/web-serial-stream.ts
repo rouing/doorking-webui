@@ -37,6 +37,8 @@ export interface WebSerialSessionOptions {
 export interface WebSerialSession {
   connect: StreamFactory;
   closeSession: () => Promise<void>;
+  readonly writeFailed: boolean;
+  readonly closeFailed: boolean;
 }
 
 /** Whether the browser supports Web Serial in the current secure context. */
@@ -128,6 +130,8 @@ export async function openWebSerialSession(
   let closed = false;
   let closePromise: Promise<void> | null = null;
   let fatalError: Error | null = null;
+  let writeFailed = false;
+  let closeFailed = false;
   let bufferedBytes = 0;
   const chunks: Uint8Array[] = [];
   let waiter: { resolve: () => void; reject: (err: Error) => void } | null = null;
@@ -313,16 +317,22 @@ export async function openWebSerialSession(
   }
 
   async function write(data: Uint8Array): Promise<void> {
-    assertSessionOpen();
-    if (!writer) {
-      if (!port.writable) throw new Error('Serial port is not writable.');
-      writer = port.writable.getWriter();
+    try {
+      assertSessionOpen();
+      if (!writer) {
+        if (!port.writable) throw new Error('Serial port is not writable.');
+        writer = port.writable.getWriter();
+      }
+    } catch (err) {
+      writeFailed = true;
+      throw err;
     }
 
     const activeWriter = writer;
-    // Allow a brief best-effort 'E' abort byte when signal is already aborted; otherwise enforce full writeTimeoutMs.
+    // Allow a brief best-effort 'E' abort byte or packed relay payload when signal is already aborted; otherwise enforce full writeTimeoutMs.
     const alreadyAborted = Boolean(opts.signal?.aborted);
     const limitMs = alreadyAborted ? Math.min(writeTimeoutMs, 500) : writeTimeoutMs;
+    const deadline = Date.now() + limitMs;
 
     await new Promise<void>((resolve, reject) => {
       let settled = false;
@@ -335,11 +345,8 @@ export async function openWebSerialSession(
         else resolve();
       };
 
-      const onAbort = () => {
-        finish(abortedError());
-      };
-
-      const timer = setTimeout(() => {
+      const failWriteTimeout = () => {
+        writeFailed = true;
         const timeoutErr =
           opts.flowControl === 'hardware'
             ? new Error(
@@ -349,7 +356,23 @@ export async function openWebSerialSession(
         failFatal(timeoutErr);
         void activeWriter.abort(timeoutErr).catch(() => {});
         finish(timeoutErr);
-      }, limitMs);
+      };
+
+      let timer = setTimeout(failWriteTimeout, limitMs);
+
+      // Keep an in-flight write alive up to 500 ms after abort so a half-sent relay command can finish cleanly.
+      const onAbort = () => {
+        if (settled) return;
+        clearTimeout(timer);
+        const capMs = Math.min(500, Math.max(0, deadline - Date.now()));
+        timer = setTimeout(() => {
+          writeFailed = true;
+          const cancelErr = abortedError();
+          failFatal(cancelErr);
+          void activeWriter.abort(cancelErr).catch(() => {});
+          finish(cancelErr);
+        }, capMs);
+      };
 
       if (!alreadyAborted) {
         opts.signal?.addEventListener('abort', onAbort, { once: true });
@@ -359,6 +382,7 @@ export async function openWebSerialSession(
         () => finish(),
         (err: unknown) => {
           const writeErr = err instanceof Error ? err : new Error(String(err));
+          writeFailed = true;
           if (!alreadyAborted) failFatal(writeErr);
           finish(writeErr);
         },
@@ -387,18 +411,19 @@ export async function openWebSerialSession(
     });
   };
 
-  const withTimeout = (p: Promise<unknown>, ms: number): Promise<void> =>
-    new Promise<void>((resolve) => {
-      const timer = setTimeout(resolve, ms);
+  const withTimeout = (p: Promise<unknown>, ms: number): Promise<boolean> =>
+    new Promise<boolean>((resolve) => {
+      let settled = false;
+      const done = (ok: boolean) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(ok);
+      };
+      const timer = setTimeout(() => done(false), ms);
       p.then(
-        () => {
-          clearTimeout(timer);
-          resolve();
-        },
-        () => {
-          clearTimeout(timer);
-          resolve();
-        },
+        () => done(true),
+        () => done(false),
       );
     });
 
@@ -435,10 +460,19 @@ export async function openWebSerialSession(
         }
       }
 
-      await withTimeout(port.close(), 500);
+      if (!(await withTimeout(port.close(), 500))) closeFailed = true;
     })();
     return closePromise;
   };
 
-  return { connect, closeSession };
+  return {
+    connect,
+    closeSession,
+    get writeFailed() {
+      return writeFailed;
+    },
+    get closeFailed() {
+      return closeFailed;
+    },
+  };
 }

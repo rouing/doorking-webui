@@ -170,7 +170,8 @@ export function PortalGateTab({
 
   const caps = me.gate.capabilities;
   const is1812 = isSeries1812(me.gate);
-  const buzzSupported = liveRelaysSupported(me.gate) && status?.liveRelaysSupported !== false;
+  const buzzSupported =
+    liveRelaysSupported(me.gate) && (!status || status.liveRelaysSupported === true);
   const isGateOffline = status?.busyReason === 'offline';
   const isBusy = Boolean(status && !status.available && !isGateOffline);
   const cooldownSeconds = status?.cooldownSeconds ?? 0;

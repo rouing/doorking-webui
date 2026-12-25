@@ -299,7 +299,7 @@ interface GateSheetProps {
   serverInitiated?: boolean;
   connType?: ConnType;
   systemFamily?: SystemFamily;
-  capabilities?: Partial<GateCapabilities>;
+  capabilities?: GateCapabilities | null;
   boardRevision?: BoardRevision | null;
   writesEnabled?: boolean;
   onOpenWebSerial?: (mode: WebSerialMode) => void;

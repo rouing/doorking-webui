@@ -228,7 +228,7 @@ export function GateApp({
   };
   const liveRelaysAction = liveRelays
     ? () => setLiveRelaysSheet(true)
-    : !isServer && isAdmin && webSerial && caps.localRelays !== false
+    : !isServer && isAdmin && webSerial && caps.localRelays
       ? () => openWebSerial('relays', false)
       : undefined;
 
@@ -398,7 +398,7 @@ export function GateApp({
       <Transactions
         tx={data?.transactions ?? null}
         apbEnabled={Boolean(data?.apbEnabled)}
-        supportsApb={caps.supportsApb !== false}
+        supportsApb={caps.supportsApb}
         relayLabels={prefs.relayLabels || {}}
         exportDialogOpen={txExportOpen}
         onExportDialogChange={setTxExportOpen}

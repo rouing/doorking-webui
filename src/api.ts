@@ -4,6 +4,7 @@
  * Calls to the server's REST API (see web/server.ts). Errors carry the server's { error } message.
  */
 import { createContext, useContext, useEffect, useRef } from 'react';
+import { normalizeGateCapabilities } from '@rouing/doorking-protocol/contracts';
 import type {
   BridgeAdminConfig,
   BridgeAdminConfigUpdate,
@@ -31,6 +32,7 @@ import type {
   GateRole,
   GithubBridgeOtaImportResult,
   GithubBridgeOtaLatest,
+  SystemFamily,
 } from './types.ts';
 
 export class ApiError extends Error {
@@ -480,6 +482,16 @@ export const errorText = (err: unknown) => (err instanceof Error ? err.message :
 export const GateRoleContext = createContext<GateRole>('readonly');
 /** True when the signed-in user is a gate admin (may send to gate, control live relays, manage users/login/webhooks). */
 export const useIsAdmin = () => useContext(GateRoleContext) === 'admin';
+
+/** Normalizes a gate payload's capabilities at JSON ingress using its systemFamily as fallback. */
+export function normalizeGateInfo<
+  T extends { systemFamily?: SystemFamily; capabilities?: Partial<GateCapabilities> | null },
+>(gate: T): T & { capabilities: GateCapabilities } {
+  return {
+    ...gate,
+    capabilities: normalizeGateCapabilities(gate.capabilities, gate.systemFamily),
+  };
+}
 
 /** Active gate capabilities provided by GateApp (null outside a gate view). */
 export const GateCapabilitiesContext = createContext<GateCapabilities | null>(null);

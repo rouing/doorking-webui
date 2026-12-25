@@ -23,7 +23,7 @@ export interface AreaCodeOptionsResult {
  * unless `currentValue` holds an unlisted stored value (included for display so callers can disable it).
  */
 export function areaCodeOptionsFor(
-  capabilities?: Partial<GateCapabilities> | null,
+  capabilities?: GateCapabilities | null,
   currentValue?: string,
   allowStoredValue = true,
 ): AreaCodeOptionsResult {
@@ -58,7 +58,7 @@ export function areaCodeOptionsFor(
  */
 export function normalizeAreaCodeValue(
   value: string,
-  capabilities?: Partial<GateCapabilities> | null,
+  capabilities?: GateCapabilities | null,
 ): string {
   const modes = capabilities?.areaCodeModes;
   if (!modes || modes.length === 0) return value;
@@ -72,9 +72,9 @@ export function normalizeAreaCodeValue(
  */
 export function sanitizeGateConfigForCapabilities<T extends { antiPassBack?: string }>(
   config: T,
-  capabilities?: Partial<GateCapabilities> | null,
+  capabilities?: GateCapabilities | null,
 ): T {
-  if (capabilities?.supportsApb === false && config.antiPassBack !== 'N') {
+  if (capabilities && !capabilities.supportsApb && config.antiPassBack !== 'N') {
     return { ...config, antiPassBack: 'N' };
   }
   return config;

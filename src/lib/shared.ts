@@ -104,22 +104,33 @@ export const CONN_TYPE_HELP: Record<ConnType, string> = {
   local_serial:
     'Connects from a desktop Chromium browser (Chrome / Edge / Opera) over a USB-to-RS-232 adapter (no DKS Cloud login). Pulls and sends move the full board image; live relays work while plugged in.',
 };
-/** Returns the baud rates offered for a gate and the highest offered value as default. */
-export function serialBaudChoices(capabilities?: Partial<GateCapabilities> | null): {
+/** Returns the baud rates offered for a gate and the highest offered value as default (empty/null when none allowed). */
+export function serialBaudChoices(capabilities?: GateCapabilities | null): {
   bauds: (typeof SERIAL_BAUDS)[number][];
-  defaultBaud: (typeof SERIAL_BAUDS)[number];
+  defaultBaud: (typeof SERIAL_BAUDS)[number] | null;
 } {
-  const raw = capabilities?.serialBauds?.length ? capabilities.serialBauds : SERIAL_BAUDS;
+  const raw = capabilities?.serialBauds ?? [];
   const bauds = raw.filter((b): b is (typeof SERIAL_BAUDS)[number] => b === 9600 || b === 19200);
-  const offered: (typeof SERIAL_BAUDS)[number][] = bauds.length ? bauds : [...SERIAL_BAUDS];
-  return { bauds: offered, defaultBaud: Math.max(...offered) as (typeof SERIAL_BAUDS)[number] };
+  return {
+    bauds,
+    defaultBaud: bauds.length ? (Math.max(...bauds) as (typeof SERIAL_BAUDS)[number]) : null,
+  };
+}
+
+/** Picks `value` when offered in `bauds`, otherwise `defaultBaud`. */
+export function selectSerialBaud(
+  value: number | null | undefined,
+  bauds: readonly (typeof SERIAL_BAUDS)[number][],
+  defaultBaud: (typeof SERIAL_BAUDS)[number] | null,
+): (typeof SERIAL_BAUDS)[number] | null {
+  return bauds.find((b) => b === value) ?? defaultBaud;
 }
 
 // True when a family string, capabilities object, or gate summary represents a DoorKing 1812 system.
 export function isSeries1812(
   value?:
     | SystemFamily
-    | { systemFamily?: SystemFamily | null; capabilities?: Partial<GateCapabilities> | null }
+    | { systemFamily?: SystemFamily | null; capabilities?: GateCapabilities | null }
     | null,
 ): boolean {
   if (!value) return false;
@@ -137,15 +148,15 @@ export function defaultNetPortFor(systemFamily?: SystemFamily | null): number {
 
 /**
  * Whether the server itself can initiate pulls, sends, and scheduled transfers for this gate.
- * False for Local RS-232 (Web Serial) gates.
+ * False for Local RS-232 (Web Serial) gates or when capabilities are absent.
  *
  * @param gate - Gate summary carrying `connType` and/or `capabilities`.
  * @returns Computed result.
  */
 export function serverInitiated(
-  gate?: { connType?: ConnType; capabilities?: Partial<GateCapabilities> } | null,
+  gate?: { connType?: ConnType; capabilities?: GateCapabilities | null } | null,
 ): boolean {
-  return gate?.capabilities?.serverInitiated !== false && !isClientConnType(gate?.connType);
+  return gate?.capabilities?.serverInitiated === true && !isClientConnType(gate?.connType);
 }
 
 /**
@@ -372,7 +383,7 @@ export const FULL_IMAGE_SYNC_1812_NOTE =
 export function liveRelaysUnavailableNote(
   connType?: ConnType | null,
   systemFamily?: SystemFamily | null,
-  capabilities?: Partial<GateCapabilities> | null,
+  capabilities?: GateCapabilities | null,
   boardRevision?: BoardRevision | null,
 ): string {
   if (capabilities?.liveRelaysMessage) return capabilities.liveRelaysMessage;
@@ -398,9 +409,7 @@ export function liveRelaysUnavailableNote(
 }
 
 /** Resident-safe explanation when Buzz Me In is unavailable (never leaks admin setup or modem text). */
-export function residentBuzzUnavailableNote(
-  capabilities?: Partial<GateCapabilities> | null,
-): string {
+export function residentBuzzUnavailableNote(capabilities?: GateCapabilities | null): string {
   const reason = capabilities?.liveRelaysReason;
   if (reason === 'boardRevision') {
     return 'Live relay control is not available on this gate.';
@@ -415,15 +424,15 @@ export function residentBuzzUnavailableNote(
 }
 
 /**
- * Whether the gate supports live relay status and control (and Buzz Me In). True when the server sent no capabilities.
+ * Whether the gate supports live relay status and control (and Buzz Me In). Fails closed when capabilities are absent.
  *
  * @param gate - Gate summary carrying `capabilities`.
  * @returns Computed result.
  */
 export function liveRelaysSupported(
-  gate?: { capabilities?: Partial<GateCapabilities> } | null,
+  gate?: { capabilities?: GateCapabilities | null } | null,
 ): boolean {
-  return gate?.capabilities?.liveRelays !== false;
+  return gate?.capabilities?.liveRelays === true;
 }
 
 /**
@@ -432,7 +441,7 @@ export function liveRelaysSupported(
  * @param gate - Gate summary carrying `capabilities`.
  * @returns Computed result.
  */
-export function fullImageSync(gate?: { capabilities?: Partial<GateCapabilities> } | null): boolean {
+export function fullImageSync(gate?: { capabilities?: GateCapabilities | null } | null): boolean {
   return gate?.capabilities?.fullImageSync === true;
 }
 

@@ -340,7 +340,7 @@ export function MobileRecentTransactions({
                 snaps={snaps}
                 compact
                 surfaceLevel={2}
-                hideApb={caps?.supportsApb === false}
+                hideApb={caps?.supportsApb !== true}
                 onOpenSnap={onOpenSnap}
               />
             ))}

@@ -652,7 +652,12 @@ export function RadioTab({
                         value={val ?? ''}
                         disabled={effectiveRadioDisabled || radioBusy}
                         error={Boolean(errText)}
-                        supportingText={errText}
+                        supportingText={
+                          errText ??
+                          (spec.key === 'key'
+                            ? 'Keep 0 — non-zero enables AES-128-CBC padding'
+                            : undefined)
+                        }
                         aria-label={spec.label}
                         fullWidth
                         onChange={(e) => {

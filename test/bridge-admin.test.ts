@@ -223,9 +223,21 @@ test('RC-9 client-side AT command validator refuses unsafe commands and accepts 
     'AT+ALLP',
     'AT+RESTORE',
     'AT+BAUD=115200',
+    'REBOOT',
+    'AT+REBOOT',
+    'PORT',
+    'AT+PORT',
+    'AT+PORT=1',
     'AT+SF=13',
     'AT+BW=3',
     'AT+PWR=9',
+    'AT+NETID=256',
+    'AT+NETID=65535',
+    'AT+TXCH=82',
+    'AT+RXCH=82',
+    'AT+KEY=1',
+    'AT+KEY=00',
+    'AT+COMM=8N1',
     'AT+COMM=9N1',
     'AT+UNKNOWN=1',
     'AT+VER\nAT+HELP',
@@ -245,7 +257,10 @@ test('RC-9 client-side AT command validator refuses unsafe commands and accepts 
     ['AT+BW=0', 'AT+BW=0'],
     ['AT+PWR=22', 'AT+PWR=22'],
     ['AT+COMM="8N1"', 'AT+COMM="8N1"'],
-    ['AT+NETID=65535', 'AT+NETID=65535'],
+    ['AT+NETID=255', 'AT+NETID=255'],
+    ['AT+TXCH=81', 'AT+TXCH=81'],
+    ['AT+RXCH=81', 'AT+RXCH=81'],
+    ['AT+KEY=0', 'AT+KEY=0'],
   ] as const) {
     const res = validateRc9AtCommand(input);
     assert.equal(res.ok, true, `Expected acceptance for ${input}`);
@@ -256,13 +271,36 @@ test('RC-9 client-side AT command validator refuses unsafe commands and accepts 
   assert.equal(tooMany.valid, false);
   assert.ok(tooMany.listError);
 
-  const tooManySlow = validateRc9AtCommands(Array.from({ length: 7 }, () => 'AT+VER'));
-  assert.equal(tooManySlow.valid, false);
-  assert.equal(tooManySlow.errors.length, 1);
-  assert.equal(tooManySlow.errors[0]?.index, 6);
+  assert.equal(validateRc9AtCommands(Array.from({ length: 8 }, () => 'AT+SF?')).valid, true);
+  assert.equal(validateRc9AtCommands(Array.from({ length: 5 }, () => 'AT+HELP')).valid, true);
 
-  const sixSlow = validateRc9AtCommands(Array.from({ length: 6 }, () => 'AT+HELP'));
-  assert.equal(sixSlow.valid, true);
+  const sixSlow = validateRc9AtCommands(Array.from({ length: 6 }, () => 'AT+VER'));
+  assert.equal(sixSlow.valid, false);
+  assert.equal(sixSlow.errors.length, 1);
+  assert.equal(sixSlow.errors[0]?.index, 5);
+
+  const fiveSlowOneStd = validateRc9AtCommands([
+    ...Array.from({ length: 5 }, () => 'AT+VER'),
+    'AT+SF?',
+  ]);
+  assert.equal(fiveSlowOneStd.valid, false);
+  assert.equal(fiveSlowOneStd.errors.length, 1);
+  assert.equal(fiveSlowOneStd.errors[0]?.index, 5);
+
+  assert.equal(
+    validateRc9AtCommands([...Array.from({ length: 4 }, () => 'AT+VER'), 'AT+SF?', 'AT+BW?']).valid,
+    true,
+  );
+
+  const fourSlowThreeStd = validateRc9AtCommands([
+    ...Array.from({ length: 4 }, () => 'AT+VER'),
+    'AT+SF?',
+    'AT+BW?',
+    'AT+CR?',
+  ]);
+  assert.equal(fourSlowThreeStd.valid, false);
+  assert.equal(fourSlowThreeStd.errors.length, 1);
+  assert.equal(fourSlowThreeStd.errors[0]?.index, 6);
 });
 
 test('buildRadioSettingsDiff sends only changed fields, caps at 8, and validateRadioSettings checks bounds', () => {
@@ -298,10 +336,21 @@ test('buildRadioSettingsDiff sends only changed fields, caps at 8, and validateR
   assert.equal(nineChanges.count, 9);
   assert.equal(nineChanges.tooMany, true);
 
-  const rangeErrors = validateRadioSettings({ sf: 6, pwr: 23, txCh: 81 });
+  assert.deepEqual(validateRadioSettings({ netId: 255, txCh: 81, rxCh: 81, key: 0 }), {});
+  const rangeErrors = validateRadioSettings({
+    sf: 6,
+    pwr: 23,
+    netId: 256,
+    txCh: 82,
+    rxCh: 82,
+    key: 1,
+  });
   assert.ok(rangeErrors.sf?.includes('7 to 12'));
   assert.ok(rangeErrors.pwr?.includes('10 to 22'));
-  assert.ok(rangeErrors.txCh?.includes('0 to 80'));
+  assert.ok(rangeErrors.netId?.includes('0 to 255'));
+  assert.ok(rangeErrors.txCh?.includes('0 to 81'));
+  assert.ok(rangeErrors.rxCh?.includes('0 to 81'));
+  assert.ok(rangeErrors.key?.includes('must be 0.'));
 });
 
 test('canSubmitRadioAction requires far-unit acknowledgement checkbox', () => {

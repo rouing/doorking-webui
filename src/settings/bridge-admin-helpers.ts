@@ -202,12 +202,12 @@ export const RADIO_FIELD_SPECS: ReadonlyArray<{
   { key: 'bw', atName: 'BW', label: 'Bandwidth (BW)', min: 0, max: 2 },
   { key: 'cr', atName: 'CR', label: 'Coding rate (CR)', min: 1, max: 4 },
   { key: 'pwr', atName: 'PWR', label: 'Power (PWR)', min: 10, max: 22 },
-  { key: 'netId', atName: 'NETID', label: 'Network ID (NETID)', min: 0, max: 65535 },
-  { key: 'txCh', atName: 'TXCH', label: 'TX channel (TXCH)', min: 0, max: 80 },
-  { key: 'rxCh', atName: 'RXCH', label: 'RX channel (RXCH)', min: 0, max: 80 },
+  { key: 'netId', atName: 'NETID', label: 'Network ID (NETID)', min: 0, max: 255 },
+  { key: 'txCh', atName: 'TXCH', label: 'TX channel (TXCH)', min: 0, max: 81 },
+  { key: 'rxCh', atName: 'RXCH', label: 'RX channel (RXCH)', min: 0, max: 81 },
   { key: 'addr', atName: 'ADDR', label: 'Address (ADDR)', min: 0, max: 65535 },
   { key: 'lbt', atName: 'LBT', label: 'Listen before talk (LBT)', min: 0, max: 1 },
-  { key: 'key', atName: 'KEY', label: 'Key (KEY)', min: 0, max: 65535 },
+  { key: 'key', atName: 'KEY', label: 'Key (KEY)', min: 0, max: 0 },
 ];
 
 export const MAX_RADIO_CHANGES = 8;
@@ -242,7 +242,8 @@ export function validateRadioSettings(
     const val = settings[key];
     if (val === undefined) continue;
     if (!Number.isInteger(val) || val < min || val > max) {
-      errors[key] = `${label} must be from ${min} to ${max}.`;
+      errors[key] =
+        min === max ? `${label} must be ${min}.` : `${label} must be from ${min} to ${max}.`;
     }
   }
   return errors;
@@ -253,14 +254,14 @@ const RC9_SET_RANGES: Record<string, { min: number; max: number }> = {
   BW: { min: 0, max: 2 },
   CR: { min: 1, max: 4 },
   PWR: { min: 10, max: 22 },
-  NETID: { min: 0, max: 65535 },
+  NETID: { min: 0, max: 255 },
   LBT: { min: 0, max: 1 },
   MODE: { min: 1, max: 1 },
-  TXCH: { min: 0, max: 80 },
-  RXCH: { min: 0, max: 80 },
+  TXCH: { min: 0, max: 81 },
+  RXCH: { min: 0, max: 81 },
   RSSI: { min: 0, max: 0 },
   ADDR: { min: 0, max: 65535 },
-  KEY: { min: 0, max: 65535 },
+  KEY: { min: 0, max: 0 },
 };
 
 const RC9_QUERY_NAMES = new Set([
@@ -338,6 +339,20 @@ export function validateRc9AtCommand(raw: string): Rc9CommandValidation {
       reason: 'AT+BAUD cannot be changed; the bridge requires 19200 baud.',
     };
   }
+  if (normalized === 'REBOOT' || normalized.startsWith('AT+REBOOT')) {
+    return {
+      ok: false,
+      normalized,
+      reason: 'AT+REBOOT restarts the stick and interrupts the bridge link.',
+    };
+  }
+  if (normalized === 'PORT' || normalized.startsWith('AT+PORT')) {
+    return {
+      ok: false,
+      normalized,
+      reason: 'AT+PORT changes the stick port interface and can lose the bridge link.',
+    };
+  }
 
   if (!normalized.startsWith('AT+')) {
     return { ok: false, normalized, reason: 'Command must use the AT+<NAME> form.' };
@@ -363,7 +378,7 @@ export function validateRc9AtCommand(raw: string): Rc9CommandValidation {
   const name = rest.slice(0, eqIdx);
   const val = rest.slice(eqIdx + 1);
   if (name === 'COMM') {
-    if (val !== '"8N1"' && val !== '8N1') {
+    if (val !== '"8N1"') {
       return { ok: false, normalized, reason: 'AT+COMM only allows "8N1".' };
     }
     return { ok: true, normalized };
@@ -373,16 +388,16 @@ export function validateRc9AtCommand(raw: string): Rc9CommandValidation {
   if (!range) {
     return { ok: false, normalized, reason: `AT+${name}= is not in the RC-9 allow-list.` };
   }
-  if (!/^\d+$/.test(val)) {
+  const num = Number(val);
+  if (!/^(0|[1-9]\d*)$/.test(val) || num < range.min || num > range.max) {
     return {
       ok: false,
       normalized,
-      reason: `AT+${name}= requires an integer from ${range.min} to ${range.max}.`,
+      reason:
+        range.min === range.max
+          ? `${name} must be ${range.min}.`
+          : `${name} must be from ${range.min} to ${range.max}.`,
     };
-  }
-  const num = Number(val);
-  if (!Number.isSafeInteger(num) || num < range.min || num > range.max) {
-    return { ok: false, normalized, reason: `${name} must be from ${range.min} to ${range.max}.` };
   }
   return { ok: true, normalized };
 }
@@ -393,6 +408,11 @@ export interface Rc9BatchValidation {
   errors: Array<{ index: number; command: string; reason: string }>;
   listError: string | null;
 }
+
+const RC9_BUDGET_BASE_MS = 9100;
+const RC9_BUDGET_LONG_MS = 2000;
+const RC9_BUDGET_STD_MS = 1000;
+const RC9_BUDGET_MAX_MS = 20000;
 
 /**
  * Validates a batch of 1..8 AT command lines against `RC-9` and `AC-26`.
@@ -411,19 +431,22 @@ export function validateRc9AtCommands(rawLines: string[]): Rc9BatchValidation {
     nonEmpty.length > 8 ? 'Send 1 to 8 commands of at most 48 characters each.' : null;
   const commands: string[] = [];
   const errors: Array<{ index: number; command: string; reason: string }> = [];
-  let slowCount = 0;
+  let totalMs = RC9_BUDGET_BASE_MS;
   nonEmpty.forEach((line, index) => {
     const res = validateRc9AtCommand(line);
     commands.push(res.normalized);
     if (!res.ok) {
       errors.push({ index, command: line, reason: res.reason });
-    } else if (res.normalized === 'AT+VER' || res.normalized === 'AT+HELP') {
-      slowCount++;
-      if (slowCount > 6) {
+    } else {
+      totalMs +=
+        res.normalized === 'AT+VER' || res.normalized === 'AT+HELP'
+          ? RC9_BUDGET_LONG_MS
+          : RC9_BUDGET_STD_MS;
+      if (totalMs > RC9_BUDGET_MAX_MS) {
         errors.push({
           index,
           command: line,
-          reason: 'At most 6 AT+VER/AT+HELP commands fit in the time budget.',
+          reason: 'Batch exceeds the 20,000 ms AT command time budget.',
         });
       }
     }

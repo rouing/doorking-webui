@@ -8,6 +8,7 @@ import type { ResidentRow, TransactionRow } from '../types.ts';
 import {
   cell,
   downloadCsv,
+  eventTypeLabel,
   fieldOf,
   fmtTime,
   hidePortalHoldNoise,
@@ -82,7 +83,7 @@ export interface TransactionCardProps {
  * e.g. `"Entry Code · Admit"`, `"Portal Open · Admit"`, `"Cards · Deny"`.
  */
 function combinedEventAccessLabel(transaction: TransactionRow): string {
-  const event = transaction.source === 'portal' ? 'Portal Open' : transaction.eventType || 'Event';
+  const event = eventTypeLabel(transaction) || 'Event';
   return [event, transaction.access].filter(Boolean).join(' · ');
 }
 
@@ -200,7 +201,7 @@ const txSearchText = (
   [
     transaction.date,
     transaction.time,
-    transaction.source === 'portal' ? 'Portal Open' : transaction.eventType,
+    eventTypeLabel(transaction),
     transaction.number || '',
     transaction.name,
     transaction.access,
@@ -301,7 +302,7 @@ function TransactionRowView({
           ) : key === 'eventType' ? (
             <Inline gap={6} align="center" wrap>
               {transaction.source === 'portal' ? (
-                <StatusChip tone="primary" size="sm" label="Portal Open" />
+                <StatusChip tone="primary" size="sm" label={eventTypeLabel(transaction)} />
               ) : (
                 <span>{cell(fieldOf(transaction, key))}</span>
               )}

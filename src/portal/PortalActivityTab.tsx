@@ -17,7 +17,7 @@ import { Button, Dialog, Divider, IconButton, TextField } from 'material/react';
 import type { PortalActivityReply, TransactionRow } from '../types.ts';
 import { isVideo } from '../camera/snapshots.ts';
 import { startWebTrace, type WebTraceHandle } from '../firebase.ts';
-import { txTone } from '../format.ts';
+import { eventTypeLabel, txTone } from '../format.ts';
 import { posterFile } from '../lib/shared.ts';
 import { useBackLayer } from '../back.ts';
 import {
@@ -169,7 +169,7 @@ export function PortalActivityTab({
                         <Inline gap={8} align="center" justify="space-between" wrap>
                           <Inline gap={8} align="center" wrap>
                             {row.source === 'portal' ? (
-                              <StatusChip size="sm" tone="primary" label="Portal Open" />
+                              <StatusChip size="sm" tone="primary" label={eventTypeLabel(row)} />
                             ) : (
                               <Typography variant="bodyMedium" style={{ fontWeight: 600 }}>
                                 {row.eventType}

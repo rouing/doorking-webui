@@ -910,6 +910,7 @@ test('buildPayloadFromDraft and hasConfigChanges normalize equivalent DC-1 serve
     configFile: false,
     root,
     server: { middlewareMode: true, watch: null, ws: false },
+    optimizeDeps: { noDiscovery: true },
     ssr: { noExternal: ['material'] },
     plugins: [
       {

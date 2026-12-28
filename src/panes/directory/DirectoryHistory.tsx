@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { Button, Dialog } from 'material/react';
 import type { EntryChange, ResidentRow, TransactionRow } from '../../types.ts';
-import { cell, fieldOf, fmtTime, txTone } from '../../format.ts';
+import { cell, eventTypeLabel, fieldOf, fmtTime, txTone } from '../../format.ts';
 import { SnapCell } from '../../camera/SnapViews.tsx';
 import type { Snaps } from '../../camera/snapshots.ts';
 import { hidePortalHoldNoise, TransactionCard } from '../Transactions.tsx';
@@ -265,7 +265,7 @@ export function RecentTransactions({ resident, tx, snaps, onOpenSnap }: RecentTr
                   {key === 'snap' ? (
                     <SnapCell transaction={transaction} snaps={snaps} onOpen={onOpenSnap} />
                   ) : key === 'eventType' && transaction.source === 'portal' ? (
-                    <StatusChip tone="primary" size="sm" label="Portal Open" />
+                    <StatusChip tone="primary" size="sm" label={eventTypeLabel(transaction)} />
                   ) : (
                     cell(fieldOf(transaction, key))
                   )}

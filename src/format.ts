@@ -299,6 +299,10 @@ export function jobLabel(job: Job | null): string {
 
 const PORTAL_HOLD_MATCH_WINDOW_MS = 90_000;
 
+/** Display label for a transaction event type, defaulting blank portal rows to "Portal Open". */
+export const eventTypeLabel = (tx: Pick<TransactionRow, 'source' | 'eventType'>): string =>
+  tx.eventType || (tx.source === 'portal' ? 'Portal Open' : '');
+
 function isPortalOpenRow(tx: TransactionRow): boolean {
   return tx.source === 'portal' || tx.eventType?.toLowerCase() === 'portal open';
 }

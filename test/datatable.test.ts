@@ -10,6 +10,7 @@ test('stacked table labels are present in the initial markup only for labeled da
     configFile: false,
     root: fileURLToPath(new URL('..', import.meta.url)),
     server: { middlewareMode: true, watch: null, ws: false },
+    optimizeDeps: { noDiscovery: true },
   });
   t.after(() => server.close());
   const primitives = (await server.ssrLoadModule(

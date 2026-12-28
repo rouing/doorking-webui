@@ -18,6 +18,7 @@ import {
   startWebTrace,
 } from '../src/firebase.ts';
 import {
+  eventTypeLabel,
   fmtDate,
   fmtIntlPhone,
   formatPhoneDigits,
@@ -283,6 +284,12 @@ test('hidePortalHoldNoise hides paired Hold Begin/End for Portal Open and keeps 
   assert.equal(must(out[0]).eventType, 'Portal Open');
   assert.equal(must(out[1]).raw, 'h3');
   assert.equal(must(out[2]).raw, 'h4');
+});
+
+test('eventTypeLabel preserves explicit portal/gate labels and defaults blank portal rows', () => {
+  assert.equal(eventTypeLabel({ source: 'portal', eventType: 'Alexa Open' }), 'Alexa Open');
+  assert.equal(eventTypeLabel({ source: 'portal', eventType: '' }), 'Portal Open');
+  assert.equal(eventTypeLabel({ source: 'gate', eventType: 'Directory Code' }), 'Directory Code');
 });
 
 test('libphonenumber-js phone parsing & formatting covers NANP, local 7-digit, and international E.164', () => {

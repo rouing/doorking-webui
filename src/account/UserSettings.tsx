@@ -37,6 +37,7 @@ import { HiddenFormSubmit, PasswordField, PasswordForm } from './passwords.tsx';
 interface AiClientInfo {
   id: string;
   clientName: string;
+  clientType?: 'mcp' | 'alexa';
   scopes: string[];
   allowActivity: boolean;
   createdAt: string;
@@ -363,7 +364,7 @@ export function UserSettings({
           if (alive) setAiClients(reply.clients || []);
         },
         (err) => {
-          if (alive) setAiError(`Could not load connected AI clients: ${errorText(err)}`);
+          if (alive) setAiError(`Could not load connected clients: ${errorText(err)}`);
         },
       );
     }
@@ -1030,15 +1031,16 @@ export function UserSettings({
           <Stack gap={12}>
             <Inline gap={8} align="center" justify="space-between">
               <Typography variant="titleLarge" as="h2">
-                Connected AI Clients
+                Connected AI &amp; Voice Clients
               </Typography>
               {aiClients.length > 0 && (
                 <StatusChip size="sm" tone="primary" label={`${aiClients.length}`} />
               )}
             </Inline>
             <Typography variant="bodyMedium" tone="muted">
-              AI assistants (such as Gemini or Claude) authorized via MCP OAuth to access your
-              DoorKing account. Revoking immediately ends that client&apos;s access.
+              AI assistants (such as Gemini or Claude via MCP OAuth) and voice assistants (such as
+              Amazon Alexa) authorized to access your DoorKing account. Revoking immediately ends
+              that client&apos;s access.
             </Typography>
             {aiError && (
               <Alert severity="error" role="alert">
@@ -1047,7 +1049,7 @@ export function UserSettings({
             )}
             {aiClients.length === 0 && (
               <Typography variant="bodyMedium" tone="muted">
-                No connected AI clients.
+                No connected AI or voice clients.
               </Typography>
             )}
             {aiClients.length > 0 && (
@@ -1056,7 +1058,12 @@ export function UserSettings({
                   <Surface key={client.id} level={2} pad={12} radius="md">
                     <Inline gap={12} align="center" justify="space-between" wrap>
                       <Stack gap={4} style={{ minWidth: 0, flex: '1 1 14rem' }}>
-                        <Typography variant="titleSmall">{client.clientName}</Typography>
+                        <Inline gap={6} align="center" wrap>
+                          <Typography variant="titleSmall">{client.clientName}</Typography>
+                          {client.clientType === 'alexa' && (
+                            <StatusChip size="sm" tone="primary" label="Voice · Alexa" />
+                          )}
+                        </Inline>
                         <Inline gap={6} wrap>
                           {client.relaySummary.flatMap((g) =>
                             g.relays.map((r) => (

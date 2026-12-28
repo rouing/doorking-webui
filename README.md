@@ -133,7 +133,7 @@
   - Supports **Continue with Google / Microsoft / Apple / Facebook / LinkedIn** on the sign-in screen and Resident Portal invitation acceptance screen when configured on the server and enabled for the gate (`residentPortal.allowSocialLogin`, managed in **System Settings → Security & Resident Portal**).
   - Manages linked social providers under **User Settings → Social sign-in** (`GET / POST / DELETE /api/me/social*`), and respects `authClass: 'social_resident'` (`accountSecurityLocked` and `hasHiddenStaffGates` banners prompting hybrid staff+resident users to sign in with their password, passkey, or staff SSO to access staff gates or security settings).
 - **URL token hygiene**: one-time URL hash tokens (`#verify=`, `#reset=`, `#invite=`, `#sso=`, `#social-linked=`, and allowlisted `#sso-error=` / `#social-error=` / `#social-link-error=` codes) are scrubbed immediately via `history.replaceState` so tokens never remain in browser history.
-- **Native app handoff & notifications**: `doorking://signin?server=...` and `doorking://invite?server=...` deep links, unified Web Push (VAPID) and Android FCM device management, per-category Email & Push alert toggles (`alertPrefs`), and **Connected AI Clients** OAuth 2.1 grant inspection and revocation.
+- **Native app handoff & notifications**: `doorking://signin?server=...` and `doorking://invite?server=...` deep links, unified Web Push (VAPID) and Android FCM device management, per-category Email & Push alert toggles (`alertPrefs`), and **Connected AI & Voice Clients** OAuth grant inspection with instant per-client revocation for MCP AI assistants and optional [Amazon Alexa](https://github.com/rouing/doorking-alexa) voice links (plus `Alexa Open` activity labeling).
 
 ---
 
@@ -301,4 +301,4 @@ DoorKing Gate Manager is an independent open-source project and is not affiliate
 
 Licensed under the [MIT License](LICENSE).
 
-_Last reviewed: 2026-12-23_
+_Last reviewed: 2026-12-28_

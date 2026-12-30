@@ -10,7 +10,7 @@
     <a href="LICENSE"><img src="https://img.shields.io/github/license/rouing/doorking-webui?style=flat-square&color=blue" alt="License: MIT" /></a>
   </p>
   <p>
-    <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/Node.js-%3E%3D24-339933?style=flat-square&logo=nodedotjs&logoColor=white" alt="Node.js >= 24" /></a>
+    <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/Node.js-%3E%3D26-339933?style=flat-square&logo=nodedotjs&logoColor=white" alt="Node.js >= 26" /></a>
     <a href="https://react.dev/"><img src="https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react&logoColor=black" alt="React 19" /></a>
     <a href="https://github.com/floor/material"><img src="https://img.shields.io/badge/Material%203-floor%2Fmaterial%203.23-00639B?style=flat-square&logo=materialdesign&logoColor=white" alt="Material 3 floor/material 3.23" /></a>
     <a href="https://vite.dev/"><img src="https://img.shields.io/badge/Vite-8-646CFF?style=flat-square&logo=vite&logoColor=white" alt="Vite 8" /></a>
@@ -141,7 +141,7 @@
 
 ## Requirements
 
-- **Node.js**: `>= 24`
+- **Node.js**: `>= 26`
 - **Backend**: A running [`doorking-api`](https://github.com/rouing/doorking-api) instance
 - **Local RS-232 (Web Serial)** _(optional)_: Desktop **Chrome, Edge, or Opera** (Windows, macOS, Linux, or ChromeOS) over HTTPS or `localhost` with a USB-to-RS-232 adapter (FTDI, CP210x, CH340, or PL2103/PL2303)
 - **Serial Bridge Browser Provisioning** _(optional)_: Any browser (including iOS Safari and Firefox) for **Local Setup Page (`GET /`) LAN Handoff** and **Zero-Touch PoE Claim**; desktop **Chrome, Edge, or Opera** over HTTPS/`localhost` for **USB-C Web Serial** (`115200` 8N1 over CH343P UART0); desktop or Android **Chrome / Edge** over HTTPS/`localhost` for **Web Bluetooth** (`p4-wifi6` and `p4-nano`)

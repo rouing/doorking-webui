@@ -42,7 +42,7 @@ updates:
     ignore:
       - dependency-name: '@types/node'
         versions:
-          - '>= 25'
+          - '>= 27'
       - dependency-name: esptool-js
         versions:
           - '>= 0.8.0'

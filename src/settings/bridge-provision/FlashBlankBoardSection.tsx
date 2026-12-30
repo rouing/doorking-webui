@@ -24,6 +24,7 @@ import {
   requestBridgeSerialPort,
 } from '../../bridge/web-serial-prov.ts';
 import { flashEsp32P4OverWebSerial, type BridgeFlashMode } from '../../bridge/web-flasher.ts';
+import { sha256Hex } from '../../lib/shared.ts';
 import { usePhone } from '../../phone.ts';
 import {
   Alert,
@@ -157,7 +158,7 @@ export function FlashBlankBoardSection({
         if (controller.signal.aborted) return;
 
         let image: Uint8Array;
-        let expectedSha256: string | undefined;
+        let expectedSha256: string;
 
         if (source === 'github' && flashMode === 'app') {
           if (!gatePhone) throw new Error('Select a gate before downloading app-only firmware.');
@@ -167,7 +168,7 @@ export function FlashBlankBoardSection({
           );
           const fetched = await fetchGithubBridgeAppBinary(gatePhone, variant, ghLatest?.tag);
           image = fetched.bytes;
-          expectedSha256 = fetched.sha256 || undefined;
+          expectedSha256 = fetched.sha256;
           appendLog(
             `Downloaded ${fetched.filename} (${image.byteLength.toLocaleString()} bytes` +
               (fetched.version ? `, version ${fetched.version}` : '') +
@@ -180,7 +181,7 @@ export function FlashBlankBoardSection({
           );
           const fetched = await fetchGithubMergedBridgeFirmware(variant, ghLatest?.tag);
           image = fetched.bytes;
-          expectedSha256 = fetched.sha256 || undefined;
+          expectedSha256 = fetched.sha256;
           appendLog(
             `Downloaded ${image.byteLength.toLocaleString()} bytes` +
               (fetched.version ? ` (version ${fetched.version})` : '') +
@@ -190,7 +191,10 @@ export function FlashBlankBoardSection({
           if (!localFile) throw new Error('Select a local firmware file to flash.');
           setStage('Reading local firmware file...');
           image = new Uint8Array(await localFile.arrayBuffer());
-          appendLog(`Loaded ${localFile.name} (${image.byteLength.toLocaleString()} bytes).`);
+          expectedSha256 = await sha256Hex(image);
+          appendLog(
+            `Loaded ${localFile.name} (${image.byteLength.toLocaleString()} bytes, local SHA-256: ${expectedSha256}).`,
+          );
         }
 
         const result = await flashEsp32P4OverWebSerial({

@@ -27,6 +27,7 @@ import { startWebTrace } from './firebase.ts';
 import { useConfirm } from './Confirm.tsx';
 import { GateBrandHeader } from './components/GateBrandHeader.tsx';
 import { resolveBrandAsset } from './lib/branding.ts';
+import { isAbortError, useRequestGuard } from './lib/request-guard.ts';
 import { roleLabel } from './format.ts';
 import { usePhone } from './phone.ts';
 import {
@@ -50,8 +51,10 @@ import {
   SYSTEM_FAMILY_BADGES,
   SYSTEM_FAMILY_LABELS,
 } from './lib/shared.ts';
+import { ShareInvitesCard } from './account/ShareInvitesCard.tsx';
 import { HiddenStaffGatesBanner } from './account/SocialSignIn.tsx';
 import { UserSettings } from './account/UserSettings.tsx';
+import { endClientSession } from './lib/session-teardown.ts';
 import { Choice, Field } from './panes/fields.tsx';
 import { BoardProfileFields } from './settings/BoardProfileFields.tsx';
 import { ConfigFields } from './settings/GateConfig.tsx';
@@ -225,6 +228,7 @@ function AddGate({ session, hideHeading = false, onAdded }: AddGateProps) {
   resetFormRef.current = resetForm;
 
   const mounted = useRef(true);
+  const pollGuard = useRequestGuard();
   const checking = useRef(false); // a gate add was started or seen running: a failed check is tried again
   /**
    * Polls the checking pull every 3 s while it runs. Stops when the form closes (a check still on its way then
@@ -232,8 +236,19 @@ function AddGate({ session, hideHeading = false, onAdded }: AddGateProps) {
    */
   const poll = useCallback(async () => {
     clearTimeout(timer.current);
-    const reply = await api<{ job: Job | null }>('GET', '/api/gate-add').catch(() => undefined);
-    if (!mounted.current) return;
+    const token = pollGuard.begin();
+    let reply: { job: Job | null } | undefined;
+    try {
+      reply = await api<{ job: Job | null }>('GET', '/api/gate-add', undefined, {
+        signal: token.signal,
+      });
+    } catch (err) {
+      if (isAbortError(err) || !token.isCurrent()) return;
+      reply = undefined;
+    } finally {
+      token.done();
+    }
+    if (!mounted.current || !token.isCurrent()) return;
     if (reply === undefined) {
       if (checking.current) {
         timer.current = setTimeout(() => {
@@ -259,16 +274,17 @@ function AddGate({ session, hideHeading = false, onAdded }: AddGateProps) {
       resetFormRef.current();
       onAddedRef.current();
     }
-  }, []);
+  }, [pollGuard]);
   useEffect(() => {
     mounted.current = true;
     void poll();
     return () => {
       mounted.current = false;
+      pollGuard.abort();
       clearTimeout(timer.current);
       if (serialPhaseRef.current !== 'committing') serialAbortRef.current?.abort();
     };
-  }, [poll]);
+  }, [poll, pollGuard]);
 
   const transports = session.transports;
   const is1812 = isSeries1812(systemFamily);
@@ -980,9 +996,22 @@ export function Gates({
 
   const signOut = () =>
     run(async () => {
+      endClientSession();
       await api('DELETE', '/api/session');
       onChange();
     });
+
+  const pendingShareInviteCount = session.pendingShareInviteCount ?? 0;
+  const [keepShareInvitesMounted, setKeepShareInvitesMounted] = useState(
+    pendingShareInviteCount > 0,
+  );
+  useEffect(() => {
+    if (pendingShareInviteCount > 0) setKeepShareInvitesMounted(true);
+  }, [pendingShareInviteCount]);
+  const handleShareInvitesChanged = () => {
+    void load();
+    onChange();
+  };
   const toggleTheme = () =>
     run(async () => {
       await api('PUT', '/api/me', { dark: !session.dark });
@@ -1114,6 +1143,7 @@ export function Gates({
             <UserSettings
               session={session}
               onSaved={onChange}
+              onShareInvitesChanged={handleShareInvitesChanged}
               onSignOut={() => {
                 void signOut();
               }}
@@ -1122,6 +1152,9 @@ export function Gates({
             />
           ) : (
             <Stack gap={12}>
+              {(pendingShareInviteCount > 0 || keepShareInvitesMounted) && (
+                <ShareInvitesCard onChanged={handleShareInvitesChanged} />
+              )}
               {session.hasHiddenStaffGates && (
                 <HiddenStaffGatesBanner
                   onSignOut={() => {
@@ -1313,6 +1346,13 @@ export function Gates({
           <Button variant="tonal" size="s" onClick={() => setSettings(!settings)}>
             {settings ? 'Back to gates' : 'User Settings'}
           </Button>
+          {!settings && pendingShareInviteCount > 0 && (
+            <StatusChip
+              size="sm"
+              tone="warning"
+              label={`${pendingShareInviteCount} pending invite${pendingShareInviteCount === 1 ? '' : 's'}`}
+            />
+          )}
           <Button
             variant="tonal"
             size="s"
@@ -1327,6 +1367,7 @@ export function Gates({
           <UserSettings
             session={session}
             onSaved={onChange}
+            onShareInvitesChanged={handleShareInvitesChanged}
             onSignOut={() => {
               void signOut();
             }}
@@ -1335,6 +1376,11 @@ export function Gates({
           />
         ) : (
           <>
+            {(pendingShareInviteCount > 0 || keepShareInvitesMounted) && (
+              <div style={{ marginBottom: 16 }}>
+                <ShareInvitesCard onChanged={handleShareInvitesChanged} />
+              </div>
+            )}
             {session.hasHiddenStaffGates && (
               <div style={{ marginBottom: 16 }}>
                 <HiddenStaffGatesBanner

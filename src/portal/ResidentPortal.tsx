@@ -5,23 +5,32 @@
  * with `role === 'resident'`. Delegates state/polling to `usePortalData` and renders focused tab components.
  */
 import { useEffect, useRef, useState } from 'react';
-import { AppBar, IconButton, NavigationBar, NavigationBarItem } from 'material/react';
+import {
+  AppBar,
+  IconButton,
+  NavigationBar,
+  NavigationBarItem,
+  NavigationRail,
+  NavigationRailItem,
+} from 'material/react';
 import type { GateInfo, ResidentRequest, TransactionRow } from '../types.ts';
 import { Alert, Container, ICON_SVG, Inline, Stack } from '../ui/index.ts';
 import { api, apiBlob, errorText, lsGet, lsSet, type SocialHashNotice } from '../api.ts';
 import { detectWebSurface, logWebEvent, startWebTrace } from '../firebase.ts';
-import { downloadBlob } from '../csv.ts';
 import { useBackLayer } from '../back.ts';
 import { useConfirm } from '../Confirm.tsx';
+import { usePhone } from '../phone.ts';
 import { GateBrandHeader } from '../components/GateBrandHeader.tsx';
 import { resolvePortalBranding } from '../lib/branding.ts';
+import { triggerBlobDownload } from '../lib/download.ts';
+import { endClientSession } from '../lib/session-teardown.ts';
 import { HiddenStaffGatesBanner } from '../account/SocialSignIn.tsx';
 import { UserSettings } from '../account/UserSettings.tsx';
 import type { SignedIn } from '../App.tsx';
 import { PortalActivityTab } from './PortalActivityTab.tsx';
 import { PortalGateTab } from './PortalGateTab.tsx';
 import { PortalRequestsTab } from './PortalRequestsTab.tsx';
-import { clearPortalCache, portalUrl, usePortalData } from './usePortalData.ts';
+import { portalRequestsDraftKey, portalUrl, usePortalData } from './usePortalData.ts';
 
 interface ResidentPortalProps {
   session: SignedIn;
@@ -95,6 +104,7 @@ export function ResidentPortal({
   onSessionReload,
   onBackToStaff,
 }: ResidentPortalProps) {
+  const isPhone = usePhone();
   const [tab, setTab] = useState<PortalTab>(initialTab ?? 'gate');
   const [tabHistory, setTabHistory] = useState<PortalTab[]>([]);
   const tabRef = useRef<PortalTab>(tab);
@@ -281,7 +291,7 @@ export function ResidentPortal({
       const { blob } = await apiBlob('POST', portalUrl(gate.phoneNumber, '/instructions.pdf'), {
         code: data.me.unit.directoryCode,
       });
-      downloadBlob(`ResidentInstructions-${data.me.unit.directoryCode}.pdf`, blob);
+      triggerBlobDownload(blob, `ResidentInstructions-${data.me.unit.directoryCode}.pdf`);
     } catch (err) {
       setError(`PDF download failed: ${errorText(err)}`);
     } finally {
@@ -321,6 +331,9 @@ export function ResidentPortal({
     }
   };
 
+  const loadedUnitCode = data.me?.unit.directoryCode ?? '';
+  const unitMismatch = Boolean(selectedCode && loadedUnitCode && selectedCode !== loadedUnitCode);
+
   const submitRequest = async ({
     kind,
     phone,
@@ -330,7 +343,7 @@ export function ResidentPortal({
     phone: string;
     note: string;
   }): Promise<boolean> => {
-    if (!data.me || data.offline) return false;
+    if (!data.me || data.offline || unitMismatch) return false;
     setSubmittingRequest(true);
     setError('');
     try {
@@ -357,7 +370,7 @@ export function ResidentPortal({
   };
 
   const signOut = async () => {
-    clearPortalCache();
+    endClientSession();
     await api('DELETE', '/api/session').catch(() => {});
     onChange();
   };
@@ -367,223 +380,284 @@ export function ResidentPortal({
     ? `Unit #${data.me.unit.directoryCode}${data.me.unit.name ? ` · ${data.me.unit.name}` : ''}`
     : undefined;
 
+  const navItems = (
+    <>
+      <NavigationRailItem
+        value="gate"
+        label="Gate"
+        icon={ICON_SVG.doorFront}
+        selectedIcon={ICON_SVG.doorFront}
+      />
+      <NavigationRailItem
+        value="activity"
+        label="Activity"
+        icon={ICON_SVG.historyOutlined}
+        selectedIcon={ICON_SVG.history}
+      />
+      <NavigationRailItem
+        value="requests"
+        label="Requests"
+        icon={ICON_SVG.editNote}
+        selectedIcon={ICON_SVG.editNote}
+      />
+      <NavigationRailItem
+        value="account"
+        label="Account"
+        icon={ICON_SVG.personOutlined}
+        selectedIcon={ICON_SVG.person}
+      />
+    </>
+  );
+
   return (
     <div
       style={{
+        display: isPhone ? 'block' : 'flex',
         minHeight: '100dvh',
-        paddingBottom: 'calc(80px + env(safe-area-inset-bottom))',
+        paddingBottom: isPhone ? 'calc(80px + env(safe-area-inset-bottom))' : 0,
         backgroundColor: 'var(--mtrl-sys-color-surface)',
       }}
     >
       {dialog}
-      <div
-        style={{
-          position: 'sticky',
-          top: 0,
-          zIndex: 50,
-          paddingTop: 'env(safe-area-inset-top)',
-          backgroundColor: 'var(--mtrl-sys-color-surface)',
-          borderBottom: '1px solid var(--mtrl-sys-color-outline-variant)',
-        }}
-      >
+      {!isPhone && (
+        <aside
+          style={{
+            position: 'sticky',
+            top: 0,
+            height: '100dvh',
+            flexShrink: 0,
+            paddingLeft: 'env(safe-area-inset-left)',
+            backgroundColor: 'var(--mtrl-sys-color-surface-container-low)',
+            borderRight: '1px solid var(--mtrl-sys-color-outline-variant)',
+          }}
+        >
+          <NavigationRail
+            aria-label="Resident portal navigation"
+            value={tab}
+            noToggle
+            onChange={(event) => {
+              const next = event.detail.value;
+              if (isPortalTab(next)) goTab(next);
+            }}
+          >
+            {navItems}
+          </NavigationRail>
+        </aside>
+      )}
+      <div style={{ flex: 1, minWidth: 0 }}>
         <div
           style={{
-            position: 'relative',
-            height: 64,
-            marginLeft: 'env(safe-area-inset-left)',
-            marginRight: 'env(safe-area-inset-right)',
+            position: 'sticky',
+            top: 0,
+            zIndex: 50,
+            paddingTop: 'env(safe-area-inset-top)',
+            backgroundColor: 'var(--mtrl-sys-color-surface)',
+            borderBottom: '1px solid var(--mtrl-sys-color-outline-variant)',
           }}
         >
-          <AppBar
-            type="small"
-            insetLayout="wide"
-            noScroll
-            aria-label="Resident portal header"
-            subtitle={unitSubtitle}
-            trailing={
-              <Inline gap={4} style={{ flexShrink: 0 }}>
-                {onBackToStaff && (
-                  <IconButton
-                    aria-label="Staff console"
-                    title="Staff console"
-                    icon={ICON_SVG.swapHorizOutlined}
-                    onClick={onBackToStaff}
-                  />
-                )}
-                <IconButton
-                  aria-label="Switch gate"
-                  title="Switch gate"
-                  icon={ICON_SVG.fenceOutlined}
-                  onClick={switchGate}
-                />
-              </Inline>
-            }
+          <div
+            style={{
+              position: 'relative',
+              minHeight: 64,
+              marginLeft: isPhone ? 'env(safe-area-inset-left)' : 0,
+              marginRight: 'env(safe-area-inset-right)',
+            }}
           >
-            <GateBrandHeader
-              siteName={brand.siteName}
-              logoUrl={brand.logoUrl}
-              logoDarkUrl={brand.logoDarkUrl}
-              bannerUrl={brand.bannerUrl}
-              bannerDarkUrl={brand.bannerDarkUrl}
-              logoMode={brand.logoMode}
-              surface="compact"
-              maxHeight={brand.logoMode === 'replace_name' ? 32 : 28}
-              maxWidth={brand.logoMode === 'replace_name' ? 180 : 80}
-              titleVariant="titleMedium"
-              titleAs="span"
-              titleStyle={{ fontWeight: 700 }}
-              noWrap
-            />
-          </AppBar>
-        </div>
-      </div>
-
-      <Container
-        maxWidth="sm"
-        style={{
-          paddingTop: 16,
-          paddingBottom: 16,
-          paddingLeft: 'max(16px, env(safe-area-inset-left))',
-          paddingRight: 'max(16px, env(safe-area-inset-right))',
-        }}
-      >
-        <Stack gap={16}>
-          {session.hasHiddenStaffGates && tab !== 'account' && (
-            <HiddenStaffGatesBanner onSignOut={signOut} />
-          )}
-          {data.offline && (
-            <Alert severity="warning">
-              You&apos;re offline. Showing cached unit details (entry code hidden while offline).
-            </Alert>
-          )}
-          {installTip && (
-            <Alert
-              severity="info"
-              onClose={() => {
-                lsSet('dk-hide-install-tip', true);
-                setInstallTip('');
-              }}
+            <AppBar
+              type="small"
+              insetLayout="wide"
+              noScroll
+              aria-label="Resident portal header"
+              subtitle={unitSubtitle}
+              trailing={
+                <Inline gap={4} style={{ flexShrink: 0 }}>
+                  {onBackToStaff && (
+                    <IconButton
+                      aria-label="Staff console"
+                      title="Staff console"
+                      icon={ICON_SVG.swapHorizOutlined}
+                      onClick={onBackToStaff}
+                    />
+                  )}
+                  <IconButton
+                    aria-label="Switch gate"
+                    title="Switch gate"
+                    icon={ICON_SVG.fenceOutlined}
+                    onClick={switchGate}
+                  />
+                </Inline>
+              }
             >
-              {installTip}
-            </Alert>
-          )}
-          {notice && (
-            <Alert severity="success" onClose={() => setNotice('')}>
-              {notice}
-            </Alert>
-          )}
-          {error && (
-            <Alert severity="error" onClose={() => setError('')}>
-              {error}
-            </Alert>
-          )}
+              <GateBrandHeader
+                siteName={brand.siteName}
+                logoUrl={brand.logoUrl}
+                logoDarkUrl={brand.logoDarkUrl}
+                bannerUrl={brand.bannerUrl}
+                bannerDarkUrl={brand.bannerDarkUrl}
+                logoMode={brand.logoMode}
+                surface="compact"
+                maxHeight={brand.logoMode === 'replace_name' ? 32 : 28}
+                maxWidth={brand.logoMode === 'replace_name' ? 180 : 80}
+                titleVariant="titleMedium"
+                titleAs="span"
+                titleStyle={{ fontWeight: 700 }}
+                noWrap
+              />
+            </AppBar>
+          </div>
+        </div>
 
-          {tab === 'gate' && (
-            <PortalGateTab
-              me={data.me}
-              loading={data.loadingMe}
-              offline={data.offline}
-              status={data.status}
-              buzzingRelay={buzzingRelay}
-              rerolling={rerolling}
-              togglingVisibility={togglingVisibility}
-              downloadingPdf={downloadingPdf}
-              copied={copied}
-              onSelectUnit={setSelectedCode}
-              onBuzz={buzzOpen}
-              onReroll={rerollCode}
-              onToggleVisibility={toggleVisibility}
-              onDownloadPdf={downloadPdf}
-              onCopy={copyText}
-            />
-          )}
-
-          {tab === 'activity' && (
-            <PortalActivityTab
-              gatePhone={gate.phoneNumber}
-              unitCode={data.me?.unit.directoryCode || ''}
-              activity={data.activity}
-              loading={data.loadingActivity}
-              offline={data.offline}
-              reporting={reporting}
-              onRefresh={data.loadActivity}
-              onSubmitReport={submitReport}
-            />
-          )}
-
-          {tab === 'requests' && (
-            <PortalRequestsTab
-              me={data.me}
-              loadingMe={data.loadingMe}
-              requests={data.requests}
-              loadingRequests={data.loadingRequests}
-              offline={data.offline}
-              submitting={submittingRequest}
-              onRefresh={data.loadRequests}
-              onSubmit={submitRequest}
-            />
-          )}
-
-          {tab === 'account' && (
-            <UserSettings
-              session={session}
-              onSaved={onSessionReload || onChange}
-              resident
-              onSignOut={signOut}
-              socialLinkNotice={socialLinkNotice}
-              onDismissSocialLinkNotice={onDismissSocialLinkNotice}
-            />
-          )}
-        </Stack>
-      </Container>
-
-      <div
-        style={{
-          position: 'fixed',
-          bottom: 0,
-          left: 0,
-          right: 0,
-          zIndex: 1100,
-          paddingLeft: 'env(safe-area-inset-left)',
-          paddingRight: 'env(safe-area-inset-right)',
-          backgroundColor: 'var(--mtrl-sys-color-surface-container)',
-          borderTop: '1px solid var(--mtrl-sys-color-outline-variant)',
-        }}
-      >
-        <NavigationBar
-          aria-label="Resident portal navigation"
-          value={tab}
-          onChange={(event) => {
-            const next = event.detail.value;
-            if (isPortalTab(next)) goTab(next);
+        <Container
+          maxWidth="sm"
+          style={{
+            paddingTop: 16,
+            paddingBottom: 24,
+            paddingLeft: isPhone ? 'max(16px, env(safe-area-inset-left))' : 24,
+            paddingRight: 'max(16px, env(safe-area-inset-right))',
           }}
         >
-          <NavigationBarItem
-            value="gate"
-            label="Gate"
-            icon={ICON_SVG.doorFront}
-            selectedIcon={ICON_SVG.doorFront}
-          />
-          <NavigationBarItem
-            value="activity"
-            label="Activity"
-            icon={ICON_SVG.historyOutlined}
-            selectedIcon={ICON_SVG.history}
-          />
-          <NavigationBarItem
-            value="requests"
-            label="Requests"
-            icon={ICON_SVG.editNote}
-            selectedIcon={ICON_SVG.editNote}
-          />
-          <NavigationBarItem
-            value="account"
-            label="Account"
-            icon={ICON_SVG.personOutlined}
-            selectedIcon={ICON_SVG.person}
-          />
-        </NavigationBar>
+          <Stack gap={16}>
+            {session.hasHiddenStaffGates && tab !== 'account' && (
+              <HiddenStaffGatesBanner onSignOut={signOut} />
+            )}
+            {data.offline && (
+              <Alert severity="warning">
+                You&apos;re offline. Showing cached unit details (entry code hidden while offline).
+              </Alert>
+            )}
+            {installTip && (
+              <Alert
+                severity="info"
+                onClose={() => {
+                  lsSet('dk-hide-install-tip', true);
+                  setInstallTip('');
+                }}
+              >
+                {installTip}
+              </Alert>
+            )}
+            {notice && (
+              <Alert severity="success" onClose={() => setNotice('')}>
+                {notice}
+              </Alert>
+            )}
+            {error && (
+              <Alert severity="error" onClose={() => setError('')}>
+                {error}
+              </Alert>
+            )}
+
+            {tab === 'gate' && (
+              <PortalGateTab
+                me={data.me}
+                loading={data.loadingMe}
+                offline={data.offline}
+                status={data.status}
+                buzzingRelay={buzzingRelay}
+                rerolling={rerolling}
+                togglingVisibility={togglingVisibility}
+                downloadingPdf={downloadingPdf}
+                copied={copied}
+                onSelectUnit={setSelectedCode}
+                onBuzz={buzzOpen}
+                onReroll={rerollCode}
+                onToggleVisibility={toggleVisibility}
+                onDownloadPdf={downloadPdf}
+                onCopy={copyText}
+              />
+            )}
+
+            {tab === 'activity' && (
+              <PortalActivityTab
+                gatePhone={gate.phoneNumber}
+                unitCode={data.me?.unit.directoryCode || ''}
+                activity={data.activity}
+                loading={data.loadingActivity}
+                offline={data.offline}
+                reporting={reporting}
+                onRefresh={data.loadActivity}
+                onSubmitReport={submitReport}
+              />
+            )}
+
+            <div hidden={tab !== 'requests'}>
+              <PortalRequestsTab
+                key={portalRequestsDraftKey(gate.phoneNumber, loadedUnitCode)}
+                me={data.me}
+                loadingMe={data.loadingMe}
+                requests={data.requests}
+                loadingRequests={data.loadingRequests}
+                offline={data.offline}
+                submitting={submittingRequest}
+                unitMismatch={unitMismatch}
+                onRefresh={data.loadRequests}
+                onSubmit={submitRequest}
+              />
+            </div>
+
+            {tab === 'account' && (
+              <UserSettings
+                session={session}
+                onSaved={onSessionReload || onChange}
+                resident
+                onSignOut={signOut}
+                socialLinkNotice={socialLinkNotice}
+                onDismissSocialLinkNotice={onDismissSocialLinkNotice}
+              />
+            )}
+          </Stack>
+        </Container>
       </div>
+
+      {isPhone && (
+        <div
+          style={{
+            position: 'fixed',
+            bottom: 0,
+            left: 0,
+            right: 0,
+            zIndex: 1100,
+            paddingLeft: 'env(safe-area-inset-left)',
+            paddingRight: 'env(safe-area-inset-right)',
+            backgroundColor: 'var(--mtrl-sys-color-surface-container)',
+            borderTop: '1px solid var(--mtrl-sys-color-outline-variant)',
+          }}
+        >
+          <NavigationBar
+            aria-label="Resident portal navigation"
+            value={tab}
+            onChange={(event) => {
+              const next = event.detail.value;
+              if (isPortalTab(next)) goTab(next);
+            }}
+          >
+            <NavigationBarItem
+              value="gate"
+              label="Gate"
+              icon={ICON_SVG.doorFront}
+              selectedIcon={ICON_SVG.doorFront}
+            />
+            <NavigationBarItem
+              value="activity"
+              label="Activity"
+              icon={ICON_SVG.historyOutlined}
+              selectedIcon={ICON_SVG.history}
+            />
+            <NavigationBarItem
+              value="requests"
+              label="Requests"
+              icon={ICON_SVG.editNote}
+              selectedIcon={ICON_SVG.editNote}
+            />
+            <NavigationBarItem
+              value="account"
+              label="Account"
+              icon={ICON_SVG.personOutlined}
+              selectedIcon={ICON_SVG.person}
+            />
+          </NavigationBar>
+        </div>
+      )}
     </div>
   );
 }

@@ -12,12 +12,13 @@ import { sleepAbortable } from '@rouing/doorking-protocol/stream-utils';
 import { Button, Checkbox, Divider, TextField } from 'material/react';
 import type { BridgeDeviceInfo } from '../../types.ts';
 import { errorText, fetchGithubBridgeAppBinary, getPendingBridgeStatus } from '../../api.ts';
-import { formatClaimCode } from '../../lib/shared.ts';
+import { formatClaimCode, sha256Hex } from '../../lib/shared.ts';
 import { Field } from '../../panes/fields.tsx';
 import { usePhone } from '../../phone.ts';
 import { Alert, FieldRow, Inline, NativeField, Stack, Typography } from '../../ui/index.ts';
 import { serverHostError, type BridgeProvisionInfo } from '../../bridge/provisioning.ts';
 import type { BleOtaProgress } from '../../bridge/web-bluetooth.ts';
+import { ESP_IMAGE_HEADER_MAGIC, validateAppImage } from '../../bridge/web-flasher.ts';
 import { CarrierBleOtaPanel } from './CarrierBleOtaPanel.tsx';
 import {
   BridgeInfoSummary,
@@ -467,6 +468,17 @@ export function CarrierProvisionSection({
           if (!gatePhone) throw new Error('Select a gate before downloading firmware from GitHub.');
           const fetched = await fetchGithubBridgeAppBinary(gatePhone, info.boardVariant);
           if (isStale() || controller.signal.aborted) return;
+          const expectedSha = fetched.sha256.trim().toLowerCase();
+          if (!/^[0-9a-f]{64}$/.test(expectedSha)) {
+            throw new Error('Downloaded firmware is missing a valid SHA-256 checksum.');
+          }
+          const actualSha = await sha256Hex(fetched.bytes);
+          if (isStale() || controller.signal.aborted) return;
+          if (actualSha !== expectedSha) {
+            throw new Error(
+              `Downloaded firmware checksum mismatch: expected ${expectedSha}, got ${actualSha}.`,
+            );
+          }
           bytes = fetched.bytes;
           label = fetched.version ? `${fetched.filename} (${fetched.version})` : fetched.filename;
         } else {
@@ -474,6 +486,12 @@ export function CarrierProvisionSection({
           bytes = new Uint8Array(await otaLocalFile.arrayBuffer());
           if (isStale() || controller.signal.aborted) return;
           label = otaLocalFile.name;
+        }
+
+        const sizeCheck = validateAppImage(bytes);
+        if (!sizeCheck.ok) throw new Error(sizeCheck.error);
+        if (bytes[0] !== ESP_IMAGE_HEADER_MAGIC) {
+          throw new Error('Firmware image does not start with a valid ESP32 image header (0xE9).');
         }
 
         if (!conn.flashOta)

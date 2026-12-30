@@ -65,7 +65,7 @@
 - **Access Insights (`Audit`)**:
   - Traffic KPIs, 24-hour activity chart, dormant credentials, unknown cards, high-frequency/off-hours entry codes, open Suspicious Activity reports, and pending Resident Requests.
 - **History & Rollback**:
-  - Gate users, **Past pulls** archive (Compare/Restore), collapsible **Email delivery** log (`GET /api/gates/:phone/emails`), and **Events** audit log with inline Revert.
+  - Gate users (including viewing and revoking pending gate share invitations), **Past pulls** archive (Compare/Restore), collapsible **Email delivery** log (`GET /api/gates/:phone/emails`), and **Events** audit log with inline Revert.
 
 ### Board Settings & System Settings
 
@@ -95,7 +95,7 @@
     - **Radio Settings & Advanced AT**: read (`Read from radio` when `readSupported`) and update LoRa parameters (SF `7–12`, bandwidth, coding rate, power `10–22 dBm`, network ID `0–255`, TX/RX channels `0–81`, address, LBT, and key `0`, sending only modified fields) or run up to 8 **Advanced AT** commands checked client-side against `RC-9` allowlist/range rules—gated on the `radio_at` feature, step-up authentication, and required far-unit on-site matching acknowledgement (`acknowledgeFarUnit`).
     - **Recover Radio & Restart**: exit stuck LoRa AT command mode (**Recover radio**, highlighted when `radio !== 'ok'`) and remotely reboot the bridge (**Restart**, step-up and confirmation protected).
     - **Security 2 Local Sign-In Grant & Offline Break-Glass**: issue a single-use SRP6a Protocomm Security 2 local sign-in grant (`POST /api/gates/:phone/bridges/:id/local-auth-grant`, `30–600 s` TTL, step-up) for signing in to `http://<bridge-ip>/` while the bridge is linked, or reveal the offline break-glass local user (`POST /api/gates/:phone/bridges/:id/local-user/reveal`, step-up) when the bridge is offline.
-    - **Firmware OTA & GitHub Releases One-Click Pull**: check the latest bridge firmware release on GitHub (`GET /api/bridge/ota-releases/github-latest`), pull release binaries into the server in one click (`POST /api/bridge/ota-releases/github-import`, step-up) or upload a custom `.bin` (`POST /api/admin/bridge-ota/releases`, step-up), start a board-variant-matched (`p4-eth` / `p4-wifi6` / `p4-nano`) OTA update (`POST /api/gates/:phone/bridges/:id/ota/start`, step-up) with live progress polling (`GET /api/gates/:phone/bridges/:id/ota/status`), or abort a running update (`POST /api/gates/:phone/bridges/:id/ota/abort`).
+    - **Firmware OTA & GitHub Releases One-Click Pull**: check the latest bridge firmware release on GitHub (`GET /api/bridge/ota-releases/github-latest`), pull release binaries into the server in one click (`POST /api/bridge/ota-releases/github-import`, step-up), or upload a custom `.bin` (gate admins upload gate-scoped firmware; server admins can also upload global releases via `POST /api/admin/bridge-ota/releases`, step-up), start a board-variant-matched (`p4-eth` / `p4-wifi6` / `p4-nano`) OTA update (`POST /api/gates/:phone/bridges/:id/ota/start`, step-up) with live progress polling (`GET /api/gates/:phone/bridges/:id/ota/status`), or abort a running update (`POST /api/gates/:phone/bridges/:id/ota/abort`). Web Serial and Web Bluetooth Protocomm Security 2 provisioning sessions are hardened against stale-request races and malformed frames.
     - **Security Audit Log (`Audit`)**: paged bridge security audit trail (`GET /api/gates/:phone/bridges/:id/audit`) recording local sign-in grants, offline break-glass reveals, console approvals, and OTA events.
   - **Add Gate & Settings → Gate Access**: claim a bridge inline when adding a `serial_bridge` gate (Bridge Device ID, Claim Code, and optional Bridge Name), or select from the gate's non-revoked bridges in **Settings → Gate Access**, inspect active bridge telemetry (firmware, serial baud, Wi-Fi RSSI) and **Identify** / **Revoke** actions, and surface offline / USB-serial-unready warnings, `radio === 'unknown'` LoRa AT-command-mode alerts, and working-copy send-safety blocks (`bridgeUnsafeSection` in `header` / `names` / `phone` / `cards`).
 - **Local RS-232 (Web Serial) & On-Site Fallback**:
@@ -133,6 +133,8 @@
   - Supports **Continue with Google / Microsoft / Apple / Facebook / LinkedIn** on the sign-in screen and Resident Portal invitation acceptance screen when configured on the server and enabled for the gate (`residentPortal.allowSocialLogin`, managed in **System Settings → Security & Resident Portal**).
   - Manages linked social providers under **User Settings → Social sign-in** (`GET / POST / DELETE /api/me/social*`), and respects `authClass: 'social_resident'` (`accountSecurityLocked` and `hasHiddenStaffGates` banners prompting hybrid staff+resident users to sign in with their password, passkey, or staff SSO to access staff gates or security settings).
 - **URL token hygiene**: one-time URL hash tokens (`#verify=`, `#reset=`, `#invite=`, `#sso=`, `#social-linked=`, and allowlisted `#sso-error=` / `#social-error=` / `#social-link-error=` codes) are scrubbed immediately via `history.replaceState` so tokens never remain in browser history.
+- **Gate share invitations**: Account Settings shows a **Pending invitations** card (`ShareInvitesCard.tsx`) so recipients can accept (with step-up verification when required) or decline incoming gate shares before access is granted. Gate admins can view and revoke pending invitations in **Gate Users**.
+- **Self-service account deletion**: users can permanently delete their account from `/delete-account` or **Account Settings → Delete Account** (`DeleteAccountPage.tsx`). Deletion requires confirmation and recent sign-in (`REAUTH_REQUIRED` for SSO/social providers) and blocks deletion when the user is the last admin of a gate (`LAST_GATE_ADMIN`) or the last server admin (`LAST_SERVER_ADMIN`).
 - **Native app handoff & notifications**: `doorking://signin?server=...` and `doorking://invite?server=...` deep links, unified Web Push (VAPID) and Android FCM device management, per-category Email & Push alert toggles (`alertPrefs`), and **Connected AI & Voice Clients** OAuth grant inspection with instant per-client revocation for MCP AI assistants and optional [Amazon Alexa](https://github.com/rouing/doorking-alexa) voice links (plus `Alexa Open` activity labeling).
 
 ---
@@ -253,7 +255,7 @@ npm test
 npm run build
 ```
 
-`npm test` runs `node --test`, including `test/theme.test.ts` (CIE `L*` surface monotonicity, WCAG 2.1 AA contrast, and `tokens.css` parity against `src/ui/theme.ts` and `material`'s 53 baseline color tokens). After changing the icon manifest in `scripts/gen-icons.mjs`, regenerate `src/ui/icons.tsx` with `npm run gen:icons`. Run `npm run format` to apply Prettier formatting.
+`npm test` runs `node --test`, including `test/theme.test.ts` (CIE `L*` surface monotonicity, WCAG 2.1 AA contrast, and `tokens.css` parity against `src/ui/theme.ts` and `material`'s 53 baseline color tokens). After changing the icon manifest in `scripts/gen-icons.mjs`, regenerate `src/ui/icons.tsx` with `npm run gen:icons`. After updating `../api/docs/openapi.json`, regenerate `src/generated/openapi.d.ts` with `npm run gen:api-types` (`openapi-typescript`). Run `npm run format` to apply Prettier formatting.
 
 To skip the initial formatting commit in `git blame`:
 
@@ -301,4 +303,4 @@ DoorKing Gate Manager is an independent open-source project and is not affiliate
 
 Licensed under the [MIT License](LICENSE).
 
-_Last reviewed: 2026-12-28_
+_Last reviewed: 2026-12-29_

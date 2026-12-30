@@ -139,6 +139,39 @@ export async function openBridgeSerialProvisioner(
 
   port.addEventListener?.('disconnect', onPortDisconnect);
 
+  let discardingOversizeLine = false;
+  const emitRawLine = (rawLine: string) => {
+    const jsonLine = extractNdjsonLine(rawLine);
+    if (!jsonLine) return;
+    if (!resolveWaiter(jsonLine)) jsonLineQueue.push(jsonLine);
+  };
+  const handleChunk = (rawChunk: Uint8Array) => {
+    let offset = 0;
+    while (offset < rawChunk.byteLength) {
+      const nlIdx = rawChunk.indexOf(0x0a, offset);
+      if (discardingOversizeLine) {
+        if (nlIdx === -1) return;
+        discardingOversizeLine = false;
+        offset = nlIdx + 1;
+        continue;
+      }
+      const end = nlIdx === -1 ? rawChunk.byteLength : nlIdx + 1;
+      const slice = rawChunk.subarray(offset, end);
+      offset = end;
+      try {
+        for (const rawLine of reassembler.push(slice)) {
+          emitRawLine(rawLine);
+        }
+      } catch (err) {
+        if (err instanceof BridgeProvisioningError && err.code === 'request_too_large') {
+          reassembler.reset();
+          discardingOversizeLine = nlIdx === -1;
+          continue;
+        }
+        throw err;
+      }
+    }
+  };
   const pumpPromise = (async () => {
     const reader = readable.getReader();
     activeReader = reader;
@@ -150,11 +183,7 @@ export async function openBridgeSerialProvisioner(
           break;
         }
         if (!value || value.byteLength === 0) continue;
-        for (const rawLine of reassembler.push(value)) {
-          const jsonLine = extractNdjsonLine(rawLine);
-          if (!jsonLine) continue;
-          if (!resolveWaiter(jsonLine)) jsonLineQueue.push(jsonLine);
-        }
+        handleChunk(value);
       }
     } catch (err) {
       if (!closed) {
@@ -281,12 +310,15 @@ export async function openBridgeSerialProvisioner(
     if (closePromise) return closePromise;
     closePromise = (async () => {
       closed = true;
+      fatalError ??= new Error('Serial provisioner closed.');
       port.removeEventListener?.('disconnect', onPortDisconnect);
+      reassembler.reset();
+      jsonLineQueue.length = 0;
 
       if (lineWaiter) {
         const current = lineWaiter;
         lineWaiter = null;
-        current.reject(new Error('Serial provisioner closed.'));
+        current.reject(fatalError);
       }
 
       if (activeReader) {

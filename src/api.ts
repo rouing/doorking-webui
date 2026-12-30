@@ -5,6 +5,7 @@
  */
 import { createContext, useContext, useEffect, useRef } from 'react';
 import { normalizeGateCapabilities } from '@rouing/doorking-protocol/contracts';
+import { DEVICE_APPROVE_KEY } from './lib/approval-keys.ts';
 import type {
   BridgeAdminConfig,
   BridgeAdminConfigUpdate,
@@ -30,18 +31,57 @@ import type {
   BridgeRtcInfo,
   GateCapabilities,
   GateRole,
+  GateShareInvite,
   GithubBridgeOtaImportResult,
   GithubBridgeOtaLatest,
   SystemFamily,
 } from './types.ts';
 
+export const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
+export const TRANSFER_TIMEOUT_MS = 120_000;
+
+export interface RequestOptions {
+  signal?: AbortSignal;
+  timeoutMs?: number;
+}
+
+const SHA256_HEX_RE = /^[0-9a-f]{64}$/i;
+
+function combineSignal(
+  signal?: AbortSignal,
+  timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS,
+): AbortSignal | undefined {
+  const timeoutSignal =
+    timeoutMs > 0 && Number.isFinite(timeoutMs) ? AbortSignal.timeout(timeoutMs) : undefined;
+  if (signal && timeoutSignal) return AbortSignal.any([signal, timeoutSignal]);
+  return signal ?? timeoutSignal;
+}
+
+function parseContentDispositionFilename(headers: Headers, fallback: string): string {
+  const disposition = headers.get('content-disposition') ?? '';
+  const match = /filename="?([^";\r\n]+)"?/i.exec(disposition);
+  return match?.[1]?.trim() || fallback;
+}
+
+function requireBridgeSha256(headers: Headers): string {
+  const sha256 = headers.get('x-bridge-sha256')?.trim() ?? '';
+  if (!SHA256_HEX_RE.test(sha256)) {
+    throw new ApiError('Firmware download is missing a valid SHA-256 checksum header.', 502, {});
+  }
+  return sha256.toLowerCase();
+}
+
 export class ApiError extends Error {
   status: number;
   body: Record<string, unknown>;
+  code?: string;
+  reauthProvider?: boolean;
   constructor(message: string, status: number, body: Record<string, unknown>) {
     super(message);
     this.status = status;
     this.body = body;
+    if (typeof body.code === 'string' && body.code) this.code = body.code;
+    if (typeof body.reauthProvider === 'boolean') this.reauthProvider = body.reauthProvider;
   }
 }
 
@@ -76,8 +116,13 @@ export function onStepUp(fn: (reply: Record<string, unknown>) => Promise<boolean
  * @param [body] - Parsed JSON request body.
  * @returns Promise resolving to `T`.
  */
-export function api<T = unknown>(method: string, url: string, body?: unknown): Promise<T> {
-  return call<T>(method, url, body);
+export function api<T = unknown>(
+  method: string,
+  url: string,
+  body?: unknown,
+  opts?: RequestOptions,
+): Promise<T> {
+  return call<T>(method, url, body, opts);
 }
 
 /**
@@ -87,14 +132,16 @@ export function api<T = unknown>(method: string, url: string, body?: unknown): P
  * @param method - HTTP method.
  * @param url - Target URL.
  * @param [body] - Optional JSON request body.
+ * @param [opts] - Optional abort signal and request timeout override.
  * @returns Promise resolving to `{ blob, headers }`.
  */
 export async function apiBlob(
   method: string,
   url: string,
   body?: unknown,
+  opts?: RequestOptions,
 ): Promise<{ blob: Blob; headers: Headers }> {
-  const res = await fetchWithAuth(method, url, body, false);
+  const res = await fetchWithAuth(method, url, body, false, opts);
   return { blob: await res.blob(), headers: res.headers };
 }
 
@@ -103,12 +150,14 @@ async function fetchWithAuth(
   url: string,
   body: unknown,
   retried: boolean,
+  opts?: RequestOptions,
 ): Promise<Response> {
   const res = await fetch(url, {
     method,
     /** The server rejects any POST/PUT without a JSON content-type (415), so set it for every non-GET. */
     headers: method === 'GET' ? {} : { 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
+    signal: combineSignal(opts?.signal, opts?.timeoutMs),
   });
   if (res.ok) return res;
   const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
@@ -127,7 +176,7 @@ async function fetchWithAuth(
         });
       stepping = current;
     }
-    if (await stepping) return fetchWithAuth(method, url, body, true);
+    if (await stepping) return fetchWithAuth(method, url, body, true, opts);
   }
   throw new ApiError(
     typeof json.error === 'string' ? json.error : `HTTP ${res.status}`,
@@ -136,8 +185,13 @@ async function fetchWithAuth(
   );
 }
 
-async function call<T>(method: string, url: string, body: unknown): Promise<T> {
-  const res = await fetchWithAuth(method, url, body, false);
+async function call<T>(
+  method: string,
+  url: string,
+  body: unknown,
+  opts?: RequestOptions,
+): Promise<T> {
+  const res = await fetchWithAuth(method, url, body, false, opts);
   if (res.status === 204) return {} as T;
   const text = await res.text();
   if (!text.trim()) return {} as T;
@@ -165,7 +219,12 @@ export async function startAuthRedirect(
   window.location.assign(parsed.href);
 }
 
-export type GateApi = <T = unknown>(method: string, sub: string, body?: unknown) => Promise<T>;
+export type GateApi = <T = unknown>(
+  method: string,
+  sub: string,
+  body?: unknown,
+  opts?: RequestOptions,
+) => Promise<T>;
 
 /**
  * Builds a gate-scoped API URL: `/api/gates/<phone><sub>`.
@@ -184,8 +243,8 @@ export const gateUrl = (phone: string, sub: string) =>
  */
 export const gateApi =
   (phone: string): GateApi =>
-  (method, sub, body) =>
-    api(method, gateUrl(phone, sub), body);
+  (method, sub, body, opts) =>
+    api(method, gateUrl(phone, sub), body, opts);
 
 /**
  * Gate-scoped remote administration helpers for a Serial Bridge (`Wave 10` routes).
@@ -199,23 +258,29 @@ export function bridgeAdminApi(phone: string, bridgeId: string) {
   const base = `/bridges/${encodeURIComponent(bridgeId)}`;
   const gapi = gateApi(phone);
   return {
-    getStatus: () => gapi<BridgeAdminStatus>('GET', `${base}/status`),
-    getConfig: () => gapi<BridgeAdminConfig>('GET', `${base}/config`),
+    getStatus: (signal?: AbortSignal) =>
+      gapi<BridgeAdminStatus>('GET', `${base}/status`, undefined, { signal }),
+    getConfig: (signal?: AbortSignal) =>
+      gapi<BridgeAdminConfig>('GET', `${base}/config`, undefined, { signal }),
     setConfig: (body: BridgeAdminConfigUpdate) =>
       gapi<{ ok: boolean; trialId: string | null; trialSeconds: number; restarting: boolean }>(
         'PUT',
         `${base}/config`,
         body,
       ),
-    getConfigTrial: () => gapi<BridgeConfigTrialStatus>('GET', `${base}/config/trial`),
-    getLogs: (since = 0, max = 2048) =>
+    getConfigTrial: (signal?: AbortSignal) =>
+      gapi<BridgeConfigTrialStatus>('GET', `${base}/config/trial`, undefined, { signal }),
+    getLogs: (since = 0, max = 2048, signal?: AbortSignal) =>
       gapi<BridgeLogsPage>(
         'GET',
         `${base}/logs?since=${encodeURIComponent(String(since))}&max=${encodeURIComponent(String(max))}`,
+        undefined,
+        { signal },
       ),
     restart: () =>
       gapi<{ ok: boolean; restarting: boolean }>('POST', `${base}/restart`, { confirm: true }),
-    getRadio: () => gapi<BridgeRadioInfo>('GET', `${base}/radio`),
+    getRadio: (signal?: AbortSignal) =>
+      gapi<BridgeRadioInfo>('GET', `${base}/radio`, undefined, { signal }),
     setRadio: (body: BridgeRadioSettings & { farUnitAcknowledged: true }) =>
       gapi<BridgeAtResult>('PUT', `${base}/radio`, body),
     runRadioAt: (body: { commands: string[]; farUnitAcknowledged: true }) =>
@@ -228,10 +293,12 @@ export function bridgeAdminApi(phone: string, bridgeId: string) {
         ttlS !== undefined ? { ttlS } : {},
       ),
     revealLocalUser: () => gapi<BridgeLocalUserReveal>('POST', `${base}/local-user/reveal`, {}),
-    getAudit: (limit = 50, before?: number | null) => {
+    getAudit: (limit = 50, before?: number | null, signal?: AbortSignal) => {
       const params = new URLSearchParams({ limit: String(limit) });
       if (before !== undefined && before !== null) params.set('before', String(before));
-      return gapi<BridgeAuditPage>('GET', `${base}/audit?${params.toString()}`);
+      return gapi<BridgeAuditPage>('GET', `${base}/audit?${params.toString()}`, undefined, {
+        signal,
+      });
     },
     startOta: (releaseId: string) =>
       gapi<{
@@ -240,7 +307,8 @@ export function bridgeAdminApi(phone: string, bridgeId: string) {
         version: string;
         status: string;
       }>('POST', `${base}/ota/start`, { releaseId, confirm: true }),
-    getOtaStatus: () => gapi<{ ota: BridgeOtaStatus | null }>('GET', `${base}/ota/status`),
+    getOtaStatus: (signal?: AbortSignal) =>
+      gapi<{ ota: BridgeOtaStatus | null }>('GET', `${base}/ota/status`, undefined, { signal }),
     abortOta: () => gapi<{ aborted: boolean }>('POST', `${base}/ota/abort`, {}),
   };
 }
@@ -249,10 +317,13 @@ export function bridgeAdminApi(phone: string, bridgeId: string) {
 export async function getBridgeE220Config(
   gatePhone: string,
   bridgeId: string,
+  signal?: AbortSignal,
 ): Promise<BridgeE220Config> {
   const reply = await api<{ e220: BridgeE220Config }>(
     'GET',
     gateUrl(gatePhone, `/bridges/${encodeURIComponent(bridgeId)}/admin/e220`),
+    undefined,
+    { signal },
   );
   return reply.e220;
 }
@@ -289,10 +360,16 @@ export async function setBridgeBle(
 }
 
 /** Reads the bridge hardware clock (RTC) and SNTP sync state (`GET .../admin/rtc`). */
-export async function getBridgeRtc(gatePhone: string, bridgeId: string): Promise<BridgeRtcInfo> {
+export async function getBridgeRtc(
+  gatePhone: string,
+  bridgeId: string,
+  signal?: AbortSignal,
+): Promise<BridgeRtcInfo> {
   const reply = await api<{ rtc: BridgeRtcInfo }>(
     'GET',
     gateUrl(gatePhone, `/bridges/${encodeURIComponent(bridgeId)}/admin/rtc`),
+    undefined,
+    { signal },
   );
   return reply.rtc;
 }
@@ -330,60 +407,124 @@ export async function setBridgeLogLevel(
 export async function getBridgeCoredumpSummary(
   gatePhone: string,
   bridgeId: string,
+  signal?: AbortSignal,
 ): Promise<BridgeCoredumpSummary> {
   const reply = await api<{ coredump: BridgeCoredumpSummary }>(
     'GET',
     gateUrl(gatePhone, `/bridges/${encodeURIComponent(bridgeId)}/admin/coredump?format=json`),
+    undefined,
+    { signal },
   );
   return reply.coredump;
 }
 
-/** Downloads the stored crash core dump ELF binary and triggers browser download `coredump-<id>.elf`. */
-export async function downloadBridgeCoredump(gatePhone: string, bridgeId: string): Promise<Blob> {
-  const { blob } = await apiBlob(
+/** Downloads the stored crash core dump ELF binary without touching the DOM. */
+export async function downloadBridgeCoredump(
+  gatePhone: string,
+  bridgeId: string,
+  signal?: AbortSignal,
+): Promise<{ blob: Blob; filename: string }> {
+  const { blob, headers } = await apiBlob(
     'GET',
     gateUrl(gatePhone, `/bridges/${encodeURIComponent(bridgeId)}/admin/coredump`),
+    undefined,
+    { signal, timeoutMs: TRANSFER_TIMEOUT_MS },
   );
-  if (typeof document !== 'undefined') {
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `coredump-${bridgeId}.elf`;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  }
-  return blob;
+  const filename = parseContentDispositionFilename(headers, `coredump-${bridgeId}.elf`);
+  return { blob, filename };
 }
 
 /** Erases the stored crash core dump from the bridge (`DELETE .../admin/coredump`). */
 export async function eraseBridgeCoredump(
   gatePhone: string,
   bridgeId: string,
-): Promise<{ ok?: boolean }> {
-  return api<{ ok?: boolean }>(
+  signal?: AbortSignal,
+): Promise<{ erased: boolean }> {
+  return api<{ erased: boolean }>(
     'DELETE',
     gateUrl(gatePhone, `/bridges/${encodeURIComponent(bridgeId)}/admin/coredump`),
+    undefined,
+    { signal },
   );
 }
 
-/** Lists bridge OTA firmware releases, optionally filtered by `boardVariant` (`AC-35`). */
-export function listBridgeOtaReleases(boardVariant?: BridgeBoardVariant | null) {
-  const qs = boardVariant ? `?boardVariant=${encodeURIComponent(boardVariant)}` : '';
-  return api<{ releases: BridgeOtaRelease[] }>('GET', `/api/admin/bridge-ota/releases${qs}`);
+/** Lists bridge OTA firmware releases, optionally filtered by `boardVariant` and `gatePhone` (`AC-35`, `R-1=B`). */
+export function listBridgeOtaReleases(opts?: {
+  boardVariant?: BridgeBoardVariant | null;
+  gatePhone?: string | null;
+  signal?: AbortSignal;
+}) {
+  const params = new URLSearchParams();
+  if (opts?.boardVariant) params.set('boardVariant', opts.boardVariant);
+  if (opts?.gatePhone) params.set('gatePhone', opts.gatePhone);
+  const qs = params.toString() ? `?${params.toString()}` : '';
+  return api<{ releases: BridgeOtaRelease[] }>(
+    'GET',
+    `/api/admin/bridge-ota/releases${qs}`,
+    undefined,
+    { signal: opts?.signal },
+  );
 }
 
-/** Uploads a bridge OTA firmware release (`AC-35`, system-admin + step-up). */
-export function uploadBridgeOtaRelease(body: BridgeOtaUploadInput) {
-  return api<{ release: BridgeOtaRelease }>('POST', '/api/admin/bridge-ota/releases', body);
+/** Uploads a global bridge OTA firmware release (`AC-35`, server-admin + step-up). */
+export function uploadBridgeOtaRelease(body: BridgeOtaUploadInput, signal?: AbortSignal) {
+  return api<{ release: BridgeOtaRelease }>('POST', '/api/admin/bridge-ota/releases', body, {
+    signal,
+    timeoutMs: TRANSFER_TIMEOUT_MS,
+  });
+}
+
+/** Uploads a gate-scoped custom bridge OTA firmware release (`R-1=B`, gate-admin + step-up). */
+export function uploadGateBridgeOtaRelease(
+  phone: string,
+  body: BridgeOtaUploadInput,
+  signal?: AbortSignal,
+) {
+  return api<{ release: BridgeOtaRelease }>('POST', gateUrl(phone, '/bridges/ota/releases'), body, {
+    signal,
+    timeoutMs: TRANSFER_TIMEOUT_MS,
+  });
+}
+
+/** Lists pending incoming gate share invitations for the signed-in user (`R-1=B`). */
+export function listMyShareInvites(signal?: AbortSignal) {
+  return api<{ invites: GateShareInvite[] }>('GET', '/api/me/share-invites', undefined, {
+    signal,
+  });
+}
+
+/** Accepts a pending incoming gate share invitation (`R-1=B`; admin invites require step-up). */
+export function acceptShareInvite(id: string, signal?: AbortSignal) {
+  return api<{ shareInvite: GateShareInvite }>(
+    'POST',
+    `/api/me/share-invites/${encodeURIComponent(id)}/accept`,
+    {},
+    { signal },
+  );
+}
+
+/** Declines a pending incoming gate share invitation (`R-1=B`). */
+export function declineShareInvite(id: string, signal?: AbortSignal) {
+  return api<{ shareInvite: GateShareInvite }>(
+    'POST',
+    `/api/me/share-invites/${encodeURIComponent(id)}/decline`,
+    {},
+    { signal },
+  );
+}
+
+/** Permanently deletes the signed-in user account (`R-7=B`, step-up or fresh social/SSO login). */
+export function deleteMe(signal?: AbortSignal) {
+  return api<{ deleted: boolean }>('DELETE', '/api/me', { confirm: true }, { signal });
 }
 
 /** Fetches the latest bridge OTA firmware release metadata from GitHub Releases. */
-export function getGithubLatestBridgeOta(refresh = false) {
+export function getGithubLatestBridgeOta(refresh = false, signal?: AbortSignal) {
   return api<GithubBridgeOtaLatest>(
     'GET',
     `/api/bridge/ota-releases/github-latest${refresh ? '?refresh=1' : ''}`,
+    undefined,
+    { signal },
   );
 }
 
@@ -405,14 +546,18 @@ export interface GithubBridgeAppBinary {
 export async function fetchGithubMergedBridgeFirmware(
   variant: BridgeBoardVariant,
   tag?: string,
+  signal?: AbortSignal,
 ): Promise<GithubMergedBridgeFirmware> {
   const qs = tag?.trim() ? `?tag=${encodeURIComponent(tag.trim())}` : '';
   const url = `/api/bridge/ota-releases/github-merged/${encodeURIComponent(variant)}${qs}`;
-  const res = await fetchWithAuth('GET', url, undefined, false);
+  const res = await fetchWithAuth('GET', url, undefined, false, {
+    signal,
+    timeoutMs: TRANSFER_TIMEOUT_MS,
+  });
+  const sha256 = requireBridgeSha256(res.headers);
   const bytes = new Uint8Array(await res.arrayBuffer());
   const version = res.headers.get('x-bridge-version') ?? tag?.trim() ?? '';
   const resolvedVariant = res.headers.get('x-bridge-variant') ?? variant;
-  const sha256 = res.headers.get('x-bridge-sha256') ?? '';
   return { bytes, version, variant: resolvedVariant, sha256 };
 }
 
@@ -421,28 +566,41 @@ export async function fetchGithubBridgeAppBinary(
   gatePhone: string,
   variant: BridgeBoardVariant | (string & {}),
   version?: string,
+  signal?: AbortSignal,
 ): Promise<GithubBridgeAppBinary> {
   const params = new URLSearchParams({ variant: String(variant) });
   if (version?.trim()) params.set('version', version.trim());
   const url = `${gateUrl(gatePhone, '/bridges/github-ota/app-bin')}?${params.toString()}`;
-  const res = await fetchWithAuth('GET', url, undefined, false);
+  const res = await fetchWithAuth('GET', url, undefined, false, {
+    signal,
+    timeoutMs: TRANSFER_TIMEOUT_MS,
+  });
+  const sha256 = requireBridgeSha256(res.headers);
   const bytes = new Uint8Array(await res.arrayBuffer());
   const resolvedVersion = res.headers.get('x-bridge-version') ?? version?.trim() ?? '';
-  const sha256 = res.headers.get('x-bridge-sha256') ?? '';
-  const disposition = res.headers.get('content-disposition') ?? '';
-  const filenameMatch = /filename="?([^";\r\n]+)"?/i.exec(disposition);
-  const filename = filenameMatch?.[1]?.trim() || `dks-bridge-${variant}.bin`;
+  const filename = parseContentDispositionFilename(res.headers, `dks-bridge-${variant}.bin`);
   return { bytes, version: resolvedVersion, sha256, filename };
 }
 
 /** Imports bridge OTA firmware release(s) from GitHub Releases onto the server (step-up passkey). */
-export function importGithubBridgeOta(body: { tag?: string; boardVariant?: string }) {
-  return api<GithubBridgeOtaImportResult>('POST', '/api/bridge/ota-releases/github-import', body);
+export function importGithubBridgeOta(
+  body: { tag?: string; boardVariant?: string },
+  signal?: AbortSignal,
+) {
+  return api<GithubBridgeOtaImportResult>('POST', '/api/bridge/ota-releases/github-import', body, {
+    signal,
+    timeoutMs: TRANSFER_TIMEOUT_MS,
+  });
 }
 
 /** Fetches bridge console sign-in approval details for a device code (`AC-33`). */
-export function getBridgeConsoleAuth(code: string) {
-  return api<BridgeConsoleAuthInfo>('GET', `/api/bridge/console-auth/${encodeURIComponent(code)}`);
+export function getBridgeConsoleAuth(code: string, signal?: AbortSignal) {
+  return api<BridgeConsoleAuthInfo>(
+    'GET',
+    `/api/bridge/console-auth/${encodeURIComponent(code)}`,
+    undefined,
+    { signal },
+  );
 }
 
 /** Approves or denies a bridge console sign-in request (`AC-33`). */
@@ -463,10 +621,12 @@ export interface PendingBridgeStatus {
 }
 
 /** Checks whether an unlinked bridge has connected to the server and is ready to be claimed. */
-export function getPendingBridgeStatus(gatePhone: string, deviceId: string) {
+export function getPendingBridgeStatus(gatePhone: string, deviceId: string, signal?: AbortSignal) {
   return api<PendingBridgeStatus>(
     'GET',
     `/api/gates/${encodeURIComponent(gatePhone)}/bridges/pending/${encodeURIComponent(deviceId)}`,
+    undefined,
+    { signal },
   );
 }
 
@@ -757,7 +917,7 @@ export function formatSocialLinkedNotice(raw: string): string {
  * `#sso-error=`, `#social-error=`, `#social-link-error=`, `#social-linked=`) so tokens never linger in the URL bar or browser history.
  */
 export function consumeInitialHash(env: InitialHashEnv): InitialHashState {
-  const { location, history, storage, approvalKey = 'dk-approve' } = env;
+  const { location, history, storage, approvalKey = DEVICE_APPROVE_KEY } = env;
   const hash = location.hash;
   let link: InitialEmailLink | null = null;
   let ssoNotice: { ok: boolean; text: string } | null = null;

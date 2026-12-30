@@ -38,9 +38,12 @@ function HolidayRow({ settings, setting, index, holidays }: HolidayRowProps) {
   const pageDisabled = usePageDisabled();
   const [custom, setCustom] = useState(false);
   const v = settings.current(setting).trim();
-  const [month, day] = v.split('/').map(Number);
+  const parts = /^(\d{1,2})\/(\d{1,2})$/.exec(v);
+  const month = parts ? Number(parts[1]) : NaN;
+  const day = parts ? Number(parts[2]) : NaN;
   const known =
-    v !== '' && holidays.some((holiday) => holiday.month === month && holiday.day === day);
+    parts !== null && holidays.some((holiday) => holiday.month === month && holiday.day === day);
+  const selectValue = custom || (v !== '' && !known) ? CUSTOM : v === '' ? NONE : `${month}/${day}`;
   const row = rowState(settings, [setting], { pendingText: 'Not sent' });
   const dirty = setting.key in settings.edits;
   const pending = setting.value !== setting.gate;
@@ -81,7 +84,7 @@ function HolidayRow({ settings, setting, index, holidays }: HolidayRowProps) {
         <Select
           variant="filled"
           density={phone ? 'default' : 'compact'}
-          value={custom || (v !== '' && !known) ? CUSTOM : v === '' ? NONE : v}
+          value={selectValue}
           disabled={pageDisabled}
           ariaLabel={`Holiday ${index + 1}`}
           style={{ flex: '1 1 auto', minWidth: 0 }}

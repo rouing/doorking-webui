@@ -36,9 +36,21 @@ interface PasskeyAutofillOptions extends Handlers {
 
 type Next = 'again' | 'stop';
 
-const sleep = (ms: number) =>
-  new Promise((resolve) => {
-    setTimeout(resolve, ms);
+const sleep = (ms: number, signal: AbortSignal) =>
+  new Promise<void>((resolve) => {
+    if (signal.aborted) {
+      resolve();
+      return;
+    }
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal.addEventListener('abort', onAbort, { once: true });
   });
 
 /**
@@ -90,12 +102,12 @@ async function answer(
  * @param renewed - `AbortSignal` value.
  * @returns Promise resolving to `Next`.
  */
-async function afterFailure(err: unknown, renewed: AbortSignal): Promise<Next> {
+async function afterFailure(err: unknown, renewed: AbortSignal, stop: AbortSignal): Promise<Next> {
   const name = err instanceof Error ? err.name : '';
   if (renewed.aborted && name === 'AbortError') return 'again';
-  if (name !== 'NotAllowedError') return 'stop';
-  await sleep(RETRY_PAUSE_MS);
-  return 'again';
+  if (name !== 'NotAllowedError' || stop.aborted) return 'stop';
+  await sleep(RETRY_PAUSE_MS, stop);
+  return stop.aborted ? 'stop' : 'again';
 }
 
 /**
@@ -134,7 +146,7 @@ async function offerOnce(stop: AbortSignal, handlers: Handlers): Promise<Next> {
       handlers,
     );
   } catch (err) {
-    return afterFailure(err, renew.signal);
+    return afterFailure(err, renew.signal, stop);
   } finally {
     clearTimeout(timer);
     ended.abort();

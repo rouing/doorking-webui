@@ -4,22 +4,22 @@ import './ui/tokens.css';
 import './ui/primitives.css';
 import './styles.css';
 import { registerMaterialIcons } from './ui/icons.tsx';
-import { App } from './App.tsx';
-import { initWebFirebase } from './firebase.ts';
+import { App, readInitialHashOnce } from './App.tsx';
+import { resolveBootstrapPath } from './open-app-links.ts';
+import { readOpenAppParamsOnce } from './OpenAppPage.tsx';
 
 registerMaterialIcons();
-void initWebFirebase();
-// Best-effort portrait lock on touch devices where Screen Orientation API allows it (installed PWAs / Android).
-if (window.matchMedia('(pointer: coarse)').matches) {
-  (screen.orientation as { lock?: (orientation: string) => Promise<void> } | undefined)
-    ?.lock?.('portrait')
-    ?.catch(() => {});
-}
+// Parse and scrub one-time hash/approval secrets before React mounts or any telemetry module runs (DH-01/DH-02).
+const initialOpenAppParams = resolveBootstrapPath(
+  window.location.pathname,
+  readOpenAppParamsOnce,
+  readInitialHashOnce,
+);
 
 const rootEl = document.getElementById('root');
 if (!rootEl) throw new Error('Missing #root mount element.');
 createRoot(rootEl).render(
   <StrictMode>
-    <App />
+    <App initialOpenAppParams={initialOpenAppParams} />
   </StrictMode>,
 );

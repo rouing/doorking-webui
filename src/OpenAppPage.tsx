@@ -39,7 +39,7 @@ import {
 let consumedOpenAppParams: OpenAppParams | null = null;
 
 // Consumes `#invite=` and `?gate=` once per page load so React StrictMode remounts retain scrubbed tokens.
-function readOpenAppParamsOnce(): OpenAppParams {
+export function readOpenAppParamsOnce(): OpenAppParams {
   if (consumedOpenAppParams) return consumedOpenAppParams;
   consumedOpenAppParams = consumeOpenAppParams({
     location: window.location,
@@ -282,21 +282,25 @@ function InstallSection({ platform, origin, downloads }: InstallSectionProps) {
 }
 
 interface OpenAppPageProps {
+  initialParams?: OpenAppParams;
   onDarkChange?: (dark: boolean) => void;
 }
 
 // Smart app-launcher card for opening DoorKing native apps or continuing in the browser.
-export function OpenAppPage({ onDarkChange }: OpenAppPageProps) {
+export function OpenAppPage({ initialParams, onDarkChange }: OpenAppPageProps) {
   const [params, setParams] = useState<OpenAppParams>(
-    () => consumedOpenAppParams ?? parseOpenAppParams(window.location.hash, window.location.search),
+    () =>
+      initialParams ??
+      consumedOpenAppParams ??
+      parseOpenAppParams(window.location.hash, window.location.search),
   );
   const [apps, setApps] = useState<AppDownloadLinks>(DEFAULT_APP_DOWNLOAD_LINKS);
   const [branding, setBranding] = useState<GateBranding | null>(null);
   const [launchAttempted, setLaunchAttempted] = useState(false);
 
   useEffect(() => {
-    setParams(readOpenAppParamsOnce());
-  }, []);
+    if (!initialParams) setParams(readOpenAppParamsOnce());
+  }, [initialParams]);
 
   useEffect(() => {
     let active = true;
@@ -325,7 +329,12 @@ export function OpenAppPage({ onDarkChange }: OpenAppPageProps) {
   const host = window.location.host;
   const platform = detectClientPlatform(navigator.userAgent || '', navigator.maxTouchPoints || 0);
   const webContinuePath = buildWebContinuePath(params.inviteToken, params.gateSlug);
-  const androidFallbackUrl = resolveAndroidFallbackUrl(origin, apps, params.inviteToken);
+  const androidFallbackUrl = resolveAndroidFallbackUrl(
+    origin,
+    apps,
+    params.inviteToken,
+    params.gateSlug,
+  );
   const openAppHref =
     platform === 'android'
       ? buildAndroidIntentUri(origin, params, androidFallbackUrl)

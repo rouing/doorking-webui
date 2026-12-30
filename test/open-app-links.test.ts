@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { consumeInitialHash } from '../src/api.ts';
 import {
   buildAndroidIntentUri,
   buildDoorkingDeepLink,
@@ -11,6 +12,7 @@ import {
   parseOpenAppParams,
   resolveAndroidFallbackUrl,
   resolveAppUrl,
+  resolveBootstrapPath,
 } from '../src/open-app-links.ts';
 
 test('parseOpenAppParams accepts valid invite tokens and gate slugs while ignoring ?server=', () => {
@@ -220,11 +222,12 @@ test('path, app URL, and Android fallback helpers enforce safe URLs and fallback
         androidDownloadUrl: '/download',
       },
       'AbCdEf_0123456789',
+      null,
     ),
     'https://play.google.com/store/apps/details?id=com.doorking.gate',
   );
   assert.equal(
-    resolveAndroidFallbackUrl(origin, DEFAULT_APP_DOWNLOAD_LINKS, 'AbCdEf_0123456789'),
+    resolveAndroidFallbackUrl(origin, DEFAULT_APP_DOWNLOAD_LINKS, 'AbCdEf_0123456789', null),
     'https://gate.example.com/download',
   );
   assert.equal(
@@ -237,6 +240,7 @@ test('path, app URL, and Android fallback helpers enforce safe URLs and fallback
         windowsDownloadUrl: '',
       },
       'AbCdEf_0123456789',
+      null,
     ),
     'https://gate.example.com/#invite=AbCdEf_0123456789',
   );
@@ -250,7 +254,111 @@ test('path, app URL, and Android fallback helpers enforce safe URLs and fallback
         windowsDownloadUrl: '',
       },
       null,
+      null,
     ),
     'https://gate.example.com/',
+  );
+  assert.equal(
+    resolveAndroidFallbackUrl(
+      origin,
+      {
+        androidPlayUrl: '',
+        androidDownloadUrl: '',
+        windowsStoreUrl: '',
+        windowsDownloadUrl: '',
+      },
+      null,
+      'west-gate',
+    ),
+    'https://gate.example.com/?gate=west-gate',
+  );
+  assert.equal(
+    resolveAndroidFallbackUrl(
+      origin,
+      {
+        androidPlayUrl: '',
+        androidDownloadUrl: '',
+        windowsStoreUrl: '',
+        windowsDownloadUrl: '',
+      },
+      'AbCdEf_0123456789',
+      'west-gate',
+    ),
+    'https://gate.example.com/?gate=west-gate#invite=AbCdEf_0123456789',
+  );
+});
+
+test('resolveBootstrapPath runs launcher capture instead of consumeInitialHash and preserves gateSlug fallback', () => {
+  const token = 'InviteToken_9876543210';
+  const loc = {
+    pathname: '/open-app',
+    search: '?gate=West-Gate',
+    hash: `#invite=${token}`,
+  };
+  const replaced: string[] = [];
+  const history = {
+    replaceState: (_data: unknown, _unused: string, url?: string | URL | null) => {
+      const next = String(url ?? '');
+      replaced.push(next);
+      const qIdx = next.indexOf('?');
+      const hIdx = next.indexOf('#');
+      loc.pathname = next.slice(0, qIdx !== -1 ? qIdx : hIdx !== -1 ? hIdx : next.length);
+      loc.search = qIdx !== -1 ? next.slice(qIdx, hIdx !== -1 ? hIdx : next.length) : '';
+      loc.hash = hIdx !== -1 ? next.slice(hIdx) : '';
+    },
+  };
+
+  let mainHashCalled = false;
+  const captured = resolveBootstrapPath(
+    loc.pathname,
+    () => consumeOpenAppParams({ location: loc, history }),
+    () => {
+      mainHashCalled = true;
+      consumeInitialHash({ location: loc, history });
+    },
+  );
+  assert.equal(mainHashCalled, false);
+  assert.deepEqual(captured, { inviteToken: token, gateSlug: 'west-gate' });
+  assert.deepEqual(replaced, ['/open-app?gate=West-Gate']);
+  assert.equal(loc.hash, '');
+
+  // Calling consumeInitialHash afterwards never steals the scrubbed #invite= fragment.
+  const mainHash = consumeInitialHash({ location: loc, history });
+  assert.equal(mainHash.link, null);
+
+  // Reversing the order on a fresh /open-app URL would let consumeInitialHash steal #invite=.
+  const reversedLoc = {
+    pathname: '/open-app',
+    search: '?gate=West-Gate',
+    hash: `#invite=${token}`,
+  };
+  const reversedHistory = {
+    replaceState: (_data: unknown, _unused: string, url?: string | URL | null) => {
+      const next = String(url ?? '');
+      const hIdx = next.indexOf('#');
+      reversedLoc.hash = hIdx !== -1 ? next.slice(hIdx) : '';
+    },
+  };
+  assert.equal(
+    consumeInitialHash({ location: reversedLoc, history: reversedHistory }).link?.token,
+    token,
+  );
+  assert.equal(
+    consumeOpenAppParams({ location: reversedLoc, history: reversedHistory }).inviteToken,
+    null,
+  );
+
+  const origin = 'https://gate.example.com';
+  const fallback = resolveAndroidFallbackUrl(
+    origin,
+    { androidPlayUrl: '', androidDownloadUrl: '', windowsStoreUrl: '', windowsDownloadUrl: '' },
+    captured.inviteToken,
+    captured.gateSlug,
+  );
+  assert.equal(fallback, `${origin}/?gate=west-gate#invite=${token}`);
+  assert.ok(
+    buildAndroidIntentUri(origin, captured, fallback).includes(
+      `S.browser_fallback_url=${encodeURIComponent(fallback)};end`,
+    ),
   );
 });

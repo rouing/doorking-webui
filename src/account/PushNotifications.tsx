@@ -82,6 +82,7 @@ export function PushNotificationsCard() {
     if (!supported || !publicKey) return;
     setBusy(true);
     setFeedback(null);
+    let createdSub: PushSubscription | null = null;
     try {
       const result = await Notification.requestPermission();
       setPermission(result);
@@ -100,16 +101,19 @@ export function PushNotificationsCard() {
           userVisibleOnly: true,
           applicationServerKey: base64UrlToBytes(publicKey),
         }));
+      if (!existing) createdSub = sub;
       const json = sub.toJSON();
       const reply = await api<{ subscriptions: PushSubscriptionInfo[] }>('POST', '/api/me/push', {
         endpoint: json.endpoint,
         keys: json.keys,
         label: label.trim() || describeDevice(),
       });
+      createdSub = null;
       setSubscriptions(reply.subscriptions);
       setSubscribedHere(true);
       setFeedback({ severity: 'success', text: 'Push notifications enabled on this device.' });
     } catch (err) {
+      if (createdSub) await createdSub.unsubscribe().catch(() => {});
       setFeedback({ severity: 'error', text: `Could not enable push: ${errorText(err)}` });
     } finally {
       setBusy(false);

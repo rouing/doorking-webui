@@ -146,6 +146,8 @@ export function CameraForm({
   const [error, setError] = useState('');
   const [live, setLive] = useState<{ frames: LiveFrame[]; stamp: number } | null>(null);
   const [testing, setTesting] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
   const [dialog, confirm] = useConfirm();
   const prevSettings = useRef<CameraSettings | null>(settings);
   const settingsJson = JSON.stringify(settings);
@@ -214,12 +216,18 @@ export function CameraForm({
   };
 
   const run = async (fn: () => Promise<void>) => {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
     setError('');
     try {
       await fn();
     } catch (err) {
       setInfo('');
       setError(errorText(err));
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
     }
   };
   const save = () =>
@@ -311,8 +319,9 @@ export function CameraForm({
         A Dahua/Amcrest recorder reached through Dahua&apos;s P2P cloud (as DMSS/SmartPSS do). After
         each transactions pull, including scheduled pulls, frames (or a 2-minute video) from each
         channel for every new transaction&apos;s minute are saved and shown on the Transactions
-        page. Stored locally and <strong>shared by every account that manages this gate</strong>;
-        the password is encrypted in the local database.
+        page. Stored on this server and{' '}
+        <strong>shared by every account that manages this gate</strong>; the password is encrypted
+        in the server database.
       </Typography>
       <div
         style={{
@@ -589,7 +598,7 @@ export function CameraForm({
       <Inline gap={12} wrap align="center">
         <Button
           variant="filled"
-          disabled={pageDisabled}
+          disabled={pageDisabled || busy}
           onClick={() => {
             void save();
           }}
@@ -598,7 +607,7 @@ export function CameraForm({
         </Button>
         <Button
           variant="tonal"
-          disabled={pageDisabled || !settings || testing}
+          disabled={pageDisabled || busy || !settings || testing}
           onClick={() => {
             void test();
           }}
@@ -607,7 +616,7 @@ export function CameraForm({
         </Button>
         <Button
           variant="tonal"
-          disabled={pageDisabled || !settings}
+          disabled={pageDisabled || busy || !settings}
           onClick={() => {
             void remove();
           }}
@@ -617,7 +626,7 @@ export function CameraForm({
         <Button
           variant="tonal"
           className="dk-tone-error"
-          disabled={pageDisabled}
+          disabled={pageDisabled || busy}
           onClick={() => {
             void deleteSnaps();
           }}

@@ -5,7 +5,7 @@ import {
   useState,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
-import { BottomSheet, ExtendedFab } from 'material/react';
+import { ExtendedFab } from 'material/react';
 import type {
   DeviceRange,
   GateFeatures,
@@ -38,6 +38,21 @@ import { DirectoryBulkToolbar, DirectoryFilterBar } from './directory/DirectoryT
 import { DirectoryMobileCards } from './directory/DirectoryMobileCards.tsx';
 import { DirectoryDesktopTable } from './directory/DirectoryDesktopTable.tsx';
 import { Alert, ICON_SVG, Stack, Surface, Typography } from '../ui/index.ts';
+
+export type EditorState = { mode: 'closed' } | { mode: 'add' } | { mode: 'edit'; code: string };
+
+export const CLOSED_EDITOR: EditorState = { mode: 'closed' };
+
+export function sameEditorTarget(a: EditorState, b: EditorState): boolean {
+  if (a.mode === 'closed' && b.mode === 'closed') return true;
+  if (a.mode === 'add' && b.mode === 'add') return true;
+  if (a.mode === 'edit' && b.mode === 'edit') return a.code === b.code;
+  return false;
+}
+
+export function needsReplaceConfirm(current: EditorState, next: EditorState): boolean {
+  return current.mode !== 'closed' && next.mode !== 'closed' && !sameEditorTarget(current, next);
+}
 
 interface DirectoryProps {
   kind: 'residents' | 'vendors';
@@ -110,17 +125,17 @@ export function Directory({
   const [deviceFilter, setDeviceFilter] = useState<'all' | 'directory' | 'device'>('all');
   const [sort, setSort] = useState<Sort | null>(null);
   const [open, setOpen] = useState<string | null>(highlight);
-  const [editing, setEditing] = useState(false);
-  const [editingTarget, setEditingTarget] = useState<ResidentRow | null>(null);
+  const [editor, setEditor] = useState<EditorState>(CLOSED_EDITOR);
   const activeEditingTarget = useMemo(
     () =>
-      editingTarget
-        ? (list?.rows.find((row) => row.directoryCode === editingTarget.directoryCode) ??
-          editingTarget)
+      editor.mode === 'edit'
+        ? (list?.rows.find((row) => row.directoryCode === editor.code) ?? null)
         : null,
-    [editingTarget, list],
+    [editor, list],
   );
-  const [adding, setAdding] = useState(false);
+  const formContainerRef = useRef<HTMLDivElement | null>(null);
+  const lastTriggerRef = useRef<HTMLElement | null>(null);
+  const wasFormOpenRef = useRef(false);
   const [importing, setImporting] = useState(false);
   const [welcomeResident, setWelcomeResident] = useState<ResidentRow | null>(null);
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
@@ -147,21 +162,13 @@ export function Directory({
       action: 'Leave',
       color: 'red',
     });
-  useBackLayer(adding, () => setAdding(false), leaveForm);
-  useBackLayer(
-    editing || Boolean(editingTarget),
-    () => {
-      setEditing(false);
-      setEditingTarget(null);
-    },
-    leaveForm,
-  );
+  useBackLayer(editor.mode !== 'closed', () => setEditor(CLOSED_EDITOR), leaveForm);
   const readOnly = useReadOnly();
-  const phone = usePhone(); // phones: no Export CSV
-  useBackLayer(!readOnly && phone && selectionMode, exitSelectionMode);
+  const isPhone = usePhone();
+  useBackLayer(!readOnly && isPhone && selectionMode, exitSelectionMode);
   useEffect(() => {
-    if (!phone || readOnly) exitSelectionMode();
-  }, [phone, readOnly]);
+    if (!isPhone || readOnly) exitSelectionMode();
+  }, [isPhone, readOnly]);
   const longPressRef = useRef<{
     timer: number | null;
     startX: number;
@@ -179,7 +186,7 @@ export function Directory({
   useEffect(() => () => clearLongPress(), []);
 
   const handleCardPointerDown = (event: ReactPointerEvent<HTMLElement>, code: string) => {
-    if (!phone || readOnly || !event.isPrimary || event.button !== 0) return;
+    if (!isPhone || readOnly || !event.isPrimary || event.button !== 0) return;
     clearLongPress();
     longPressRef.current = {
       timer: window.setTimeout(() => {
@@ -214,8 +221,7 @@ export function Directory({
 
   useEffect(() => {
     setOpen(highlight);
-    setEditing(false);
-    setEditingTarget(null);
+    setEditor(CLOSED_EDITOR);
     if (!highlight) return;
     setFilter('');
     requestAnimationFrame(() =>
@@ -367,10 +373,55 @@ export function Directory({
     setBulkBusy(false);
   }
 
-  const sheetOpen = Boolean(list && (adding || editingTarget));
-  const sheetTitle = activeEditingTarget
+  const formOpen = Boolean(list && (editor.mode === 'add' || activeEditingTarget));
+  const editorKey = editor.mode === 'edit' ? `edit:${editor.code}` : editor.mode;
+  const formTitle = activeEditingTarget
     ? `Edit ${vendor ? 'vendor' : 'resident'}`
     : `Add ${vendor ? 'vendor' : 'resident'}`;
+  const closeForm = () => setEditor(CLOSED_EDITOR);
+  const openEditor = async (next: EditorState, trigger?: HTMLElement | null): Promise<boolean> => {
+    if (sameEditorTarget(editor, next)) return false;
+    if (needsReplaceConfirm(editor, next) && !(await leaveForm())) return false;
+    if (trigger) lastTriggerRef.current = trigger;
+    setFormWarning('');
+    setEditor(next);
+    return true;
+  };
+  const openRef = useRef(open);
+  openRef.current = open;
+  useEffect(() => {
+    if (isPhone || !formOpen) return undefined;
+    wasFormOpenRef.current = true;
+    const frame = requestAnimationFrame(() => {
+      const container = formContainerRef.current;
+      if (!container) return;
+      container.scrollIntoView({ block: 'nearest' });
+      const first =
+        container.querySelector<HTMLElement>(
+          'mtrl-text-field:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled])',
+        ) ?? container.querySelector<HTMLElement>('button:not([disabled])');
+      const target = first?.matches('mtrl-text-field')
+        ? (first.querySelector<HTMLElement>('input, textarea, select') ??
+          first.shadowRoot?.querySelector<HTMLElement>('input, textarea, select') ??
+          first)
+        : first;
+      target?.focus();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [isPhone, formOpen, editorKey]);
+  useEffect(() => {
+    if (formOpen || !wasFormOpenRef.current) return;
+    wasFormOpenRef.current = false;
+    const trigger = lastTriggerRef.current;
+    lastTriggerRef.current = null;
+    if (trigger && trigger.isConnected) {
+      trigger.focus();
+    } else if (editor.mode === 'closed' && openRef.current) {
+      document
+        .querySelector<HTMLElement>(`[data-code="${CSS.escape(openRef.current)}"] button`)
+        ?.focus();
+    }
+  }, [formOpen, editor.mode]);
 
   return (
     <Stack gap={16}>
@@ -403,7 +454,7 @@ export function Directory({
           onAdminPhoneSaved={onReload}
         />
       )}
-      {!phone && (
+      {!isPhone && (
         <Typography variant="headlineSmall">
           {kind === 'vendors' ? 'Vendors' : 'Residents'}
         </Typography>
@@ -444,35 +495,65 @@ export function Directory({
           </ul>
         </Alert>
       )}
-      {!phone && adding && list && (
-        <Surface level={1} radius="lg" pad={20}>
-          <ResidentForm
-            key="add"
-            resident={null}
-            vendor={vendor}
-            is1812={is1812}
-            entryCodeDigits={codeDigits}
-            gatePhone={gatePhone}
-            siteName={account}
-            dirDigits={list.dirDigits}
-            emptyCodes={list.emptyCodes}
-            adminPhone={adminPhone}
-            grantAccessDigit={grantAccessDigit}
-            devices={devices}
-            features={features}
-            gapi={gapi}
-            onDone={async (warning) => {
-              await onReload();
-              setAdding(false);
-              if (warning) setFormWarning(warning);
-            }}
-            onAdminPhoneSaved={onReload}
-            onCancel={() => setAdding(false)}
-          />
-        </Surface>
+      {formOpen && list && (
+        <div
+          ref={formContainerRef}
+          className={isPhone ? 'dk-dir-form-sheet' : undefined}
+          role={isPhone ? 'dialog' : undefined}
+          aria-modal={isPhone ? true : undefined}
+          aria-label={isPhone ? formTitle : undefined}
+          onClick={
+            isPhone
+              ? (event) => {
+                  if (event.target === event.currentTarget) {
+                    void leaveForm().then((ok) => {
+                      if (ok) closeForm();
+                    });
+                  }
+                }
+              : undefined
+          }
+        >
+          <Surface
+            level={1}
+            radius="lg"
+            pad={20}
+            className={isPhone ? 'dk-dir-form-sheet-panel' : undefined}
+          >
+            {isPhone && (
+              <Typography variant="titleLarge" as="h2" style={{ marginBottom: 12 }}>
+                {formTitle}
+              </Typography>
+            )}
+            <ResidentForm
+              key={activeEditingTarget ? `edit-${activeEditingTarget.directoryCode}` : 'add'}
+              resident={activeEditingTarget}
+              hideTitle={isPhone}
+              vendor={vendor}
+              is1812={is1812}
+              entryCodeDigits={codeDigits}
+              gatePhone={gatePhone}
+              siteName={account}
+              dirDigits={list.dirDigits}
+              emptyCodes={list.emptyCodes}
+              adminPhone={adminPhone}
+              grantAccessDigit={grantAccessDigit}
+              devices={devices}
+              features={features}
+              gapi={gapi}
+              onDone={async (warning) => {
+                await onReload();
+                closeForm();
+                if (warning) setFormWarning(warning);
+              }}
+              onAdminPhoneSaved={onReload}
+              onCancel={closeForm}
+            />
+          </Surface>
+        </div>
       )}
       <DirectoryFilterBar
-        phone={phone}
+        phone={isPhone}
         readOnly={readOnly}
         vendor={vendor}
         kind={kind}
@@ -488,16 +569,32 @@ export function Directory({
         deviceOnlyCount1812={deviceOnlyCount1812}
         rowsCount={rows.length}
         limit={limit}
+        selectionMode={selectionMode}
+        onToggleSelect={() => {
+          if (selectionMode) {
+            exitSelectionMode();
+            return;
+          }
+          setOpen(null);
+          setSelectionMode(true);
+        }}
         onToggleAdd={() => {
-          setFormWarning('');
-          setAdding(!adding);
+          const trigger =
+            document.activeElement instanceof HTMLElement ? document.activeElement : null;
+          if (editor.mode === 'add') {
+            void leaveForm().then((ok) => {
+              if (ok) closeForm();
+            });
+            return;
+          }
+          void openEditor({ mode: 'add' }, trigger);
         }}
         onOpenImport={() => setImporting(true)}
         onExportCsv={csv}
       />
-      {!readOnly && (selected.size > 0 || (phone && selectionMode)) && (
+      {!readOnly && (selected.size > 0 || (isPhone && selectionMode)) && (
         <DirectoryBulkToolbar
-          phone={phone}
+          phone={isPhone}
           supportsSecurityLevels={caps?.supportsSecurityLevels === true}
           selectedCount={selected.size}
           bulkLevel={bulkLevel}
@@ -517,14 +614,14 @@ export function Directory({
           {formWarning}
         </Alert>
       )}
-      {phone ? (
+      {isPhone ? (
         <>
           <DirectoryMobileCards
             visibleRows={visibleRows}
             readOnly={readOnly}
             vendor={vendor}
             is1812={is1812}
-            selectionMode={phone && selectionMode}
+            selectionMode={isPhone && selectionMode}
             selected={selected}
             open={open}
             setOpen={setOpen}
@@ -540,7 +637,15 @@ export function Directory({
             handleCardPointerDown={handleCardPointerDown}
             handleCardPointerMove={handleCardPointerMove}
             toggleSelected={toggleSelected}
-            onEdit={setEditingTarget}
+            onEdit={(resident) => {
+              const trigger =
+                document.activeElement instanceof HTMLElement ? document.activeElement : null;
+              void openEditor({ mode: 'edit', code: resident.directoryCode }, trigger).then(
+                (ok) => {
+                  if (ok) setOpen(resident.directoryCode);
+                },
+              );
+            }}
             onWelcome={setWelcomeResident}
             confirm={confirm}
             gapi={gapi}
@@ -551,10 +656,8 @@ export function Directory({
           {!readOnly && list && selected.size === 0 && !selectionMode && (
             <ExtendedFab
               icon={ICON_SVG.add}
-              onClick={() => {
-                setFormWarning('');
-                setEditingTarget(null);
-                setAdding(true);
+              onClick={(event) => {
+                void openEditor({ mode: 'add' }, event.currentTarget);
               }}
               style={{
                 position: 'fixed',
@@ -566,51 +669,6 @@ export function Directory({
               {vendor ? 'Add vendor' : 'Add resident'}
             </ExtendedFab>
           )}
-
-          <BottomSheet
-            modal
-            expanded={sheetOpen}
-            open={sheetOpen}
-            headline={sheetTitle}
-            aria-label={sheetTitle}
-            onClose={() => {
-              setAdding(false);
-              setEditingTarget(null);
-            }}
-          >
-            <div style={{ padding: '4px 0 env(safe-area-inset-bottom)' }}>
-              {list && (adding || activeEditingTarget) && (
-                <ResidentForm
-                  key={activeEditingTarget ? `edit-${activeEditingTarget.directoryCode}` : 'add'}
-                  resident={activeEditingTarget}
-                  hideTitle
-                  vendor={vendor}
-                  is1812={is1812}
-                  entryCodeDigits={codeDigits}
-                  gatePhone={gatePhone}
-                  siteName={account}
-                  dirDigits={list.dirDigits}
-                  emptyCodes={list.emptyCodes}
-                  adminPhone={adminPhone}
-                  grantAccessDigit={grantAccessDigit}
-                  devices={devices}
-                  features={features}
-                  gapi={gapi}
-                  onDone={async (warning) => {
-                    await onReload();
-                    setAdding(false);
-                    setEditingTarget(null);
-                    if (warning) setFormWarning(warning);
-                  }}
-                  onAdminPhoneSaved={onReload}
-                  onCancel={() => {
-                    setAdding(false);
-                    setEditingTarget(null);
-                  }}
-                />
-              )}
-            </div>
-          </BottomSheet>
         </>
       ) : (
         <DirectoryDesktopTable
@@ -621,11 +679,6 @@ export function Directory({
           kind={kind}
           vendor={vendor}
           is1812={is1812}
-          codeDigits={codeDigits}
-          gatePhone={gatePhone}
-          account={account}
-          adminPhone={adminPhone}
-          grantAccessDigit={grantAccessDigit}
           list={list}
           visibleRows={visibleRows}
           selected={selected}
@@ -634,20 +687,18 @@ export function Directory({
           toggleSelected={toggleSelected}
           open={open}
           setOpen={setOpen}
-          editing={editing}
-          setEditing={setEditing}
+          onEdit={(code, trigger) => {
+            void openEditor({ mode: 'edit', code }, trigger);
+          }}
           highlight={highlight}
           devices={devices}
-          features={features}
           dups={dups}
           dupCell={dupCell}
           tx={tx}
           snaps={snaps}
           onOpenSnap={onOpenSnap}
           onWelcome={setWelcomeResident}
-          onFormWarning={setFormWarning}
           gapi={gapi}
-          onReload={onReload}
         />
       )}
       {more}

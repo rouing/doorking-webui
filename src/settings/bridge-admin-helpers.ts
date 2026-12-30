@@ -38,7 +38,7 @@ export const BRIDGE_ADMIN_MESSAGES = {
     'Wi-Fi can be changed only at the bridge (Bluetooth, USB-C console/Web Serial, or encrypted local setup).',
 } as const;
 
-export interface BridgeAdminStateInput {
+interface BridgeAdminStateInput {
   bridge: Pick<
     BridgeDeviceInfo,
     'online' | 'state' | 'revokedAt' | 'features' | 'adminInFlight' | 'stickUpdate' | 'radio'
@@ -47,7 +47,7 @@ export interface BridgeAdminStateInput {
   jobRunning?: boolean;
 }
 
-export interface BridgeAdminState {
+interface BridgeAdminState {
   offline: boolean;
   revoked: boolean;
   adminSupported: boolean;
@@ -283,7 +283,7 @@ const RC9_QUERY_NAMES = new Set([
 
 const RC9_BARE_NAMES = new Set(['VER', 'HELP']);
 
-export type Rc9CommandValidation =
+type Rc9CommandValidation =
   { ok: true; normalized: string } | { ok: false; normalized: string; reason: string };
 
 /**
@@ -402,7 +402,7 @@ export function validateRc9AtCommand(raw: string): Rc9CommandValidation {
   return { ok: true, normalized };
 }
 
-export interface Rc9BatchValidation {
+interface Rc9BatchValidation {
   valid: boolean;
   commands: string[];
   errors: Array<{ index: number; command: string; reason: string }>;

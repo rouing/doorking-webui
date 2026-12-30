@@ -152,13 +152,13 @@ body {
 }
 @media (pointer: coarse) {
   .snap-tile {
-    min-width: 44px;
-    min-height: 44px;
+    min-width: 48px;
+    min-height: 48px;
     justify-content: center;
   }
   .snap-tile .snap-thumb,
   .snap-tile .snap-missing {
-    height: 44px;
+    height: 48px;
   }
 }
 .snap-play {
@@ -206,6 +206,21 @@ body {
 .snap-grid.one {
   grid-template-columns: 1fr;
 }
+.dk-dir-form-sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  background: rgba(0, 0, 0, 0.42);
+}
+.dk-dir-form-sheet-panel {
+  max-height: 85dvh;
+  overflow-y: auto;
+  border-radius: 20px 20px 0 0;
+  padding-bottom: env(safe-area-inset-bottom);
+}
 
 /* Live camera toggle & floating picture-in-picture window. */
 .live-toggle {
@@ -240,43 +255,6 @@ body {
   height: 100%;
   object-fit: contain;
   display: block;
-}
-
-/* Portrait-only guard for phones rotated into landscape (min-width: 560px avoids false triggers from soft keyboards). */
-.portrait-lock {
-  display: none;
-}
-@media (orientation: landscape) and (pointer: coarse) and (max-height: 500px) and (min-width: 560px) {
-  .portrait-lock {
-    position: fixed;
-    inset: 0;
-    z-index: 9999;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 24px;
-    background: var(--mtrl-sys-color-surface, #f7f9fc);
-    color: var(--mtrl-sys-color-on-surface, #181c20);
-    text-align: center;
-  }
-  .portrait-lock-card {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 8px;
-    padding: 20px 28px;
-    border-radius: 16px;
-    background: var(--mtrl-sys-color-surface-container-low, #f1f4f9);
-    border: 1px solid var(--mtrl-sys-color-outline-variant, #c2c7cf);
-  }
-  .portrait-lock-title {
-    font-size: 1rem;
-    font-weight: 700;
-  }
-  .portrait-lock-sub {
-    font-size: 0.875rem;
-    color: var(--mtrl-sys-color-on-surface-variant, #42474e);
-  }
 }
 
 /* Phone layout (<=760px wide, or coarse-pointer landscape <=500px tall; matches phone.ts). */
@@ -383,6 +361,18 @@ body {
   }
   .dk-table-head.sort-head > tr > th .dk-sort-btn:not(.dk-sort-btn-active) .dk-sort-icon {
     display: none;
+  }
+  @media (pointer: coarse) {
+    .dk-table-head.sort-head > tr {
+      gap: 12px;
+    }
+    .dk-table-head.sort-head > tr > th {
+      height: 48px;
+      min-height: 48px;
+    }
+    .dk-table-head.sort-head > tr > th .dk-sort-btn {
+      min-height: 48px;
+    }
   }
   .dk-table-body > tr {
     padding: 10px 14px;

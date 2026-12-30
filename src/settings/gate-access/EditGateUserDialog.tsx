@@ -21,6 +21,7 @@ import {
   usePageDisabled,
 } from '../../ui/index.ts';
 import { mfaCounts, SIMPLE_EMAIL_RE, SSO_MODE_OPTIONS, TooltipChip } from './shared.tsx';
+import { resolveUpdateUserOutcome } from './user-update.ts';
 
 interface EditGateUserDialogProps {
   user: GateUser | null;
@@ -30,6 +31,7 @@ interface EditGateUserDialogProps {
   gapi: GateApi;
   onClose: () => void;
   onUsersUpdated: (users: GateUser[]) => void;
+  onInvited?: () => void;
   onRemoved: (
     user: GateUser,
     reply: { users: GateUser[]; portalDeactivated?: boolean; userDeleted?: boolean },
@@ -51,6 +53,7 @@ export function EditGateUserDialog({
   gapi,
   onClose,
   onUsersUpdated,
+  onInvited,
   onRemoved,
   onReload,
   onSessionChange,
@@ -154,16 +157,22 @@ export function EditGateUserDialog({
     setFeedback('');
     setWarning('');
     try {
-      const reply = await gapi<{ users: GateUser[]; warning?: string }>(
+      const reply = await gapi<{ users: GateUser[]; invited?: boolean; warning?: string }>(
         'PUT',
         `/users/${encodeURIComponent(user.username)}`,
         patchBody,
       );
-      onUsersUpdated(reply.users);
-      if (user.username === me) onSessionChange();
+      const outcome = resolveUpdateUserOutcome(reply, user.role);
+      onUsersUpdated(outcome.users);
+      if (outcome.resetRole !== undefined) setRole(outcome.resetRole);
+      if (outcome.invited) {
+        onInvited?.();
+      } else if (user.username === me) {
+        onSessionChange();
+      }
       await triggerReload();
-      setFeedback('Changes saved.');
-      if (reply.warning) setWarning(reply.warning);
+      setFeedback(outcome.feedback);
+      if (outcome.warning) setWarning(outcome.warning);
     } catch (err) {
       setError(errorText(err));
     } finally {

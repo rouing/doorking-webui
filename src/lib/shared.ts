@@ -73,7 +73,7 @@ export const SYSTEM_FAMILY_BADGES: Record<SystemFamily, string> = {
   series4e: 'Series 4E',
   series1812: 'Series 1812',
 };
-export const SERIAL_BAUDS = [9600, 19200] as const;
+type SerialBaud = 9600 | 19200;
 export const DEFAULT_SERIAL_BAUD = 19200;
 export const CONN_TYPE_LABELS: Record<ConnType, string> = {
   dks_cellular: 'DKS Cellular',
@@ -106,23 +106,23 @@ export const CONN_TYPE_HELP: Record<ConnType, string> = {
 };
 /** Returns the baud rates offered for a gate and the highest offered value as default (empty/null when none allowed). */
 export function serialBaudChoices(capabilities?: GateCapabilities | null): {
-  bauds: (typeof SERIAL_BAUDS)[number][];
-  defaultBaud: (typeof SERIAL_BAUDS)[number] | null;
+  bauds: SerialBaud[];
+  defaultBaud: SerialBaud | null;
 } {
   const raw = capabilities?.serialBauds ?? [];
-  const bauds = raw.filter((b): b is (typeof SERIAL_BAUDS)[number] => b === 9600 || b === 19200);
+  const bauds = raw.filter((b): b is SerialBaud => b === 9600 || b === 19200);
   return {
     bauds,
-    defaultBaud: bauds.length ? (Math.max(...bauds) as (typeof SERIAL_BAUDS)[number]) : null,
+    defaultBaud: bauds.length ? (Math.max(...bauds) as SerialBaud) : null,
   };
 }
 
 /** Picks `value` when offered in `bauds`, otherwise `defaultBaud`. */
 export function selectSerialBaud(
   value: number | null | undefined,
-  bauds: readonly (typeof SERIAL_BAUDS)[number][],
-  defaultBaud: (typeof SERIAL_BAUDS)[number] | null,
-): (typeof SERIAL_BAUDS)[number] | null {
+  bauds: readonly SerialBaud[],
+  defaultBaud: SerialBaud | null,
+): SerialBaud | null {
   return bauds.find((b) => b === value) ?? defaultBaud;
 }
 
@@ -185,7 +185,7 @@ export function connTypeOptions(
 }
 
 /** The gate connection fields of the Add Gate and Gate login forms (all text, as typed). */
-export interface GateLinkForm {
+interface GateLinkForm {
   dksUser: string;
   dksPassword: string;
   dksPhone: string;
@@ -224,10 +224,7 @@ const portValue = (text: string): number | string | undefined => {
  * @param connType - The chosen connection type.
  * @returns Computed result.
  */
-export function gateLinkFields(
-  form: GateLinkForm,
-  connType: ConnType,
-): Record<string, string | number> {
+function gateLinkFields(form: GateLinkForm, connType: ConnType): Record<string, string | number> {
   if (connType === 'network_tcp') {
     const netPort = portValue(form.netPort);
     return { netHost: form.netHost.trim(), ...(netPort !== undefined && { netPort }) };
@@ -262,7 +259,7 @@ export function gateLinkFields(
 
 /** Formats an ESP32-P4 bridge board variant for display. */
 export function formatBoardVariant(variant?: string | null): string {
-  if (variant === 'p4-eth') return 'ESP32-P4-ETH';
+  if (variant === 'p4-eth') return 'ESP32-P4-POE-ETH';
   if (variant === 'p4-wifi6') return 'ESP32-P4-NANO-WIFI6-DB';
   if (variant === 'p4-nano') return 'ESP32-P4-NANO';
   const trimmed = variant?.trim();
@@ -286,7 +283,7 @@ export function formatClaimCode(raw: string): string {
   return clean.length > 4 ? `${clean.slice(0, 4)}-${clean.slice(4)}` : clean;
 }
 
-export interface AddGateProfileOptions {
+interface AddGateProfileOptions {
   boardModel?: BoardModel | null;
   boardRevision?: BoardRevision | null;
   memPlus?: MemPlus | null;
@@ -362,9 +359,9 @@ export function gateLoginPayload(
   };
 }
 
-export const LIVE_RELAYS_UNAVAILABLE_NOTE =
+const LIVE_RELAYS_UNAVAILABLE_NOTE =
   'Live relay control is not available for IM Server Modem connections.';
-export const LOCAL_SERIAL_RELAYS_NOTE =
+const LOCAL_SERIAL_RELAYS_NOTE =
   'Server-side live relays are not available for Local RS-232 gates. Plug in via Web Serial from a desktop browser to test relays on-site.';
 export const SERIES1812_RS232_RELAYS_NOTE =
   'Live relay control is not available for Series 1812 over RS-232 Direct.';
@@ -459,7 +456,7 @@ export const DEFAULT_RESIDENT_PORTAL_PREFS: ResidentPortalPrefs = {
   allowSocialLogin: true,
 };
 
-export interface AlertCategoryMeta {
+interface AlertCategoryMeta {
   key: AlertCategory;
   label: string;
   description: string;
@@ -538,7 +535,7 @@ export function deviceNameFor(
   return device ? device.name : '';
 }
 
-export interface NanpPhoneParts {
+interface NanpPhoneParts {
   areaCode: string;
   phone: string;
 }
@@ -603,7 +600,7 @@ export function fmtIntlPhone(e164: string): string {
   return raw;
 }
 
-export interface WelcomeMessageInput {
+interface WelcomeMessageInput {
   siteName?: string;
   residentName?: string;
   directoryCode?: string;
@@ -676,7 +673,7 @@ export function detectUsbRadioKind(
   return null;
 }
 
-export const FIXED_HOLIDAYS: Holiday[] = [
+const FIXED_HOLIDAYS: Holiday[] = [
   { name: "New Year's Day", month: 1, day: 1 },
   { name: 'Valentine’s Day', month: 2, day: 14 },
   { name: "St. Patrick's Day", month: 3, day: 17 },
@@ -716,14 +713,14 @@ export function usHolidaysForYear(year: number): Holiday[] {
   );
 }
 
-export interface FrameJob {
+interface FrameJob {
   channel: number;
   off: number;
   file: string;
   video?: boolean;
 }
 const pad = (value: number): string => String(value).padStart(2, '0');
-export const frameOffsets = (count: number): number[] =>
+const frameOffsets = (count: number): number[] =>
   Array.from({ length: count }, (_, i) => Math.floor((i * 60) / count));
 export const posterFile = (file: string): string => String(file).replace(/\.mp4$/, '.jpg');
 export const NO_FOOTAGE_EVENTS = [

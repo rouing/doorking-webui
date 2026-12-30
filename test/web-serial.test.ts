@@ -12,6 +12,7 @@ import {
   serverInitiated,
 } from '../src/lib/shared.ts';
 import { ApiError } from '../src/api.ts';
+import { openBridgeSerialProvisioner } from '../src/bridge/web-serial-prov.ts';
 import { normalizeGateCapabilities } from '@rouing/doorking-protocol/contracts';
 import {
   isSendVerificationMismatch,
@@ -1984,5 +1985,62 @@ test('runWebSerialSend tags only complete 409 as verification mismatch (never be
     assert.equal(deleteCalls, 0);
   } finally {
     globalThis.fetch = originalFetch;
+  }
+});
+
+test('openBridgeSerialProvisioner recovers at newline after oversized line and emits surrounding valid lines in the same chunk', async () => {
+  const validInfo = JSON.stringify({
+    ok: true,
+    deviceId: '0123456789abcdef',
+    boardVariant: 'p4-eth',
+    chipRev: '3.0',
+    keySource: 'ecdsa_efuse',
+    firmware: '1.18.0',
+    linked: false,
+    features: ['ethernet'],
+    network: { link: 'ethernet', ip: '192.168.1.10' },
+    server: { host: 'gate.example.com', state: 'connected' },
+  });
+  const te = new TextEncoder();
+  let cmdCount = 0;
+  const mock = createMockSerialPort((_chunk, { pushRx }) => {
+    cmdCount += 1;
+    if (cmdCount === 1) {
+      // Oversized line (> 2048 bytes) followed immediately by a valid info response in one chunk.
+      pushRx(te.encode(`${'x'.repeat(2500)}\n${validInfo}\n`));
+      return;
+    }
+    if (cmdCount === 2) {
+      // Valid line BEFORE oversized line AND valid line AFTER oversized line in one chunk.
+      const first = JSON.stringify({ ok: true, configured: true, restart: true });
+      const after = JSON.stringify({ ok: true, configured: false, restart: false });
+      pushRx(te.encode(`${first}\n${'y'.repeat(2500)}\n${after}\n`));
+      return;
+    }
+    if (cmdCount === 3) {
+      // Fragmented oversized line split across two chunks, with valid line trailing chunk 2.
+      pushRx(te.encode('z'.repeat(1600)));
+      queueMicrotask(() => {
+        pushRx(te.encode(`${'z'.repeat(900)}\n${JSON.stringify({ ok: true })}\n`));
+      });
+    }
+  });
+
+  const prov = await openBridgeSerialProvisioner(mock.port, {
+    commandTimeoutMs: 500,
+    bootRetryDelayMs: 5,
+    infoBootRetries: 0,
+  });
+  try {
+    const info = await prov.info();
+    assert.equal(info.deviceId, '0123456789abcdef');
+    assert.deepEqual(await prov.configure({ serverHost: 'gate.example.com' }, info.features), {
+      ok: true,
+      configured: true,
+      restart: true,
+    });
+    assert.deepEqual(await prov.identify(3), { ok: true });
+  } finally {
+    await prov.close();
   }
 });

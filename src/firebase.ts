@@ -6,15 +6,39 @@
  * - Reads Firebase web config strictly from `import.meta.env.VITE_FIREBASE_*`; when absent (open-source
  *   builds without `.env.local`, or Node unit tests), every call cleanly no-ops.
  * - Opt-out model persisted in `localStorage` under `'dk:diagnosticsOptOut'` (`'1'` = opted out).
- * - Always denies ad storage, ad user data, and ad personalization consent.
- * - Dynamically imports `firebase/app`, `firebase/analytics`, and `firebase/performance` only when
- *   configured and enabled so unconfigured or opted-out browsers avoid loading Firebase chunks.
+ * - Gated on `sessionAuthenticated && isWebDiagnosticsEnabled()` so nothing loads or emits while signed out.
+ * - Always denies ad storage, ad user data, and ad personalization consent, disables automatic page views,
+ *   sends synthetic `page_location`/`page_title`, and keeps Performance auto-instrumentation permanently disabled.
+ * - Dynamically imports `firebase/app`, `firebase/analytics`, `firebase/performance`, and `firebase/installations`
+ *   only when configured, authenticated, and enabled.
  * - Enforces a strict zero-PII event/parameter allowlist and trace token sanitizer matching Android.
  */
-import type { Analytics, ConsentSettings } from 'firebase/analytics';
+import type { FirebaseApp } from 'firebase/app';
+import type { Analytics, AnalyticsSettings, ConsentSettings } from 'firebase/analytics';
 import type { FirebasePerformance, PerformanceTrace } from 'firebase/performance';
 
 export const DIAGNOSTICS_OPT_OUT_KEY = 'dk:diagnosticsOptOut';
+export const PENDING_AUTH_SIGN_IN_KEY = 'dk:pendingAuthSignIn';
+export type AuthSignInMethod = 'password' | 'passkey' | 'passkey_autofill' | 'sso' | 'social';
+
+const AUTH_SIGN_IN_METHODS: Readonly<Record<AuthSignInMethod, true>> = {
+  password: true,
+  passkey: true,
+  passkey_autofill: true,
+  sso: true,
+  social: true,
+};
+const REDIRECT_AUTH_METHODS: Readonly<Partial<Record<AuthSignInMethod, true>>> = {
+  sso: true,
+  social: true,
+};
+
+function isAuthSignInMethod(raw: string): raw is AuthSignInMethod {
+  return Object.hasOwn(AUTH_SIGN_IN_METHODS, raw);
+}
+let pendingAuthSignInMethod: AuthSignInMethod | null = null;
+export const SYNTHETIC_PAGE_LOCATION = 'https://doorking.invalid/';
+export const SYNTHETIC_PAGE_TITLE = 'Doorking Gate';
 
 type AllowedEventName = 'auth_sign_in' | 'gate_buzz' | 'diagnostics_test';
 
@@ -256,9 +280,28 @@ let analyticsMod: AnalyticsModule | null = null;
 let analyticsInstance: Analytics | null = null;
 let perfInstance: FirebasePerformance | null = null;
 let initPromise: Promise<void> | null = null;
+let initInFlight = false;
+let initGen = -1;
+let runtimeActive = false;
+let sessionAuthenticated = false;
+let eventGeneration = 0;
+
+function isDevCollectionBlocked(): boolean {
+  const env = typeof import.meta !== 'undefined' ? import.meta.env : undefined;
+  return env?.DEV === true && env?.VITE_FIREBASE_DEBUG !== 'true';
+}
+
+function canCollectDiagnostics(): boolean {
+  return (
+    isWebFirebaseConfigured() &&
+    sessionAuthenticated &&
+    isWebDiagnosticsEnabled() &&
+    !isDevCollectionBlocked()
+  );
+}
 
 const traceManager = createWebTraceManager({
-  isEnabled: () => isWebFirebaseConfigured() && isWebDiagnosticsEnabled(),
+  isEnabled: canCollectDiagnostics,
 });
 
 function isAllowedEventName(name: string): name is AllowedEventName {
@@ -278,6 +321,76 @@ function getStorage(): Storage | null {
     /* storage blocked */
   }
   return null;
+}
+
+function getSessionStorage(): Storage | null {
+  try {
+    if (
+      typeof globalThis !== 'undefined' &&
+      'sessionStorage' in globalThis &&
+      globalThis.sessionStorage
+    ) {
+      return globalThis.sessionStorage;
+    }
+  } catch {
+    /* storage blocked */
+  }
+  return null;
+}
+
+function readPendingRedirectMethod(): AuthSignInMethod | null {
+  try {
+    const raw = getSessionStorage()?.getItem(PENDING_AUTH_SIGN_IN_KEY);
+    if (raw && isAuthSignInMethod(raw) && REDIRECT_AUTH_METHODS[raw]) {
+      return raw;
+    }
+  } catch {
+    /* storage blocked */
+  }
+  return null;
+}
+
+function clearPendingRedirectMethod(): void {
+  try {
+    getSessionStorage()?.removeItem(PENDING_AUTH_SIGN_IN_KEY);
+  } catch {
+    /* storage blocked */
+  }
+}
+
+/** Records an allowlisted sign-in method to emit after the authenticated session loads. */
+export function setPendingAuthSignInMethod(method: AuthSignInMethod): void {
+  if (!isAuthSignInMethod(method)) return;
+  if (REDIRECT_AUTH_METHODS[method]) {
+    pendingAuthSignInMethod = null;
+    try {
+      getSessionStorage()?.setItem(PENDING_AUTH_SIGN_IN_KEY, method);
+    } catch {
+      /* storage blocked */
+    }
+    return;
+  }
+  clearPendingRedirectMethod();
+  pendingAuthSignInMethod = method;
+}
+
+/** Clears any pending pre-auth `auth_sign_in` method marker. */
+export function clearPendingAuthSignInMethod(): void {
+  pendingAuthSignInMethod = null;
+  clearPendingRedirectMethod();
+}
+
+/** Consumes and emits any pending `auth_sign_in` event once diagnostics are authenticated. */
+export function flushPendingAuthSignIn(): AuthSignInMethod | null {
+  const method = pendingAuthSignInMethod ?? readPendingRedirectMethod();
+  clearPendingAuthSignInMethod();
+  if (!method || !canCollectDiagnostics()) return null;
+  logWebEvent('auth_sign_in', {
+    method,
+    surface: detectWebSurface(),
+    result: 'success',
+  });
+  return method;
 }
 
 function readOptOut(): boolean {
@@ -352,15 +465,17 @@ function adFreeConsent(enabled: boolean): ConsentSettings {
 }
 
 function applyRuntimeFlags(enabled: boolean): void {
+  const active = enabled && sessionAuthenticated && !isDevCollectionBlocked();
+  runtimeActive = active;
   if (analyticsMod) {
     try {
-      analyticsMod.setConsent(adFreeConsent(enabled));
+      analyticsMod.setConsent(adFreeConsent(active));
     } catch {
       /* ignore */
     }
     if (analyticsInstance) {
       try {
-        analyticsMod.setAnalyticsCollectionEnabled(analyticsInstance, enabled);
+        analyticsMod.setAnalyticsCollectionEnabled(analyticsInstance, active);
       } catch {
         /* ignore */
       }
@@ -368,12 +483,97 @@ function applyRuntimeFlags(enabled: boolean): void {
   }
   if (perfInstance) {
     try {
-      perfInstance.dataCollectionEnabled = enabled;
-      perfInstance.instrumentationEnabled = enabled;
+      perfInstance.dataCollectionEnabled = active;
+      // Always keep auto-instrumentation disabled so URLs/headers/query params are never scraped (H-01).
+      perfInstance.instrumentationEnabled = false;
     } catch {
       /* ignore */
     }
   }
+}
+
+/** Returns zero-PII Firebase Analytics initialization settings with synthetic page fields. */
+export function buildAnalyticsInitConfig(): AnalyticsSettings {
+  return {
+    config: {
+      send_page_view: false,
+      allow_google_signals: false,
+      allow_ad_personalization_signals: false,
+      page_location: SYNTHETIC_PAGE_LOCATION,
+      page_title: SYNTHETIC_PAGE_TITLE,
+      page_referrer: '',
+    },
+  };
+}
+
+/** Expires `_ga*` cookies on the current host and parent domain labels on opt-out. */
+export function expireGaCookies(
+  doc: Pick<Document, 'cookie'> | undefined = typeof document !== 'undefined'
+    ? document
+    : undefined,
+  hostname = typeof window !== 'undefined' ? window.location.hostname : '',
+): void {
+  if (!doc || typeof doc.cookie !== 'string' || !doc.cookie) return;
+  const expired = 'expires=Thu, 01 Jan 1970 00:00:00 GMT; max-age=0; path=/';
+  const domains: string[] = [''];
+  const parts = hostname.split('.').filter(Boolean);
+  for (let i = 0; i < parts.length - 1; i++) {
+    domains.push(`.${parts.slice(i).join('.')}`);
+  }
+  for (const part of doc.cookie.split(';')) {
+    const eq = part.indexOf('=');
+    const name = (eq === -1 ? part : part.slice(0, eq)).trim();
+    if (!name.startsWith('_ga')) continue;
+    for (const domain of domains) {
+      try {
+        doc.cookie = domain ? `${name}=; ${expired}; domain=${domain}` : `${name}=; ${expired}`;
+      } catch {
+        /* ignore cookie write failures */
+      }
+    }
+  }
+}
+
+async function deleteFirebaseInstallation(): Promise<void> {
+  try {
+    const [appMod, instMod] = await Promise.all([
+      import('firebase/app'),
+      import('firebase/installations'),
+    ]);
+    if (appMod.getApps().length > 0) {
+      await instMod.deleteInstallations(instMod.getInstallations(appMod.getApp()));
+    }
+  } catch {
+    /* ignore SDK cleanup errors */
+  }
+}
+
+/**
+ * Sets whether the current web session is authenticated. Diagnostics remain disabled while signed out.
+ */
+export function setWebSessionAuthenticated(authed: boolean): void {
+  if (!authed) {
+    handleWebSignedOut();
+    return;
+  }
+  sessionAuthenticated = true;
+}
+
+/**
+ * Synchronously clears authenticated diagnostics state, disables Firebase SDK collection,
+ * and discards queued events/traces. Safe to call on sign-out, account deletion, or 401.
+ */
+export function handleWebSignedOut(): void {
+  sessionAuthenticated = false;
+  eventGeneration += 1;
+  clearPendingAuthSignInMethod();
+  traceManager.clearPending();
+  applyRuntimeFlags(false);
+}
+
+/** Returns whether the diagnostics session gate is currently open (authenticated, opted in, configured). */
+export function isWebDiagnosticsSessionActive(): boolean {
+  return canCollectDiagnostics();
 }
 
 /** Returns true when required `VITE_FIREBASE_*` build variables are present. */
@@ -435,119 +635,209 @@ export function detectWebSurface(): 'pwa' | 'web' {
  * Lazily loads and initializes Firebase Analytics + Performance Monitoring when configured and enabled.
  * Safe to call repeatedly; cleanly no-ops when unconfigured, opted out, or outside a browser environment.
  */
+async function ensureAnalyticsInstance(
+  app: FirebaseApp,
+  aMod: AnalyticsModule,
+  gen: number,
+): Promise<void> {
+  if (analyticsInstance || gen !== eventGeneration || !canCollectDiagnostics()) return;
+  try {
+    aMod.setConsent(adFreeConsent(true));
+    if (await aMod.isSupported()) {
+      if (gen === eventGeneration && canCollectDiagnostics() && !analyticsInstance) {
+        analyticsInstance = aMod.initializeAnalytics(app, buildAnalyticsInitConfig());
+      }
+    }
+  } catch {
+    analyticsInstance = null;
+  }
+}
+
+async function performInitialInit(config: WebFirebaseConfig, gen: number): Promise<void> {
+  const [appMod, aMod, pMod] = await Promise.all([
+    import('firebase/app'),
+    import('firebase/analytics'),
+    import('firebase/performance'),
+  ]);
+  // Re-check after dynamic imports in case the user signed out or opted out mid-load.
+  if (gen !== eventGeneration || !canCollectDiagnostics()) {
+    traceManager.clearPending();
+    return;
+  }
+  const app = appMod.getApps().length > 0 ? appMod.getApp() : appMod.initializeApp(config);
+
+  analyticsMod = aMod;
+  await ensureAnalyticsInstance(app, aMod, gen);
+
+  let traceFn: TraceFn | null;
+  try {
+    const perfEnabled = gen === eventGeneration && canCollectDiagnostics();
+    try {
+      perfInstance = pMod.initializePerformance(app, {
+        dataCollectionEnabled: perfEnabled,
+        instrumentationEnabled: false,
+      });
+    } catch {
+      perfInstance = pMod.getPerformance(app);
+      perfInstance.dataCollectionEnabled = perfEnabled;
+      perfInstance.instrumentationEnabled = false;
+    }
+    traceFn = pMod.trace;
+  } catch {
+    perfInstance = null;
+    traceFn = null;
+  }
+
+  // Re-apply in case auth or opt-out changed while async checks were awaiting.
+  const stillEnabled = gen === eventGeneration && canCollectDiagnostics();
+  applyRuntimeFlags(stillEnabled);
+  if (perfInstance && traceFn) {
+    if (!stillEnabled) traceManager.clearPending();
+    traceManager.attach(perfInstance, traceFn);
+  } else {
+    traceManager.markUnavailable();
+  }
+}
+
 export async function initWebFirebase(): Promise<void> {
   if (typeof window === 'undefined') return;
   const config = readFirebaseConfig();
-  if (!config || !isWebDiagnosticsEnabled()) return;
-  if (initPromise) return initPromise;
+  if (!config || !sessionAuthenticated || !isWebDiagnosticsEnabled() || isDevCollectionBlocked()) {
+    return;
+  }
+  const gen = eventGeneration;
+  if (initPromise && initGen === gen && (initInFlight || runtimeActive)) {
+    return initPromise;
+  }
 
   traceManager.resetUnavailable();
-  initPromise = (async () => {
+  const prev = initPromise;
+  let currentInit: Promise<void> | null = null;
+  let failed = false;
+  initInFlight = true;
+  initGen = gen;
+  currentInit = (async () => {
     try {
-      const [appMod, aMod, pMod] = await Promise.all([
-        import('firebase/app'),
-        import('firebase/analytics'),
-        import('firebase/performance'),
-      ]);
-      const app = appMod.getApps().length > 0 ? appMod.getApp() : appMod.initializeApp(config);
-      const enabled = isWebDiagnosticsEnabled();
-
-      analyticsMod = aMod;
-      try {
-        aMod.setConsent(adFreeConsent(enabled));
-        if (await aMod.isSupported()) {
-          analyticsInstance = aMod.getAnalytics(app);
-          aMod.setAnalyticsCollectionEnabled(analyticsInstance, enabled);
-        }
-      } catch {
-        analyticsInstance = null;
+      if (prev) await prev;
+      if (gen !== eventGeneration || !canCollectDiagnostics()) {
+        traceManager.clearPending();
+        return;
       }
-
-      let traceFn: TraceFn | null = null;
-      try {
+      if (!analyticsMod && !perfInstance) {
+        await performInitialInit(config, gen);
+        return;
+      }
+      if (analyticsMod && !analyticsInstance) {
         try {
-          perfInstance = pMod.initializePerformance(app, {
-            dataCollectionEnabled: enabled,
-            instrumentationEnabled: enabled,
-          });
+          const appMod = await import('firebase/app');
+          if (gen !== eventGeneration || !canCollectDiagnostics()) return;
+          if (appMod.getApps().length > 0) {
+            await ensureAnalyticsInstance(appMod.getApp(), analyticsMod, gen);
+          }
         } catch {
-          perfInstance = pMod.getPerformance(app);
-          perfInstance.dataCollectionEnabled = enabled;
-          perfInstance.instrumentationEnabled = enabled;
+          analyticsInstance = null;
         }
-        traceFn = pMod.trace;
-      } catch {
-        perfInstance = null;
-        traceFn = null;
       }
-
-      // Re-apply in case the user toggled opt-out while async checks were awaiting.
-      const stillEnabled = isWebDiagnosticsEnabled();
-      applyRuntimeFlags(stillEnabled);
-      if (perfInstance && traceFn) {
-        if (!stillEnabled) traceManager.clearPending();
-        traceManager.attach(perfInstance, traceFn);
-      } else {
-        traceManager.markUnavailable();
-      }
+      if (gen !== eventGeneration || !canCollectDiagnostics()) return;
+      applyRuntimeFlags(true);
     } catch {
+      failed = true;
       traceManager.clearPending();
-      initPromise = null;
+    } finally {
+      if (initPromise === currentInit) {
+        initInFlight = false;
+        if (
+          failed ||
+          (!analyticsInstance &&
+            !perfInstance &&
+            (gen !== eventGeneration || !canCollectDiagnostics()))
+        ) {
+          initPromise = null;
+        }
+      }
     }
   })();
+  initPromise = currentInit;
 
-  return initPromise;
+  return currentInit;
 }
 
 /**
  * Updates the opt-out preference in `localStorage` and synchronizes Firebase Analytics consent,
- * collection flags, and Performance Monitoring collection/instrumentation flags.
+ * collection flags, and Performance Monitoring collection flags (`instrumentationEnabled` stays `false`).
  */
 export async function setWebDiagnosticsEnabled(enabled: boolean): Promise<void> {
   writeOptOut(!enabled);
-  if (!enabled) traceManager.clearPending();
+  if (!enabled) {
+    eventGeneration += 1;
+    traceManager.clearPending();
+    applyRuntimeFlags(false);
+    expireGaCookies();
+  }
   if (typeof window === 'undefined' || !isWebFirebaseConfigured()) return;
   if (enabled) {
-    if (!initPromise) {
-      await initWebFirebase();
-    } else {
-      await initPromise;
-      applyRuntimeFlags(true);
-    }
+    if (!sessionAuthenticated || isDevCollectionBlocked()) return;
+    await initWebFirebase();
   } else {
     if (initPromise) await initPromise;
     applyRuntimeFlags(false);
+    await deleteFirebaseInstallation();
   }
 }
 
-/** Logs an allowlisted zero-PII analytics event when Firebase is configured and diagnostics are enabled. */
-export function logWebEvent(eventName: string, params: Record<string, string> = {}): void {
-  if (!isWebFirebaseConfigured() || !isWebDiagnosticsEnabled()) return;
-  if (!isAllowedEventName(eventName)) return;
+/** Builds zero-PII event payload with synthetic page metadata (and `debug_mode` on `diagnostics_test`). */
+export function buildAnalyticsEventPayload(
+  eventName: string,
+  params: Record<string, string>,
+): Record<string, string | boolean> | null {
   const clean = sanitizeWebEventParams(eventName, params);
-  if (!clean) return;
+  if (!clean) return null;
+  return {
+    ...clean,
+    page_location: SYNTHETIC_PAGE_LOCATION,
+    page_title: SYNTHETIC_PAGE_TITLE,
+    ...(eventName === 'diagnostics_test' ? { debug_mode: true } : {}),
+  };
+}
+
+/** Logs an allowlisted zero-PII analytics event when Firebase is configured, authenticated, and enabled. */
+export function logWebEvent(eventName: string, params: Record<string, string> = {}): void {
+  if (!canCollectDiagnostics()) return;
+  if (!isAllowedEventName(eventName)) return;
+  const payload = buildAnalyticsEventPayload(eventName, params);
+  if (!payload) return;
+  const gen = eventGeneration;
 
   const emit = () => {
-    if (!isWebDiagnosticsEnabled() || !analyticsInstance || !analyticsMod) return;
+    if (
+      gen !== eventGeneration ||
+      !canCollectDiagnostics() ||
+      !runtimeActive ||
+      !analyticsInstance ||
+      !analyticsMod
+    ) {
+      return;
+    }
     try {
-      analyticsMod.logEvent(analyticsInstance, eventName, clean);
+      analyticsMod.logEvent(analyticsInstance, eventName, payload);
     } catch {
       /* ignore */
     }
   };
 
-  if (analyticsInstance && analyticsMod) {
+  if (runtimeActive && analyticsInstance && analyticsMod) {
     emit();
   } else if (initPromise) {
-    void initPromise.then(emit);
+    const pendingInit = initPromise;
+    void pendingInit.then(emit);
   }
 }
 
 /**
  * Starts a Firebase Performance custom trace synchronously.
- * When Performance Monitoring is not initialized yet (e.g. during initial boot), measurements are buffered in memory
+ * When Performance Monitoring is not initialized yet, measurements are buffered in memory
  * and recorded via `trace.record(startTime, duration, options)` as soon as `initWebFirebase()` finishes.
- * Returns `null` when unconfigured, opted out, or Performance Monitoring is unavailable.
+ * Returns `null` when unconfigured, signed out, opted out, or Performance Monitoring is unavailable.
  */
 export function startWebTrace(name: string): WebTraceHandle | null {
   return traceManager.start(name);
@@ -555,9 +845,9 @@ export function startWebTrace(name: string): WebTraceHandle | null {
 
 /** Fires a zero-PII test analytics event and performance trace when diagnostics are configured and enabled. */
 export async function sendWebTestDiagnostic(): Promise<boolean> {
-  if (!isWebFirebaseConfigured() || !isWebDiagnosticsEnabled()) return false;
+  if (!canCollectDiagnostics()) return false;
   await initWebFirebase();
-  if (!isWebDiagnosticsEnabled()) return false;
+  if (!canCollectDiagnostics()) return false;
   if (!analyticsInstance && !perfInstance) return false;
 
   const surface = detectWebSurface();

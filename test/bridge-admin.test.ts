@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { act, createElement, useCallback, useEffect, useRef } from 'react';
+import { runWhileCurrent } from '../src/lib/request-guard.ts';
+import { useBridgeAdminOta } from '../src/settings/bridge-admin/useBridgeAdminOta.ts';
+import type { BridgeAdminClient } from '../src/settings/bridge-admin/shared.ts';
 import {
   BRIDGE_ADMIN_MESSAGES,
   buildBridgeConfigDiff,
@@ -184,7 +188,7 @@ test('p4-eth vs p4-wifi6 Wi-Fi hiding and ecdsa_efuse vs nvs_sw badges', () => {
       features: ['admin', 'radio_at'],
     }),
   );
-  assert.equal(ethModel.boardVariantLabel, 'ESP32-P4-ETH');
+  assert.equal(ethModel.boardVariantLabel, 'ESP32-P4-POE-ETH');
   assert.equal(ethModel.keySourceLabel, 'ECDSA eFuse');
   assert.equal(ethModel.keySourceColor, 'primary');
   assert.equal(ethModel.showWifi, false);
@@ -608,5 +612,248 @@ test('configDiffNeedsRestart, extended validateBridgeConfigDraft, and diffBridge
       true,
       `Expected restart for ${JSON.stringify(restartDiff)}`,
     );
+  }
+});
+
+test('runWhileCurrent stops when invalidated mid-sequence and fresh sequence completes', async () => {
+  let generation = 0;
+  const ran: string[] = [];
+  const firstGen = generation;
+  await runWhileCurrent(
+    () => generation === firstGen,
+    [
+      async () => {
+        ran.push('first-1');
+        generation += 1;
+        await Promise.resolve();
+      },
+      async () => {
+        ran.push('first-2');
+        await Promise.resolve();
+      },
+    ],
+  );
+  assert.deepEqual(ran, ['first-1']);
+
+  const secondGen = generation;
+  await runWhileCurrent(
+    () => generation === secondGen,
+    [
+      async () => {
+        ran.push('second-1');
+        await Promise.resolve();
+      },
+      async () => {
+        ran.push('second-2');
+        await Promise.resolve();
+      },
+    ],
+  );
+  assert.deepEqual(ran, ['first-1', 'second-1', 'second-2']);
+});
+
+interface FakeNode {
+  nodeType: number;
+  tagName?: string;
+  ownerDocument?: FakeDocument;
+  childNodes: FakeNode[];
+  parentNode: FakeNode | null;
+  style: Record<string, string>;
+  namespaceURI: string;
+  appendChild(child: FakeNode): FakeNode;
+  removeChild(child: FakeNode): FakeNode;
+  insertBefore(child: FakeNode, before: FakeNode | null): FakeNode;
+  setAttribute(): void;
+  removeAttribute(): void;
+  addEventListener(): void;
+  removeEventListener(): void;
+}
+
+interface FakeDocument {
+  nodeType: number;
+  defaultView: Record<string, unknown>;
+  createElement(tag: string): FakeNode;
+  createElementNS(ns: string, tag: string): FakeNode;
+  createTextNode(): FakeNode;
+  createComment(): FakeNode;
+  addEventListener(): void;
+  removeEventListener(): void;
+}
+
+function makeFakeDom(): { doc: FakeDocument; container: FakeNode } {
+  const makeNode = (nodeType: number, tagName?: string): FakeNode => ({
+    nodeType,
+    tagName,
+    childNodes: [],
+    parentNode: null,
+    style: {},
+    namespaceURI: 'http://www.w3.org/1999/xhtml',
+    appendChild(child: FakeNode) {
+      child.parentNode = this;
+      this.childNodes.push(child);
+      return child;
+    },
+    removeChild(child: FakeNode) {
+      this.childNodes = this.childNodes.filter((n) => n !== child);
+      child.parentNode = null;
+      return child;
+    },
+    insertBefore(child: FakeNode, before: FakeNode | null) {
+      child.parentNode = this;
+      const idx = before ? this.childNodes.indexOf(before) : -1;
+      if (idx === -1) this.childNodes.push(child);
+      else this.childNodes.splice(idx, 0, child);
+      return child;
+    },
+    setAttribute() {},
+    removeAttribute() {},
+    addEventListener() {},
+    removeEventListener() {},
+  });
+  const doc: FakeDocument = {
+    nodeType: 9,
+    defaultView: {
+      event: undefined,
+      navigator: { userAgent: 'node' },
+      document: undefined,
+      HTMLIFrameElement: class {},
+      ShadowRoot: class {},
+    },
+    createElement: (tag: string) => {
+      const node = makeNode(1, tag.toUpperCase());
+      node.ownerDocument = doc;
+      return node;
+    },
+    createElementNS: (_ns: string, tag: string) => {
+      const node = makeNode(1, tag.toUpperCase());
+      node.ownerDocument = doc;
+      return node;
+    },
+    createTextNode: () => {
+      const node = makeNode(3);
+      node.ownerDocument = doc;
+      return node;
+    },
+    createComment: () => {
+      const node = makeNode(8);
+      node.ownerDocument = doc;
+      return node;
+    },
+    addEventListener() {},
+    removeEventListener() {},
+  };
+  doc.defaultView['document'] = doc;
+  const container = doc.createElement('div');
+  return { doc, container };
+}
+
+test('useBridgeAdminOta: resetOta does not abort GitHub check, unmount does abort', async (context) => {
+  const { doc, container } = makeFakeDom();
+  const prevWindow = Reflect.get(globalThis, 'window') as unknown;
+  const prevDocument = Reflect.get(globalThis, 'document') as unknown;
+  const prevActEnv = Reflect.get(globalThis, 'IS_REACT_ACT_ENVIRONMENT') as unknown;
+  Object.defineProperty(globalThis, 'window', { value: doc.defaultView, configurable: true });
+  Object.defineProperty(globalThis, 'document', { value: doc, configurable: true });
+  Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', {
+    value: true,
+    configurable: true,
+  });
+
+  // Loaded dynamically so globalThis.window/document exist before react-dom evaluates.
+  const { createRoot } = await import('react-dom/client');
+
+  const signals: AbortSignal[] = [];
+  const resolvers: Array<(value: Response) => void> = [];
+  context.mock.method(globalThis, 'fetch', (_input: unknown, init?: RequestInit) => {
+    if (init?.signal) signals.push(init.signal);
+    // tsconfig.test.json targets a lib before ES2024, so Promise.withResolvers is unavailable here.
+    return new Promise<Response>((resolve, reject) => {
+      resolvers.push(resolve);
+      init?.signal?.addEventListener('abort', () => {
+        const err = new Error('Aborted');
+        err.name = 'AbortError';
+        reject(err);
+      });
+    });
+  });
+
+  const bridge = makeBridge();
+  const stubClient = {
+    getOtaStatus: () => Promise.resolve({ ota: null }),
+  } as unknown as BridgeAdminClient;
+  const hookRef: {
+    current: {
+      ghLatest: { version: string } | null;
+      loadGithubLatest: (refresh?: boolean, silent?: boolean) => Promise<void>;
+    } | null;
+  } = { current: null };
+
+  function Harness() {
+    const mountedRef = useRef(true);
+    const onChangedRef = useRef<(() => void) | undefined>(undefined);
+    const confirm = useCallback(() => Promise.resolve(false), []);
+    const setFeedback = useCallback(() => {}, []);
+    const loadStatus = useCallback(() => Promise.resolve(), []);
+    const ota = useBridgeAdminOta({
+      tab: 'status',
+      bridge,
+      effectiveBridge: bridge,
+      client: stubClient,
+      mountedRef,
+      onChangedRef,
+      confirm,
+      setFeedback,
+      loadStatus,
+    });
+    hookRef.current = ota;
+    useEffect(() => {
+      ota.resetOta();
+    }, [ota.resetOta]);
+    return null;
+  }
+
+  const root = createRoot(container as unknown as Element);
+  try {
+    await act(async () => {
+      root.render(createElement(Harness));
+      await Promise.resolve();
+    });
+    assert.equal(signals.length, 1);
+    assert.equal(signals[0]?.aborted, false, 'resetOta on mount must not abort GitHub check');
+
+    const payload = {
+      repo: 'example/repo',
+      releaseTag: 'bridge-v1.8.0',
+      version: '1.8.0',
+      publishedAt: '2026-12-14T00:00:00Z',
+      cached: false,
+      variants: [],
+    };
+    await act(async () => {
+      resolvers[0]?.(Response.json(payload));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    assert.equal(hookRef.current?.ghLatest?.version, '1.8.0');
+
+    await act(async () => {
+      void hookRef.current?.loadGithubLatest(true, true);
+      await Promise.resolve();
+    });
+    assert.equal(signals.length, 2);
+    assert.equal(signals[1]?.aborted, false);
+
+    await act(async () => {
+      root.unmount();
+      await Promise.resolve();
+    });
+    assert.equal(signals[1]?.aborted, true, 'unmount must abort in-flight GitHub check');
+  } finally {
+    Object.defineProperty(globalThis, 'window', { value: prevWindow, configurable: true });
+    Object.defineProperty(globalThis, 'document', { value: prevDocument, configurable: true });
+    Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', {
+      value: prevActEnv,
+      configurable: true,
+    });
   }
 });

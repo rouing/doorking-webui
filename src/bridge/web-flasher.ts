@@ -15,6 +15,8 @@ export const MAX_MERGED_IMAGE_BYTES = 16 * 1024 * 1024; // 16 MB
 export const APP_PARTITION_OFFSET = 0x30000;
 export const DEFAULT_FLASH_BAUDRATE = 115200;
 export const DEFAULT_ROM_BAUDRATE = 115200;
+export const ESP_IMAGE_HEADER_MAGIC = 0xe9;
+const SHA256_HEX_RE = /^[0-9a-f]{64}$/;
 
 export type BridgeFlashMode = 'merged' | 'app';
 
@@ -56,7 +58,7 @@ export interface FlashEsp32P4Options {
   image: Uint8Array;
   mode?: BridgeFlashMode;
   address?: number;
-  expectedSha256?: string;
+  expectedSha256: string;
   baudrate?: number;
   before?: Before;
   eraseAll?: boolean;
@@ -86,13 +88,14 @@ export async function flashEsp32P4OverWebSerial(
   const mode: BridgeFlashMode = opts.mode ?? 'merged';
   const flashAddress = opts.address ?? (mode === 'app' ? APP_PARTITION_OFFSET : 0x0);
 
-  const expected = opts.expectedSha256?.trim().toLowerCase();
-  if (expected) {
-    opts.onStage?.('Verifying firmware checksum...');
-    const actual = await sha256Hex(opts.image);
-    if (actual !== expected) {
-      throw new Error(`Firmware SHA-256 mismatch: expected ${expected}, got ${actual}.`);
-    }
+  const expected = opts.expectedSha256.trim().toLowerCase();
+  if (!SHA256_HEX_RE.test(expected)) {
+    throw new Error('Firmware image is missing a valid SHA-256 checksum.');
+  }
+  opts.onStage?.('Verifying firmware checksum...');
+  const actual = await sha256Hex(opts.image);
+  if (actual !== expected) {
+    throw new Error(`Firmware SHA-256 mismatch: expected ${expected}, got ${actual}.`);
   }
 
   const validation =
@@ -126,8 +129,13 @@ export async function flashEsp32P4OverWebSerial(
   };
 
   const transport = new Transport(port, false);
+  let disconnectPromise: Promise<void> | null = null;
+  const disconnectOnce = (): Promise<void> => {
+    disconnectPromise ??= transport.disconnect().catch(() => {});
+    return disconnectPromise;
+  };
   const onAbort = () => {
-    void transport.disconnect().catch(() => {});
+    void disconnectOnce();
   };
   opts.signal?.addEventListener('abort', onAbort, { once: true });
 
@@ -183,6 +191,6 @@ export async function flashEsp32P4OverWebSerial(
     return mac ? { chip, mac } : { chip };
   } finally {
     opts.signal?.removeEventListener('abort', onAbort);
-    await transport.disconnect().catch(() => {});
+    await disconnectOnce();
   }
 }

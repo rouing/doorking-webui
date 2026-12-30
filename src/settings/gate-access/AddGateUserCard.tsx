@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Button, TextField } from 'material/react';
-import type { GateRole, GateUser } from '../../types.ts';
+import type { GateRole, GateUser, ShareGateReply } from '../../types.ts';
 import { ApiError, errorText, type GateApi } from '../../api.ts';
 import { Field } from '../../panes/fields.tsx';
 import { usePhone } from '../../phone.ts';
@@ -47,8 +47,12 @@ export function AddGateUserCard({ gapi, emailEnabled, onChanged }: AddGateUserCa
     setBusy(true);
     setErr('');
     try {
-      await gapi('POST', '/share', { username, role });
-      setOk(`Shared with ${username.trim().toLowerCase()}.`);
+      const reply = await gapi<ShareGateReply>('POST', '/share', { username, role });
+      setOk(
+        reply?.invited
+          ? 'Invitation sent — waiting for recipient to accept.'
+          : `Shared with ${username.trim().toLowerCase()}.`,
+      );
       onChanged();
       return true;
     } catch (err) {

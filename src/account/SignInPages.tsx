@@ -7,11 +7,15 @@ import { useEffect, useState, type CSSProperties, type FormEvent } from 'react';
 import { Button, Divider, LoadingIndicator } from 'material/react';
 import type { PublicSocialProviderInfo, SsoProviderInfo } from '../types.ts';
 import { api, errorText } from '../api.ts';
+import { clearPendingAuthSignInMethod, setPendingAuthSignInMethod } from '../firebase.ts';
 import { Alert, Container, Inline, NativeField, Stack, Surface, Typography } from '../ui/index.ts';
 import { startSso } from './SingleSignOn.tsx';
 import { SocialProviderButtons, startSocialAuth } from './SocialSignIn.tsx';
 import { HiddenFormSubmit, PasswordField, PasswordForm, passwordProblem } from './passwords.tsx';
+import { extractGateSlugFromSearch } from '../lib/branding.ts';
+import { endClientSession } from '../lib/session-teardown.ts';
 import { PASSWORD_MIN } from '../lib/shared.ts';
+import { buildAndroidIntentUri, buildWebContinuePath } from '../open-app-links.ts';
 
 export const AUTH_CONTAINER_STYLE: CSSProperties = {
   paddingTop: 'calc(env(safe-area-inset-top) + 32px)',
@@ -92,7 +96,9 @@ export function EmailLink({
     setState({});
     onClearSocialError?.();
     setBusySocialId(provider.id);
+    setPendingAuthSignInMethod('social');
     startSocialAuth('/api/social/start', { provider: provider.id, invite: token }).catch((err) => {
+      clearPendingAuthSignInMethod();
       setState({ error: errorText(err) });
       setBusySocialId('');
     });
@@ -108,6 +114,7 @@ export function EmailLink({
     try {
       if (kind === 'invite') {
         await api('POST', '/api/invite', { token, password });
+        setPendingAuthSignInMethod('password');
         onDone();
         return;
       }
@@ -132,9 +139,17 @@ export function EmailLink({
   const asksPassword = !state.ok && (kind === 'reset' || (kind === 'invite' && username));
   const isAndroidBrowser =
     typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent || '');
+  const gateSlug =
+    kind === 'invite' && typeof window !== 'undefined'
+      ? extractGateSlugFromSearch(window.location.search)
+      : null;
   const androidAppHref =
     kind === 'invite' && typeof window !== 'undefined'
-      ? `doorking://invite?server=${encodeURIComponent(window.location.origin)}&token=${encodeURIComponent(token)}`
+      ? buildAndroidIntentUri(
+          window.location.origin,
+          { inviteToken: token, gateSlug },
+          `${window.location.origin}${buildWebContinuePath(token, gateSlug)}`,
+        )
       : '';
   return (
     <Container maxWidth="xs" style={AUTH_CONTAINER_STYLE}>
@@ -228,12 +243,16 @@ export function EmailLink({
                         variant="tonal"
                         disabled={busy}
                         className="dk-btn-full"
-                        onClick={() =>
+                        onClick={() => {
+                          setPendingAuthSignInMethod('sso');
                           startSso('/api/sso/start', {
                             provider: provider.id,
                             invite: token,
-                          }).catch((err) => setState({ error: errorText(err) }))
-                        }
+                          }).catch((err) => {
+                            clearPendingAuthSignInMethod();
+                            setState({ error: errorText(err) });
+                          });
+                        }}
                       >
                         Accept with {provider.name}
                       </Button>
@@ -476,6 +495,7 @@ interface ForcedPasswordChangeProps {
  */
 export function ForcedPasswordChange({ user, onDone }: ForcedPasswordChangeProps) {
   const signOut = async () => {
+    endClientSession();
     await api('DELETE', '/api/session').catch(() => {});
     onDone();
   };

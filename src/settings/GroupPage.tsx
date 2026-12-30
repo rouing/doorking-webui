@@ -2,6 +2,7 @@ import { useState, type CSSProperties, type ReactNode } from 'react';
 import { Button, IconButton } from 'material/react';
 import type { GateSettingRow } from '../types.ts';
 import { errorText, useDraftActions } from '../api.ts';
+import { useConfirm } from '../Confirm.tsx';
 import { HelpTip } from '../HelpTip.tsx';
 import { usePhone } from '../phone.ts';
 import {
@@ -181,33 +182,12 @@ export function TogglePill({
   return (
     <button
       type="button"
+      className={active ? 'dk-toggle-pill dk-toggle-pill-active' : 'dk-toggle-pill'}
       disabled={isDisabled}
       role="checkbox"
       aria-checked={active}
       aria-label={ariaLabel}
       onClick={isDisabled ? undefined : () => onToggle(!active)}
-      style={{
-        display: 'inline-flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        minWidth: 32,
-        height: 28,
-        padding: '0 10px',
-        borderRadius: 9999,
-        border: 'none',
-        fontFamily: 'inherit',
-        fontSize: '0.8125rem',
-        fontWeight: active ? 700 : 500,
-        cursor: isDisabled ? 'default' : 'pointer',
-        opacity: isDisabled ? 0.5 : 1,
-        backgroundColor: active
-          ? 'var(--mtrl-sys-color-primary-container)'
-          : 'var(--mtrl-sys-color-surface-container-highest)',
-        color: active
-          ? 'var(--mtrl-sys-color-on-primary-container)'
-          : 'var(--mtrl-sys-color-on-surface-variant)',
-        transition: 'background-color 140ms ease, color 140ms ease',
-      }}
     >
       {label}
     </button>
@@ -229,42 +209,19 @@ export function WeekdayRow({
   const pageDisabled = usePageDisabled();
   const isDisabled = disabled || pageDisabled;
   return (
-    <div
-      style={{
-        display: 'grid',
-        gridTemplateColumns: 'repeat(7, minmax(0, 1fr))',
-        gap: 4,
-        width: '100%',
-      }}
-    >
+    <div className="dk-weekday-grid">
       {DAY_LETTERS.map((letter, day) => {
         const active = bits[day] === '1';
         return (
           <button
             key={day}
             type="button"
+            className={active ? 'dk-weekday-btn dk-weekday-btn-active' : 'dk-weekday-btn'}
             disabled={isDisabled}
             role="checkbox"
             aria-checked={active}
             aria-label={`${labelPrefix} ${DAY_NAMES[day]}`}
             onClick={() => onToggle(day, !active)}
-            style={{
-              height: 36,
-              border: 'none',
-              borderRadius: 10,
-              fontFamily: 'inherit',
-              fontSize: '0.75rem',
-              fontWeight: active ? 700 : 500,
-              cursor: isDisabled ? 'default' : 'pointer',
-              opacity: isDisabled ? 0.5 : 1,
-              backgroundColor: active
-                ? 'var(--mtrl-sys-color-primary-container)'
-                : 'var(--mtrl-sys-color-surface-container-highest)',
-              color: active
-                ? 'var(--mtrl-sys-color-on-primary-container)'
-                : 'var(--mtrl-sys-color-on-surface-variant)',
-              transition: 'background-color 140ms ease, color 140ms ease',
-            }}
           >
             {letter}
           </button>
@@ -357,8 +314,9 @@ export function GroupPage({
   bare = false,
   children,
 }: GroupPageProps) {
-  const phone = usePhone();
+  const isPhone = usePhone();
   const pageDisabled = usePageDisabled();
+  const [dialog, confirm] = useConfirm();
   const [saved, setSaved] = useState('');
   const [saveError, setSaveError] = useState('');
   const fields = settings.fields.filter((setting) => setting.group === group);
@@ -404,24 +362,25 @@ export function GroupPage({
             .filter(Boolean)
             .join(' · ');
   return (
-    <Stack gap={phone ? 10 : 16}>
+    <Stack gap={isPhone ? 10 : 16}>
+      {dialog}
       <Inline gap={10} align="center" justify="space-between" style={{ width: '100%' }}>
         <Stack gap={2} style={{ flex: 1, minWidth: 0 }}>
           <Typography
             as="h1"
-            variant={phone ? 'titleLarge' : 'headlineSmall'}
+            variant={isPhone ? 'titleLarge' : 'headlineSmall'}
             style={{
               display: 'flex',
               alignItems: 'center',
               minWidth: 0,
-              fontWeight: phone ? 500 : 700,
+              fontWeight: isPhone ? 500 : 700,
               margin: 0,
             }}
           >
             <span>{title}</span>
             {help && <HelpTip of={help} />}
           </Typography>
-          {phone && unsaved > 0 && (
+          {isPhone && unsaved > 0 && (
             <Typography variant="labelMedium" tone="primary">
               {unsaved} unsaved change(s) — tap Gate tab to Save or Discard.
             </Typography>
@@ -435,7 +394,16 @@ export function GroupPage({
               variant="filled"
               className="dk-tone-error"
               disabled={!canClear || settings.saving || pageDisabled}
-              onClick={() => {
+              onClick={async () => {
+                if (
+                  !(await confirm({
+                    title: `Clear all ${title} settings?`,
+                    body: CLEAR_NOTE,
+                    action: 'Clear',
+                    color: 'red',
+                  }))
+                )
+                  return;
                 for (const setting of fields) {
                   const v = clearValue(setting);
                   if (v !== undefined) settings.edit(setting, v);
@@ -449,15 +417,15 @@ export function GroupPage({
           )}
         </Inline>
       </Inline>
-      {!phone && (
+      {!isPhone && (
         <Typography variant="bodyMedium" tone="muted">
           {intro}
         </Typography>
       )}
-      {(buttons || (!phone && info)) && (
+      {(buttons || (!isPhone && info)) && (
         <Inline gap={8} align="center" wrap>
           {buttons}
-          {!phone && info && (
+          {!isPhone && info && (
             <Typography variant="bodyMedium" tone="muted">
               {info}
             </Typography>

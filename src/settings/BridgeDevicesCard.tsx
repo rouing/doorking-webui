@@ -52,6 +52,7 @@ import { BridgeProvisionDialog } from './BridgeProvisionDialog.tsx';
 interface BridgeRowProps {
   bridge: BridgeDeviceInfo;
   phone?: string;
+  isServerAdmin?: boolean;
   jobRunning: boolean;
   pageDisabled: boolean;
   fieldDensity: 'default' | 'compact';
@@ -84,6 +85,7 @@ interface BridgeRowProps {
 function BridgeRow({
   bridge,
   phone,
+  isServerAdmin,
   jobRunning,
   pageDisabled,
   fieldDensity,
@@ -328,6 +330,7 @@ function BridgeRow({
             <BridgeAdmin
               phone={phone}
               bridge={bridge}
+              isServerAdmin={isServerAdmin}
               jobRunning={jobRunning}
               initialTab={managingInitialTab}
               onClose={onCloseManage}
@@ -349,6 +352,7 @@ function BridgeRow({
 interface BridgeDevicesCardProps {
   phone?: string;
   gapi?: GateApi;
+  isServerAdmin?: boolean;
   bridgeHost?: string | null;
   jobRunning?: boolean;
   onChanged?: () => void;
@@ -367,6 +371,7 @@ interface BridgeDevicesCardProps {
 export function BridgeDevicesCard({
   phone,
   gapi,
+  isServerAdmin,
   bridgeHost,
   jobRunning = false,
   onChanged,
@@ -798,6 +803,7 @@ export function BridgeDevicesCard({
                 key={bridge.id}
                 bridge={bridge}
                 phone={phone}
+                isServerAdmin={isServerAdmin}
                 jobRunning={jobRunning}
                 pageDisabled={pageDisabled}
                 fieldDensity={fieldDensity}

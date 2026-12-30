@@ -1,3 +1,9 @@
+/**
+ * @module web/ui/settings/ServerPrefs
+ *
+ * Server-stored gate preferences shared across every account managing a gate (not written to the physical gate):
+ * relay display names and Device Association card-code ranges.
+ */
 import { useEffect, useRef, useState } from 'react';
 import { Button, IconButton, TextField } from 'material/react';
 import type { DeviceRange, GatePrefs, SystemFamily } from '../types.ts';
@@ -15,6 +21,7 @@ import {
   Typography,
   usePageDisabled,
 } from '../ui/index.ts';
+import { SettingCard } from './settings-primitives.tsx';
 
 interface RelayNameBoxProps {
   relay: number;
@@ -27,17 +34,8 @@ interface RelayNameBoxProps {
 }
 
 /**
- * The name of one relay (a box in the Relays page's relay settings table). Saved on its own when the box loses
- * focus or on Enter; blank goes back to "Relay N". Shared by every account that manages the gate; not sent to it.
- *
- * @param props - Component props.
- * @param props.relay - Relay.
- * @param props.prefs - Gate-scoped preferences object.
- * @param props.gapi - Gate-scoped API fetch helper.
- * @param props.onSaved - On saved.
- * @param props.fullWidth - Stretch input to fill its container (used on mobile relay cards).
- * @param props.label - Optional visible input label.
- * @returns Rendered React element.
+ * The display name of one relay. Saved on blur or Enter; blank resets to "Relay N".
+ * Stored on the server and shared by every account that manages the gate; not sent to the gate.
  */
 export function RelayNameBox({
   relay,
@@ -48,49 +46,54 @@ export function RelayNameBox({
   label,
   systemFamily,
 }: RelayNameBoxProps) {
-  const phone = usePhone();
+  const isPhone = usePhone();
   const pageDisabled = usePageDisabled();
   const k = String(relay);
   const saved = (prefs.relayLabels && prefs.relayLabels[k]) || `Relay ${k}`;
   const [value, setValue] = useState(saved);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const savingRef = useRef(false);
   useEffect(() => {
     setValue(saved);
   }, [saved]);
   if (isSeries1812(systemFamily)) return null;
   const save = async () => {
+    if (savingRef.current) return;
     const next = value.trim() || `Relay ${k}`;
     setValue(next);
     if (next === saved) {
       setError('');
       return;
     }
+    savingRef.current = true;
     setSaving(true);
     setError('');
     try {
       await gapi('PUT', '/prefs', { relayLabels: { [k]: next } });
       await onSaved();
     } catch (err) {
+      setValue(saved);
       setError(`Not saved: ${errorText(err)}`);
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   };
   return (
     <TextField
       variant="filled"
-      density={phone ? 'default' : 'compact'}
+      density={isPhone ? 'default' : 'compact'}
       label={label}
       value={value}
-      disabled={pageDisabled}
+      disabled={pageDisabled || saving}
       error={Boolean(error)}
       supportingText={error || (saving ? 'Saving…' : undefined)}
       maxlength={24}
       aria-label={`Relay ${relay} name`}
       title={
         error ||
-        'Relay name, saved when you leave the box. Shared by every account that manages this gate; not sent to the gate.'
+        'Relay name, saved when you leave the box. Stored on the server and shared by every account that manages this gate; not sent to the gate.'
       }
       style={{ width: fullWidth ? '100%' : '16ch' }}
       onInput={(event) => {
@@ -123,19 +126,13 @@ interface DeviceRow extends DeviceRange {
 /**
  * Device Association: names for ranges of device codes (00000-65405), up to 10 rows. The server checks names,
  * ranges and overlaps on save.
- *
- * @param props - Component props.
- * @param props.prefs - Gate-scoped preferences object.
- * @param props.gapi - Gate-scoped API fetch helper.
- * @param props.onSaved - On saved.
- * @param [props.flat] - Omit outer Surface wrapper and duplicate heading when rendered inside an Accordion.
- * @returns Rendered React element.
  */
 export function DeviceAssociation({ prefs, gapi, onSaved, flat = false }: DeviceAssociationProps) {
-  const phone = usePhone();
+  const isPhone = usePhone();
   const pageDisabled = usePageDisabled();
   const initialList = prefs.deviceAssociation ?? DEFAULT_DEVICE_ASSOCIATION;
   const nextRowId = useRef(initialList.length + 1);
+  const savingRef = useRef(false);
   const toRows = (list: DeviceRange[]): DeviceRow[] =>
     list
       .slice(0, MAX_DEVICE_ASSOCIATIONS)
@@ -145,6 +142,7 @@ export function DeviceAssociation({ prefs, gapi, onSaved, flat = false }: Device
       .slice(0, MAX_DEVICE_ASSOCIATIONS)
       .map((row, i) => ({ id: i + 1, name: row.name, from: row.from, to: row.to })),
   );
+  const [saving, setSaving] = useState(false);
   const [info, setInfo] = useState('');
   const [error, setError] = useState('');
   const propKey = JSON.stringify(prefs.deviceAssociation ?? DEFAULT_DEVICE_ASSOCIATION);
@@ -167,6 +165,9 @@ export function DeviceAssociation({ prefs, gapi, onSaved, flat = false }: Device
     setRows((prev) => prev.filter((_, j) => j !== index));
   };
   const save = async () => {
+    if (savingRef.current) return;
+    savingRef.current = true;
+    setSaving(true);
     setError('');
     setInfo('Saving…');
     try {
@@ -183,21 +184,31 @@ export function DeviceAssociation({ prefs, gapi, onSaved, flat = false }: Device
     } catch (err) {
       setInfo('');
       setError(`Save failed: ${errorText(err)}`);
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
     }
   };
-  const body = (
-    <Stack gap={16}>
-      {!flat && (
-        <Typography variant="titleLarge" as="h2" style={{ display: 'flex', alignItems: 'center' }}>
-          Device association
-          <HelpTip of="deviceAssociation" />
-        </Typography>
-      )}
-      <Typography variant="bodyMedium" tone="muted">
-        Names (up to 12 characters) for ranges of device codes (00000–65405), like DoorKing32&apos;s{' '}
-        <em>Dev Enable</em> window. Up to 10 rows; ranges may not overlap. Stored locally and{' '}
-        <strong>shared by every account that manages this gate</strong>. Not sent to the gate.
-      </Typography>
+  return (
+    <SettingCard
+      flat={flat}
+      title={
+        !flat ? (
+          <>
+            Device association
+            <HelpTip of="deviceAssociation" />
+          </>
+        ) : undefined
+      }
+      description={
+        <>
+          Names (up to 12 characters) for ranges of device codes (00000–65405), like
+          DoorKing32&apos;s <em>Dev Enable</em> window. Up to 10 rows; ranges may not overlap.
+          Stored on the server and <strong>shared by every account that manages this gate</strong>.
+          Not sent to the gate.
+        </>
+      }
+    >
       <Stack gap={8} style={{ width: '100%', maxWidth: 640 }}>
         <Inline gap={8} align="center" justify="space-between" wrap>
           <Typography variant="labelSmall" tone="muted" tabularNums>
@@ -207,7 +218,7 @@ export function DeviceAssociation({ prefs, gapi, onSaved, flat = false }: Device
             size="s"
             variant="tonal"
             icon={ICON_SVG.add}
-            disabled={pageDisabled || rows.length >= MAX_DEVICE_ASSOCIATIONS}
+            disabled={pageDisabled || saving || rows.length >= MAX_DEVICE_ASSOCIATIONS}
             onClick={addRow}
           >
             Add device association
@@ -244,10 +255,10 @@ export function DeviceAssociation({ prefs, gapi, onSaved, flat = false }: Device
                     />
                     <TextField
                       variant="filled"
-                      density={phone ? 'default' : 'compact'}
+                      density={isPhone ? 'default' : 'compact'}
                       placeholder="Device name"
                       value={row.name}
-                      disabled={pageDisabled}
+                      disabled={pageDisabled || saving}
                       maxlength={12}
                       aria-label={`Row ${i + 1} device name`}
                       style={{ flex: '1 1 auto', minWidth: 0 }}
@@ -257,7 +268,7 @@ export function DeviceAssociation({ prefs, gapi, onSaved, flat = false }: Device
                       size="xs"
                       variant="standard"
                       className="dk-tone-error"
-                      disabled={pageDisabled}
+                      disabled={pageDisabled || saving}
                       icon={ICON_SVG.deleteOutlined}
                       aria-label={`Remove device association ${i + 1}`}
                       onClick={() => removeRow(i)}
@@ -274,15 +285,15 @@ export function DeviceAssociation({ prefs, gapi, onSaved, flat = false }: Device
                     </Typography>
                     <TextField
                       variant="filled"
-                      density={phone ? 'default' : 'compact'}
+                      density={isPhone ? 'default' : 'compact'}
                       placeholder="From"
                       value={row.from}
-                      disabled={pageDisabled}
+                      disabled={pageDisabled || saving}
                       maxlength={5}
                       inputmode="numeric"
                       aria-label={`Row ${i + 1} from`}
                       style={
-                        phone
+                        isPhone
                           ? { flex: '1 1 0', minWidth: '10ch' }
                           : { width: '12ch', minWidth: '12ch', flexShrink: 0 }
                       }
@@ -298,15 +309,15 @@ export function DeviceAssociation({ prefs, gapi, onSaved, flat = false }: Device
                     </Typography>
                     <TextField
                       variant="filled"
-                      density={phone ? 'default' : 'compact'}
+                      density={isPhone ? 'default' : 'compact'}
                       placeholder="To"
                       value={row.to}
-                      disabled={pageDisabled}
+                      disabled={pageDisabled || saving}
                       maxlength={5}
                       inputmode="numeric"
                       aria-label={`Row ${i + 1} to`}
                       style={
-                        phone
+                        isPhone
                           ? { flex: '1 1 0', minWidth: '10ch' }
                           : { width: '12ch', minWidth: '12ch', flexShrink: 0 }
                       }
@@ -322,7 +333,8 @@ export function DeviceAssociation({ prefs, gapi, onSaved, flat = false }: Device
       <Inline gap={16} align="center" wrap>
         <Button
           variant="filled"
-          disabled={pageDisabled}
+          loading={saving}
+          disabled={pageDisabled || saving}
           onClick={() => {
             void save();
           }}
@@ -336,13 +348,6 @@ export function DeviceAssociation({ prefs, gapi, onSaved, flat = false }: Device
         )}
       </Inline>
       {error && <Alert severity="error">{error}</Alert>}
-    </Stack>
-  );
-  return flat ? (
-    body
-  ) : (
-    <Surface level={1} radius="lg" pad={20}>
-      {body}
-    </Surface>
+    </SettingCard>
   );
 }

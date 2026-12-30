@@ -321,6 +321,7 @@ export class Sec2Cipher {
   async encrypt(plaintext: Uint8Array): Promise<Uint8Array> {
     if (this.closed) throw new Error('Security 2 session is closed.');
     const key = await this.getKey();
+    if (this.closed) throw new Error('Security 2 session is closed.');
     const nonce = takeAndIncrementSec2Nonce(this.iv);
     const ct = await getSubtle().encrypt(
       { name: 'AES-GCM', iv: toArrayBuffer(nonce), tagLength: 128 },
@@ -336,6 +337,7 @@ export class Sec2Cipher {
       throw new Error('sec2_invalid_payload');
     }
     const key = await this.getKey();
+    if (this.closed) throw new Error('Security 2 session is closed.');
     const nonce = takeAndIncrementSec2Nonce(this.iv);
     const pt = await getSubtle().decrypt(
       { name: 'AES-GCM', iv: toArrayBuffer(nonce), tagLength: 128 },
@@ -359,6 +361,7 @@ export interface Sec2HandshakeState {
   buildCmd0(): Uint8Array;
   processResp0(resp0Bytes: Uint8Array): Promise<Uint8Array>;
   processResp1(resp1Bytes: Uint8Array): Sec2Cipher;
+  dispose(): void;
 }
 
 export interface Sec2VectorOptions {
@@ -375,24 +378,46 @@ export function createSec2ClientHandshake(
   if (opts.clientPrivateA !== undefined) {
     a = opts.clientPrivateA % SRP_N_3072;
   } else {
-    const aBytes = new Uint8Array(32);
-    globalThis.crypto.getRandomValues(aBytes);
-    a = bytesToBigInt(aBytes) % SRP_N_3072;
+    const randA = new Uint8Array(32);
+    globalThis.crypto.getRandomValues(randA);
+    a = bytesToBigInt(randA) % SRP_N_3072;
+    randA.fill(0);
   }
   if (a === 0n) a = 1n;
 
   const A = modPow(SRP_G_3072, a, SRP_N_3072);
   const ABytes = bigIntToBytes(A, SRP_BYTE_LEN);
 
+  let disposed = false;
   let sessionKey: Uint8Array | null = null;
   let expectedM2: Uint8Array | null = null;
+  let activeK: Uint8Array | null = null;
+  let activeInner: Uint8Array | null = null;
+
+  const dispose = (): void => {
+    if (disposed) return;
+    disposed = true;
+    a = 0n;
+    userBytes.fill(0);
+    ABytes.fill(0);
+    activeInner?.fill(0);
+    activeInner = null;
+    activeK?.fill(0);
+    activeK = null;
+    sessionKey?.fill(0);
+    sessionKey = null;
+    expectedM2?.fill(0);
+    expectedM2 = null;
+  };
 
   return {
     buildCmd0(): Uint8Array {
+      if (disposed) throw new Error('sec2_handshake_disposed');
       return encodeSec2Cmd0(userBytes, ABytes);
     },
 
     async processResp0(resp0Bytes: Uint8Array): Promise<Uint8Array> {
+      if (disposed) throw new Error('sec2_handshake_disposed');
       const msg = decodeSec2SessionMessage(resp0Bytes);
       if (msg.kind !== 'resp0' || msg.status !== 0 || msg.devicePubkey.byteLength === 0) {
         throw new Error('sec2_resp0_failed');
@@ -403,51 +428,81 @@ export function createSec2ClientHandshake(
       }
       const BPad = bigIntToBytes(B, SRP_BYTE_LEN);
       const u = bytesToBigInt(await sha512(ABytes, BPad));
+      if (disposed) throw new Error('sec2_handshake_disposed');
       if (u === 0n) {
         throw new Error('sec2_invalid_u');
       }
       const k = bytesToBigInt(await sha512(N_BYTES, G_BYTES));
       const inner = await sha512(`${username}:${password}`);
-      const x = bytesToBigInt(await sha512(msg.deviceSalt, inner));
-      const gx = modPow(SRP_G_3072, x, SRP_N_3072);
-      const base = (((B - ((k * gx) % SRP_N_3072)) % SRP_N_3072) + SRP_N_3072) % SRP_N_3072;
-      const S = modPow(base, a + u * x, SRP_N_3072);
-      const K = await sha512(bigIntToBytes(S, 0));
+      activeInner = inner;
+      let K: Uint8Array | null = null;
+      try {
+        if (disposed) throw new Error('sec2_handshake_disposed');
+        const x = bytesToBigInt(await sha512(msg.deviceSalt, inner));
+        const gx = modPow(SRP_G_3072, x, SRP_N_3072);
+        const base = (((B - ((k * gx) % SRP_N_3072)) % SRP_N_3072) + SRP_N_3072) % SRP_N_3072;
+        const S = modPow(base, a + u * x, SRP_N_3072);
+        K = await sha512(bigIntToBytes(S, 0));
+        activeK = K;
+        if (disposed) throw new Error('sec2_handshake_disposed');
+        const hn = await sha512(N_BYTES);
+        const hg = await sha512(G_BYTES);
+        const hng = new Uint8Array(64);
+        for (let i = 0; i < 64; i += 1) {
+          hng[i] = (hn[i] ?? 0) ^ (hg[i] ?? 0);
+        }
 
-      const hn = await sha512(N_BYTES);
-      const hg = await sha512(G_BYTES);
-      const hng = new Uint8Array(64);
-      for (let i = 0; i < 64; i += 1) {
-        hng[i] = (hn[i] ?? 0) ^ (hg[i] ?? 0);
+        const M1 = await sha512(
+          hng,
+          await sha512(userBytes),
+          msg.deviceSalt,
+          ABytes,
+          msg.devicePubkey,
+          K,
+        );
+        const nextM2 = await sha512(ABytes, M1, K);
+        if (disposed) {
+          nextM2.fill(0);
+          throw new Error('sec2_handshake_disposed');
+        }
+        expectedM2?.fill(0);
+        sessionKey?.fill(0);
+        expectedM2 = nextM2;
+        sessionKey = new Uint8Array(K.subarray(0, SEC2_KEY_BYTES));
+        return encodeSec2Cmd1(M1);
+      } finally {
+        inner.fill(0);
+        if (activeInner === inner) activeInner = null;
+        K?.fill(0);
+        if (activeK === K) activeK = null;
       }
-
-      const M1 = await sha512(
-        hng,
-        await sha512(userBytes),
-        msg.deviceSalt,
-        ABytes,
-        msg.devicePubkey,
-        K,
-      );
-      expectedM2 = await sha512(ABytes, M1, K);
-      sessionKey = K.subarray(0, SEC2_KEY_BYTES);
-      return encodeSec2Cmd1(M1);
     },
 
     processResp1(resp1Bytes: Uint8Array): Sec2Cipher {
-      if (!sessionKey || !expectedM2) {
+      if (disposed || !sessionKey || !expectedM2) {
         throw new Error('sec2_handshake_out_of_order');
       }
-      const msg = decodeSec2SessionMessage(resp1Bytes);
-      if (
-        msg.kind !== 'resp1' ||
-        msg.status !== 0 ||
-        !constantTimeEqual(msg.deviceProof, expectedM2) ||
-        msg.deviceNonce.byteLength !== SEC2_NONCE_BYTES
-      ) {
-        throw new Error('sec2_auth_failed');
+      const activeKey = sessionKey;
+      const activeM2 = expectedM2;
+      sessionKey = null;
+      expectedM2 = null;
+      try {
+        const msg = decodeSec2SessionMessage(resp1Bytes);
+        if (
+          msg.kind !== 'resp1' ||
+          msg.status !== 0 ||
+          !constantTimeEqual(msg.deviceProof, activeM2) ||
+          msg.deviceNonce.byteLength !== SEC2_NONCE_BYTES
+        ) {
+          throw new Error('sec2_auth_failed');
+        }
+        return new Sec2Cipher(activeKey, msg.deviceNonce);
+      } finally {
+        activeKey.fill(0);
+        activeM2.fill(0);
       }
-      return new Sec2Cipher(sessionKey, msg.deviceNonce);
     },
+
+    dispose,
   };
 }

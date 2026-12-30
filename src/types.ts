@@ -4,6 +4,7 @@
  * REST API contract types for DoorKing Web UI.
  * Re-exports canonical contracts from `@rouing/doorking-protocol` and defines UI-specific REST shapes.
  */
+import type { components, operations } from './generated/openapi.d.ts';
 import type {
   ApiKeyScope,
   AreaCodeMode,
@@ -752,11 +753,7 @@ export interface BridgeRtcInfo {
 export type BridgeLogLevel = 'none' | 'error' | 'warn' | 'info' | 'debug' | 'verbose';
 
 /** Stored crash core dump summary returned by `GET .../admin/coredump?format=json`. */
-export interface BridgeCoredumpSummary {
-  present: boolean;
-  totalBytes: number;
-  summary: { task: string; pc: string } | null;
-}
+export type BridgeCoredumpSummary = components['schemas']['BridgeCoredumpSummary'];
 
 /** Auto-revert config trial status returned by `GET /api/gates/:phone/bridges/:id/config/trial`. */
 export interface BridgeConfigTrialStatus {
@@ -889,18 +886,33 @@ export interface BridgeAuditPage {
   nextBefore: number | null;
 }
 
-/** Firmware OTA release metadata (`AC-35`, `DB-9`, `DB-10`). */
+/** Firmware OTA release metadata (`AC-35`, `DB-9`, `DB-10`, `R-1=B`). */
 export interface BridgeOtaRelease {
   id: string;
   version: string;
   boardVariant: BridgeBoardVariant;
   sha256: string;
   sizeBytes: number;
-  notes: string | null;
+  notes?: string | null;
   pqSig?: { alg: string; keyId: string; sigB64: string } | null;
-  createdBy?: string | null;
+  uploadedBy?: string | null;
   createdAt: string;
+  gatePhone: string | null;
+  source: 'github' | 'custom';
 }
+
+/** Pending or resolved gate share invitation (`R-1=B`). */
+export type GateShareInvite = components['schemas']['GateShareInvite'];
+
+/** Response returned by `POST /api/gates/:phone/share` (`200` direct update or `202` pending invite). */
+export interface ShareGateReply {
+  users: GateUser[];
+  invited: boolean;
+  shareInvite?: GateShareInvite;
+}
+
+/** Current user profile returned by `GET /api/me` (`R-1=B`, `R-7=B`). */
+export type MeProfile = operations['getMe']['responses'][200]['content']['application/json'];
 
 export interface BridgeOtaUploadInput {
   version: string;
@@ -1090,6 +1102,8 @@ export type SessionReply =
       defaults: GateConfig;
       boardModels?: { model: BoardModel; systemFamily: SystemFamily }[];
       boardRevisions?: BoardRevision[];
+      isServerAdmin?: boolean;
+      pendingShareInviteCount?: number;
       holidayList: { name: string; month: number; day: number }[];
     };
 

@@ -8,7 +8,7 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Button, Checkbox, Dialog, TextField } from 'material/react';
 import { buildWelcomeMessage } from '../lib/shared.ts';
 import { apiBlob, errorText, gateUrl, useReadOnly } from '../api.ts';
-import { downloadBlob } from '../csv.ts';
+import { triggerBlobDownload } from '../lib/download.ts';
 import { useBackLayer } from '../back.ts';
 import { usePhone } from '../phone.ts';
 import { Field } from './fields.tsx';
@@ -142,7 +142,7 @@ export function WelcomeInstructionsDialog({
       const disposition = headers.get('Content-Disposition') || '';
       const match = /filename="([^"]+)"/.exec(disposition);
       const filename = match?.[1] ?? 'ResidentInstructions.pdf';
-      downloadBlob(filename, blob);
+      triggerBlobDownload(blob, filename);
       if (shouldSave && onAdminPhoneSaved) await onAdminPhoneSaved();
       setInfo(`Downloaded ${filename}.`);
     } catch (err) {

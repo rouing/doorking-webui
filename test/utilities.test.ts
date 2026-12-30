@@ -18,6 +18,7 @@ import {
   startWebTrace,
 } from '../src/firebase.ts';
 import {
+  cmpCells,
   eventTypeLabel,
   fmtDate,
   fmtIntlPhone,
@@ -32,7 +33,13 @@ import {
 } from '../src/format.ts';
 import { normalizeGateCapabilities } from '@rouing/doorking-protocol/contracts';
 import { pageShown } from '../src/nav/pages.ts';
-import { filterSettingsByCapabilities } from '../src/settings/useGateSettings.ts';
+import {
+  filterSettingsByCapabilities,
+  runGateSettingsSave,
+} from '../src/settings/useGateSettings.ts';
+import { resolveUpdateUserOutcome } from '../src/settings/gate-access/user-update.ts';
+import { createRelayVisibilityQueue } from '../src/account/relay-visibility.ts';
+import { canSubmitPortalRequest, portalRequestsDraftKey } from '../src/portal/usePortalData.ts';
 import { CARD_RANGE_ERROR, validateCardNumber } from '../src/panes/card-validation.ts';
 import { stripUnsupportedResidentFields } from '../src/panes/resident-payload.ts';
 import {
@@ -1711,8 +1718,37 @@ test('gateLoginPayload keeps blanks out, sends connType only when changed and cl
   );
 });
 
+test('cmpCells defines a transitive total preorder across numeric, hex, scientific, blank, and text values', () => {
+  const samples = ['', ' ', '-5', '0', '01', '1', '2', '10', '2a', '0x10', '1e2', 'a', 'b'];
+  for (const a of samples) {
+    assert.equal(cmpCells(a, a), 0, `reflexivity failed for ${JSON.stringify(a)}`);
+    for (const b of samples) {
+      const ab = Math.sign(cmpCells(a, b));
+      const ba = Math.sign(cmpCells(b, a));
+      assert.equal(
+        ab === 0 ? ba === 0 : ab === -ba,
+        true,
+        `antisymmetry failed for ${JSON.stringify(a)} vs ${JSON.stringify(b)}`,
+      );
+      for (const c of samples) {
+        const bc = Math.sign(cmpCells(b, c));
+        const ac = Math.sign(cmpCells(a, c));
+        if (ab >= 0 && bc >= 0) {
+          assert.ok(
+            ac >= 0,
+            `transitivity failed for ${JSON.stringify([a, b, c])}: ab=${ab}, bc=${bc}, ac=${ac}`,
+          );
+        }
+      }
+    }
+  }
+  assert.ok(cmpCells('2', '10') < 0);
+  assert.ok(cmpCells('', '0') < 0);
+  assert.equal(cmpCells('01', '1'), 0);
+});
+
 test('bridge formatters handle boardVariant, keySource, and Crockford claim codes', () => {
-  assert.equal(formatBoardVariant('p4-eth'), 'ESP32-P4-ETH');
+  assert.equal(formatBoardVariant('p4-eth'), 'ESP32-P4-POE-ETH');
   assert.equal(formatBoardVariant('p4-wifi6'), 'ESP32-P4-NANO-WIFI6-DB');
   assert.equal(formatBoardVariant('p4-nano'), 'ESP32-P4-NANO');
   assert.equal(formatBoardVariant('custom-board'), 'custom-board');
@@ -2324,4 +2360,209 @@ test('areaCodeOptionsFor and normalizeAreaCodeValue enforce areaCodeModes', () =
     '255 Area Codes',
   );
   assert.equal(normalizeAreaCodeValue('255 Area Codes', undefined), '255 Area Codes');
+});
+
+test('resolveUpdateUserOutcome handles 202 invited role promotions and 200 updates', () => {
+  const users = [
+    {
+      username: 'alice',
+      email: 'alice@example.com',
+      pendingEmail: '',
+      phone: '',
+      invited: false,
+      role: 'resident' as const,
+      grantedBy: 'admin',
+      grantedAt: '2026-12-01T00:00:00Z',
+      lastSignIn: null,
+      portalUnits: ['101'],
+    },
+  ];
+  const invitedOutcome = resolveUpdateUserOutcome(
+    { users, invited: true, warning: 'Email queued' },
+    'resident',
+  );
+  assert.equal(invitedOutcome.invited, true);
+  assert.equal(invitedOutcome.resetRole, 'resident');
+  assert.equal(invitedOutcome.feedback, 'Invitation sent. The role changes when they accept.');
+  assert.equal(invitedOutcome.warning, 'Email queued');
+  assert.equal(invitedOutcome.users, users);
+
+  const savedOutcome = resolveUpdateUserOutcome({ users, invited: false }, 'readonly');
+  assert.equal(savedOutcome.invited, false);
+  assert.equal(savedOutcome.resetRole, undefined);
+  assert.equal(savedOutcome.feedback, 'Changes saved.');
+  assert.equal(savedOutcome.warning, undefined);
+});
+
+test('portalRequestsDraftKey and canSubmitPortalRequest isolate drafts across unit switches', () => {
+  assert.notEqual(
+    portalRequestsDraftKey('5551112222', '101'),
+    portalRequestsDraftKey('5551112222', '102'),
+  );
+  assert.notEqual(
+    portalRequestsDraftKey('5551112222', '101'),
+    portalRequestsDraftKey('5553334444', '101'),
+  );
+  assert.equal(
+    canSubmitPortalRequest({ offline: false, submitting: false, unitMismatch: false }),
+    true,
+  );
+  assert.equal(
+    canSubmitPortalRequest({ offline: false, submitting: false, unitMismatch: true }),
+    false,
+  );
+  assert.equal(
+    canSubmitPortalRequest({ offline: true, submitting: false, unitMismatch: false }),
+    false,
+  );
+  assert.equal(
+    canSubmitPortalRequest({ offline: false, submitting: true, unitMismatch: false }),
+    false,
+  );
+});
+
+test('runGateSettingsSave calls saved after unmount and ignores stale gapi switches', async () => {
+  let resolveReq: (value: {
+    changed: { name: string; from: string; to: string }[];
+    changedBlocks: number[];
+  }) => void = () => {};
+  const gapiA = () =>
+    new Promise<{
+      changed: { name: string; from: string; to: string }[];
+      changedBlocks: number[];
+    }>((resolve) => {
+      resolveReq = resolve;
+    });
+  const gapiB = () => Promise.resolve({ changed: [], changedBlocks: [] });
+
+  let cleared = 0;
+  let loaded = 0;
+  let savedCount = 0;
+  let mounted = true;
+  let currentGapi = gapiA;
+
+  const savePromise = runGateSettingsSave({
+    reqGapi: gapiA as never,
+    getCurrentGapi: () => currentGapi as never,
+    isMounted: () => mounted,
+    body: { relay1Time: '5' },
+    onClearEdits: () => {
+      cleared += 1;
+    },
+    load: () => {
+      loaded += 1;
+      return Promise.resolve();
+    },
+    saved: () => {
+      savedCount += 1;
+      return Promise.resolve();
+    },
+  });
+
+  // Unmount while save is in flight: local state updates skipped, saved() still called.
+  mounted = false;
+  resolveReq({ changed: [{ name: 'relay1Time', from: '3', to: '5' }], changedBlocks: [0] });
+  const result = await savePromise;
+  assert.deepEqual(result, {
+    changed: [{ name: 'relay1Time', from: '3', to: '5' }],
+    changedBlocks: [0],
+  });
+  assert.equal(cleared, 0);
+  assert.equal(loaded, 0);
+  assert.equal(savedCount, 1);
+
+  // Switch gapi while save is in flight: stale result ignored completely.
+  let staleSaved = 0;
+  const stalePromise = runGateSettingsSave({
+    reqGapi: gapiA as never,
+    getCurrentGapi: () => currentGapi as never,
+    isMounted: () => true,
+    body: { relay1Time: '7' },
+    onClearEdits: () => {
+      cleared += 1;
+    },
+    load: () => {
+      loaded += 1;
+      return Promise.resolve();
+    },
+    saved: () => {
+      staleSaved += 1;
+      return Promise.resolve();
+    },
+  });
+  currentGapi = gapiB;
+  resolveReq({ changed: [], changedBlocks: [] });
+  assert.equal(await stalePromise, null);
+  assert.equal(cleared, 0);
+  assert.equal(loaded, 0);
+  assert.equal(staleSaved, 0);
+});
+
+test('createRelayVisibilityQueue serializes writes and rolls back only the latest failure', async () => {
+  const calls: Array<{
+    map: Record<string, number[]>;
+    resolve: () => void;
+    reject: (e: Error) => void;
+  }> = [];
+  const optimistic: Array<Record<string, number[]>> = [];
+  const rollbacks: Array<Record<string, number[]>> = [];
+  let savedCount = 0;
+
+  const queue = createRelayVisibilityQueue(
+    (nextMap) =>
+      new Promise<void>((resolve, reject) => {
+        calls.push({ map: nextMap, resolve, reject });
+      }),
+    {
+      onOptimistic: (nextMap) => optimistic.push(nextMap),
+      onSaved: () => {
+        savedCount += 1;
+      },
+      onRollback: (committedMap) => rollbacks.push(committedMap),
+    },
+  );
+  queue.seed({ '5551112222': [1] });
+
+  const p1 = queue.toggle('5551112222', 2, false);
+  const p2 = queue.toggle('5551112222', 3, false);
+  await Promise.resolve();
+
+  // Second write waits for first to settle, while optimistic state already has both.
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0]?.map, { '5551112222': [1, 2] });
+  assert.deepEqual(optimistic, [{ '5551112222': [1, 2] }, { '5551112222': [1, 2, 3] }]);
+
+  // First fails while second is queued: must NOT roll back.
+  calls[0]?.reject(new Error('transient'));
+  await p1;
+  await Promise.resolve();
+  assert.equal(rollbacks.length, 0);
+  assert.equal(calls.length, 2);
+  assert.deepEqual(calls[1]?.map, { '5551112222': [1, 2, 3] });
+
+  // Second succeeds: saved fires once for latest.
+  calls[1]?.resolve();
+  await p2;
+  assert.equal(savedCount, 1);
+  assert.equal(rollbacks.length, 0);
+
+  // Third fails as latest: rolls back to committed map ([1, 2, 3]).
+  const p3 = queue.toggle('5551112222', 4, false);
+  await Promise.resolve();
+  calls[2]?.reject(new Error('boom'));
+  await p3;
+  assert.deepEqual(rollbacks, [{ '5551112222': [1, 2, 3] }]);
+  assert.equal(savedCount, 1);
+
+  // Fourth and fifth both fail: rolls back to committed map ([1, 2, 3]), never uncommitted #4.
+  const p4 = queue.toggle('5551112222', 5, false);
+  const p5 = queue.toggle('5551112222', 6, false);
+  await Promise.resolve();
+  calls[3]?.reject(new Error('fail-4'));
+  await p4;
+  await Promise.resolve();
+  calls[4]?.reject(new Error('fail-5'));
+  await p5;
+  assert.deepEqual(rollbacks, [{ '5551112222': [1, 2, 3] }, { '5551112222': [1, 2, 3] }]);
+  assert.equal(savedCount, 1);
 });

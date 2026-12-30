@@ -688,13 +688,17 @@ test('10-block rewind, 6-/2-block end rewind, [0F,0F,0F] resync, checksum skip, 
 test('0x07 Set Clock retries on non-0x0B and late 0x0B, and AbortSignal cancels cleanly', async () => {
   let attempts = 0;
   let fakeNow = 1_700_000_000_000;
+  let fakePerf = 1_000;
   const origDateNow = Date.now;
+  const origPerfNow = performance.now.bind(performance);
   Date.now = () => fakeNow;
+  performance.now = () => fakePerf;
   try {
     const board = createMock1812SerialPort({
       masterCode: 1234,
       onAdvanceClock: (ms) => {
         fakeNow += ms;
+        fakePerf += ms;
       },
       onSetClock: ({ attempt }) => {
         attempts = attempt;
@@ -717,6 +721,7 @@ test('0x07 Set Clock retries on non-0x0B and late 0x0B, and AbortSignal cancels 
     assert.equal(board.commands.filter((c) => c.op === S1812.FINALIZE).length, 1);
   } finally {
     Date.now = origDateNow;
+    performance.now = origPerfNow;
   }
 
   const controller = new AbortController();

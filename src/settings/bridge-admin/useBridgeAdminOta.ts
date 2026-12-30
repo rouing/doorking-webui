@@ -22,7 +22,9 @@ import {
   importGithubBridgeOta,
   listBridgeOtaReleases,
   uploadBridgeOtaRelease,
+  uploadGateBridgeOtaRelease,
 } from '../../api.ts';
+import { createRequestGuard, isAbortError } from '../../lib/request-guard.ts';
 import { bytesToBase64, formatBoardVariant, sha256Hex } from '../../lib/shared.ts';
 import { isNewerVersion } from '../bridge-admin-helpers.ts';
 import {
@@ -43,6 +45,8 @@ interface UseBridgeAdminOtaOptions {
   tab: AdminTab;
   bridge: BridgeDeviceInfo;
   effectiveBridge: BridgeDeviceInfo;
+  gatePhone?: string;
+  isServerAdmin?: boolean;
   client: BridgeAdminClient;
   mountedRef: RefObject<boolean>;
   onChangedRef: RefObject<(() => void) | undefined>;
@@ -55,6 +59,8 @@ export function useBridgeAdminOta({
   tab,
   bridge,
   effectiveBridge,
+  gatePhone,
+  isServerAdmin = false,
   client,
   mountedRef,
   onChangedRef,
@@ -70,6 +76,7 @@ export function useBridgeAdminOta({
   const [uploadVariant, setUploadVariant] = useState<BridgeBoardVariant>(
     bridge.boardVariant ?? 'p4-eth',
   );
+  const [uploadScope, setUploadScope] = useState<'gate' | 'global'>(gatePhone ? 'gate' : 'global');
   const [uploadVersion, setUploadVersion] = useState('');
   const [uploadNotes, setUploadNotes] = useState('');
   const [uploadFile, setUploadFile] = useState<File | null>(null);
@@ -80,11 +87,18 @@ export function useBridgeAdminOta({
   const [waitingForOtaVersion, setWaitingForOtaVersion] = useState<string | null>(null);
 
   const otaTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const otaPollGuardRef = useRef(createRequestGuard());
+  const otaLoadGuardRef = useRef(createRequestGuard());
+  const ghLoadGuardRef = useRef(createRequestGuard());
   const otaErrorsRef = useRef(0);
   const otaRebootTargetRef = useRef<string | null>(null);
   const otaRebootPollsRef = useRef(0);
 
+  const effectiveUploadScope: 'gate' | 'global' =
+    isServerAdmin && uploadScope === 'global' ? 'global' : gatePhone ? 'gate' : 'global';
+
   const stopOtaPolling = useCallback(() => {
+    otaPollGuardRef.current.abort();
     if (otaTimerRef.current !== null) {
       clearTimeout(otaTimerRef.current);
       otaTimerRef.current = null;
@@ -94,7 +108,9 @@ export function useBridgeAdminOta({
 
   const resetOta = useCallback(() => {
     stopOtaPolling();
+    otaLoadGuardRef.current.abort();
     setOtaReleases(null);
+    setOtaReleasesLoading(false);
     setSelectedReleaseId('');
     setOtaStatus(null);
     setWaitingForOtaVersion(null);
@@ -103,13 +119,21 @@ export function useBridgeAdminOta({
 
   const loadOtaData = useCallback(
     async (preferredReleaseId?: string | null) => {
+      const token = otaLoadGuardRef.current.begin();
       setOtaReleasesLoading(true);
       try {
         const [relReply, statusReply] = await Promise.all([
-          listBridgeOtaReleases(effectiveBridge.boardVariant),
-          client.getOtaStatus().catch(() => ({ ota: null })),
+          listBridgeOtaReleases({
+            boardVariant: effectiveBridge.boardVariant,
+            gatePhone,
+            signal: token.signal,
+          }),
+          client.getOtaStatus(token.signal).catch((err: unknown) => {
+            if (isAbortError(err)) throw err;
+            return { ota: null };
+          }),
         ]);
-        if (!mountedRef.current) return;
+        if (!mountedRef.current || !token.isCurrent()) return;
         setOtaReleases(relReply.releases);
         setOtaStatus(statusReply.ota);
         if (relReply.releases.length > 0) {
@@ -122,37 +146,46 @@ export function useBridgeAdminOta({
           });
         }
       } catch (err) {
-        if (!mountedRef.current) return;
+        if (isAbortError(err) || !mountedRef.current || !token.isCurrent()) return;
         setFeedback({ severity: 'error', text: `Could not load OTA releases: ${errorText(err)}` });
       } finally {
-        if (mountedRef.current) setOtaReleasesLoading(false);
+        token.done();
+        if (mountedRef.current && token.isCurrent()) setOtaReleasesLoading(false);
       }
     },
-    [client, effectiveBridge.boardVariant, mountedRef, setFeedback],
+    [client, effectiveBridge.boardVariant, gatePhone, mountedRef, setFeedback],
   );
 
   const loadGithubLatest = useCallback(
     async (refresh = false, silent = false) => {
+      const token = ghLoadGuardRef.current.begin();
       setGhLoading(true);
       try {
-        const reply = await getGithubLatestBridgeOta(refresh);
-        if (!mountedRef.current) return;
+        const reply = await getGithubLatestBridgeOta(refresh, token.signal);
+        if (!mountedRef.current || !token.isCurrent()) return;
         setGhLatest(reply);
       } catch (err) {
-        if (!mountedRef.current || silent) return;
+        if (isAbortError(err) || !mountedRef.current || !token.isCurrent() || silent) return;
         setFeedback({
           severity: 'error',
           text: `Could not check GitHub releases: ${errorText(err)}`,
         });
       } finally {
-        if (mountedRef.current) setGhLoading(false);
+        token.done();
+        if (mountedRef.current && token.isCurrent()) setGhLoading(false);
       }
     },
     [mountedRef, setFeedback],
   );
 
   useEffect(() => {
+    const otaLoadGuard = otaLoadGuardRef.current;
+    const ghLoadGuard = ghLoadGuardRef.current;
     void loadGithubLatest(false, true);
+    return () => {
+      otaLoadGuard.abort();
+      ghLoadGuard.abort();
+    };
   }, [loadGithubLatest]);
 
   const pollOtaStatus = useCallback(async () => {
@@ -163,9 +196,10 @@ export function useBridgeAdminOta({
       }, 2000);
       return;
     }
+    const token = otaPollGuardRef.current.begin();
     try {
-      const reply = await client.getOtaStatus();
-      if (!mountedRef.current) return;
+      const reply = await client.getOtaStatus(token.signal);
+      if (!mountedRef.current || !token.isCurrent()) return;
       otaErrorsRef.current = 0;
       setOtaStatus(reply.ota);
       if (reply.ota && !TERMINAL_OTA_STATUSES.has(reply.ota.state)) {
@@ -201,7 +235,7 @@ export function useBridgeAdminOta({
         }
       }
     } catch (err) {
-      if (!mountedRef.current) return;
+      if (!mountedRef.current || !token.isCurrent() || isAbortError(err)) return;
       otaErrorsRef.current += 1;
       if (otaErrorsRef.current >= MAX_POLL_ERRORS) {
         stopOtaPolling();
@@ -215,6 +249,8 @@ export function useBridgeAdminOta({
       otaTimerRef.current = setTimeout(() => {
         void pollOtaStatus();
       }, 3000);
+    } finally {
+      token.done();
     }
   }, [bridge.firmware, client, loadStatus, mountedRef, onChangedRef, setFeedback, stopOtaPolling]);
 
@@ -318,6 +354,13 @@ export function useBridgeAdminOta({
   const handleUploadOtaRelease = async (event: FormEvent) => {
     event.preventDefault();
     if (!uploadFile || !uploadVersion.trim() || uploadBusy) return;
+    if (effectiveUploadScope === 'global' && !isServerAdmin) {
+      setFeedback({
+        severity: 'error',
+        text: 'Server admin permission is required to upload global firmware releases.',
+      });
+      return;
+    }
     if (uploadFile.size > 4 * 1024 * 1024) {
       setFeedback({ severity: 'error', text: 'Firmware image must be 4 MiB or smaller.' });
       return;
@@ -328,13 +371,17 @@ export function useBridgeAdminOta({
       const buf = new Uint8Array(await uploadFile.arrayBuffer());
       const sha256 = globalThis.crypto?.subtle ? await sha256Hex(buf) : undefined;
       const binaryBase64 = bytesToBase64(buf);
-      const reply = await uploadBridgeOtaRelease({
+      const payload = {
         version: uploadVersion.trim(),
         boardVariant: uploadVariant,
         binaryBase64,
         sha256,
         notes: uploadNotes.trim() || undefined,
-      });
+      };
+      const reply =
+        effectiveUploadScope === 'gate' && gatePhone
+          ? await uploadGateBridgeOtaRelease(gatePhone, payload)
+          : await uploadBridgeOtaRelease(payload);
       if (!mountedRef.current) return;
       setUploadVersion('');
       setUploadNotes('');
@@ -434,6 +481,8 @@ export function useBridgeAdminOta({
     otaActive,
     uploadVariant,
     setUploadVariant,
+    uploadScope: effectiveUploadScope,
+    setUploadScope,
     uploadVersion,
     setUploadVersion,
     uploadNotes,

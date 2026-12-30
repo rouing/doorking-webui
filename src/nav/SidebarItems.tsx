@@ -307,31 +307,7 @@ function GateConnection({
 }
 
 /**
- * The sidebar's contents (GateApp puts them in the desktop sidebar or the phone's More menu): the gate switcher, the
- * pages, the pinned pages and Help, the gate connection (desktop) and the user's settings and Sign out.
- *
- * @param props - Component props.
- * @param props.gate - Currently open gate summary (`GateInfo`).
- * @param props.user - Local account username (or actor name for audit logs).
- * @param props.page - Page.
- * @param props.phone - Gate system phone number (digits or formatted).
- * @param props.elevators - Elevators.
- * @param props.job - Job.
- * @param props.progressShown - Progress shown.
- * @param props.gapi - Gate-scoped API fetch helper.
- * @param props.readOnly - Read only.
- * @param props.workingCopy - Working copy.
- * @param props.hasWorkingCopy - Has working copy.
- * @param props.onGo - On go.
- * @param props.onSwitchGate - On switch gate.
- * @param props.onAllGates - On all gates.
- * @param props.onPull - On pull.
- * @param props.onShowProgress - On show progress.
- * @param props.onReset - On reset.
- * @param props.onJobStarted - On job started.
- * @param props.onNotify - On notify.
- * @param props.onSignOut - On sign out.
- * @returns Rendered React element.
+ * The desktop sidebar's contents: gate switcher, pages, pinned pages and Help, gate connection, and user actions.
  */
 export function SidebarItems({
   gate,

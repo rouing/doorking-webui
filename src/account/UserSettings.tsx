@@ -16,6 +16,7 @@ import {
   setWebDiagnosticsEnabled,
 } from '../firebase.ts';
 import { fmtIntlPhone, fmtTime } from '../format.ts';
+import { endClientSession } from '../lib/session-teardown.ts';
 import type { SignedIn } from '../App.tsx';
 import {
   Alert,
@@ -28,11 +29,14 @@ import {
   Surface,
   Typography,
 } from '../ui/index.ts';
+import { DeleteAccountSection } from './DeleteAccountPage.tsx';
 import { Passkeys } from './Passkeys.tsx';
 import { PushNotificationsCard } from './PushNotifications.tsx';
+import { ShareInvitesCard } from './ShareInvitesCard.tsx';
 import { SingleSignOn } from './SingleSignOn.tsx';
 import { HiddenStaffGatesBanner, SocialAccountsCard } from './SocialSignIn.tsx';
 import { HiddenFormSubmit, PasswordField, PasswordForm } from './passwords.tsx';
+import { createRelayVisibilityQueue, type RelayVisibilityQueue } from './relay-visibility.ts';
 
 interface AiClientInfo {
   id: string;
@@ -229,6 +233,7 @@ interface PortalRelayGroup {
 interface UserSettingsProps {
   session: SignedIn;
   onSaved: () => void;
+  onShareInvitesChanged?: () => void;
   resident?: boolean;
   onSignOut?: () => void;
   socialLinkNotice?: SocialHashNotice | null;
@@ -249,6 +254,7 @@ interface UserSettingsProps {
 export function UserSettings({
   session,
   onSaved,
+  onShareInvitesChanged,
   resident = false,
   onSignOut,
   socialLinkNotice = null,
@@ -271,7 +277,34 @@ export function UserSettings({
   const [biometricBusyId, setBiometricBusyId] = useState('');
   const [dialog, confirm] = useConfirm();
   const [portalRelays, setPortalRelays] = useState<PortalRelayGroup[]>([]);
-  const [hiddenRelays, setHiddenRelays] = useState<Record<string, number[]>>({});
+  const onSavedRef = useRef(onSaved);
+  onSavedRef.current = onSaved;
+  const applyPortalHidden = (map: Record<string, number[]>) =>
+    setPortalRelays((prev) =>
+      prev.map((g) => ({
+        ...g,
+        relays: g.relays.map((r) => ({
+          ...r,
+          hidden: Boolean(map[g.phone]?.includes(r.relay)),
+        })),
+      })),
+    );
+  const relayQueueRef = useRef<RelayVisibilityQueue | null>(null);
+  if (relayQueueRef.current === null) {
+    relayQueueRef.current = createRelayVisibilityQueue(
+      async (nextMap) => {
+        await api('PUT', '/api/me', { hiddenRelays: nextMap });
+      },
+      {
+        onOptimistic: applyPortalHidden,
+        onSaved: () => onSavedRef.current(),
+        onRollback: (committedMap, err) => {
+          applyPortalHidden(committedMap);
+          setRelayError(`Not saved: ${errorText(err)}`);
+        },
+      },
+    );
+  }
   const [emailFeedback, setEmailFeedback] = useState<{
     severity: 'success' | 'error' | 'warning';
     text: string;
@@ -348,7 +381,7 @@ export function UserSettings({
     }>('GET', '/api/me').then(
       (me) => {
         if (!alive) return;
-        setHiddenRelays(me.hiddenRelays || {});
+        relayQueueRef.current?.seed(me.hiddenRelays || {});
         setPortalRelays(me.portalRelays || []);
       },
       (err) => {
@@ -431,33 +464,7 @@ export function UserSettings({
 
   const toggleRelayVisibility = async (gatePhone: string, relay: number, visible: boolean) => {
     setRelayError('');
-    const prevHidden = hiddenRelays;
-    const prevPortal = portalRelays;
-    const nextMap: Record<string, number[]> = { ...hiddenRelays };
-    const set = new Set(nextMap[gatePhone] || []);
-    if (visible) set.delete(relay);
-    if (!visible) set.add(relay);
-    if (set.size) nextMap[gatePhone] = [...set].sort((a, b) => a - b);
-    if (!set.size) delete nextMap[gatePhone];
-    setHiddenRelays(nextMap);
-    setPortalRelays((prev) =>
-      prev.map((g) =>
-        g.phone !== gatePhone
-          ? g
-          : {
-              ...g,
-              relays: g.relays.map((r) => (r.relay === relay ? { ...r, hidden: !visible } : r)),
-            },
-      ),
-    );
-    try {
-      await api('PUT', '/api/me', { hiddenRelays: nextMap });
-      onSaved();
-    } catch (err) {
-      setHiddenRelays(prevHidden);
-      setPortalRelays(prevPortal);
-      setRelayError(`Not saved: ${errorText(err)}`);
-    }
+    await relayQueueRef.current?.toggle(gatePhone, relay, visible);
   };
 
   const toggleDiagnostics = async (enabled: boolean) => {
@@ -602,6 +609,7 @@ export function UserSettings({
     }
     setSigningOut(true);
     try {
+      endClientSession();
       await api('DELETE', '/api/session').catch(() => {});
       onSaved();
     } finally {
@@ -1117,6 +1125,8 @@ export function UserSettings({
         </Surface>
       )}
 
+      <ShareInvitesCard onChanged={onShareInvitesChanged ?? onSaved} />
+
       {!hybridSocialSession && <ActiveSessions key={session.user} />}
 
       {webFirebaseConfigured && (
@@ -1197,6 +1207,8 @@ export function UserSettings({
           </Stack>
         </Surface>
       )}
+
+      <DeleteAccountSection onDeleted={onSaved} />
 
       {onSignOut && (
         <Surface level={1} pad={20}>

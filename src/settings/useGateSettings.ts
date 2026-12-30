@@ -7,15 +7,11 @@
 import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { GateCapabilities, GateSettingRow, SettingsReply } from '../types.ts';
 import { errorText, useGateCapabilities, WorkingCopySavedContext, type GateApi } from '../api.ts';
+import { isAbortError, useRequestGuard } from '../lib/request-guard.ts';
 import { stripMaskedSecretEdits } from './setting-value-1812.ts';
 
-/**
- * Gs show.
- *
- * @param value - Input value.
- * @returns Computed result.
- */
-export const gsShow = (value: string) => (value === '' ? '(empty)' : `"${value}"`);
+/** Formats a gate setting value for tooltips/diffs, rendering empty strings explicitly. */
+export const formatSettingDisplay = (value: string) => (value === '' ? '(empty)' : `"${value}"`);
 
 /** Filters setting rows to those with no `requires` capability or a truthy capability flag. */
 export function filterSettingsByCapabilities(
@@ -23,6 +19,33 @@ export function filterSettingsByCapabilities(
   capabilities?: GateCapabilities | null,
 ): GateSettingRow[] {
   return fields.filter((row) => !(row.requires && !capabilities?.[row.requires]));
+}
+
+/**
+ * Runs a `PUT /settings` save that survives unmount (only skips local React updates when unmounted)
+ * while ignoring results when `gapi` has switched to a different gate.
+ */
+export async function runGateSettingsSave<T>(opts: {
+  reqGapi: GateApi;
+  getCurrentGapi: () => GateApi;
+  isMounted: () => boolean;
+  body: Record<string, string>;
+  onClearEdits: (body: Record<string, string>) => void;
+  load: () => Promise<void>;
+  saved: () => T | Promise<T>;
+}) {
+  const result = await opts.reqGapi<{
+    changed: { name: string; from: string; to: string }[];
+    changedBlocks: number[];
+  }>('PUT', '/settings', opts.body);
+  if (opts.getCurrentGapi() !== opts.reqGapi) return null;
+  if (opts.isMounted()) {
+    opts.onClearEdits(opts.body);
+    await Promise.all([opts.load(), opts.saved()]);
+  } else {
+    await opts.saved();
+  }
+  return result;
 }
 
 export type GateSettings = ReturnType<typeof useGateSettings>;
@@ -41,26 +64,48 @@ export function useGateSettings(gapi: GateApi) {
   const [edits, setEdits] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
-  const reqId = useRef(0);
+  const mountedRef = useRef(true);
+  const gapiRef = useRef(gapi);
+  gapiRef.current = gapi;
+  const loadGuard = useRequestGuard();
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const load = useCallback(async () => {
-    const id = ++reqId.current;
+    const token = loadGuard.begin();
     try {
-      const next = await gapi<SettingsReply>('GET', '/settings');
-      if (reqId.current === id) {
+      const next = await gapi<SettingsReply>('GET', '/settings', undefined, {
+        signal: token.signal,
+      });
+      if (token.isCurrent()) {
         setReply(next);
         setError('');
       }
     } catch (err) {
-      if (reqId.current === id) {
-        setReply(null);
-        setError(errorText(err));
-      }
+      if (isAbortError(err) || !token.isCurrent()) return;
+      setReply(null);
+      setError(errorText(err));
+    } finally {
+      token.done();
     }
-  }, [gapi]);
+  }, [gapi, loadGuard]);
+
   useEffect(() => {
+    setReply(null);
+    setError('');
+    setEdits({});
+    savingRef.current = false;
+    setSaving(false);
     void load();
-  }, [load]);
+    return () => {
+      loadGuard.abort();
+    };
+  }, [load, loadGuard]);
 
   const allFields = reply ? reply.fields : [];
   const fields = filterSettingsByCapabilities(allFields, capabilities);
@@ -88,23 +133,32 @@ export function useGateSettings(gapi: GateApi) {
       : { ...edits };
     const body = stripMaskedSecretEdits(fields, rawBody);
     if (Object.keys(body).length === 0) return null;
+    const reqGapi = gapi;
     savingRef.current = true;
     setSaving(true);
     try {
-      const result = await gapi<{
-        changed: { name: string; from: string; to: string }[];
-        changedBlocks: number[];
-      }>('PUT', '/settings', body);
-      setEdits((current) =>
-        Object.fromEntries(
-          Object.entries(current).filter(([k, v]) => !(k in body && body[k] === v)),
-        ),
-      );
-      await Promise.all([load(), saved()]);
-      return result;
+      return await runGateSettingsSave({
+        reqGapi,
+        getCurrentGapi: () => gapiRef.current,
+        isMounted: () => mountedRef.current,
+        body,
+        onClearEdits: (savedBody) =>
+          setEdits((current) =>
+            Object.fromEntries(
+              Object.entries(current).filter(([k, v]) => !(k in savedBody && savedBody[k] === v)),
+            ),
+          ),
+        load,
+        saved,
+      });
+    } catch (err) {
+      if (gapiRef.current !== reqGapi || !mountedRef.current) return null;
+      throw err;
     } finally {
-      savingRef.current = false;
-      setSaving(false);
+      if (gapiRef.current === reqGapi) {
+        savingRef.current = false;
+        if (mountedRef.current) setSaving(false);
+      }
     }
   };
   const discard = (keys?: string[]) =>

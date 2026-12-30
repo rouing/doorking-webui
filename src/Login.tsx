@@ -15,7 +15,12 @@ import type {
 } from './types.ts';
 import { api, ApiError, errorText, lsGet, lsSet } from './api.ts';
 import { GateBrandHeader } from './components/GateBrandHeader.tsx';
-import { detectWebSurface, logWebEvent, startWebTrace } from './firebase.ts';
+import {
+  clearPendingAuthSignInMethod,
+  detectWebSurface,
+  setPendingAuthSignInMethod,
+  startWebTrace,
+} from './firebase.ts';
 import {
   extractGateSlugFromSearch,
   normalizeLookupIdentifier,
@@ -195,12 +200,14 @@ export function Login({
     const trace = startWebTrace('auth_sign_in');
     trace?.putAttribute('method', 'sso');
     trace?.putAttribute('surface', detectWebSurface());
+    setPendingAuthSignInMethod('sso');
     startSso('/api/sso/start', { provider: provider.id }).then(
       () => {
         trace?.putAttribute('result', 'redirect');
         trace?.stop();
       },
       (err) => {
+        clearPendingAuthSignInMethod();
         trace?.putAttribute('result', 'error');
         trace?.stop();
         setError(errorText(err));
@@ -213,9 +220,11 @@ export function Login({
     onClearSocialError?.();
     setBusySocialId(provider.id);
     const gateSlug = extractGateSlugFromSearch(window.location.search);
+    const surface = detectWebSurface();
     const trace = startWebTrace('auth_sign_in');
     trace?.putAttribute('method', 'social');
-    trace?.putAttribute('surface', detectWebSurface());
+    trace?.putAttribute('surface', surface);
+    setPendingAuthSignInMethod('social');
     startSocialAuth('/api/social/start', {
       provider: provider.id,
       ...(gateSlug ? { gateSlug } : {}),
@@ -225,6 +234,7 @@ export function Login({
         trace?.stop();
       },
       (err) => {
+        clearPendingAuthSignInMethod();
         trace?.putAttribute('result', 'error');
         trace?.stop();
         setError(errorText(err));
@@ -239,9 +249,14 @@ export function Login({
    *
    * @param optionsJSON - `PasskeyOptions` value.
    * @param response - WebAuthn browser response payload.
+   * @param method - Analytics method label (`passkey` or `passkey_autofill`).
    * @throws Error when validation or the underlying operation fails.
    */
-  async function passkeySession(optionsJSON: PasskeyOptions, response: AuthenticationResponseJSON) {
+  async function passkeySession(
+    optionsJSON: PasskeyOptions,
+    response: AuthenticationResponseJSON,
+    method: 'passkey' | 'passkey_autofill' = 'passkey',
+  ) {
     try {
       await api('POST', '/api/passkey/session', { response });
     } catch (err) {
@@ -256,11 +271,7 @@ export function Login({
       }
       throw err;
     }
-    logWebEvent('auth_sign_in', {
-      method: 'passkey',
-      surface: detectWebSurface(),
-      result: 'success',
-    });
+    setPendingAuthSignInMethod(method);
     onSignedIn();
   }
 
@@ -273,7 +284,7 @@ export function Login({
       trace?.putAttribute('method', 'passkey_autofill');
       trace?.putAttribute('surface', detectWebSurface());
       try {
-        await passkeySession(optionsJSON, response);
+        await passkeySession(optionsJSON, response, 'passkey_autofill');
         trace?.putAttribute('result', 'success');
       } catch (err) {
         trace?.putAttribute('result', isPasskeyCancelled(err) ? 'cancelled' : 'error');
@@ -335,7 +346,7 @@ export function Login({
       lsSet('dk-user', remember ? user : '');
       setPassword('');
       trace?.putAttribute('result', 'success');
-      logWebEvent('auth_sign_in', { method: 'password', surface, result: 'success' });
+      setPendingAuthSignInMethod('password');
       onSignedIn();
       void savePasskeyAfterSignIn();
     } catch (err) {

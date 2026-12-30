@@ -29,6 +29,8 @@ interface DirectoryFilterBarProps {
   deviceOnlyCount1812: number;
   rowsCount: number;
   limit: number;
+  selectionMode: boolean;
+  onToggleSelect: () => void;
   onToggleAdd: () => void;
   onOpenImport: () => void;
   onExportCsv: () => void;
@@ -51,6 +53,8 @@ export function DirectoryFilterBar({
   deviceOnlyCount1812,
   rowsCount,
   limit,
+  selectionMode,
+  onToggleSelect,
   onToggleAdd,
   onOpenImport,
   onExportCsv,
@@ -63,8 +67,18 @@ export function DirectoryFilterBar({
           onChange={setFilter}
           placeholder={vendor ? 'Search vendors' : 'Search residents'}
         />
-        <Inline align="center" justify="space-between" gap={8}>
-          <Inline gap={6} align="center" wrap>
+        {!readOnly && list && (
+          <div className="dk-chip-row">
+            <Button variant={selectionMode ? 'filled' : 'tonal'} size="s" onClick={onToggleSelect}>
+              {selectionMode ? 'Done selecting' : 'Select'}
+            </Button>
+            <Button variant="tonal" size="s" onClick={onOpenImport}>
+              Import CSV
+            </Button>
+          </div>
+        )}
+        <Inline align="center" justify="space-between" gap={8} wrap>
+          <div className="dk-chip-row">
             {is1812 ? (
               <>
                 <MobileFilterChip
@@ -106,7 +120,7 @@ export function DirectoryFilterBar({
                 );
               })
             )}
-          </Inline>
+          </div>
           {list && (
             <StatusChip
               size="sm"

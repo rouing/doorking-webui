@@ -24,28 +24,32 @@ export interface BridgeAdminFeedback {
 }
 
 export interface BridgeAdminClient {
-  getStatus: () => Promise<BridgeAdminStatus>;
-  getConfig: () => Promise<BridgeAdminConfig>;
+  getStatus: (signal?: AbortSignal) => Promise<BridgeAdminStatus>;
+  getConfig: (signal?: AbortSignal) => Promise<BridgeAdminConfig>;
   setConfig: (
     body: BridgeAdminConfigUpdate,
   ) => Promise<{ ok: boolean; trialId: string | null; trialSeconds: number; restarting: boolean }>;
-  getConfigTrial: () => Promise<BridgeConfigTrialStatus>;
-  getLogs: (since?: number, max?: number) => Promise<BridgeLogsPage>;
+  getConfigTrial: (signal?: AbortSignal) => Promise<BridgeConfigTrialStatus>;
+  getLogs: (since?: number, max?: number, signal?: AbortSignal) => Promise<BridgeLogsPage>;
   restart: () => Promise<{ ok: boolean; restarting: boolean }>;
-  getRadio: () => Promise<BridgeRadioInfo>;
+  getRadio: (signal?: AbortSignal) => Promise<BridgeRadioInfo>;
   setRadio: (body: BridgeRadioSettings & { farUnitAcknowledged: true }) => Promise<BridgeAtResult>;
   runRadioAt: (body: { commands: string[]; farUnitAcknowledged: true }) => Promise<BridgeAtResult>;
   recoverRadio: () => Promise<BridgeAtResult>;
   issueLocalAuthGrant: (ttlS?: number) => Promise<BridgeLocalAuthGrant>;
   revealLocalUser: () => Promise<BridgeLocalUserReveal>;
-  getAudit: (limit?: number, before?: number | null) => Promise<BridgeAuditPage>;
+  getAudit: (
+    limit?: number,
+    before?: number | null,
+    signal?: AbortSignal,
+  ) => Promise<BridgeAuditPage>;
   startOta: (releaseId: string) => Promise<{
     releaseId: string;
     boardVariant: BridgeBoardVariant;
     version: string;
     status: string;
   }>;
-  getOtaStatus: () => Promise<{ ota: BridgeOtaStatus | null }>;
+  getOtaStatus: (signal?: AbortSignal) => Promise<{ ota: BridgeOtaStatus | null }>;
   abortOta: () => Promise<{ aborted: boolean }>;
 }
 

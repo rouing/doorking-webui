@@ -1,6 +1,23 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { IconButton, Tab, Tabs } from 'material/react';
-import type { GateInfo, ResidentRow } from './types.ts';
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from 'react';
+import {
+  BottomSheet,
+  Button,
+  IconButton,
+  NavigationRail,
+  NavigationRailItem,
+  Tab,
+  Tabs,
+} from 'material/react';
+import type { GateCapabilities, GateInfo, ResidentRow } from './types.ts';
 import {
   api,
   DraftActionsContext,
@@ -13,6 +30,7 @@ import {
   type DraftActions,
   type SocialHashNotice,
 } from './api.ts';
+import { endClientSession } from './lib/session-teardown.ts';
 import { useGateData, useGateJob } from './gate-data.ts';
 import { useBackLayer } from './back.ts';
 import { usePhone } from './phone.ts';
@@ -31,18 +49,22 @@ import { LiveView } from './camera/LiveView.tsx';
 import { SnapViewer, type CardSnapshotTarget, type SnapshotTarget } from './camera/SnapViews.tsx';
 import { useSnapshots } from './camera/snapshots.ts';
 import { useConfirm } from './Confirm.tsx';
-import { Alert, DisabledFieldset, ICON_SVG, Inline } from './ui/index.ts';
+import { Alert, DisabledFieldset, ICON_SVG, Inline, Stack } from './ui/index.ts';
 import { gateLabel } from './Gates.tsx';
 import { JobDock, type DockState } from './JobDock.tsx';
 import { Directory } from './panes/Directory.tsx';
 import { useGateActions, workingCopyState } from './panes/WorkingCopyBar.tsx';
 import {
+  backKeepsPageMounted,
   BOARD_SETTING_TABS,
   isBoardSettingPage,
+  NAV,
   PAGE_TITLES,
   pageShown,
+  PINNED_NAV,
   type NavKey,
 } from './nav/pages.ts';
+import { GateSwitcher } from './nav/GateSwitcher.tsx';
 import { GateSheet, PhoneTabBar, PhoneTopBar, TAB_PAGES } from './nav/PhoneNav.tsx';
 import { PhoneMorePage } from './nav/PhoneMorePage.tsx';
 import { QuickJump } from './nav/QuickJump.tsx';
@@ -53,7 +75,7 @@ import { Schedules } from './panes/Schedules.tsx';
 import { ApbPage } from './settings/ApbPage.tsx';
 import { GateSettingsPage } from './settings/GateSettingsEditor.tsx';
 import { FacilityPage, HolidaysPage } from './settings/ListPages.tsx';
-import { DeviceAssociation } from './settings/LocalPrefs.tsx';
+import { DeviceAssociation } from './settings/ServerPrefs.tsx';
 import {
   ElevatorPage,
   HoldOpenPage,
@@ -85,6 +107,134 @@ const EDIT_PAGES: NavKey[] = [
 ];
 const ADMIN_ONLY_PAGES: NavKey[] = ['schedules'];
 const MAX_NAV_HISTORY = 25;
+const TABLET_QUERY =
+  typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+    ? window.matchMedia('(min-width: 761px) and (max-width: 1024px)')
+    : null;
+const DEFAULT_RAIL_ICON = { icon: ICON_SVG.tuneOutlined, selected: ICON_SVG.tuneOutlined };
+const RAIL_ICONS: Partial<Record<NavKey, { icon: string; selected: string }>> = {
+  residents: { icon: ICON_SVG.peopleOutlined, selected: ICON_SVG.people },
+  vendors: { icon: ICON_SVG.workOutlined, selected: ICON_SVG.work },
+  transactions: { icon: ICON_SVG.listAltOutlined, selected: ICON_SVG.listAlt },
+  audit: { icon: ICON_SVG.analyticsOutlined, selected: ICON_SVG.analyticsOutlined },
+  relays: { icon: ICON_SVG.lockOpenOutlined, selected: ICON_SVG.lockOpen },
+  history: { icon: ICON_SVG.historyOutlined, selected: ICON_SVG.history },
+  schedules: { icon: ICON_SVG.scheduleOutlined, selected: ICON_SVG.schedule },
+  prefs: { icon: ICON_SVG.settingsOutlined, selected: ICON_SVG.settingsOutlined },
+  user: { icon: ICON_SVG.personOutlined, selected: ICON_SVG.person },
+};
+
+/**
+ * Tablet NavigationRail destinations built directly from the capability-filtered nav model,
+ * plus the Account item.
+ */
+export function tabletRailItems(
+  elevators: boolean,
+  capabilities?: GateCapabilities | null,
+): { key: NavKey; label: string; icon: string; selectedIcon: string }[] {
+  const out: { key: NavKey; label: string; icon: string; selectedIcon: string }[] = [];
+  for (const item of [...NAV, ...PINNED_NAV]) {
+    if ('key' in item && pageShown(item.key, elevators, capabilities)) {
+      const pair = RAIL_ICONS[item.key] ?? DEFAULT_RAIL_ICON;
+      out.push({ key: item.key, label: item.label, icon: pair.icon, selectedIcon: pair.selected });
+    }
+  }
+  out.push({
+    key: 'user',
+    label: 'Account',
+    icon: ICON_SVG.personOutlined,
+    selectedIcon: ICON_SVG.person,
+  });
+  return out;
+}
+function useTablet(): boolean {
+  return useSyncExternalStore(
+    (onChange) => {
+      if (!TABLET_QUERY) return () => {};
+      TABLET_QUERY.addEventListener('change', onChange);
+      return () => TABLET_QUERY.removeEventListener('change', onChange);
+    },
+    () => Boolean(TABLET_QUERY?.matches),
+    () => false,
+  );
+}
+
+interface TabletMenuSheetProps {
+  open: boolean;
+  gate: GateInfo;
+  onClose: () => void;
+  onSwitchGate: (to: GateInfo) => void;
+  onAllGates: () => void;
+  onOpenPortal?: () => void;
+  onSignOut: () => void;
+}
+
+export function TabletMenuSheet({
+  open,
+  gate,
+  onClose,
+  onSwitchGate,
+  onAllGates,
+  onOpenPortal,
+  onSignOut,
+}: TabletMenuSheetProps) {
+  return (
+    <BottomSheet
+      modal
+      expanded={open}
+      open={open}
+      headline="Gate & account"
+      aria-label="Gate and account"
+      onClose={onClose}
+    >
+      <Stack gap={10} style={{ padding: '4px 0 env(safe-area-inset-bottom)' }}>
+        <GateSwitcher
+          gate={gate}
+          onSwitch={(to) => {
+            onClose();
+            onSwitchGate(to);
+          }}
+          onAllGates={() => {
+            onClose();
+            onAllGates();
+          }}
+        />
+        <Button
+          variant="tonal"
+          className="dk-btn-full"
+          onClick={() => {
+            onClose();
+            onAllGates();
+          }}
+        >
+          All gates
+        </Button>
+        {onOpenPortal && (
+          <Button
+            variant="tonal"
+            className="dk-btn-full"
+            onClick={() => {
+              onClose();
+              onOpenPortal();
+            }}
+          >
+            Resident Portal
+          </Button>
+        )}
+        <Button
+          variant="tonal"
+          className="dk-btn-full dk-tone-error"
+          onClick={() => {
+            onClose();
+            onSignOut();
+          }}
+        >
+          Sign out
+        </Button>
+      </Stack>
+    </BottomSheet>
+  );
+}
 
 interface NavEntry {
   nav: NavKey;
@@ -153,6 +303,7 @@ export function GateApp({
   navRef.current = nav;
   moreHubRef.current = moreHub;
   const [gateSheet, setGateSheet] = useState(false); // the Gate tab's sheet (phones)
+  const [tabletMenuOpen, setTabletMenuOpen] = useState(false); // gate & account menu (tablets)
   const [liveRelaysSheet, setLiveRelaysSheet] = useState(false); // slide-up Live Relays sheet (phones)
   const [webSerialModal, setWebSerialModal] = useState<{
     open: boolean;
@@ -169,9 +320,21 @@ export function GateApp({
   const [quickJump, setQuickJump] = useState(false); // global Cmd/Ctrl+K search dialog
   const [actionInfo, setActionInfo] = useState(''); // the outcome of Reset to Gate / Send to gate (sidebar or Gate sheet)
   const [draft, setDraft] = useState<DraftActions | null>(null);
+  const draftRef = useRef<DraftActions | null>(draft);
+  draftRef.current = draft;
   const [pageKey, setPageKey] = useState(0); // bumped to reload the open page (its settings) after Reset to Gate
   const [error, setError] = useState('');
   const [dialog, confirm] = useConfirm();
+  const leaveDraft = useCallback(async (): Promise<boolean> => {
+    const count = draftRef.current?.unsaved ?? 0;
+    if (count <= 0) return true;
+    return confirm({
+      title: 'Leave with unsaved changes?',
+      body: `You have ${count} unsaved change${count === 1 ? '' : 's'} on this page. Leaving discards them.`,
+      action: 'Leave',
+      color: 'red',
+    });
+  }, [confirm]);
   const connTypeCheck = useRef(false); // a connection type change is being checked: the gate's capabilities reload when it succeeds
   /** When a pull or send finishes, the data reloads and its page shows. */
   const {
@@ -182,7 +345,11 @@ export function GateApp({
   } = useGateJob(gate.phoneNumber, gapi, {
     onRunning: () => setDock((current) => (current === 'closed' ? 'open' : current)),
     onFinished: (finished) => {
-      setNav(finished.what === 'transactions' ? 'transactions' : 'residents');
+      const nextNav: NavKey = finished.what === 'transactions' ? 'transactions' : 'residents';
+      navRef.current = nextNav;
+      moreHubRef.current = false;
+      setMoreHub(false);
+      setNav(nextNav);
       window.scrollTo(0, 0);
       void loadData();
       if (connTypeCheck.current) {
@@ -198,7 +365,11 @@ export function GateApp({
   useEffect(() => {
     document.title = `${gateLabel(gate)} · Doorking Gate`;
   }, [gate]);
-  const phone = usePhone();
+  const isPhone = usePhone();
+  const isTablet = useTablet();
+  useEffect(() => {
+    if (!isTablet) setTabletMenuOpen(false);
+  }, [isTablet]);
 
   useEffect(() => {
     void loadData();
@@ -262,17 +433,22 @@ export function GateApp({
     }
   }
 
-  const allGates = async () => {
+  const doAllGates = async () => {
     await api('DELETE', '/api/session/gate').catch(() => {});
     document.title = 'Doorking Gate';
     onChange();
   };
+  const allGates = async () => {
+    if (!(await leaveDraft())) return;
+    await doAllGates();
+  };
   /**
    * Opens another of the user's gates (the server session keeps the open gate; App then shows it).
    *
-   * @param to - Recipient email address.
+   * @param to - Target gate summary.
    */
   const switchGate = async (to: GateInfo) => {
+    if (!(await leaveDraft())) return;
     setMoreHub(false);
     try {
       await api('PUT', '/api/session/gate', { phoneNumber: to.phoneNumber });
@@ -281,7 +457,15 @@ export function GateApp({
       setError(errorText(err));
     }
   };
+  const openPortal = onOpenPortal
+    ? () => {
+        void leaveDraft().then((ok) => {
+          if (ok) onOpenPortal();
+        });
+      }
+    : undefined;
   const signOut = async () => {
+    endClientSession();
     await api('DELETE', '/api/session').catch(() => {});
     onChange();
   };
@@ -296,9 +480,9 @@ export function GateApp({
   /**
    * A new page starts at its top (a resident opened from Transactions scrolls itself into view instead).
    *
-   * @param key - Lookup key, API key, or setting key.
+   * @param key - Target page key.
    */
-  const go = (key: NavKey) => {
+  const doGo = (key: NavKey) => {
     if (navRef.current !== key || moreHubRef.current)
       pushHistory(navRef.current, moreHubRef.current);
     navRef.current = key;
@@ -310,6 +494,18 @@ export function GateApp({
     setLiveRelaysSheet(false);
     window.scrollTo(0, 0);
   };
+  const tryGo = async (key: NavKey): Promise<boolean> => {
+    if (navRef.current === key) {
+      doGo(key);
+      return true;
+    }
+    if (!(await leaveDraft())) return false;
+    doGo(key);
+    return true;
+  };
+  const go = (key: NavKey) => {
+    void tryGo(key);
+  };
   const openMoreHub = () => {
     if (!moreHubRef.current) pushHistory(navRef.current, moreHubRef.current);
     moreHubRef.current = true;
@@ -318,9 +514,9 @@ export function GateApp({
     setMoreHub(true);
     window.scrollTo(0, 0);
   };
-  const isSubPage = (key: NavKey, hub: boolean) => phone && !hub && !TAB_PAGES.includes(key);
+  const isSubPage = (key: NavKey, hub: boolean) => isPhone && !hub && !TAB_PAGES.includes(key);
   const isPhoneSubPage = isSubPage(effectiveNav, moreHub);
-  const goBack = (): boolean => {
+  const doGoBack = (): boolean => {
     const prev = navHistoryRef.current;
     const target = prev[prev.length - 1];
     if (target) {
@@ -345,20 +541,34 @@ export function GateApp({
     }
     return false;
   };
-  useBackLayer(true, allGates);
-  useBackLayer(navHistory.length > 0 || isPhoneSubPage, goBack);
+  const leaveForBack = useCallback(async (): Promise<boolean> => {
+    const target = navHistoryRef.current[navHistoryRef.current.length - 1];
+    if (backKeepsPageMounted(navRef.current, target?.nav)) return true;
+    return leaveDraft();
+  }, [leaveDraft]);
+  const goBack = () => {
+    void leaveForBack().then((ok) => {
+      if (ok) doGoBack();
+    });
+  };
+  useBackLayer(true, doAllGates, leaveDraft);
+  useBackLayer(navHistory.length > 0 || isPhoneSubPage, doGoBack, leaveForBack);
   useBackLayer(gateSheet, () => setGateSheet(false));
+  useBackLayer(tabletMenuOpen, () => setTabletMenuOpen(false));
   useBackLayer(dock === 'open', () => setDock('min'));
   const openResident = (resident: ResidentRow) => {
     const targetNav: NavKey = resident.type === 'Vendor' && showVendors ? 'vendors' : 'residents';
-    if (navRef.current !== targetNav || moreHubRef.current)
-      pushHistory(navRef.current, moreHubRef.current);
-    navRef.current = targetNav;
-    moreHubRef.current = false;
-    setNav(targetNav);
-    setMoreHub(false);
-    setGateSheet(false);
-    setHighlight(resident.directoryCode);
+    void leaveDraft().then((ok) => {
+      if (!ok) return;
+      if (navRef.current !== targetNav || moreHubRef.current)
+        pushHistory(navRef.current, moreHubRef.current);
+      navRef.current = targetNav;
+      moreHubRef.current = false;
+      setNav(targetNav);
+      setMoreHub(false);
+      setGateSheet(false);
+      setHighlight(resident.directoryCode);
+    });
   };
   const running = job?.state === 'running';
   const relays = gate.openableRelays;
@@ -438,6 +648,7 @@ export function GateApp({
         list={residents}
         cameras={cameras}
         user={session.user}
+        isServerAdmin={session.isServerAdmin}
         emailEnabled={session.emailEnabled}
         socialConfigured={Boolean(session.social?.length)}
         hubOrigin={session.hubOrigin}
@@ -456,7 +667,7 @@ export function GateApp({
       <UserSettings
         session={session}
         onSaved={onChange}
-        onSignOut={phone ? signOut : undefined}
+        onSignOut={isPhone || isTablet ? signOut : undefined}
         socialLinkNotice={socialLinkNotice}
         onDismissSocialLinkNotice={onDismissSocialLinkNotice}
       />
@@ -533,6 +744,30 @@ export function GateApp({
     [features.elevators, caps],
   );
 
+  const confirmedDraft: DraftActions | null = useMemo(
+    () =>
+      draft
+        ? {
+            ...draft,
+            discard: () => {
+              void confirm({
+                title: 'Discard unsaved changes?',
+                body: `This discards ${draft.unsaved} unsaved change${draft.unsaved === 1 ? '' : 's'} on this page.`,
+                action: 'Discard',
+                color: 'red',
+              }).then((ok) => {
+                if (ok) draft.discard();
+              });
+            },
+          }
+        : null,
+    [draft, confirm],
+  );
+  const railItems = useMemo(
+    () => tabletRailItems(features.elevators, caps),
+    [features.elevators, caps],
+  );
+
   const hasPortalUnit =
     Boolean(
       prefs.residentPortal?.enabled &&
@@ -543,7 +778,7 @@ export function GateApp({
     <div className="app">
       {dialog}
       {actions.dialog}
-      {phone && (
+      {isPhone && (
         <PhoneTopBar
           gateName={gateLabel(gate)}
           logoUrl={gate.logoUrl}
@@ -557,6 +792,11 @@ export function GateApp({
           running={running}
           rightAction={
             <Inline gap={0} align="center" style={{ flexShrink: 0 }}>
+              <IconButton
+                aria-label="Quick search"
+                icon={ICON_SVG.search}
+                onClick={() => setQuickJump(true)}
+              />
               {moreHub ? (
                 cameras ? (
                   <IconButton
@@ -582,11 +822,11 @@ export function GateApp({
                   onClick={() => setTxExportOpen(true)}
                 />
               ) : null}
-              {hasPortalUnit && onOpenPortal && (
+              {hasPortalUnit && openPortal && (
                 <IconButton
                   aria-label="Switch to resident portal"
                   icon={ICON_SVG.swapHorizOutlined}
-                  onClick={onOpenPortal}
+                  onClick={openPortal}
                 />
               )}
             </Inline>
@@ -594,7 +834,64 @@ export function GateApp({
           onOpenGate={openGateSheet}
         />
       )}
-      {!phone && (
+      {!isPhone && isTablet && (
+        <aside
+          style={{
+            position: 'sticky',
+            top: 0,
+            height: '100dvh',
+            flexShrink: 0,
+            overflowY: 'auto',
+            paddingLeft: 'env(safe-area-inset-left)',
+            backgroundColor: 'var(--mtrl-sys-color-surface-container-low)',
+            borderRight: '1px solid var(--mtrl-sys-color-outline-variant)',
+          }}
+        >
+          <NavigationRail
+            aria-label="Gate navigation"
+            value={railItems.some((item) => item.key === effectiveNav) ? effectiveNav : null}
+            noToggle
+            header={
+              <div
+                style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'center' }}
+              >
+                <IconButton
+                  aria-label="Quick search"
+                  icon={ICON_SVG.search}
+                  onClick={() => setQuickJump(true)}
+                />
+                <IconButton
+                  aria-label="Open gate connection"
+                  icon={ICON_SVG.fenceOutlined}
+                  onClick={openGateSheet}
+                />
+                <IconButton
+                  aria-label="Gate and account menu"
+                  icon={ICON_SVG.moreHoriz}
+                  onClick={() => setTabletMenuOpen(true)}
+                />
+              </div>
+            }
+            onChange={(event) => {
+              const next = event.detail.value;
+              if (railItems.some((item) => item.key === next)) {
+                go(next as NavKey);
+              }
+            }}
+          >
+            {railItems.map((item) => (
+              <NavigationRailItem
+                key={item.key}
+                value={item.key}
+                label={item.label}
+                icon={item.icon}
+                selectedIcon={item.selectedIcon}
+              />
+            ))}
+          </NavigationRail>
+        </aside>
+      )}
+      {!isPhone && !isTablet && (
         <aside className="sidebar">
           <SidebarItems
             gate={gate}
@@ -608,7 +905,7 @@ export function GateApp({
             readOnly={readOnly}
             isAdmin={isAdmin}
             workingCopy={workingCopy}
-            draft={draft}
+            draft={confirmedDraft}
             onGo={go}
             onOpenSearch={() => {
               setMoreHub(false);
@@ -619,18 +916,18 @@ export function GateApp({
             onPull={pull}
             onShowProgress={() => setDock('open')}
             onNotify={setActionInfo}
-            onOpenPortal={hasPortalUnit ? onOpenPortal : undefined}
+            onOpenPortal={hasPortalUnit ? openPortal : undefined}
             onOpenWebSerial={openWebSerial}
             onSignOut={signOut}
           />
         </aside>
       )}
       <main className="content">
-        {phone && !moreHub && isBoardSettingPage(effectiveNav) && (
+        {(isPhone || isTablet) && !moreHub && isBoardSettingPage(effectiveNav) && (
           <div
             style={{
               borderBottom: '1px solid var(--mtrl-sys-color-outline-variant)',
-              marginInline: -16,
+              marginInline: isPhone ? -16 : -28,
               marginBottom: 16,
             }}
           >
@@ -671,16 +968,17 @@ export function GateApp({
             {actionInfo}
           </Alert>
         )}
-        {phone && moreHub ? (
+        {isPhone && moreHub && (
           <PhoneMorePage
             gate={gate}
             user={session.user}
             onGo={go}
             onLiveRelays={liveRelaysAction}
             onAllGates={allGates}
-            onOpenPortal={hasPortalUnit ? onOpenPortal : undefined}
+            onOpenPortal={hasPortalUnit ? openPortal : undefined}
           />
-        ) : (
+        )}
+        <div hidden={isPhone && moreHub}>
           <GateCapabilitiesContext.Provider value={caps}>
             <GateRoleContext.Provider value={gate.role}>
               <ReadOnlyContext.Provider value={readOnly}>
@@ -699,21 +997,10 @@ export function GateApp({
               </ReadOnlyContext.Provider>
             </GateRoleContext.Provider>
           </GateCapabilitiesContext.Provider>
-        )}
+        </div>
       </main>
-      {phone && (
+      {(isPhone || isTablet) && (
         <>
-          <PhoneTabBar
-            page={effectiveNav}
-            showVendors={showVendors}
-            menuOpen={moreHub}
-            gateOpen={gateSheet}
-            running={running}
-            unsavedCount={draft?.unsaved ?? 0}
-            onGo={go}
-            onOpenGate={openGateSheet}
-            onOpenMore={openMoreHub}
-          />
           <GateSheet
             open={gateSheet}
             onOpenChange={setGateSheet}
@@ -722,7 +1009,7 @@ export function GateApp({
             readOnly={readOnly}
             isAdmin={isAdmin}
             workingCopy={workingCopy}
-            draft={draft}
+            draft={confirmedDraft}
             onPull={pull}
             onShowProgress={() => setDock('open')}
             onLiveRelays={liveRelaysAction}
@@ -735,6 +1022,23 @@ export function GateApp({
             writesEnabled={caps.writesEnabled}
             onOpenWebSerial={(mode) => openWebSerial(mode, false)}
           />
+          {isTablet && (
+            <TabletMenuSheet
+              open={tabletMenuOpen}
+              gate={gate}
+              onClose={() => setTabletMenuOpen(false)}
+              onSwitchGate={(to) => {
+                void switchGate(to);
+              }}
+              onAllGates={() => {
+                void allGates();
+              }}
+              onOpenPortal={hasPortalUnit ? openPortal : undefined}
+              onSignOut={() => {
+                void signOut();
+              }}
+            />
+          )}
           {liveRelays && (
             <LiveRelaysSheet
               open={liveRelaysSheet}
@@ -749,6 +1053,19 @@ export function GateApp({
             />
           )}
         </>
+      )}
+      {isPhone && (
+        <PhoneTabBar
+          page={effectiveNav}
+          showVendors={showVendors}
+          menuOpen={moreHub}
+          gateOpen={gateSheet}
+          running={running}
+          unsavedCount={draft?.unsaved ?? 0}
+          onGo={go}
+          onOpenGate={openGateSheet}
+          onOpenMore={openMoreHub}
+        />
       )}
       <WebSerialModal
         open={webSerialModal.open}
@@ -767,22 +1084,21 @@ export function GateApp({
           await loadData();
         }}
       />
-      {!phone && (
-        <QuickJump
-          open={quickJump}
-          onOpenChange={setQuickJump}
-          residents={residents?.rows ?? []}
-          transactions={data?.transactions?.rows ?? []}
-          elevators={features.elevators}
-          capabilities={caps}
-          onGoPage={go}
-          onOpenResident={openResident}
-          onOpenTransaction={(tx) => {
-            go('transactions');
-            if (cameras && tx.camera) setViewing(tx);
-          }}
-        />
-      )}
+      <QuickJump
+        open={quickJump}
+        onOpenChange={setQuickJump}
+        residents={residents?.rows ?? []}
+        transactions={data?.transactions?.rows ?? []}
+        elevators={features.elevators}
+        capabilities={caps}
+        onGoPage={go}
+        onOpenResident={openResident}
+        onOpenTransaction={(tx) => {
+          void tryGo('transactions').then((ok) => {
+            if (ok && cameras && tx.camera) setViewing(tx);
+          });
+        }}
+      />
       <JobDock
         job={job}
         state={dock}
@@ -803,7 +1119,7 @@ export function GateApp({
         <LiveView
           phone={gate.phoneNumber}
           settings={cameras}
-          hideFloatingToggle={phone}
+          hideFloatingToggle={isPhone}
           openSignal={liveCamSignal}
         />
       )}

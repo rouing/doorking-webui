@@ -15,7 +15,11 @@ import { errorText, type GateApi } from '../api.ts';
 import { GateBrandHeader } from '../components/GateBrandHeader.tsx';
 import { useConfirm } from '../Confirm.tsx';
 import { gateLabel } from '../Gates.tsx';
-import { resolveDirectSignInContext, validateGateSlugInput } from '../lib/branding.ts';
+import {
+  resolveDirectSignInContext,
+  sanitizeLogoUrl,
+  validateGateSlugInput,
+} from '../lib/branding.ts';
 import { isBannerSlot, prepareGateLogoUpload, type PreparedLogo } from '../lib/logo-resize.ts';
 import { Field } from '../panes/fields.tsx';
 import { usePhone } from '../phone.ts';
@@ -88,12 +92,17 @@ const PREVIEW_THEMES = [
   },
 ] as const;
 
-function urlsFromGate(gate: GateInfo): SlotUrls {
+function urlsFromGate(
+  source: Pick<
+    Partial<GateInfo & GateLogoReply>,
+    'logoUrl' | 'logoDarkUrl' | 'bannerUrl' | 'bannerDarkUrl'
+  >,
+): SlotUrls {
   return {
-    icon: gate.logoUrl ?? null,
-    icon_dark: gate.logoDarkUrl ?? null,
-    banner: gate.bannerUrl ?? null,
-    banner_dark: gate.bannerDarkUrl ?? null,
+    icon: sanitizeLogoUrl(source.logoUrl),
+    icon_dark: sanitizeLogoUrl(source.logoDarkUrl),
+    banner: sanitizeLogoUrl(source.bannerUrl),
+    banner_dark: sanitizeLogoUrl(source.bannerDarkUrl),
   };
 }
 
@@ -361,12 +370,12 @@ export function BrandingCard({
 
   const prevPhoneRef = useRef(gate.phoneNumber);
   useEffect(() => {
-    const nextUrls: SlotUrls = {
-      icon: gate.logoUrl ?? null,
-      icon_dark: gate.logoDarkUrl ?? null,
-      banner: gate.bannerUrl ?? null,
-      banner_dark: gate.bannerDarkUrl ?? null,
-    };
+    const nextUrls = urlsFromGate({
+      logoUrl: gate.logoUrl,
+      logoDarkUrl: gate.logoDarkUrl,
+      bannerUrl: gate.bannerUrl,
+      bannerDarkUrl: gate.bannerDarkUrl,
+    });
     const nextMode: LogoMode = gate.logoMode ?? 'with_name';
     const nextSlug = gate.logoSlug ?? '';
     if (prevPhoneRef.current !== gate.phoneNumber) {
@@ -424,12 +433,7 @@ export function BrandingCard({
   const settingsChanged = logoMode !== savedLogoMode || slugChanged;
 
   const applyLogoReply = (reply: GateLogoReply) => {
-    const nextUrls: SlotUrls = {
-      icon: reply.logoUrl ?? null,
-      icon_dark: reply.logoDarkUrl ?? null,
-      banner: reply.bannerUrl ?? null,
-      banner_dark: reply.bannerDarkUrl ?? null,
-    };
+    const nextUrls = urlsFromGate(reply);
     setSavedUrls(nextUrls);
     setSavedLogoMode(reply.logoMode);
     setSavedSlug(reply.logoSlug ?? '');
@@ -444,12 +448,7 @@ export function BrandingCard({
       setSavedUrls((prev) => ({ ...prev, [slot]: null }));
       return;
     }
-    setSavedUrls({
-      icon: reply.logoUrl ?? null,
-      icon_dark: reply.logoDarkUrl ?? null,
-      banner: reply.bannerUrl ?? null,
-      banner_dark: reply.bannerDarkUrl ?? null,
-    });
+    setSavedUrls(urlsFromGate(reply));
     if (reply.logoMode) {
       setSavedLogoMode(reply.logoMode);
       setLogoMode(reply.logoMode);

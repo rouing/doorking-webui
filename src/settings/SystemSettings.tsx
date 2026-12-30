@@ -46,7 +46,7 @@ import { GateAlertsCard } from './GateAlertsCard.tsx';
 import { GateCustomDomainCard } from './GateCustomDomainCard.tsx';
 import { GateEmailCard } from './GateEmailCard.tsx';
 import { GateSsoCard } from './GateSsoCard.tsx';
-import { DeviceAssociation } from './LocalPrefs.tsx';
+import { DeviceAssociation } from './ServerPrefs.tsx';
 import { firmwareBanners1812 } from './setting-value-1812.ts';
 import { useGateSettings } from './useGateSettings.ts';
 import { AddGateUserCard, ApiKeysCard, GateLoginCard, GateUsersCard } from './GateAccess.tsx';
@@ -308,6 +308,7 @@ interface SystemSettingsProps {
   list: ResidentsReply | null;
   cameras: CameraSettings | null;
   user: string;
+  isServerAdmin?: boolean;
   emailEnabled: boolean;
   socialConfigured?: boolean;
   hubOrigin?: string | null;
@@ -335,6 +336,7 @@ export function SystemSettings({
   list,
   cameras,
   user,
+  isServerAdmin,
   emailEnabled,
   socialConfigured,
   hubOrigin,
@@ -493,6 +495,7 @@ export function SystemSettings({
           <BridgeDevicesCard
             phone={phone}
             gapi={gapi}
+            isServerAdmin={isServerAdmin}
             bridgeHost={transports.bridgeHost}
             jobRunning={jobRunning}
             onChanged={onSessionChange}

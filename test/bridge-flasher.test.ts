@@ -4,6 +4,8 @@ import test from 'node:test';
 import { sha256Hex } from '../src/lib/shared.ts';
 import {
   APP_PARTITION_OFFSET,
+  ESP_IMAGE_HEADER_MAGIC,
+  flashEsp32P4OverWebSerial,
   isEsp32P4Chip,
   MAX_MERGED_IMAGE_BYTES,
   MIN_MERGED_IMAGE_BYTES,
@@ -54,7 +56,46 @@ test('sha256Hex computes standard lowercase hex SHA-256 digests', async () => {
 
 test('APP_PARTITION_OFFSET is 0x30000 and validateAppImage enforces bounds', () => {
   assert.equal(APP_PARTITION_OFFSET, 0x30000);
+  assert.equal(ESP_IMAGE_HEADER_MAGIC, 0xe9);
   assert.equal(validateAppImage(new Uint8Array(0)).ok, false);
   assert.equal(validateAppImage(new Uint8Array(MIN_MERGED_IMAGE_BYTES - 1)).ok, false);
   assert.deepEqual(validateAppImage(new Uint8Array(MIN_MERGED_IMAGE_BYTES)), { ok: true });
+});
+
+test('flashEsp32P4OverWebSerial fails closed when expectedSha256 is missing or mismatched', async () => {
+  const image = new Uint8Array(MIN_MERGED_IMAGE_BYTES);
+  image[0] = ESP_IMAGE_HEADER_MAGIC;
+  await assert.rejects(
+    () => flashEsp32P4OverWebSerial({ image, expectedSha256: '' }),
+    /missing a valid SHA-256/,
+  );
+  await assert.rejects(
+    () => flashEsp32P4OverWebSerial({ image, expectedSha256: 'not-a-hash' }),
+    /missing a valid SHA-256/,
+  );
+  await assert.rejects(
+    () => flashEsp32P4OverWebSerial({ image, expectedSha256: '0'.repeat(64) }),
+    /SHA-256 mismatch/,
+  );
+});
+
+test('flashEsp32P4OverWebSerial accepts locally computed sha256Hex in both merged and app modes', async () => {
+  const image = new Uint8Array(MIN_MERGED_IMAGE_BYTES);
+  image[0] = ESP_IMAGE_HEADER_MAGIC;
+  const localDigest = await sha256Hex(image);
+
+  for (const mode of ['merged', 'app'] as const) {
+    const stages: string[] = [];
+    await assert.rejects(
+      () =>
+        flashEsp32P4OverWebSerial({
+          image,
+          mode,
+          expectedSha256: localDigest,
+          onStage: (stage) => stages.push(stage),
+        }),
+      /Web Serial is not supported/,
+    );
+    assert.deepEqual(stages, ['Verifying firmware checksum...']);
+  }
 });

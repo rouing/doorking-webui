@@ -11,9 +11,18 @@ import { createPortal } from 'react-dom';
 import { Button, Dialog } from 'material/react';
 import QRCode from 'qrcode';
 import type { BridgeDeviceInfo } from '../types.ts';
+import { errorText } from '../api.ts';
 import { formatBoardVariant } from '../lib/shared.ts';
 import { useBackLayer } from '../back.ts';
-import { ICON_SVG, Inline, OverlayHost, Stack, StatusChip, Typography } from '../ui/index.ts';
+import {
+  Alert,
+  ICON_SVG,
+  Inline,
+  OverlayHost,
+  Stack,
+  StatusChip,
+  Typography,
+} from '../ui/index.ts';
 
 interface BridgeLabelDialogProps {
   bridge: BridgeDeviceInfo | null;
@@ -115,6 +124,7 @@ export function BridgeLabelDialog({ bridge, gatePhone, onClose }: BridgeLabelDia
   useBackLayer(open, onClose);
   const [previewCanvas, setPreviewCanvas] = useState<HTMLCanvasElement | null>(null);
   const [printCanvas, setPrintCanvas] = useState<HTMLCanvasElement | null>(null);
+  const [qrError, setQrError] = useState('');
 
   const qrPayload = useMemo(
     () => (bridge ? buildBridgeLabelQrPayload(bridge, gatePhone) : ''),
@@ -130,13 +140,24 @@ export function BridgeLabelDialog({ bridge, gatePhone, onClose }: BridgeLabelDia
   }, [open]);
 
   useEffect(() => {
-    if (!open || !qrPayload) return;
+    if (!open || !qrPayload) {
+      setQrError('');
+      return;
+    }
+    let active = true;
+    setQrError('');
+    const handleQrError = (err: unknown) => {
+      if (active) setQrError(`Could not render QR code: ${errorText(err)}`);
+    };
     if (previewCanvas) {
-      QRCode.toCanvas(previewCanvas, qrPayload, { width: 176, margin: 1 }).catch(() => {});
+      QRCode.toCanvas(previewCanvas, qrPayload, { width: 176, margin: 1 }).catch(handleQrError);
     }
     if (printCanvas) {
-      QRCode.toCanvas(printCanvas, qrPayload, { width: 176, margin: 1 }).catch(() => {});
+      QRCode.toCanvas(printCanvas, qrPayload, { width: 176, margin: 1 }).catch(handleQrError);
     }
+    return () => {
+      active = false;
+    };
   }, [open, qrPayload, previewCanvas, printCanvas]);
 
   return (
@@ -172,6 +193,7 @@ export function BridgeLabelDialog({ bridge, gatePhone, onClose }: BridgeLabelDia
                 Permanent hardware label for this registered bridge. Claim codes are temporary and
                 are never printed.
               </Typography>
+              {qrError && <Alert severity="error">{qrError}</Alert>}
               <BridgeLabelCard bridge={bridge} gatePhone={gatePhone} onCanvas={setPreviewCanvas} />
             </Stack>
           )}

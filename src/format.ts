@@ -77,6 +77,14 @@ export const cell = (value: unknown): string => {
   return '';
 };
 
+const PLAIN_INT_RE = /^-?\d+$/;
+const PLAIN_DEC_RE = /^-?\d+\.\d+$/;
+
+function cellRank(text: string): 0 | 1 | 2 {
+  if (text === '') return 0;
+  return PLAIN_INT_RE.test(text) || PLAIN_DEC_RE.test(text) ? 1 : 2;
+}
+
 /**
  * Compares two cell values: numeric when both look numeric, else case-insensitive with numbers in order.
  *
@@ -87,10 +95,11 @@ export const cell = (value: unknown): string => {
 export function cmpCells(a: unknown, b: unknown): number {
   const textA = cell(a);
   const textB = cell(b);
-  const numberA = Number(textA);
-  const numberB = Number(textB);
-  if (textA !== '' && textB !== '' && !Number.isNaN(numberA) && !Number.isNaN(numberB))
-    return numberA - numberB;
+  const rankA = cellRank(textA);
+  const rankB = cellRank(textB);
+  if (rankA !== rankB) return rankA - rankB;
+  if (rankA === 0) return 0;
+  if (rankA === 1) return Number(textA) - Number(textB);
   return textA.localeCompare(textB, undefined, { numeric: true });
 }
 

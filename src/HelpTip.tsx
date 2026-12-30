@@ -45,6 +45,7 @@ interface HelpTipProps {
 export function HelpTip({ of, text }: HelpTipProps) {
   const touch = useTouchPointer();
   const triggerId = useId();
+  const popoverId = `${triggerId}-pop`;
   const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null);
   const wasOpenOnPointerDownRef = useRef(false);
   const content = text ?? (of ? HELP[of] : undefined);
@@ -85,6 +86,7 @@ export function HelpTip({ of, text }: HelpTipProps) {
         tabIndex={0}
         aria-label="More information"
         aria-expanded={Boolean(anchorEl)}
+        aria-controls={anchorEl ? popoverId : undefined}
         className="dk-helptip-trigger"
         onPointerDown={handlePointerDown}
         onClick={handleClick}
@@ -93,7 +95,13 @@ export function HelpTip({ of, text }: HelpTipProps) {
         <Icon name="helpOutlineOutlined" size={16} />
       </span>
       {!touch && !anchorEl && <Tooltip for={triggerId} text={content} position="top" />}
-      <Popover open={Boolean(anchorEl)} anchorEl={anchorEl} onClose={() => setAnchorEl(null)}>
+      <Popover
+        id={popoverId}
+        role="tooltip"
+        open={Boolean(anchorEl)}
+        anchorEl={anchorEl}
+        onClose={() => setAnchorEl(null)}
+      >
         <div onClick={(event) => event.stopPropagation()}>
           <Typography variant="bodyMedium">{content}</Typography>
         </div>

@@ -14,9 +14,24 @@ import type {
 import { ApiError, api, errorText, lsGet, lsSet, normalizeGateInfo } from '../api.ts';
 import { startWebTrace } from '../firebase.ts';
 import { openVisibilitySse, parsePortalStatus } from '../gate-data.ts';
+import { isAbortError, useRequestGuard } from '../lib/request-guard.ts';
 
 export const portalUrl = (phone: string, suffix: string) =>
   `/api/portal/gates/${encodeURIComponent(phone)}${suffix}`;
+
+/** Computes whether the portal change-request form can be submitted for the currently loaded unit. */
+export function canSubmitPortalRequest(opts: {
+  offline: boolean;
+  submitting: boolean;
+  unitMismatch: boolean;
+}): boolean {
+  return !opts.offline && !opts.submitting && !opts.unitMismatch;
+}
+
+/** Builds a React key that isolates request drafts per gate and loaded unit. */
+export function portalRequestsDraftKey(gatePhone: string, loadedUnitCode: string): string {
+  return `${gatePhone}:${loadedUnitCode}`;
+}
 
 const PORTAL_CACHE_PREFIX = 'dk-portal-cache-';
 
@@ -69,17 +84,26 @@ export function usePortalData({
   const [loadingActivity, setLoadingActivity] = useState(false);
   const [requests, setRequests] = useState<ResidentRequest[]>([]);
   const [loadingRequests, setLoadingRequests] = useState(false);
-  const meReqId = useRef(0);
-  const activityReqId = useRef(0);
+  const meGuard = useRequestGuard();
+  const statusGuard = useRequestGuard();
+  const activityGuard = useRequestGuard();
+  const requestsGuard = useRequestGuard();
 
   const loadMe = useCallback(async () => {
-    const reqId = ++meReqId.current;
+    const token = meGuard.begin();
     setLoadingMe((prev) => prev || !meRef.current);
     const trace = startWebTrace('screen_refresh');
     trace?.putAttribute('screen', 'resident_portal');
     try {
-      const raw = await api<PortalMeReply>('GET', portalUrl(gatePhone, `/me${codeQuery}`));
-      if (meReqId.current !== reqId) {
+      const raw = await api<PortalMeReply>(
+        'GET',
+        portalUrl(gatePhone, `/me${codeQuery}`),
+        undefined,
+        {
+          signal: token.signal,
+        },
+      );
+      if (!token.isCurrent()) {
         trace?.putAttribute('result', 'superseded');
         return;
       }
@@ -91,7 +115,7 @@ export function usePortalData({
       onError('');
       trace?.putAttribute('result', 'success');
     } catch (err) {
-      if (meReqId.current !== reqId) {
+      if (isAbortError(err) || !token.isCurrent()) {
         trace?.putAttribute('result', 'superseded');
         return;
       }
@@ -111,10 +135,11 @@ export function usePortalData({
         onError(errorText(err));
       }
     } finally {
+      token.done();
       trace?.stop();
-      if (meReqId.current === reqId) setLoadingMe(false);
+      if (token.isCurrent()) setLoadingMe(false);
     }
-  }, [gatePhone, cacheKey, codeQuery, onSelectCode, onError]);
+  }, [meGuard, gatePhone, cacheKey, codeQuery, onSelectCode, onError]);
 
   const handlePortalError = useCallback(
     (err: unknown) => {
@@ -147,19 +172,29 @@ export function usePortalData({
   }, []);
 
   const loadStatus = useCallback(async () => {
+    const token = statusGuard.begin();
     try {
-      const reply = await api<PortalStatusReply>('GET', portalUrl(gatePhone, '/status'));
+      const reply = await api<PortalStatusReply>(
+        'GET',
+        portalUrl(gatePhone, '/status'),
+        undefined,
+        { signal: token.signal },
+      );
+      if (!token.isCurrent()) return;
       applyStatus(reply);
     } catch (err) {
+      if (isAbortError(err) || !token.isCurrent()) return;
       handlePortalError(err);
+    } finally {
+      token.done();
     }
-  }, [gatePhone, applyStatus, handlePortalError]);
+  }, [statusGuard, gatePhone, applyStatus, handlePortalError]);
 
   const loadStatusRef = useRef<() => Promise<void>>(loadStatus);
   loadStatusRef.current = loadStatus;
 
   const loadActivity = useCallback(async () => {
-    const reqId = ++activityReqId.current;
+    const token = activityGuard.begin();
     setLoadingActivity(true);
     const trace = startWebTrace('screen_refresh');
     trace?.putAttribute('screen', 'portal_activity');
@@ -167,8 +202,10 @@ export function usePortalData({
       const act = await api<PortalActivityReply>(
         'GET',
         portalUrl(gatePhone, `/activity${codeQuery}`),
+        undefined,
+        { signal: token.signal },
       );
-      if (activityReqId.current !== reqId) {
+      if (!token.isCurrent()) {
         trace?.putAttribute('result', 'superseded');
         return;
       }
@@ -177,19 +214,21 @@ export function usePortalData({
       trace?.putAttribute('result', 'success');
       trace?.putMetric('row_count', act.rows.length);
     } catch (err) {
-      if (activityReqId.current !== reqId) {
+      if (isAbortError(err) || !token.isCurrent()) {
         trace?.putAttribute('result', 'superseded');
         return;
       }
       trace?.putAttribute('result', 'error');
       handlePortalError(err);
     } finally {
+      token.done();
       trace?.stop();
-      if (activityReqId.current === reqId) setLoadingActivity(false);
+      if (token.isCurrent()) setLoadingActivity(false);
     }
-  }, [gatePhone, codeQuery, handlePortalError]);
+  }, [activityGuard, gatePhone, codeQuery, handlePortalError]);
 
   const loadRequests = useCallback(async () => {
+    const token = requestsGuard.begin();
     setLoadingRequests(true);
     const trace = startWebTrace('screen_refresh');
     trace?.putAttribute('screen', 'portal_requests');
@@ -197,27 +236,38 @@ export function usePortalData({
       const reply = await api<{ requests: ResidentRequest[] }>(
         'GET',
         portalUrl(gatePhone, '/requests'),
+        undefined,
+        { signal: token.signal },
       );
+      if (!token.isCurrent()) {
+        trace?.putAttribute('result', 'superseded');
+        return;
+      }
       setRequests(reply.requests);
       setOffline(false);
       trace?.putAttribute('result', 'success');
       trace?.putMetric('row_count', reply.requests.length);
     } catch (err) {
+      if (isAbortError(err) || !token.isCurrent()) {
+        trace?.putAttribute('result', 'superseded');
+        return;
+      }
       trace?.putAttribute('result', 'error');
       handlePortalError(err);
     } finally {
+      token.done();
       trace?.stop();
-      setLoadingRequests(false);
+      if (token.isCurrent()) setLoadingRequests(false);
     }
-  }, [gatePhone, handlePortalError]);
+  }, [requestsGuard, gatePhone, handlePortalError]);
 
   useEffect(() => {
     if (selectedCode && meRef.current?.unit.directoryCode === selectedCode) {
-      meReqId.current++;
+      meGuard.abort();
       return;
     }
     void loadMe();
-  }, [loadMe, selectedCode]);
+  }, [loadMe, meGuard, selectedCode]);
 
   useEffect(() => {
     prevAvailableRef.current = null;
@@ -238,7 +288,10 @@ export function usePortalData({
             sseTrace?.stop();
           }
           const next = parsePortalStatus(data);
-          if (next) applyStatus(next);
+          if (next) {
+            statusGuard.abort();
+            applyStatus(next);
+          }
         },
       },
       onFallbackPoll: () => {
@@ -251,7 +304,7 @@ export function usePortalData({
       sseTrace?.stop();
       sse.close();
     };
-  }, [gatePhone, offline, applyStatus]);
+  }, [gatePhone, offline, applyStatus, statusGuard]);
 
   useEffect(() => {
     const onOnline = () => {

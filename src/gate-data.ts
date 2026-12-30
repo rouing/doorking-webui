@@ -14,6 +14,7 @@ import type {
 } from './types.ts';
 import { ApiError, errorText, gateUrl, type GateApi } from './api.ts';
 import { detectWebSurface, startWebTrace, type WebTraceHandle } from './firebase.ts';
+import { isAbortError, useRequestGuard } from './lib/request-guard.ts';
 
 /**
  * The gate's transactions, residents, preferences and camera settings. loadData reloads them: nothing pulled yet
@@ -33,15 +34,17 @@ export function useGateData(gapi: GateApi, afterLoad: () => void) {
   const [loadError, setLoadError] = useState('');
   const after = useRef(afterLoad);
   after.current = afterLoad;
-  const loadReqId = useRef(0);
+  const loadGuard = useRequestGuard();
+  const olderGuard = useRequestGuard();
 
   const loadData = useCallback(async () => {
-    const reqId = ++loadReqId.current;
+    const token = loadGuard.begin();
     const trace = startWebTrace('screen_refresh');
     trace?.putAttribute('screen', 'staff_gate');
     const failures: string[] = [];
     const get = <T>(path: string, empty: T) =>
-      gapi<T>('GET', path).catch((err) => {
+      gapi<T>('GET', path, undefined, { signal: token.signal }).catch((err) => {
+        if (isAbortError(err) || !token.isCurrent()) return undefined;
         const missing = err instanceof ApiError && err.status === 404;
         if (!missing) failures.push(errorText(err));
         return missing ? empty : undefined;
@@ -53,7 +56,7 @@ export function useGateData(gapi: GateApi, afterLoad: () => void) {
         get<GatePrefs>('/prefs', {}),
         get<{ settings: CameraSettings | null } | null>('/cameras', null),
       ]);
-      if (loadReqId.current !== reqId) {
+      if (!token.isCurrent()) {
         trace?.putAttribute('result', 'superseded');
         return;
       }
@@ -77,17 +80,25 @@ export function useGateData(gapi: GateApi, afterLoad: () => void) {
       if (failures.length) trace?.putMetric('failure_count', failures.length);
       after.current();
     } finally {
+      token.done();
       trace?.stop();
     }
-  }, [gapi]);
+  }, [gapi, loadGuard]);
 
   const loadOlder = useCallback(async () => {
     const next = data?.transactions?.next;
     if (next === null || next === undefined) return;
+    const token = olderGuard.begin();
     const trace = startWebTrace('screen_refresh');
     trace?.putAttribute('screen', 'transactions_older');
     try {
-      const reply = await gapi<DataReply>('GET', `/data?before=${next}`);
+      const reply = await gapi<DataReply>('GET', `/data?before=${next}`, undefined, {
+        signal: token.signal,
+      });
+      if (!token.isCurrent()) {
+        trace?.putAttribute('result', 'superseded');
+        return;
+      }
       setData((cur) => {
         if (!cur?.transactions || !reply.transactions || cur.transactions.next !== next) return cur;
         return {
@@ -102,12 +113,17 @@ export function useGateData(gapi: GateApi, afterLoad: () => void) {
       trace?.putAttribute('result', 'success');
       trace?.putMetric('row_count', reply.transactions?.rows?.length ?? 0);
     } catch (err) {
+      if (isAbortError(err) || !token.isCurrent()) {
+        trace?.putAttribute('result', 'superseded');
+        return;
+      }
       trace?.putAttribute('result', 'error');
       throw err;
     } finally {
+      token.done();
       trace?.stop();
     }
-  }, [gapi, data]);
+  }, [gapi, data, olderGuard]);
 
   return { data, residents, prefs, cameras, loadError, loadData, loadOlder };
 }
@@ -343,6 +359,17 @@ export function useGateJob(phone: string, gapi: GateApi, events: GateJobEvents) 
 
   const applyJob = useCallback(
     (latest: Job) => {
+      const finishedAt = latest.finishedAt || '';
+      const prevFinished = lastFinished.current;
+      if (latest.state !== 'running' && finishedAt && prevFinished) {
+        const nextMs = Date.parse(finishedAt);
+        const prevMs = Date.parse(prevFinished);
+        const isOlder =
+          !Number.isNaN(nextMs) && !Number.isNaN(prevMs)
+            ? nextMs < prevMs
+            : finishedAt < prevFinished;
+        if (isOlder) return;
+      }
       const prev = prevState.current;
       prevState.current = latest.state;
       setJob(latest);
@@ -363,9 +390,8 @@ export function useGateJob(phone: string, gapi: GateApi, events: GateJobEvents) 
       if (latest.state === 'done' || latest.state === 'failed') {
         finishJobTrace(latest.state === 'done' ? 'success' : 'error', latest.log.length);
       }
-      const finishedAt = latest.finishedAt || '';
-      const first = lastFinished.current === undefined;
-      if (finishedAt && finishedAt === lastFinished.current && prev !== 'running') return;
+      const first = prevFinished === undefined;
+      if (finishedAt && finishedAt === prevFinished && prev !== 'running') return;
       if (finishedAt) lastFinished.current = finishedAt;
       else if (first) lastFinished.current = '';
       const transitionedFromRunning = prev === 'running';
@@ -408,6 +434,7 @@ export function useGateJob(phone: string, gapi: GateApi, events: GateJobEvents) 
       url: gateUrl(phone, '/events'),
       events: {
         job: (data) => {
+          pollGen.current += 1;
           if (!gotFirstSseRef.current) {
             gotFirstSseRef.current = true;
             sseTrace?.putAttribute('result', 'success');

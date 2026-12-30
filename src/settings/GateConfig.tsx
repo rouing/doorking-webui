@@ -15,16 +15,9 @@ import { Choice, Field } from '../panes/fields.tsx';
 import { HelpTip } from '../HelpTip.tsx';
 import { GATE_CONFIG_KEYS, isSeries1812, SERIES1812_GATE_CONFIG_KEYS } from '../lib/shared.ts';
 import { usePhone } from '../phone.ts';
-import {
-  Alert,
-  FieldRow,
-  Inline,
-  Stack,
-  Surface,
-  Typography,
-  usePageDisabled,
-} from '../ui/index.ts';
+import { Alert, FieldRow, Inline, Stack, Typography, usePageDisabled } from '../ui/index.ts';
 import { areaCodeOptionsFor, sanitizeGateConfigForCapabilities } from './gate-config-helpers.ts';
+import { FieldGrid, SettingCard, ToggleRow } from './settings-primitives.tsx';
 
 export const CONFIG_OPTIONS: Partial<Record<keyof Config, string[]>> = {
   memorySize: ['1000', '2000', '3000'],
@@ -68,7 +61,7 @@ export function ConfigFields({
   systemFamily,
   capabilities,
 }: ConfigFieldsProps) {
-  const phone = usePhone();
+  const isPhone = usePhone();
   const pageDisabled = usePageDisabled();
   const is1812 = isSeries1812(systemFamily);
   const keys = is1812 ? SERIES1812_GATE_CONFIG_KEYS : GATE_CONFIG_KEYS;
@@ -76,13 +69,7 @@ export function ConfigFields({
   // null means Add Gate is still loading capabilities; keep APB visible to prevent pop-in flicker.
   const hideApb = capabilities ? !capabilities.supportsApb : false;
   return (
-    <div
-      style={{
-        display: 'grid',
-        gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))',
-        gap: 16,
-      }}
-    >
+    <FieldGrid>
       {keys.map((key) => {
         if (!is1812 && key === 'areaCodes' && areaCodeField.hidden) return null;
         if (!is1812 && key === 'antiPassBack' && hideApb) return null;
@@ -100,7 +87,7 @@ export function ConfigFields({
               unlistedStored ? (
                 <Select
                   variant="filled"
-                  density={phone ? 'default' : 'compact'}
+                  density={isPhone ? 'default' : 'compact'}
                   value={selectValue}
                   disabled={disabled || pageDisabled}
                   ariaLabel={label}
@@ -130,7 +117,7 @@ export function ConfigFields({
               )
             ) : (
               <TextField
-                density={phone ? 'default' : 'compact'}
+                density={isPhone ? 'default' : 'compact'}
                 value={config[key] ?? ''}
                 maxlength={40}
                 ariaLabel={label}
@@ -142,7 +129,7 @@ export function ConfigFields({
           </Field>
         );
       })}
-    </div>
+    </FieldGrid>
   );
 }
 
@@ -354,17 +341,17 @@ export function GateConfig({
   }
 
   const body = (
-    <Stack gap={16}>
-      {!flat && (
-        <Typography variant="titleLarge" as="h2">
-          Gate configuration
-        </Typography>
-      )}
-      <Typography variant="bodyMedium" tone="muted">
-        These must match the gate&apos;s own settings; DKS Cloud uses them to connect. Stored
-        locally and <strong>shared by every account that manages this gate</strong> (keyed by system
-        phone number). Pulls and sends use them automatically.
-      </Typography>
+    <SettingCard
+      flat={flat}
+      title={!flat ? 'Gate configuration' : undefined}
+      description={
+        <>
+          These must match the gate&apos;s own settings; DKS Cloud uses them to connect. Stored on
+          the server and <strong>shared by every account that manages this gate</strong> (keyed by
+          system phone number). Pulls and sends use them automatically.
+        </>
+      }
+    >
       <ConfigFields
         config={cfg}
         onChange={setCfg}
@@ -390,29 +377,27 @@ export function GateConfig({
 
       {!is1812 && !hideTracker && (
         <Stack gap={4}>
-          <Inline gap={12} align="center" wrap>
-            <FieldRow
-              disabled={pageDisabled}
-              control={
-                <Switch
-                  checked={tracker}
-                  disabled={pageDisabled}
-                  onChange={(event) => toggleTracker(event.detail.checked)}
-                />
-              }
-              label="Tracker (Tracker expansion boards are connected; not for the 1834)"
-              help={<HelpTip of="tracker" />}
-            />
-            {trackerInfo && (
-              <Typography variant="bodyMedium" tone="muted">
-                {trackerInfo}
-              </Typography>
-            )}
-          </Inline>
-          <Typography variant="bodySmall" tone="muted">
-            Shows the &ldquo;Additional relays&rdquo; choices on the Relays page. Saved for this
-            page only, not sent to the gate.
-          </Typography>
+          <ToggleRow
+            disabled={pageDisabled}
+            control={
+              <Switch
+                aria-label="Tracker expansion boards"
+                checked={tracker}
+                disabled={pageDisabled}
+                onChange={(event) => toggleTracker(event.detail.checked)}
+              />
+            }
+            label="Tracker (Tracker expansion boards are connected; not for the 1834)"
+            help={<HelpTip of="tracker" />}
+            status={
+              trackerInfo && (
+                <Typography variant="bodyMedium" tone="muted">
+                  {trackerInfo}
+                </Typography>
+              )
+            }
+            description='Shows the "Additional relays" choices on the Relays page. Saved for this page only, not sent to the gate.'
+          />
           {trackerError && <Alert severity="error">{trackerError}</Alert>}
         </Stack>
       )}
@@ -495,18 +480,13 @@ export function GateConfig({
           {digitsError && <Alert severity="error">{digitsError}</Alert>}
         </>
       )}
-    </Stack>
+    </SettingCard>
   );
 
-  return flat ? (
+  return (
     <>
       {dialog}
       {body}
     </>
-  ) : (
-    <Surface level={1} pad={20}>
-      {dialog}
-      {body}
-    </Surface>
   );
 }

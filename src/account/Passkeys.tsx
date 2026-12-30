@@ -11,6 +11,7 @@ import {
   sendSignal,
   startAuthentication,
   startRegistration,
+  WebAuthnAbortService,
 } from '@simplewebauthn/browser';
 import type { PasskeyInfo } from '../types.ts';
 import { api, errorText, onStepUp } from '../api.ts';
@@ -29,7 +30,8 @@ import {
   Surface,
   Typography,
 } from '../ui/index.ts';
-import { ApproveDevice, APPROVAL_KEY } from './ApproveDevice.tsx';
+import { DEVICE_APPROVE_KEY } from '../lib/approval-keys.ts';
+import { ApproveDevice } from './ApproveDevice.tsx';
 import { HiddenFormSubmit, PasswordField } from './passwords.tsx';
 import { formatCountdown, usePushApproval } from './usePushApproval.ts';
 
@@ -165,11 +167,13 @@ export function StepUpDialog() {
     null,
   );
   const pendingResolve = useRef<((ok: boolean) => void) | null>(null);
+  const stepUpGenRef = useRef(0);
 
   useEffect(() => {
     onStepUp(
       (reply) =>
         new Promise<boolean>((resolve) => {
+          stepUpGenRef.current += 1;
           pendingResolve.current?.(false);
           pendingResolve.current = resolve;
           setFeedback(null);
@@ -177,6 +181,8 @@ export function StepUpDialog() {
         }),
     );
     return () => {
+      stepUpGenRef.current += 1;
+      WebAuthnAbortService.cancelCeremony();
       onStepUp(() => Promise.resolve(false));
       const resolve = pendingResolve.current;
       pendingResolve.current = null;
@@ -185,6 +191,8 @@ export function StepUpDialog() {
   }, []);
 
   const close = (ok: boolean) => {
+    stepUpGenRef.current += 1;
+    if (!ok) WebAuthnAbortService.cancelCeremony();
     const resolve = pendingResolve.current;
     pendingResolve.current = null;
     resolve?.(ok);
@@ -195,6 +203,7 @@ export function StepUpDialog() {
   useBackLayer(ask !== null, () => close(false));
 
   async function confirmIt() {
+    const gen = ++stepUpGenRef.current;
     setBusy(true);
     setFeedback({ severity: 'info', text: "Follow your browser's prompt…" });
     try {
@@ -203,11 +212,14 @@ export function StepUpDialog() {
         '/api/me/step-up/options',
         {},
       );
-      await api('POST', '/api/me/step-up', {
-        response: await startAuthentication({ optionsJSON }),
-      });
+      if (gen !== stepUpGenRef.current) return;
+      const response = await startAuthentication({ optionsJSON });
+      if (gen !== stepUpGenRef.current) return;
+      await api('POST', '/api/me/step-up', { response });
+      if (gen !== stepUpGenRef.current) return;
       close(true);
     } catch (err) {
+      if (gen !== stepUpGenRef.current) return;
       setFeedback({ severity: 'error', text: passkeyError(err) });
       setBusy(false);
     }
@@ -287,7 +299,7 @@ export function Passkeys({ askPassword, stepUpMinutes }: PasskeysProps) {
   const [password, setPassword] = useState('');
   const [approval, setApproval] = useState(() => {
     try {
-      return sessionStorage.getItem(APPROVAL_KEY) || '';
+      return sessionStorage.getItem(DEVICE_APPROVE_KEY) || '';
     } catch {
       return '';
     }
@@ -355,7 +367,7 @@ export function Passkeys({ askPassword, stepUpMinutes }: PasskeysProps) {
       setName('');
       setApproval('');
       try {
-        sessionStorage.removeItem(APPROVAL_KEY);
+        sessionStorage.removeItem(DEVICE_APPROVE_KEY);
       } catch {
         /* storage blocked */
       }

@@ -1,23 +1,17 @@
 import { Fragment, type CSSProperties } from 'react';
 import { Button } from 'material/react';
-import type {
-  DeviceRange,
-  GateFeatures,
-  ResidentRow,
-  ResidentsReply,
-  TransactionRow,
-} from '../../types.ts';
+import type { DeviceRange, ResidentRow, ResidentsReply, TransactionRow } from '../../types.ts';
 import { dirCell } from '../../format.ts';
 import { hasDirCodeAnomaly1812 } from '../resident1812.ts';
 import { nextSort, SortHead, type Column, type Sort } from '../../table.tsx';
 import { CardList } from '../fields.tsx';
 import type { Snaps } from '../../camera/snapshots.ts';
-import { ResidentForm } from '../ResidentForm.tsx';
 import type { GateApi } from '../../api.ts';
 import { LastEdit, RecentTransactions } from './DirectoryHistory.tsx';
 import { dirCell1812, type DuplicateIndex } from './shared.ts';
 import {
   DataTable,
+  Icon,
   Inline,
   Stack,
   TableBody,
@@ -34,11 +28,6 @@ interface DirectoryDesktopTableProps {
   kind: 'residents' | 'vendors';
   vendor: boolean;
   is1812: boolean;
-  codeDigits: number;
-  gatePhone: string;
-  account: string;
-  adminPhone: string;
-  grantAccessDigit: string;
   list: ResidentsReply | null;
   visibleRows: ResidentRow[];
   selected: Set<string>;
@@ -47,20 +36,16 @@ interface DirectoryDesktopTableProps {
   toggleSelected: (code: string) => void;
   open: string | null;
   setOpen: (code: string | null) => void;
-  editing: boolean;
-  setEditing: (editing: boolean) => void;
+  onEdit: (code: string, trigger: HTMLElement | null) => void;
   highlight: string | null;
   devices: DeviceRange[];
-  features: GateFeatures;
   dups: DuplicateIndex;
   dupCell: (resident: ResidentRow, column: string) => boolean;
   tx: TransactionRow[] | null;
   snaps: Snaps;
   onOpenSnap: (transaction: TransactionRow) => void;
   onWelcome: (resident: ResidentRow) => void;
-  onFormWarning: (warning: string) => void;
   gapi: GateApi;
-  onReload: () => Promise<void>;
 }
 
 const DUP_CELL_STYLE: CSSProperties = {
@@ -83,11 +68,6 @@ export function DirectoryDesktopTable({
   kind,
   vendor,
   is1812,
-  codeDigits,
-  gatePhone,
-  account,
-  adminPhone,
-  grantAccessDigit,
   list,
   visibleRows,
   selected,
@@ -96,20 +76,16 @@ export function DirectoryDesktopTable({
   toggleSelected,
   open,
   setOpen,
-  editing,
-  setEditing,
+  onEdit,
   highlight,
   devices,
-  features,
   dups,
   dupCell,
   tx,
   snaps,
   onOpenSnap,
   onWelcome,
-  onFormWarning,
   gapi,
-  onReload,
 }: DirectoryDesktopTableProps) {
   return (
     <TableContainer>
@@ -137,7 +113,6 @@ export function DirectoryDesktopTable({
             const isRowOpen = open === resident.directoryCode;
             const toggleRow = () => {
               setOpen(isRowOpen ? null : resident.directoryCode);
-              setEditing(false);
             };
             return (
               <Fragment key={resident.directoryCode}>
@@ -216,12 +191,26 @@ export function DirectoryDesktopTable({
                               toggleRow();
                             }}
                           >
+                            {(isDup || isAnomaly) && (
+                              <Icon
+                                name={isDup ? 'errorOutline' : 'warningAmberOutlined'}
+                                size={16}
+                                label={isDup ? 'Duplicate' : 'Anomaly'}
+                              />
+                            )}
                             {codeLabel}
                           </button>
-                        ) : is1812 ? (
-                          dirCell1812(resident, k)
                         ) : (
-                          dirCell(resident, k)
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                            {(isDup || isAnomaly) && (
+                              <Icon
+                                name={isDup ? 'errorOutline' : 'warningAmberOutlined'}
+                                size={16}
+                                label={isDup ? 'Duplicate' : 'Anomaly'}
+                              />
+                            )}
+                            {is1812 ? dirCell1812(resident, k) : dirCell(resident, k)}
+                          </span>
                         )}
                       </TableCell>
                     );
@@ -233,57 +222,37 @@ export function DirectoryDesktopTable({
                       colSpan={cols.length + (!readOnly ? 1 : 0)}
                       style={{ backgroundColor: 'var(--mtrl-sys-color-surface-container-low)' }}
                     >
-                      {editing && list ? (
-                        <ResidentForm
-                          key={resident.directoryCode}
-                          resident={resident}
-                          vendor={vendor}
-                          is1812={is1812}
-                          entryCodeDigits={codeDigits}
-                          gatePhone={gatePhone}
-                          siteName={account}
-                          dirDigits={list.dirDigits}
-                          emptyCodes={list.emptyCodes}
-                          adminPhone={adminPhone}
-                          grantAccessDigit={grantAccessDigit}
-                          devices={devices}
-                          features={features}
-                          gapi={gapi}
-                          onDone={async (warning) => {
-                            await onReload();
-                            setEditing(false);
-                            if (warning) onFormWarning(warning);
-                          }}
-                          onAdminPhoneSaved={onReload}
-                          onCancel={() => setEditing(false)}
-                        />
-                      ) : (
-                        <Stack gap={12}>
-                          <Inline gap={12} align="center" wrap>
-                            {!readOnly && (
-                              <Button variant="filled" size="xs" onClick={() => setEditing(true)}>
-                                Edit
-                              </Button>
-                            )}
-                            {!vendor && (
-                              <Button variant="tonal" size="xs" onClick={() => onWelcome(resident)}>
-                                Welcome &amp; PDF…
-                              </Button>
-                            )}
-                            <LastEdit
-                              resident={resident}
-                              gapi={gapi}
-                              version={list ? String(list.saved) : ''}
-                            />
-                          </Inline>
-                          <RecentTransactions
+                      <Stack gap={12}>
+                        <Inline gap={12} align="center" wrap>
+                          {!readOnly && (
+                            <Button
+                              variant="filled"
+                              size="xs"
+                              onClick={(event) =>
+                                onEdit(resident.directoryCode, event.currentTarget)
+                              }
+                            >
+                              Edit
+                            </Button>
+                          )}
+                          {!vendor && (
+                            <Button variant="tonal" size="xs" onClick={() => onWelcome(resident)}>
+                              Welcome &amp; PDF…
+                            </Button>
+                          )}
+                          <LastEdit
                             resident={resident}
-                            tx={tx}
-                            snaps={snaps}
-                            onOpenSnap={onOpenSnap}
+                            gapi={gapi}
+                            version={list ? String(list.saved) : ''}
                           />
-                        </Stack>
-                      )}
+                        </Inline>
+                        <RecentTransactions
+                          resident={resident}
+                          tx={tx}
+                          snaps={snaps}
+                          onOpenSnap={onOpenSnap}
+                        />
+                      </Stack>
                     </TableCell>
                   </TableRow>
                 )}

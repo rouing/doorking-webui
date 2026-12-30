@@ -50,6 +50,17 @@ export const BOARD_SETTING_TABS: readonly { key: NavKey; label: string }[] = [
 export const isBoardSettingPage = (key: NavKey): boolean =>
   BOARD_SETTING_TABS.some((t) => t.key === key);
 
+/**
+ * Returns true when navigating back keeps the current page mounted (no history target or same page),
+ * so an unsaved-draft confirmation prompt is not needed.
+ */
+export function backKeepsPageMounted(
+  currentNav: NavKey,
+  targetNav: NavKey | null | undefined,
+): boolean {
+  return targetNav === null || targetNav === undefined || targetNav === currentNav;
+}
+
 export const PAGE_TITLES: Record<NavKey, string> = {
   residents: 'Residents',
   vendors: 'Vendors',

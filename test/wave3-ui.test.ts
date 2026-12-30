@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { createServer, isRunnableDevEnvironment } from 'vite';
-import type { GateCapabilities, Job } from '../src/types.ts';
+import type { GateCapabilities, GateInfo, Job } from '../src/types.ts';
 import { must } from './helpers.ts';
 
 const root = join(import.meta.dirname, '..');
@@ -44,9 +44,20 @@ const { GateCapabilitiesContext } =
 const { ConfigFields, GateConfig } = await ssr.runner.import<
   typeof import('../src/settings/GateConfig.tsx')
 >('/src/settings/GateConfig.tsx');
-const { Directory } = await ssr.runner.import<typeof import('../src/panes/Directory.tsx')>(
-  '/src/panes/Directory.tsx',
-);
+const { CLOSED_EDITOR, Directory, needsReplaceConfirm, sameEditorTarget } = await ssr.runner.import<
+  typeof import('../src/panes/Directory.tsx')
+>('/src/panes/Directory.tsx');
+const { TabletMenuSheet, tabletRailItems } =
+  await ssr.runner.import<typeof import('../src/GateApp.tsx')>('/src/GateApp.tsx');
+const { backKeepsPageMounted, BOARD_SETTING_TABS, NAV, PINNED_NAV, pageShown } =
+  await ssr.runner.import<typeof import('../src/nav/pages.ts')>('/src/nav/pages.ts');
+const { QuickJump } =
+  await ssr.runner.import<typeof import('../src/nav/QuickJump.tsx')>('/src/nav/QuickJump.tsx');
+const { DirectoryMobileCards } = await ssr.runner.import<
+  typeof import('../src/panes/directory/DirectoryMobileCards.tsx')
+>('/src/panes/directory/DirectoryMobileCards.tsx');
+const { ColorModeProvider } =
+  await ssr.runner.import<typeof import('../src/ui/color-mode.tsx')>('/src/ui/color-mode.tsx');
 const { Transactions } = await ssr.runner.import<typeof import('../src/panes/Transactions.tsx')>(
   '/src/panes/Transactions.tsx',
 );
@@ -497,4 +508,198 @@ test('residentFloorPayload returns JSON number or empty string', () => {
   assert.equal(residentFloorPayload('  '), '');
   assert.equal(residentFloorPayload('7'), 7);
   assert.equal(residentFloorPayload(' 12 '), 12);
+});
+
+test('Directory EditorState only asks to confirm when replacing an open form with a different target', () => {
+  const add = { mode: 'add' } as const;
+  const edit101 = { mode: 'edit', code: '101' } as const;
+  const edit102 = { mode: 'edit', code: '102' } as const;
+
+  assert.equal(sameEditorTarget(CLOSED_EDITOR, CLOSED_EDITOR), true);
+  assert.equal(sameEditorTarget(add, { mode: 'add' }), true);
+  assert.equal(sameEditorTarget(edit101, { mode: 'edit', code: '101' }), true);
+  assert.equal(sameEditorTarget(edit101, edit102), false);
+  assert.equal(sameEditorTarget(add, edit101), false);
+
+  assert.equal(needsReplaceConfirm(CLOSED_EDITOR, add), false);
+  assert.equal(needsReplaceConfirm(CLOSED_EDITOR, edit101), false);
+  assert.equal(needsReplaceConfirm(add, CLOSED_EDITOR), false);
+  assert.equal(needsReplaceConfirm(edit101, CLOSED_EDITOR), false);
+  assert.equal(needsReplaceConfirm(add, { mode: 'add' }), false);
+  assert.equal(needsReplaceConfirm(edit101, { mode: 'edit', code: '101' }), false);
+
+  assert.equal(needsReplaceConfirm(add, edit101), true);
+  assert.equal(needsReplaceConfirm(edit101, add), true);
+  assert.equal(needsReplaceConfirm(edit101, edit102), true);
+});
+
+test('tabletRailItems includes every capability-filtered page with icons plus Account', () => {
+  const fullCaps: GateCapabilities = {
+    ...capabilities,
+    supportsElevators: true,
+    supportsApb: true,
+    supportsSecurityLevels: true,
+  };
+  const expectedFull = [...NAV, ...PINNED_NAV]
+    .filter((item): item is Extract<typeof item, { key: string }> => 'key' in item)
+    .filter((item) => pageShown(item.key, true, fullCaps))
+    .map((item) => item.key);
+  const fullItems = tabletRailItems(true, fullCaps);
+  assert.deepEqual(
+    fullItems.map((item) => item.key),
+    [...expectedFull, 'user'],
+  );
+  assert.ok(
+    fullItems.every((item) => item.icon.includes('<svg') && item.selectedIcon.includes('<svg')),
+  );
+  assert.ok(fullItems.some((item) => item.key === 'relays'));
+  assert.ok(fullItems.some((item) => item.key === 'display'));
+  assert.ok(fullItems.some((item) => item.key === 'gateSettings'));
+  assert.ok(!fullItems.some((item) => item.key === 'relaySettings'));
+  for (const tab of BOARD_SETTING_TABS) {
+    if (tab.key === 'relaySettings' || tab.key === 'deviceAssociation') continue;
+    assert.ok(
+      fullItems.some((item) => item.key === tab.key),
+      `expected tablet rail to include board-setting page ${tab.key}`,
+    );
+  }
+
+  const caps1812: GateCapabilities = {
+    ...capabilities,
+    systemFamily: 'series1812',
+    supportsElevators: false,
+    supportsApb: false,
+    supportsSecurityLevels: false,
+  };
+  const expected1812 = [...NAV, ...PINNED_NAV]
+    .filter((item): item is Extract<typeof item, { key: string }> => 'key' in item)
+    .filter((item) => pageShown(item.key, false, caps1812))
+    .map((item) => item.key);
+  assert.deepEqual(
+    tabletRailItems(false, caps1812).map((item) => item.key),
+    [...expected1812, 'user'],
+  );
+});
+
+test('TabletMenuSheet exposes GateSwitcher, All gates, Sign out, and hybrid-only Resident Portal', () => {
+  const gate: GateInfo = {
+    phoneNumber: '5550199',
+    siteName: 'Synthetic Gate',
+    role: 'admin',
+    systemFamily: 'series4e',
+    connType: 'im_server_modem',
+    boardModel: null,
+    boardRevision: null,
+    memPlus: null,
+    openableRelays: [0],
+    capabilities,
+    logoUrl: null,
+    logoDarkUrl: null,
+    bannerUrl: null,
+    bannerDarkUrl: null,
+    logoMode: 'with_name',
+    addedAt: '2026-12-01T00:00:00.000Z',
+    logoSlug: null,
+    customDomain: null,
+  };
+  const common = {
+    open: true,
+    gate,
+    onClose: () => {},
+    onSwitchGate: () => {},
+    onAllGates: () => {},
+    onSignOut: () => {},
+  };
+
+  const render = (onOpenPortal?: () => void) =>
+    renderToStaticMarkup(
+      createElement(
+        ColorModeProvider,
+        null,
+        createElement(TabletMenuSheet, { ...common, onOpenPortal }),
+      ),
+    );
+
+  const staffOnly = render();
+  assert.match(staffOnly, /aria-label="Synthetic Gate: switch gate"/);
+  assert.match(staffOnly, />All gates</);
+  assert.match(staffOnly, />Sign out</);
+  assert.doesNotMatch(staffOnly, />Resident Portal</);
+
+  const hybrid = render(() => {});
+  assert.match(hybrid, /aria-label="Synthetic Gate: switch gate"/);
+  assert.match(hybrid, />All gates</);
+  assert.match(hybrid, />Resident Portal</);
+  assert.match(hybrid, />Sign out</);
+});
+
+test('QuickJump and DirectoryMobileCards use shared dk-sr-only class for live regions', () => {
+  const quickJumpHtml = renderToStaticMarkup(
+    createElement(QuickJump, {
+      open: false,
+      onOpenChange: () => {},
+      residents: [],
+      transactions: [],
+      elevators: false,
+      capabilities,
+      onGoPage: () => {},
+      onOpenResident: () => {},
+      onOpenTransaction: () => {},
+    }),
+  );
+  assert.doesNotMatch(quickJumpHtml, /clip:rect/);
+
+  const gapi = (() => Promise.resolve({})) as unknown as Parameters<
+    typeof DirectoryMobileCards
+  >[0]['gapi'];
+  const snaps = { settings: null, run: null, running: false, info: '' } as unknown as Parameters<
+    typeof DirectoryMobileCards
+  >[0]['snaps'];
+  const cardsHtml = renderToStaticMarkup(
+    createElement(DirectoryMobileCards, {
+      visibleRows: [],
+      readOnly: true,
+      vendor: false,
+      is1812: false,
+      selectionMode: false,
+      selected: new Set<string>(),
+      open: null,
+      setOpen: () => {},
+      highlight: null,
+      devices: [],
+      dups: {
+        directoryCode: new Set<string>(),
+        entryCode: new Set<string>(),
+        card: new Set<string>(),
+        device: new Set<string>(),
+      },
+      dupCell: () => false,
+      tx: null,
+      snaps,
+      onOpenSnap: () => {},
+      longPressRef: {
+        current: { timer: null, startX: 0, startY: 0, triggered: false, code: null },
+      },
+      clearLongPress: () => {},
+      handleCardPointerDown: () => {},
+      handleCardPointerMove: () => {},
+      toggleSelected: () => {},
+      onEdit: () => {},
+      onWelcome: () => {},
+      confirm: () => Promise.resolve(false),
+      gapi,
+      onReload: async () => {},
+      onError: () => {},
+    }),
+  );
+  assert.match(cardsHtml, /role="status" aria-live="polite" class="dk-sr-only"/);
+  assert.doesNotMatch(cardsHtml, /clip:rect/);
+});
+
+test('backKeepsPageMounted skips prompt when target is missing or same page', () => {
+  assert.equal(backKeepsPageMounted('residents', 'residents'), true);
+  assert.equal(backKeepsPageMounted('residents', undefined), true);
+  assert.equal(backKeepsPageMounted('residents', null), true);
+  assert.equal(backKeepsPageMounted('residents', 'vendors'), false);
+  assert.equal(backKeepsPageMounted('gateSettings', 'residents'), false);
 });

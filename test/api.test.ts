@@ -1,13 +1,26 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  acceptShareInvite,
   api,
   ApiError,
+  bridgeAdminApi,
   consumeInitialHash,
+  declineShareInvite,
+  deleteMe,
+  downloadBridgeCoredump,
+  eraseBridgeCoredump,
   fetchGithubBridgeAppBinary,
+  fetchGithubMergedBridgeFirmware,
   formatSocialLinkedNotice,
+  getBridgeConsoleAuth,
   getBridgeE220Config,
+  getBridgeRtc,
+  getGithubLatestBridgeOta,
   getPendingBridgeStatus,
+  importGithubBridgeOta,
+  listBridgeOtaReleases,
+  listMyShareInvites,
   mapSocialError,
   mapSsoError,
   onSignedOut,
@@ -15,7 +28,13 @@ import {
   setBridgeE220Config,
   SOCIAL_GENERIC_ERROR,
   SSO_GENERIC_ERROR,
+  TRANSFER_TIMEOUT_MS,
+  uploadBridgeOtaRelease,
+  uploadGateBridgeOtaRelease,
 } from '../src/api.ts';
+import { PENDING_AUTH_SIGN_IN_KEY, setPendingAuthSignInMethod } from '../src/firebase.ts';
+import { BRIDGE_APPROVE_CODE_KEY, DEVICE_APPROVE_KEY } from '../src/lib/approval-keys.ts';
+import { endClientSession, settleSession } from '../src/lib/session-teardown.ts';
 import {
   formatProfileMismatchNotice,
   profileDiffPayload,
@@ -230,7 +249,7 @@ test('consumeInitialHash parses one-time link/approval/SSO hashes and scrubs URL
           stored.set(key, value);
         },
       },
-      approvalKey: 'dk-approve',
+      approvalKey: DEVICE_APPROVE_KEY,
     };
     return { env, replaced, stored };
   };
@@ -258,7 +277,7 @@ test('consumeInitialHash parses one-time link/approval/SSO hashes and scrubs URL
       socialNotice: null,
       approvalNotice: true,
     });
-    assert.equal(stored.get('dk-approve'), 'ABCD-EFGH');
+    assert.equal(stored.get(DEVICE_APPROVE_KEY), 'ABCD-EFGH');
     assert.deepEqual(replaced, ['/app?gate=1']);
   }
   {
@@ -436,6 +455,7 @@ test('getPendingBridgeStatus requests encoded gatePhone and deviceId and returns
 test('fetchGithubBridgeAppBinary fetches app-bin with variant/version and reads X-Bridge-* headers', async () => {
   let requestedUrl = '';
   const payload = new Uint8Array([0xe9, 0x01, 0x02, 0x03]);
+  const validSha256 = '0123456789abcdef'.repeat(4);
   await withMockFetch(
     (url) => {
       requestedUrl = url;
@@ -445,7 +465,7 @@ test('fetchGithubBridgeAppBinary fetches app-bin with variant/version and reads 
           'Content-Type': 'application/octet-stream',
           'Content-Disposition': 'attachment; filename="dks-bridge-p4-wifi6-v1.18.0.bin"',
           'X-Bridge-Version': '1.18.0',
-          'X-Bridge-Sha256': 'deadbeef01234567',
+          'X-Bridge-Sha256': validSha256,
         },
       });
     },
@@ -457,8 +477,137 @@ test('fetchGithubBridgeAppBinary fetches app-bin with variant/version and reads 
       );
       assert.deepEqual(res.bytes, payload);
       assert.equal(res.version, '1.18.0');
-      assert.equal(res.sha256, 'deadbeef01234567');
+      assert.equal(res.sha256, validSha256);
       assert.equal(res.filename, 'dks-bridge-p4-wifi6-v1.18.0.bin');
+    },
+  );
+});
+
+test('firmware download helpers fail closed when x-bridge-sha256 is missing or not 64-hex', async () => {
+  let headerValue: string | null = null;
+  await withMockFetch(
+    () => {
+      const headers = new Headers({ 'Content-Type': 'application/octet-stream' });
+      if (headerValue !== null) headers.set('X-Bridge-Sha256', headerValue);
+      return new Response(new Uint8Array([1, 2, 3]), { status: 200, headers });
+    },
+    async () => {
+      headerValue = null;
+      await assert.rejects(
+        () => fetchGithubBridgeAppBinary('555-0100', 'p4-eth'),
+        (err: unknown) => err instanceof ApiError && err.status === 502,
+      );
+      headerValue = 'not-a-sha256';
+      await assert.rejects(
+        () => fetchGithubMergedBridgeFirmware('p4-eth'),
+        (err: unknown) => err instanceof ApiError && err.status === 502,
+      );
+    },
+  );
+});
+
+test('ApiError exposes code and reauthProvider, and api propagates AbortSignal and timeout', async () => {
+  let seenSignal: AbortSignal | undefined;
+  await withMockFetch(
+    (_url, init) => {
+      seenSignal = init?.signal ?? undefined;
+      return jsonResponse(403, {
+        error: 'Please sign in again.',
+        code: 'REAUTH_REQUIRED',
+        reauthProvider: true,
+      });
+    },
+    async () => {
+      const controller = new AbortController();
+      await assert.rejects(
+        () => api('DELETE', '/api/me', { confirm: true }, { signal: controller.signal }),
+        (err: unknown) =>
+          err instanceof ApiError &&
+          err.status === 403 &&
+          err.code === 'REAUTH_REQUIRED' &&
+          err.reauthProvider === true,
+      );
+      assert.ok(seenSignal);
+      assert.equal(seenSignal.aborted, false);
+      controller.abort();
+      assert.equal(seenSignal.aborted, true);
+    },
+  );
+});
+
+test('downloadBridgeCoredump returns blob and filename without DOM, and eraseBridgeCoredump returns erased', async () => {
+  const calls: Array<{ method: string; url: string }> = [];
+  await withMockFetch(
+    (url, init) => {
+      calls.push({ method: init?.method ?? 'GET', url });
+      if (init?.method === 'DELETE') return jsonResponse(200, { erased: true });
+      return new Response(new Uint8Array([0x7f, 0x45, 0x4c, 0x46]), {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/octet-stream',
+          'Content-Disposition': 'attachment; filename="custom-dump.elf"',
+        },
+      });
+    },
+    async () => {
+      const dl = await downloadBridgeCoredump('555-0100', 'bridge-1');
+      assert.equal(dl.filename, 'custom-dump.elf');
+      assert.equal(dl.blob.size, 4);
+      const erased = await eraseBridgeCoredump('555-0100', 'bridge-1');
+      assert.deepEqual(erased, { erased: true });
+      assert.deepEqual(calls, [
+        { method: 'GET', url: '/api/gates/555-0100/bridges/bridge-1/admin/coredump' },
+        { method: 'DELETE', url: '/api/gates/555-0100/bridges/bridge-1/admin/coredump' },
+      ]);
+    },
+  );
+});
+
+test('R-1 and R-7 API helpers send expected methods, URLs, query params, and payloads', async () => {
+  const calls: Array<{ method: string; url: string; body: string | undefined }> = [];
+  await withMockFetch(
+    (url, init) => {
+      calls.push({
+        method: init?.method ?? 'GET',
+        url,
+        body: typeof init?.body === 'string' ? init.body : undefined,
+      });
+      if (url === '/api/me' && init?.method === 'DELETE')
+        return jsonResponse(200, { deleted: true });
+      return jsonResponse(200, { invites: [], releases: [], release: {}, shareInvite: {} });
+    },
+    async () => {
+      await listBridgeOtaReleases({ boardVariant: 'p4-eth', gatePhone: '555-0100' });
+      await uploadGateBridgeOtaRelease('555-0100', {
+        version: '1.19.0',
+        boardVariant: 'p4-eth',
+        binaryBase64: 'AQID',
+      });
+      await listMyShareInvites();
+      await acceptShareInvite('inv 1');
+      await declineShareInvite('inv 2');
+      const deleted = await deleteMe();
+      assert.deepEqual(deleted, { deleted: true });
+      assert.deepEqual(calls, [
+        {
+          method: 'GET',
+          url: '/api/admin/bridge-ota/releases?boardVariant=p4-eth&gatePhone=555-0100',
+          body: undefined,
+        },
+        {
+          method: 'POST',
+          url: '/api/gates/555-0100/bridges/ota/releases',
+          body: JSON.stringify({
+            version: '1.19.0',
+            boardVariant: 'p4-eth',
+            binaryBase64: 'AQID',
+          }),
+        },
+        { method: 'GET', url: '/api/me/share-invites', body: undefined },
+        { method: 'POST', url: '/api/me/share-invites/inv%201/accept', body: '{}' },
+        { method: 'POST', url: '/api/me/share-invites/inv%202/decline', body: '{}' },
+        { method: 'DELETE', url: '/api/me', body: JSON.stringify({ confirm: true }) },
+      ]);
     },
   );
 });
@@ -705,4 +854,221 @@ test('webSerialVerifyErrorOutcome reports saved profile and reloads login + sess
     message: 'Verification cancelled.',
     reloadLogin: false,
   });
+});
+
+test('endClientSession clears both approval sessionStorage keys and handles blocked storage', () => {
+  const prevWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const sessionStore = new Map<string, string>([
+    [DEVICE_APPROVE_KEY, 'ABCD-EFGH'],
+    [BRIDGE_APPROVE_CODE_KEY, 'WXYZ-1234'],
+    ['unrelated-key', 'keep'],
+  ]);
+  const localStore = new Map<string, string>([
+    ['dk-portal-cache-5550100', '{}'],
+    ['dk-theme', 'true'],
+  ]);
+  const mockWindow = {
+    sessionStorage: {
+      removeItem: (k: string) => {
+        sessionStore.delete(k);
+      },
+    },
+    localStorage: {
+      get length() {
+        return localStore.size;
+      },
+      key: (i: number) => [...localStore.keys()][i] ?? null,
+      removeItem: (k: string) => {
+        localStore.delete(k);
+      },
+    },
+  };
+  Object.defineProperty(globalThis, 'window', {
+    value: mockWindow,
+    configurable: true,
+    writable: true,
+  });
+  try {
+    endClientSession();
+    assert.equal(sessionStore.has(DEVICE_APPROVE_KEY), false);
+    assert.equal(sessionStore.has(BRIDGE_APPROVE_CODE_KEY), false);
+    assert.equal(sessionStore.get('unrelated-key'), 'keep');
+    assert.equal(localStore.has('dk-portal-cache-5550100'), false);
+    assert.equal(localStore.get('dk-theme'), 'true');
+
+    // Blocked storage must not throw.
+    Object.defineProperty(globalThis, 'window', {
+      value: {
+        sessionStorage: {
+          removeItem: () => {
+            throw new Error('SecurityError');
+          },
+        },
+        localStorage: mockWindow.localStorage,
+      },
+      configurable: true,
+      writable: true,
+    });
+    assert.doesNotThrow(() => endClientSession());
+  } finally {
+    if (prevWindow) Object.defineProperty(globalThis, 'window', prevWindow);
+    else delete (globalThis as { window?: unknown }).window;
+  }
+});
+
+test('settleSession preserves approval codes while cold signed-out and clears them on sign-out', async () => {
+  const prevWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const prevSession = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage');
+  const sessionStore = new Map<string, string>([
+    [DEVICE_APPROVE_KEY, 'ABCD-EFGH'],
+    [BRIDGE_APPROVE_CODE_KEY, 'WXYZ-1234'],
+    [PENDING_AUTH_SIGN_IN_KEY, 'sso'],
+  ]);
+  const localStore = new Map<string, string>([
+    ['dk-portal-cache-5550100', '{}'],
+    ['dk-theme', 'true'],
+  ]);
+  const mockSessionStorage = {
+    getItem: (k: string) => sessionStore.get(k) ?? null,
+    setItem: (k: string, v: string) => {
+      sessionStore.set(k, v);
+    },
+    removeItem: (k: string) => {
+      sessionStore.delete(k);
+    },
+  };
+  const mockWindow = {
+    sessionStorage: mockSessionStorage,
+    localStorage: {
+      get length() {
+        return localStore.size;
+      },
+      key: (i: number) => [...localStore.keys()][i] ?? null,
+      removeItem: (k: string) => {
+        localStore.delete(k);
+      },
+    },
+  };
+  Object.defineProperty(globalThis, 'window', {
+    value: mockWindow,
+    configurable: true,
+    writable: true,
+  });
+  Object.defineProperty(globalThis, 'sessionStorage', {
+    value: mockSessionStorage,
+    configurable: true,
+    writable: true,
+  });
+  try {
+    setPendingAuthSignInMethod('sso');
+    assert.equal(settleSession(false, false), false);
+    assert.equal(localStore.has('dk-portal-cache-5550100'), false);
+    assert.equal(sessionStore.has(PENDING_AUTH_SIGN_IN_KEY), false);
+    assert.equal(sessionStore.get(DEVICE_APPROVE_KEY), 'ABCD-EFGH');
+    assert.equal(sessionStore.get(BRIDGE_APPROVE_CODE_KEY), 'WXYZ-1234');
+
+    // A rejected passkey sign-in (401) fires onSignedOut and keeps both approval codes.
+    let wasAuthenticated = false;
+    let signOutCount = 0;
+    await withMockFetch(
+      () => jsonResponse(401, { error: 'Passkey not recognized' }),
+      async () => {
+        onSignedOut(() => {
+          signOutCount++;
+          wasAuthenticated = settleSession(false, wasAuthenticated);
+        });
+        await assert.rejects(
+          () => api('POST', '/api/passkey/session', { response: {} }),
+          (err: unknown) => err instanceof ApiError && err.status === 401,
+        );
+      },
+    );
+    assert.equal(signOutCount, 1);
+    assert.equal(wasAuthenticated, false);
+    assert.equal(sessionStore.get(DEVICE_APPROVE_KEY), 'ABCD-EFGH');
+    assert.equal(sessionStore.get(BRIDGE_APPROVE_CODE_KEY), 'WXYZ-1234');
+
+    // Sign-in keeps both approval codes intact until sign-out.
+    assert.equal(settleSession(true, false), true);
+    assert.equal(sessionStore.get(DEVICE_APPROVE_KEY), 'ABCD-EFGH');
+    assert.equal(sessionStore.get(BRIDGE_APPROVE_CODE_KEY), 'WXYZ-1234');
+
+    // Sign-out clears portal cache, pending sign-in marker, and both approval codes.
+    localStore.set('dk-portal-cache-5550100', '{}');
+    setPendingAuthSignInMethod('social');
+    assert.equal(settleSession(false, true), false);
+    assert.equal(localStore.has('dk-portal-cache-5550100'), false);
+    assert.equal(sessionStore.has(PENDING_AUTH_SIGN_IN_KEY), false);
+    assert.equal(sessionStore.has(DEVICE_APPROVE_KEY), false);
+    assert.equal(sessionStore.has(BRIDGE_APPROVE_CODE_KEY), false);
+    assert.equal(localStore.get('dk-theme'), 'true');
+  } finally {
+    if (prevWindow) Object.defineProperty(globalThis, 'window', prevWindow);
+    else delete (globalThis as { window?: unknown }).window;
+    if (prevSession) Object.defineProperty(globalThis, 'sessionStorage', prevSession);
+    else delete (globalThis as { sessionStorage?: Storage }).sessionStorage;
+  }
+});
+
+test('bridge read and transfer API methods forward AbortSignal and expose 120s transfer timeout', async () => {
+  assert.equal(TRANSFER_TIMEOUT_MS, 120_000);
+  const seenSignals: AbortSignal[] = [];
+  const validSha = '0123456789abcdef'.repeat(4);
+
+  await withMockFetch(
+    (url, init) => {
+      assert.ok(init?.signal, `expected AbortSignal for ${url}`);
+      seenSignals.push(init.signal);
+      if (url.includes('github-merged') || url.includes('app-bin')) {
+        return new Response(new Uint8Array([1, 2, 3]), {
+          status: 200,
+          headers: { 'X-Bridge-Sha256': validSha },
+        });
+      }
+      if (url.includes('/admin/coredump')) {
+        return new Response(new Uint8Array([0x7f, 0x45, 0x4c, 0x46]), { status: 200 });
+      }
+      return jsonResponse(200, { ok: true, rtc: {}, e220: {}, release: {} });
+    },
+    async () => {
+      const controller = new AbortController();
+      const client = bridgeAdminApi('555-0100', 'bridge-1');
+      await client.getStatus(controller.signal);
+      await client.getConfig(controller.signal);
+      await client.getConfigTrial(controller.signal);
+      await client.getLogs(0, 512, controller.signal);
+      await client.getRadio(controller.signal);
+      await client.getAudit(25, null, controller.signal);
+      await client.getOtaStatus(controller.signal);
+      await getBridgeRtc('555-0100', 'bridge-1', controller.signal);
+      await getBridgeE220Config('555-0100', 'bridge-1', controller.signal);
+      await getGithubLatestBridgeOta(true, controller.signal);
+      await getBridgeConsoleAuth('ABCD-EFGH', controller.signal);
+      await getPendingBridgeStatus('555-0100', '0123456789abcdef', controller.signal);
+      await uploadBridgeOtaRelease(
+        { version: '1.0.0', boardVariant: 'p4-eth', binaryBase64: 'AQID' },
+        controller.signal,
+      );
+      await uploadGateBridgeOtaRelease(
+        '555-0100',
+        { version: '1.0.0', boardVariant: 'p4-eth', binaryBase64: 'AQID' },
+        controller.signal,
+      );
+      await importGithubBridgeOta({ boardVariant: 'p4-eth' }, controller.signal);
+      await fetchGithubMergedBridgeFirmware('p4-eth', undefined, controller.signal);
+      await fetchGithubBridgeAppBinary('555-0100', 'p4-eth', undefined, controller.signal);
+      await downloadBridgeCoredump('555-0100', 'bridge-1', controller.signal);
+
+      assert.equal(seenSignals.length, 18);
+      assert.equal(
+        seenSignals.every((s) => !s.aborted),
+        true,
+      );
+      controller.abort();
+      assert.equal(
+        seenSignals.every((s) => s.aborted),
+        true,
+      );
+    },
+  );
 });

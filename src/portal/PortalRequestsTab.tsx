@@ -8,6 +8,7 @@ import { Button, Divider, Select, SelectOption, TextField } from 'material/react
 import type { PortalMeReply, ResidentRequest } from '../types.ts';
 import { fmtPhone, parseNanpPhone } from '../lib/shared.ts';
 import { fmtTime } from '../format.ts';
+import { canSubmitPortalRequest } from './usePortalData.ts';
 import {
   PHONE_MAX_LENGTH_1812,
   phoneAllowedForSlot1812,
@@ -92,6 +93,7 @@ interface PortalRequestsTabProps {
   loadingRequests: boolean;
   offline: boolean;
   submitting: boolean;
+  unitMismatch?: boolean;
   onRefresh: () => void;
   onSubmit: (input: { kind: RequestKind; phone: string; note: string }) => Promise<boolean>;
 }
@@ -103,6 +105,7 @@ export function PortalRequestsTab({
   loadingRequests,
   offline,
   submitting,
+  unitMismatch = false,
   onRefresh,
   onSubmit,
 }: PortalRequestsTabProps) {
@@ -130,8 +133,11 @@ export function PortalRequestsTab({
   const activeKind: RequestKind = reqKind === 'hidden' && !showHiddenOption ? 'phone' : reqKind;
   const phoneSlotAllowed = !is1812 || phoneAllowedForSlot1812(me.unit.directoryCode);
 
+  const submitAllowed = canSubmitPortalRequest({ offline, submitting, unitMismatch });
+
   const handleSubmit = async (event: SyntheticEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (!submitAllowed) return;
     if (activeKind === 'phone') {
       const phoneErr = validatePhoneRequest(
         is1812,
@@ -212,12 +218,14 @@ export function PortalRequestsTab({
                 onInput={(event) => setReqNote(event.detail.value)}
               />
 
+              {unitMismatch && <Alert severity="info">Loading selected unit details…</Alert>}
+
               <div>
                 <Button
                   type="submit"
                   variant="filled"
                   loading={submitting}
-                  disabled={offline || submitting}
+                  disabled={!submitAllowed}
                 >
                   Send request to management
                 </Button>

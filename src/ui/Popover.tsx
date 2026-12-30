@@ -7,6 +7,8 @@
 import { useLayoutEffect, useRef, type CSSProperties, type ReactNode } from 'react';
 
 export interface PopoverProps {
+  id?: string;
+  role?: 'dialog' | 'tooltip' | 'region';
   open: boolean;
   anchorEl: HTMLElement | null;
   onClose: () => void;
@@ -34,7 +36,16 @@ function positionPopover(popover: HTMLDivElement, anchor: HTMLElement): void {
   popover.style.top = `${Math.round(top)}px`;
 }
 
-export function Popover({ open, anchorEl, onClose, className, style, children }: PopoverProps) {
+export function Popover({
+  id,
+  role,
+  open,
+  anchorEl,
+  onClose,
+  className,
+  style,
+  children,
+}: PopoverProps) {
   const popoverRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
 
@@ -56,7 +67,10 @@ export function Popover({ open, anchorEl, onClose, className, style, children }:
     };
     // Block window-level modal Escape handlers (e.g. BottomSheet) without preventing native popover light-dismiss.
     const stopEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') event.stopPropagation();
+      if (event.key === 'Escape' && el.matches(':popover-open')) {
+        event.stopPropagation();
+        anchorEl.focus();
+      }
     };
 
     window.addEventListener('resize', reposition);
@@ -78,6 +92,8 @@ export function Popover({ open, anchorEl, onClose, className, style, children }:
   const classes = ['dk-popover', className].filter(Boolean).join(' ');
   return (
     <div
+      id={id}
+      role={role}
       ref={popoverRef}
       popover="auto"
       className={classes}

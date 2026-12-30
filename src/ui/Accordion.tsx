@@ -88,8 +88,9 @@ export function Accordion({
       </div>
       <div
         id={panelId}
-        role="region"
+        role={open ? 'region' : undefined}
         aria-labelledby={triggerId}
+        aria-hidden={!open || undefined}
         className={panelClasses}
         inert={!open ? true : undefined}
         onTransitionEnd={(event) => {

@@ -30,7 +30,7 @@ import {
 } from '../lib/shared.ts';
 import { isWebSerialSupported } from '../serial/web-serial-stream.ts';
 import { GateSettingsEditor } from './GateSettingsEditor.tsx';
-import { RelayNameBox } from './LocalPrefs.tsx';
+import { RelayNameBox } from './ServerPrefs.tsx';
 import { HelpTip } from '../HelpTip.tsx';
 import { usePhone } from '../phone.ts';
 import {
@@ -134,6 +134,7 @@ function useLiveRelays(
   const [holdMinutes, setHoldMinutes] = useState('30');
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
   const [info, setInfo] = useState('');
   const [error, setError] = useState('');
   const [dialog, confirm] = useConfirm();
@@ -145,6 +146,8 @@ function useLiveRelays(
   }, [active, timers.length]);
 
   const refresh = useCallback(async () => {
+    if (busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
     setError('');
     setInfo('Asking the gate…');
@@ -167,6 +170,7 @@ function useLiveRelays(
       setError(errorText(err));
     } finally {
       trace?.stop();
+      busyRef.current = false;
       setBusy(false);
     }
   }, [gapi, maxRelays]);
@@ -176,7 +180,7 @@ function useLiveRelays(
   }, [active, autoRefresh, refresh]);
 
   async function toggle(i: number) {
-    if (!state) return;
+    if (!state || busyRef.current) return;
     const on = state[i] !== '1';
     const minutes = Number(holdMinutes);
     const bodyText = on
@@ -193,6 +197,8 @@ function useLiveRelays(
       }))
     )
       return;
+    if (busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
     setError('');
     setInfo(on ? 'Holding open…' : 'Releasing…');
@@ -223,11 +229,14 @@ function useLiveRelays(
       setError(errorText(err));
     } finally {
       trace?.stop();
+      busyRef.current = false;
       setBusy(false);
     }
   }
 
   async function cancelTimer(relayNum: number) {
+    if (busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
     setError('');
     const trace = startWebTrace('relay_control');
@@ -244,6 +253,7 @@ function useLiveRelays(
       setError(errorText(err));
     } finally {
       trace?.stop();
+      busyRef.current = false;
       setBusy(false);
     }
   }
@@ -547,6 +557,8 @@ interface TrackerRelaysProps {
 function TrackerRelays({ prefs, settings, gapi, onReload }: TrackerRelaysProps) {
   const pageDisabled = usePageDisabled();
   const tracker = trackerOf(prefs);
+  const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
   const [info, setInfo] = useState('');
   const [error, setError] = useState('');
   /**
@@ -557,6 +569,9 @@ function TrackerRelays({ prefs, settings, gapi, onReload }: TrackerRelaysProps) 
    * @param on - `boolean` value.
    */
   async function toggle(key: 'tracker1' | 'tracker2', relay: 1 | 2, on: boolean) {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
     setError('');
     setInfo('Saving…');
     const timeKey = `relay${relay}Time`;
@@ -573,8 +588,12 @@ function TrackerRelays({ prefs, settings, gapi, onReload }: TrackerRelaysProps) 
     } catch (err) {
       setInfo('');
       setError(`Save failed: ${errorText(err)}`);
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
     }
   }
+  const disabled = pageDisabled || busy;
   return (
     <Surface level={1} pad={20} radius="card">
       <Stack gap={12}>
@@ -590,11 +609,11 @@ function TrackerRelays({ prefs, settings, gapi, onReload }: TrackerRelaysProps) 
           {TRACKERS.map((option) => (
             <FieldRow
               key={option.key}
-              disabled={pageDisabled}
+              disabled={disabled}
               control={
                 <Switch
                   checked={tracker[option.key]}
-                  disabled={pageDisabled}
+                  disabled={disabled}
                   onChange={(event) => {
                     void toggle(option.key, option.relay, event.detail.checked);
                   }}

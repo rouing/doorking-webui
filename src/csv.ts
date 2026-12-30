@@ -6,23 +6,12 @@
 import { MAX_CARD_NUMBER } from '@rouing/doorking-protocol/board-1812';
 import Papa from 'papaparse';
 import type { ResidentRow } from './types.ts';
+import { triggerBlobDownload } from './lib/download.ts';
 import { parseNanpPhone } from './lib/shared.ts';
-
-/** Triggers a browser file download from a Blob, deferring URL revocation for Safari/iOS compatibility. */
-export function downloadBlob(name: string, blob: Blob) {
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = name;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
 
 /** Triggers a browser file download from plain text. */
 export function downloadText(name: string, text: string, type = 'text/csv') {
-  downloadBlob(name, new Blob([text], { type }));
+  triggerBlobDownload(new Blob([text], { type }), name);
 }
 
 const CSV_FORMULA_PREFIX_RE = /^(?:[\t\r\n]|[\t\r\n ]*[=+\-@])/;
@@ -48,8 +37,7 @@ export function doorKingCsv(
   rows: ResidentRow[],
   unassignedCards: string[] = [],
 ): string {
-  const quoted = (value: string | number | undefined) =>
-    `"${sanitizeCsvCell(value).replace(/"/g, '""')}"`;
+  const safe = (value: string | number | undefined) => sanitizeCsvCell(value);
   const plain = (value: string | number | undefined) =>
     sanitizeCsvCell((value === undefined ? '' : String(value)).replace(/[",\r\n]/g, ' '));
 
@@ -71,12 +59,30 @@ export function doorKingCsv(
     ...devices.slice(1).flatMap((device) => [`DEVICE${device}`, `NOTES${device}`]),
     'RESIDENTNOTES',
   ];
+  // Match DoorKing's export column quoting: text columns quoted, scalar/device columns unquoted.
+  const quotes = [
+    true,
+    true,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    true,
+    false,
+    ...devices.slice(1).flatMap(() => [false, true]),
+    true,
+  ];
   const ordered = [...rows].sort(
     (a, b) =>
       (a.entryOffset ?? Infinity) - (b.entryOffset ?? Infinity) ||
       a.directoryCode.localeCompare(b.directoryCode),
   );
-  const lines = ordered.map((resident) => {
+  const bodyRows = ordered.map((resident) => {
     const vendor = resident.type === 'Vendor';
     const own = /^0+$/.test(resident.directoryCode)
       ? [...resident.cards, ...unassignedCards]
@@ -95,8 +101,8 @@ export function doorKingCsv(
       .map((card) => String(card).padStart(5, '0'));
     const dev = (i: number) => plain(cards[i] || '');
     return [
-      quoted(account),
-      quoted(resident.name),
+      safe(account),
+      safe(resident.name),
       resident.hidden && !vendor ? 'Y' : 'N',
       plain(resident.areaCode),
       plain(resident.phone),
@@ -106,13 +112,16 @@ export function doorKingCsv(
       dev(0),
       plain(resident.floor),
       plain(resident.elevatorRef),
-      quoted(''),
+      safe(''),
       vendor ? 'Y' : 'N',
-      ...devices.slice(1).flatMap((_, i) => [dev(i + 1), quoted('')]),
-      quoted(resident.note || ''),
-    ].join(',');
+      ...devices.slice(1).flatMap((_, i) => [dev(i + 1), safe('')]),
+      safe(resident.note || ''),
+    ];
   });
-  return [header.join(','), ...lines].join('\r\n') + '\r\n';
+  const headerCsv = Papa.unparse([header], { newline: '\r\n', quotes: false });
+  if (bodyRows.length === 0) return `${headerCsv}\r\n`;
+  const bodyCsv = Papa.unparse(bodyRows, { newline: '\r\n', quotes });
+  return `${headerCsv}\r\n${bodyCsv}\r\n`;
 }
 
 export interface ImportRow {

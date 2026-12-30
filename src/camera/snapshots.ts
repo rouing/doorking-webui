@@ -166,6 +166,7 @@ export function useSnapshots(phone: string, gapi: GateApi, settings: CameraSetti
   const [errors, setErrors] = useState<Record<string, string>>({}); // "<minute>/<file>" -> why its refresh failed
   const [note, setNote] = useState('');
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const retryDelayRef = useRef(2000);
   const pollGen = useRef(0);
   const runActive = useRef(false);
   const pendingVisibleLoad = useRef(false);
@@ -175,7 +176,7 @@ export function useSnapshots(phone: string, gapi: GateApi, settings: CameraSetti
   const isVisible = () => typeof document === 'undefined' || document.visibilityState === 'visible';
 
   /**
-   * Polls every 2 s while a run is going and the tab is visible (a failed check is tried again). pollGen: bumped on
+   * Polls every 2 s while a run is going and the tab is visible (failed checks back off 2s -> 30s). pollGen: bumped on
    * cleanup, so a check still on its way doesn't start polling again for a closed gate.
    */
   const load = useCallback(async () => {
@@ -183,6 +184,7 @@ export function useSnapshots(phone: string, gapi: GateApi, settings: CameraSetti
     if (!settings) {
       runActive.current = false;
       pendingVisibleLoad.current = false;
+      retryDelayRef.current = 2000;
       setSnapshots((prev) => (Object.keys(prev).length ? {} : prev));
       setRun((prev) => (prev === null ? prev : null));
       return;
@@ -196,12 +198,16 @@ export function useSnapshots(phone: string, gapi: GateApi, settings: CameraSetti
     const out = await gapi<SnapshotsReply>('GET', '/snapshots').catch(() => null);
     if (gen !== pollGen.current) return;
     if (!out) {
-      if (runActive.current && isVisible())
+      if (runActive.current && isVisible()) {
+        const delay = retryDelayRef.current;
+        retryDelayRef.current = Math.min(30_000, delay * 2);
         timer.current = setTimeout(() => {
           void load();
-        }, 2000);
+        }, delay);
+      }
       return;
     }
+    retryDelayRef.current = 2000;
     runActive.current = Boolean(out.run && out.run.state === 'running');
     setSnapshots((prev) =>
       JSON.stringify(prev) === JSON.stringify(out.snapshots) ? prev : out.snapshots,

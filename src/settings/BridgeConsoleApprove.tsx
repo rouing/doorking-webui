@@ -3,10 +3,11 @@
  *
  * Console sign-in device-code approval view (`/approve` / `/approve?code=XXXX-XXXX`, `AC-33`, `SB-30`, `SB-33`).
  */
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useState, type FormEvent } from 'react';
 import { Button, TextField } from 'material/react';
 import type { BridgeConsoleAuthApproveResult, BridgeConsoleAuthInfo } from '../types.ts';
 import { approveBridgeConsoleAuth, errorText, getBridgeConsoleAuth } from '../api.ts';
+import { BRIDGE_APPROVE_CODE_KEY } from '../lib/approval-keys.ts';
 import { formatBoardVariant, formatClaimCode } from '../lib/shared.ts';
 import { Field } from '../panes/fields.tsx';
 import { usePhone } from '../phone.ts';
@@ -16,20 +17,55 @@ interface BridgeConsoleApproveProps {
   onDone: () => void;
 }
 
-function readInitialCode(): string {
+/**
+ * Extracts and immediately scrubs `?code=` from the URL bar into `sessionStorage`,
+ * returning any scrubbed or previously stored formatted console approval code (`M-18c`).
+ */
+export function scrubBridgeApproveCode(): string {
   if (typeof window === 'undefined') return '';
-  const raw = new URLSearchParams(window.location.search).get('code') ?? '';
-  return formatClaimCode(raw);
+  const params = new URLSearchParams(window.location.search);
+  const raw = params.get('code');
+  if (raw !== null) {
+    const formatted = formatClaimCode(raw);
+    params.delete('code');
+    const nextSearch = params.toString();
+    window.history.replaceState(
+      null,
+      '',
+      window.location.pathname + (nextSearch ? `?${nextSearch}` : '') + window.location.hash,
+    );
+    try {
+      if (formatted) window.sessionStorage.setItem(BRIDGE_APPROVE_CODE_KEY, formatted);
+      else window.sessionStorage.removeItem(BRIDGE_APPROVE_CODE_KEY);
+    } catch {
+      /* storage blocked */
+    }
+    return formatted;
+  }
+  try {
+    return window.sessionStorage.getItem(BRIDGE_APPROVE_CODE_KEY) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+export function clearBridgeApproveCode(): void {
+  try {
+    window.sessionStorage.removeItem(BRIDGE_APPROVE_CODE_KEY);
+  } catch {
+    /* storage blocked */
+  }
 }
 
 /**
  * Staff approval page for `login` on a Serial Bridge's USB-C UART0 console (`AC-33`).
+ * Requires an explicit button click before querying a pre-filled code (`M-18c`).
  */
 export function BridgeConsoleApprove({ onDone }: BridgeConsoleApproveProps) {
   const phone = usePhone();
   const fieldDensity = phone ? 'default' : 'compact';
-  const [code, setCode] = useState<string>(readInitialCode);
-  const [lookupCode, setLookupCode] = useState<string>(readInitialCode);
+  const [code, setCode] = useState<string>(scrubBridgeApproveCode);
+  const [lookupCode, setLookupCode] = useState<string>('');
   const [info, setInfo] = useState<BridgeConsoleAuthInfo | null>(null);
   const [bridgeName, setBridgeName] = useState('');
   const [loading, setLoading] = useState(false);
@@ -55,13 +91,6 @@ export function BridgeConsoleApprove({ onDone }: BridgeConsoleApproveProps) {
       setLoading(false);
     }
   }, []);
-
-  useEffect(() => {
-    const initial = readInitialCode();
-    if (initial.length >= 8) {
-      void loadCode(initial);
-    }
-  }, [loadCode]);
 
   const handleLookup = (event: FormEvent) => {
     event.preventDefault();

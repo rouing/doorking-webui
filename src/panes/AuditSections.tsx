@@ -4,6 +4,7 @@
  * Extracted chart for Insights (`Audit.tsx`) and resident-report/request review sections used in
  * System Settings → Security & Resident Portal (`PortalAdminCards.tsx`).
  */
+import { useState } from 'react';
 import { Button } from 'material/react';
 import type { ResidentRequest, SuspiciousReport } from '../types.ts';
 import { fmtTime } from '../format.ts';
@@ -23,6 +24,8 @@ import {
   usePageDisabled,
   type StatusChipTone,
 } from '../ui/index.ts';
+
+const PAGE_SIZE = 20;
 
 const REQUEST_STATUS_TONE: Record<ResidentRequest['status'], StatusChipTone> = {
   approved: 'success',
@@ -186,7 +189,22 @@ export function SuspiciousReportsSection({
   onResolve,
 }: SuspiciousReportsSectionProps) {
   const pageDisabled = usePageDisabled();
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const openCount = reports.filter((r) => r.status === 'open').length;
+  const visibleReports = reports.slice(0, visibleCount);
+  const remaining = reports.length - visibleReports.length;
+  const showMore =
+    remaining > 0 ? (
+      <div>
+        <Button
+          size="s"
+          variant="tonal"
+          onClick={() => setVisibleCount((count) => count + PAGE_SIZE)}
+        >
+          Show more ({remaining} remaining)
+        </Button>
+      </div>
+    ) : null;
   if (phone) {
     if (!reports.length) {
       if (!showEmpty) return null;
@@ -215,7 +233,7 @@ export function SuspiciousReportsSection({
             label={`${openCount} open`}
           />
         </Inline>
-        {reports.slice(0, 20).map((rep) => (
+        {visibleReports.map((rep) => (
           <Surface key={rep.id} level={cardLevel} radius="md" pad={14}>
             <Stack gap={6}>
               <Inline gap={8} align="center" justify="space-between">
@@ -248,6 +266,7 @@ export function SuspiciousReportsSection({
             </Stack>
           </Surface>
         ))}
+        {showMore}
       </Stack>
     );
   }
@@ -294,7 +313,7 @@ export function SuspiciousReportsSection({
             </TableRow>
           </TableHead>
           <TableBody>
-            {reports.slice(0, 20).map((rep) => (
+            {visibleReports.map((rep) => (
               <TableRow key={rep.id}>
                 <TableCell label="Reported">{fmtTime(rep.createdAt)}</TableCell>
                 <TableCell label="Unit">
@@ -336,6 +355,7 @@ export function SuspiciousReportsSection({
           </TableBody>
         </DataTable>
       </TableContainer>
+      {showMore}
     </Stack>
   );
 }
@@ -361,7 +381,22 @@ export function ResidentRequestsSection({
   onReview,
 }: ResidentRequestsSectionProps) {
   const pageDisabled = usePageDisabled();
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const pendingCount = requests.filter((r) => r.status === 'pending').length;
+  const visibleRequests = requests.slice(0, visibleCount);
+  const remaining = requests.length - visibleRequests.length;
+  const showMore =
+    remaining > 0 ? (
+      <div>
+        <Button
+          size="s"
+          variant="tonal"
+          onClick={() => setVisibleCount((count) => count + PAGE_SIZE)}
+        >
+          Show more ({remaining} remaining)
+        </Button>
+      </div>
+    ) : null;
   if (phone) {
     if (!requests.length) {
       if (!showEmpty) return null;
@@ -390,7 +425,7 @@ export function ResidentRequestsSection({
             label={`${pendingCount} pending`}
           />
         </Inline>
-        {requests.slice(0, 20).map((req) => (
+        {visibleRequests.map((req) => (
           <Surface key={req.id} level={cardLevel} radius="md" pad={14}>
             <Stack gap={6}>
               <Inline gap={8} align="center" justify="space-between">
@@ -436,6 +471,7 @@ export function ResidentRequestsSection({
             </Stack>
           </Surface>
         ))}
+        {showMore}
       </Stack>
     );
   }
@@ -482,7 +518,7 @@ export function ResidentRequestsSection({
             </TableRow>
           </TableHead>
           <TableBody>
-            {requests.slice(0, 20).map((req) => (
+            {visibleRequests.map((req) => (
               <TableRow key={req.id}>
                 <TableCell label="Submitted">{fmtTime(req.createdAt)}</TableCell>
                 <TableCell label="Unit">
@@ -539,6 +575,7 @@ export function ResidentRequestsSection({
           </TableBody>
         </DataTable>
       </TableContainer>
+      {showMore}
     </Stack>
   );
 }

@@ -108,7 +108,7 @@ export function PhoneTopBar({
       <div
         style={{
           position: 'relative',
-          height: 64,
+          minHeight: 64,
           marginLeft: 'env(safe-area-inset-left)',
           marginRight: 'env(safe-area-inset-right)',
         }}
@@ -220,7 +220,6 @@ export function PhoneTabBar({
         zIndex: 1100,
         paddingLeft: 'env(safe-area-inset-left)',
         paddingRight: 'env(safe-area-inset-right)',
-        paddingBottom: 'env(safe-area-inset-bottom)',
         backgroundColor: 'var(--mtrl-sys-color-surface-container)',
       }}
     >
@@ -361,14 +360,9 @@ export function GateSheet({
           {statusLabel && job && (
             <button
               type="button"
+              className="dk-phone-status-btn"
+              aria-label={`Show job progress: ${statusLabel}`}
               onClick={closeThen(onShowProgress)}
-              style={{
-                padding: 0,
-                border: 0,
-                background: 'transparent',
-                cursor: 'pointer',
-                borderRadius: 9999,
-              }}
             >
               <StatusChip size="sm" tone={JOB_TONES[job.state]} label={statusLabel} />
             </button>

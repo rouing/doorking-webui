@@ -1,5 +1,5 @@
 import { useId, type CSSProperties, type ReactNode } from 'react';
-import { Select, SelectOption, TextField, Tooltip } from 'material/react';
+import { Select, SelectOption, Tooltip } from 'material/react';
 import type { BoardInfo, GateCapabilities, GateSettingRow } from '../types.ts';
 import type { GateApi } from '../api.ts';
 import { HelpTip } from '../HelpTip.tsx';
@@ -32,6 +32,7 @@ import {
 } from './GroupPage.tsx';
 import { SchemaSettingField } from './SchemaSettingField.tsx';
 import { SettingsBar, settingTitle, settingTone } from './SettingsBar.tsx';
+import { FieldGrid as SharedFieldGrid } from './settings-primitives.tsx';
 import {
   firmwareBanners1812,
   SERIES1812_SETTING_GROUPS,
@@ -109,7 +110,7 @@ export function RelayToneSelect({
   fullWidth = false,
   disabled = false,
 }: RelayToneSelectProps) {
-  const phone = usePhone();
+  const isPhone = usePhone();
   const pageDisabled = usePageDisabled();
   const value = settings.current(setting).trim();
   const bg = invalid ? INVALID_BG : settingTone(settings, setting);
@@ -128,7 +129,7 @@ export function RelayToneSelect({
     >
       <Select
         variant="filled"
-        density={phone ? 'default' : 'compact'}
+        density={isPhone ? 'default' : 'compact'}
         label={label}
         value={encodedValue}
         error={Boolean(invalid)}
@@ -189,15 +190,9 @@ interface FieldGridProps {
 
 function FieldGrid({ settings, fields, maxRelays }: FieldGridProps) {
   return (
-    <div
-      style={{
-        display: 'grid',
-        gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))',
-        gap: 16,
-      }}
-    >
+    <SharedFieldGrid>
       {fields.map((setting) => (
-        <Stack key={setting.key} gap={4} as="label">
+        <Stack key={setting.key} gap={4}>
           <Typography
             variant="bodyMedium"
             as="div"
@@ -214,7 +209,7 @@ function FieldGrid({ settings, fields, maxRelays }: FieldGridProps) {
           )}
         </Stack>
       ))}
-    </div>
+    </SharedFieldGrid>
   );
 }
 
@@ -508,7 +503,6 @@ function RelayCards({
   rangeErrors,
   maxRelays,
 }: RelayTableProps) {
-  const pageDisabled = usePageDisabled();
   const byKey = new Map(fields.map((setting) => [setting.key, setting]));
   const used = new Set<string>();
   for (const relay of relays) {
@@ -561,12 +555,9 @@ function RelayCards({
           [postalField, rotaryField].some((f) => f && f.value[relay] !== f.gate[relay]);
         const dirty = relayFields.some((f) => f.key in settings.edits) || bitEdited;
         const pending = !dirty && (relayFields.some((f) => f.value !== f.gate) || bitPending);
-        const timeTone = timeField ? settingTone(settings, timeField) : undefined;
         const timeError = timeField
           ? validateSettingValue1812(timeField, settings.current(timeField))
           : undefined;
-        const fromTone = rangeFromField ? settingTone(settings, rangeFromField) : undefined;
-        const toTone = rangeToField ? settingTone(settings, rangeToField) : undefined;
         const fromError = rangeFromField ? rangeErrors[rangeFromField.key] : undefined;
         const toError = rangeToField ? rangeErrors[rangeToField.key] : undefined;
 
@@ -613,28 +604,17 @@ function RelayCards({
               ) : (
                 <>
                   {timeField && (
-                    <TextField
-                      variant="filled"
-                      label="Strike time (seconds)"
-                      value={settings.current(timeField)}
-                      title={
-                        timeError
-                          ? `${timeError}\n${settingTitle(settings, timeField)}`
-                          : settingTitle(settings, timeField)
-                      }
-                      inputmode="numeric"
-                      maxlength={3}
-                      error={Boolean(timeError)}
-                      supportingText={timeError}
-                      readonly={!timeField.editable || undefined}
-                      disabled={pageDisabled || undefined}
-                      ariaLabel={timeField.name}
-                      style={{
-                        width: '100%',
-                        ...filledInputTintStyle(timeError ? INVALID_BG : timeTone),
-                      }}
-                      onInput={(event) => settings.edit(timeField, event.detail.value)}
-                    />
+                    <Stack gap={4}>
+                      <Typography variant="labelMedium" tone="muted" style={{ fontWeight: 600 }}>
+                        Strike time (seconds)
+                      </Typography>
+                      <SchemaSettingField
+                        settings={settings}
+                        setting={timeField}
+                        maxRelays={maxRelays}
+                        fieldError={timeError}
+                      />
+                    </Stack>
                   )}
 
                   {toneFields.some((t) => t.setting) && (
@@ -690,54 +670,32 @@ function RelayCards({
                         }}
                       >
                         {rangeFromField && (
-                          <TextField
-                            variant="filled"
-                            label="From"
-                            placeholder="0000"
-                            value={settings.current(rangeFromField)}
-                            error={Boolean(fromError)}
-                            supportingText={fromError}
-                            title={
-                              fromError
-                                ? `${fromError}\n${settingTitle(settings, rangeFromField)}`
-                                : settingTitle(settings, rangeFromField)
-                            }
-                            inputmode="numeric"
-                            maxlength={4}
-                            readonly={!rangeFromField.editable || undefined}
-                            disabled={pageDisabled || undefined}
-                            ariaLabel={rangeFromField.name}
-                            style={{
-                              width: '100%',
-                              ...filledInputTintStyle(fromError ? INVALID_BG : fromTone),
-                            }}
-                            onInput={(event) => settings.edit(rangeFromField, event.detail.value)}
-                          />
+                          <Stack gap={4}>
+                            <Typography variant="labelMedium" tone="muted">
+                              From
+                            </Typography>
+                            <SchemaSettingField
+                              settings={settings}
+                              setting={rangeFromField}
+                              maxRelays={maxRelays}
+                              fieldError={fromError}
+                              placeholder="0000"
+                            />
+                          </Stack>
                         )}
                         {rangeToField && (
-                          <TextField
-                            variant="filled"
-                            label="To"
-                            placeholder="0000"
-                            value={settings.current(rangeToField)}
-                            error={Boolean(toError)}
-                            supportingText={toError}
-                            title={
-                              toError
-                                ? `${toError}\n${settingTitle(settings, rangeToField)}`
-                                : settingTitle(settings, rangeToField)
-                            }
-                            inputmode="numeric"
-                            maxlength={4}
-                            readonly={!rangeToField.editable || undefined}
-                            disabled={pageDisabled || undefined}
-                            ariaLabel={rangeToField.name}
-                            style={{
-                              width: '100%',
-                              ...filledInputTintStyle(toError ? INVALID_BG : toTone),
-                            }}
-                            onInput={(event) => settings.edit(rangeToField, event.detail.value)}
-                          />
+                          <Stack gap={4}>
+                            <Typography variant="labelMedium" tone="muted">
+                              To
+                            </Typography>
+                            <SchemaSettingField
+                              settings={settings}
+                              setting={rangeToField}
+                              maxRelays={maxRelays}
+                              fieldError={toError}
+                              placeholder="0000"
+                            />
+                          </Stack>
                         )}
                       </div>
                     </Stack>
@@ -748,7 +706,7 @@ function RelayCards({
                       <Typography variant="labelMedium" tone="muted" style={{ fontWeight: 600 }}>
                         Activated by
                       </Typography>
-                      <Inline gap={8} wrap>
+                      <div className="dk-chip-row">
                         {RELAY_BITS.map(([key, bitLabel]) => {
                           const setting = byKey.get(key);
                           if (!setting) return null;
@@ -768,7 +726,7 @@ function RelayCards({
                             />
                           );
                         })}
-                      </Inline>
+                      </div>
                     </Stack>
                   )}
                 </>
@@ -824,7 +782,7 @@ export function GateSettingsEditor({
   onReload,
   capabilities,
 }: GateSettingsEditorProps) {
-  const phone = usePhone();
+  const isPhone = usePhone();
   const is1812 = capabilities.systemFamily === 'series1812';
   const boardInfo = settings.reply?.boardInfo ?? null;
   const { maxRelays } = capabilities;
@@ -874,7 +832,7 @@ export function GateSettingsEditor({
   const fwBanners = is1812 ? firmwareBanners1812(boardInfo) : [];
 
   return (
-    <Stack gap={phone ? 12 : 24}>
+    <Stack gap={isPhone ? 12 : 24}>
       {is1812 && !capabilities.writesEnabled && (
         <Alert severity="info">
           Sending changes to this 1812 board is currently disabled on the server. You can still edit
@@ -893,7 +851,7 @@ export function GateSettingsEditor({
               <Typography variant="titleLarge" as="h3" style={{ fontWeight: 600, margin: 0 }}>
                 {group}
               </Typography>
-              {phone ? (
+              {isPhone ? (
                 <Stack gap={10}>
                   {shown
                     .filter((setting) => setting.group === group)
@@ -977,7 +935,7 @@ export function GateSettingsEditor({
                 </Alert>
               )}
               {group === 'Relays' && !is1812 ? (
-                phone ? (
+                isPhone ? (
                   <RelayCards
                     settings={settings}
                     fields={shown.filter((setting) => setting.group === group)}
@@ -1025,17 +983,17 @@ interface GateSettingsPageProps {
 
 // Gate Settings: board-level settings from the working copy (Series-30 names.bin or 1812 data1812.bin).
 export function GateSettingsPage({ gapi, onReload, capabilities }: GateSettingsPageProps) {
-  const phone = usePhone();
+  const isPhone = usePhone();
   const settings = useGateSettings(gapi);
   return (
-    <Stack gap={phone ? 10 : 24}>
+    <Stack gap={isPhone ? 10 : 24}>
       <Typography
         as="h1"
-        variant={phone ? 'titleLarge' : 'headlineSmall'}
+        variant={isPhone ? 'titleLarge' : 'headlineSmall'}
         style={{
           display: 'flex',
           alignItems: 'center',
-          fontWeight: phone ? 500 : 700,
+          fontWeight: isPhone ? 500 : 700,
           margin: 0,
         }}
       >

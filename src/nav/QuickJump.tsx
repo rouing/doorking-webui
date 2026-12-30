@@ -4,18 +4,20 @@
  * Global Cmd/Ctrl+K quick-jump search dialog for the open gate: instant search across residents, vendors, cards,
  * entry codes, phone numbers, notes, recent transactions, and pages.
  */
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { Dialog, TextField } from 'material/react';
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { Dialog } from 'material/react';
 import type { GateCapabilities, ResidentRow, TransactionRow } from '../types.ts';
 import { useBackLayer } from '../back.ts';
 import {
   InteractiveRow,
+  NativeField,
   OverlayHost,
   Stack,
   StatusChip,
   Typography,
   type StatusChipTone,
 } from '../ui/index.ts';
+
 import type { NavKey } from './pages.ts';
 import { searchGate, type QuickJumpHit } from './quick-jump-search.ts';
 
@@ -65,7 +67,8 @@ export function QuickJump({
 }: QuickJumpProps) {
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState(0);
-  const inputRef = useRef<HTMLElement | null>(null);
+  const listboxId = useId();
+  const inputRef = useRef<HTMLInputElement | null>(null);
   const itemRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const scrollOnSelect = useRef(false);
 
@@ -94,6 +97,8 @@ export function QuickJump({
     () => searchGate(query, { residents, transactions, elevators, capabilities }),
     [query, residents, transactions, elevators, capabilities],
   );
+  const activeIndex = hits.length > 0 ? Math.min(selected, hits.length - 1) : -1;
+  const activeOptionId = activeIndex >= 0 ? `${listboxId}-opt-${activeIndex}` : undefined;
 
   useEffect(() => {
     setSelected(0);
@@ -150,30 +155,44 @@ export function QuickJump({
         onKeyDown={handleKeyDown}
       >
         <Stack gap={12}>
-          <TextField
-            ref={(el) => {
-              inputRef.current = el;
-            }}
-            variant="filled"
+          <NativeField
+            ref={inputRef}
+            type="search"
+            role="combobox"
+            aria-expanded={open && hits.length > 0}
+            aria-controls={listboxId}
+            aria-activedescendant={activeOptionId}
+            aria-autocomplete="list"
+            autoComplete="off"
+            enterKeyHint="go"
+            fullWidth
             placeholder="Search residents, cards, entry codes, phones, notes, or pages…"
             value={query}
             aria-label="Search residents, cards, entry codes, phones, notes, or pages"
-            style={{ width: '100%' }}
-            onInput={(event) => setQuery(event.detail.value)}
+            onChange={(event) => setQuery(event.target.value)}
           />
+          <span role="status" aria-live="polite" className="dk-sr-only">
+            {open
+              ? hits.length === 0
+                ? 'No matches'
+                : `${hits.length} ${hits.length === 1 ? 'match' : 'matches'}`
+              : ''}
+          </span>
           <div style={{ maxHeight: 360, overflowY: 'auto' }}>
             {hits.length === 0 ? (
               <Typography variant="bodyMedium" tone="muted" style={{ paddingBlock: 8 }}>
                 No matches.
               </Typography>
             ) : (
-              <Stack role="listbox" aria-label="Search results" gap={2}>
+              <Stack id={listboxId} role="listbox" aria-label="Search results" gap={2}>
                 {hits.map((hit, index) => {
-                  const active = index === selected;
+                  const active = index === activeIndex;
                   const badge = KIND_BADGE[hit.kind];
                   return (
                     <InteractiveRow
                       key={hit.id}
+                      id={`${listboxId}-opt-${index}`}
+                      tabIndex={-1}
                       ref={(el) => {
                         itemRefs.current[index] = el;
                       }}

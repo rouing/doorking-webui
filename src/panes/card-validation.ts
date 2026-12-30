@@ -6,10 +6,10 @@
 
 import { MAX_CARD_NUMBER, MIN_CARD_NUMBER } from '@rouing/doorking-protocol/board-1812';
 
-export { MAX_CARD_NUMBER, MIN_CARD_NUMBER };
+export { MAX_CARD_NUMBER };
 export const CARD_RANGE_ERROR = `Device codes are 00000-${MAX_CARD_NUMBER}`;
 
-export type CardValidationResult =
+type CardValidationResult =
   { ok: true; value: string; number: number } | { ok: false; error: string };
 
 /**

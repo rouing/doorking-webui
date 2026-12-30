@@ -4,15 +4,13 @@
  * Approving another device to add a passkey: for when the account's passkey is on a device that can't confirm for
  * another one (a laptop can't scan a QR code). This device confirms with its passkey (the step-up dialog) and gets a
  * one-time code; the new device signs in and enters it under Passkeys, or scans the QR code, which opens the page
- * there with the code filled in (App keeps it as APPROVAL_KEY).
+ * there with the code filled in (App keeps it under DEVICE_APPROVE_KEY).
  */
 import { useEffect, useRef, useState } from 'react';
 import { Button } from 'material/react';
 import QRCode from 'qrcode';
 import { api, errorText } from '../api.ts';
 import { Alert, Inline, Stack, Typography } from '../ui/index.ts';
-
-export const APPROVAL_KEY = 'dk-approve'; // sessionStorage: a code from a scanned QR code
 
 interface Approval {
   code: string;
@@ -34,13 +32,29 @@ interface ApprovalQrProps {
  */
 function ApprovalQr({ code }: ApprovalQrProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
+  const [qrError, setQrError] = useState('');
   useEffect(() => {
-    if (canvas.current)
+    let active = true;
+    setQrError('');
+    if (canvas.current) {
       QRCode.toCanvas(canvas.current, `${window.location.origin}/#approve=${code}`, {
         width: 180,
         margin: 1,
-      }).catch(() => {});
+      }).catch((err) => {
+        if (active) setQrError(`Could not render QR code: ${errorText(err)}`);
+      });
+    }
+    return () => {
+      active = false;
+    };
   }, [code]);
+  if (qrError) {
+    return (
+      <Alert severity="error" role="alert">
+        {qrError}
+      </Alert>
+    );
+  }
   return (
     <canvas
       ref={canvas}

@@ -321,6 +321,22 @@ export async function connectBridgeBluetooth(
   let inFlight = false;
   let sec2Cipher: Sec2Cipher | null = null;
   let notifyMode: 'plain' | 'sec2' = 'plain';
+  let sec2Tail: Promise<void> = Promise.resolve();
+
+  const withSec2Lock = async <T>(fn: () => Promise<T>): Promise<T> => {
+    const prev = sec2Tail;
+    let release = () => {};
+    sec2Tail = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await prev;
+    try {
+      if (closed) throw new Error('Bluetooth session is closed.');
+      return await fn();
+    } finally {
+      release();
+    }
+  };
 
   const reassembler = new NdjsonReassembler(MAX_NDJSON_LINE_BYTES);
   const lineQueue: string[] = [];
@@ -583,28 +599,33 @@ export async function connectBridgeBluetooth(
   }
 
   async function sendSec2Ndjson(ndjson: string): Promise<unknown> {
-    if (closed) throw new Error('Bluetooth session is closed.');
-    if (inFlight) throw new BridgeProvisioningError('busy');
-    if (!sec2Cipher) {
-      throw new BridgeProvisioningError('auth_required');
-    }
-    const clean = ndjson.endsWith('\n') ? ndjson.slice(0, -1) : ndjson;
-    let replyCt: Uint8Array;
-    try {
-      const ct = await sec2Cipher.encrypt(te.encode(clean));
-      replyCt = await sendSec2Frame(BLE_CHAN_SEC2_CMD, ct);
-      const pt = await sec2Cipher.decrypt(replyCt);
+    return withSec2Lock(async () => {
+      if (closed) throw new Error('Bluetooth session is closed.');
+      if (inFlight) throw new BridgeProvisioningError('busy');
+      const cipher = sec2Cipher;
+      if (!cipher) {
+        throw new BridgeProvisioningError('auth_required');
+      }
+      const clean = ndjson.endsWith('\n') ? ndjson.slice(0, -1) : ndjson;
       try {
-        return JSON.parse(td.decode(pt));
-      } catch {
-        throw new BridgeProvisioningError('invalid_json');
+        const ct = await cipher.encrypt(te.encode(clean));
+        if (closed || sec2Cipher !== cipher) throw new Error('Bluetooth session is closed.');
+        const replyCt = await sendSec2Frame(BLE_CHAN_SEC2_CMD, ct);
+        if (closed || sec2Cipher !== cipher) throw new Error('Bluetooth session is closed.');
+        const pt = await cipher.decrypt(replyCt);
+        try {
+          const parsed: unknown = JSON.parse(td.decode(pt));
+          return parsed;
+        } catch {
+          throw new BridgeProvisioningError('invalid_json');
+        }
+      } catch (err) {
+        if (!(err instanceof BridgeProvisioningError && err.code === 'invalid_json')) {
+          resetSec2Cipher();
+        }
+        throw err;
       }
-    } catch (err) {
-      if (!(err instanceof BridgeProvisioningError && err.code === 'invalid_json')) {
-        resetSec2Cipher();
-      }
-      throw err;
-    }
+    });
   }
 
   async function readInfoFromGatt(): Promise<BridgeProvisionInfo> {
@@ -639,36 +660,52 @@ export async function connectBridgeBluetooth(
     }
   };
 
+  // Normalize BLE-only so linked bridges always expose sec2Required=true without affecting USB parsing.
+  const normalizeBleInfo = (info: BridgeProvisionInfo): BridgeProvisionInfo =>
+    info.sec2Required || !info.linked ? info : { ...info, sec2Required: true };
+
   let currentInfo: BridgeProvisionInfo;
   try {
-    currentInfo = await readInfoFromGatt();
+    currentInfo = normalizeBleInfo(await readInfoFromGatt());
   } catch (err) {
     await close();
     throw err;
   }
 
-  const authenticateSec2 = async (username: string, password: string): Promise<void> => {
-    const hs = createSec2ClientHandshake(username, password);
-    const resp0 = await sendSec2Frame(BLE_CHAN_SEC2_SESSION, hs.buildCmd0());
-    const cmd1 = await hs.processResp0(resp0);
-    const resp1 = await sendSec2Frame(BLE_CHAN_SEC2_SESSION, cmd1);
-    const cipher = hs.processResp1(resp1);
-    sec2Cipher?.close();
-    sec2Cipher = cipher;
-  };
+  const authenticateSec2 = async (username: string, password: string): Promise<void> =>
+    withSec2Lock(async () => {
+      const hs = createSec2ClientHandshake(username, password);
+      try {
+        const resp0 = await sendSec2Frame(BLE_CHAN_SEC2_SESSION, hs.buildCmd0());
+        if (closed) throw new Error('Bluetooth session is closed.');
+        const cmd1 = await hs.processResp0(resp0);
+        if (closed) throw new Error('Bluetooth session is closed.');
+        const resp1 = await sendSec2Frame(BLE_CHAN_SEC2_SESSION, cmd1);
+        if (closed) throw new Error('Bluetooth session is closed.');
+        const cipher = hs.processResp1(resp1);
+        sec2Cipher?.close();
+        sec2Cipher = cipher;
+      } finally {
+        hs.dispose();
+      }
+    });
+
+  const requiresSec2 = () => currentInfo.sec2Required;
 
   const readInfo = async (): Promise<BridgeProvisionInfo> => {
     if (sec2Cipher) {
-      currentInfo = parseBridgeInfoResponse(await sendSec2Ndjson(encodeInfoRequest()));
+      currentInfo = normalizeBleInfo(
+        parseBridgeInfoResponse(await sendSec2Ndjson(encodeInfoRequest())),
+      );
       return currentInfo;
     }
-    currentInfo = await readInfoFromGatt();
+    currentInfo = normalizeBleInfo(await readInfoFromGatt());
     return currentInfo;
   };
 
   const configure = async (payload: BridgeConfigurePayload): Promise<BridgeConfigureResponse> => {
     const line = encodeConfigureRequest(payload, 'ble', currentInfo.features);
-    if (currentInfo.sec2Required) {
+    if (requiresSec2()) {
       if (!sec2Cipher) throw new BridgeProvisioningError('auth_required');
       return parseConfigureResponse(await sendSec2Ndjson(line));
     }
@@ -677,7 +714,7 @@ export async function connectBridgeBluetooth(
 
   const identify = async (seconds?: number): Promise<{ ok: true }> => {
     const line = encodeIdentifyRequest(seconds);
-    if (currentInfo.sec2Required) {
+    if (requiresSec2()) {
       if (!sec2Cipher) throw new BridgeProvisioningError('auth_required');
       return parseOkResponse(await sendSec2Ndjson(line));
     }
@@ -686,7 +723,7 @@ export async function connectBridgeBluetooth(
 
   const sendControl = async (cmd: Record<string, unknown>): Promise<unknown> => {
     const line = `${JSON.stringify(cmd)}\n`;
-    if (currentInfo.sec2Required) {
+    if (requiresSec2()) {
       if (!sec2Cipher) throw new BridgeProvisioningError('auth_required');
       return sendSec2Ndjson(line);
     }
@@ -759,7 +796,7 @@ export async function connectBridgeBluetooth(
     if (!bytes || bytes.byteLength === 0) {
       throw new Error('Firmware image is empty.');
     }
-    if (currentInfo.sec2Required && !sec2Cipher) {
+    if (requiresSec2() && !sec2Cipher) {
       throw new BridgeProvisioningError('auth_required');
     }
     if (otaOpts?.signal?.aborted) {

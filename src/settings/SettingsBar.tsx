@@ -4,7 +4,7 @@ import { errorText, useDraftActions, type GateApi } from '../api.ts';
 import { ConflictList } from '../panes/WorkingCopyBar.tsx';
 import { Alert, Stack, Typography } from '../ui/index.ts';
 import { PENDING_BG, UNSAVED_BG } from './GroupPage.tsx';
-import { gsShow, type GateSettings } from './useGateSettings.ts';
+import { formatSettingDisplay, type GateSettings } from './useGateSettings.ts';
 
 /**
  * Background of a setting: blue = unsaved edit, green = saved in the working copy but not sent to the gate.
@@ -34,8 +34,8 @@ export function settingTitle(settings: GateSettings, setting: GateSettingRow) {
   const is1812 = settings.reply?.cache.files.some((file) => file.name === 'data1812.bin');
   const fileName = is1812 ? 'data1812.bin' : 'names.bin';
   return (
-    `${setting.name}\nGate (pulled): ${gsShow(setting.gate)}${pending ? `\nWorking copy (saved, not sent): ${gsShow(setting.value)}` : ''}` +
-    `${edited ? `\nYour change (unsaved): ${gsShow(settings.edits[setting.key] ?? '')}` : ''}` +
+    `${setting.name}\nGate (pulled): ${formatSettingDisplay(setting.gate)}${pending ? `\nWorking copy (saved, not sent): ${formatSettingDisplay(setting.value)}` : ''}` +
+    `${edited ? `\nYour change (unsaved): ${formatSettingDisplay(settings.edits[setting.key] ?? '')}` : ''}` +
     `\n${fileName} offset 0x${setting.offset.toString(16)}${setting.editable ? '' : ' (read-only)'}`
   );
 }

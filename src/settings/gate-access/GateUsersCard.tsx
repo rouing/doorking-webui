@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Button, ButtonGroup, ButtonGroupItem, IconButton, Tooltip } from 'material/react';
-import type { GateSsoProvider, GateUser } from '../../types.ts';
+import type { GateShareInvite, GateSsoProvider, GateUser } from '../../types.ts';
 import { errorText, useIsAdmin, type GateApi } from '../../api.ts';
 import { fmtDate, fmtIntlPhone, fmtTime, roleColor, roleLabel } from '../../format.ts';
 import { ssoModeBadgeLabel } from '../../lib/sso.ts';
@@ -78,6 +78,8 @@ export function GateUsersCard({
   const [expanded, setExpanded] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [users, setUsers] = useState<GateUser[]>([]);
+  const [pendingInvites, setPendingInvites] = useState<GateShareInvite[]>([]);
+  const [revokingInviteId, setRevokingInviteId] = useState<string | null>(null);
   const [filter, setFilter] = useState<'all' | 'staff' | 'resident'>('all');
   const [shown, setShown] = useState(USERS_PAGE);
   const [editingUsername, setEditingUsername] = useState<string | null>(null);
@@ -87,20 +89,52 @@ export function GateUsersCard({
   const load = useCallback(async () => {
     const id = ++reqId.current;
     try {
-      const reply = await gapi<{ users: GateUser[] }>('GET', '/users');
+      const [reply, invitesResult] = await Promise.all([
+        gapi<{ users: GateUser[] }>('GET', '/users'),
+        isAdmin
+          ? gapi<{ invites: GateShareInvite[] }>('GET', '/share-invites').then(
+              (res) => ({ ok: true as const, invites: res.invites }),
+              (err: unknown) => ({ ok: false as const, err }),
+            )
+          : Promise.resolve({ ok: true as const, invites: [] as GateShareInvite[] }),
+      ]);
       if (reqId.current === id) {
         setUsers(reply.users);
         setLoaded(true);
-        setError('');
+        if (invitesResult.ok) {
+          setPendingInvites(invitesResult.invites.filter((inv) => inv.status === 'pending'));
+          setError('');
+        } else {
+          setError(`Could not refresh share invitations: ${errorText(invitesResult.err)}`);
+        }
       }
     } catch (err) {
       if (reqId.current === id) setError(errorText(err));
     }
-  }, [gapi]);
+  }, [gapi, isAdmin]);
+  const revokeInvite = async (invite: GateShareInvite) => {
+    if (revokingInviteId !== null) return;
+    setRevokingInviteId(invite.id);
+    setError('');
+    setInfo('');
+    try {
+      const reply = await gapi<{ invites: GateShareInvite[] }>(
+        'DELETE',
+        `/share-invites/${encodeURIComponent(invite.id)}`,
+      );
+      setPendingInvites(reply.invites.filter((inv) => inv.status === 'pending'));
+      setInfo(`Revoked invitation for ${invite.targetUsername}.`);
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setRevokingInviteId(null);
+    }
+  };
   useEffect(() => {
     reqId.current++;
     setLoaded(false);
     setUsers([]);
+    setPendingInvites([]);
     setEditingUsername(null);
   }, [gapi]);
   useEffect(() => {
@@ -137,6 +171,9 @@ export function GateUsersCard({
             setUsers(nextUsers);
             setLoaded(true);
             setError('');
+          }}
+          onInvited={() => {
+            void load();
           }}
           onRemoved={(removedUser, reply) => {
             setUsers(reply.users);
@@ -312,6 +349,50 @@ export function GateUsersCard({
                 Showing {shown} of {filtered.length}
               </Typography>
             </Inline>
+          )}
+          {isAdmin && pendingInvites.length > 0 && (
+            <Stack gap={8}>
+              <Typography variant="titleSmall" as="h3" style={{ fontWeight: 600 }}>
+                Pending share invitations
+              </Typography>
+              {pendingInvites.map((invite) => (
+                <Surface key={invite.id} level={2} radius="md" pad={12}>
+                  <Inline gap={12} align="center" justify="space-between" wrap>
+                    <Stack gap={4} style={{ minWidth: 0, flex: '1 1 12rem' }}>
+                      <Inline gap={6} align="center" wrap>
+                        <Typography variant="titleSmall" style={{ fontWeight: 600 }}>
+                          {invite.targetUsername}
+                        </Typography>
+                        <StatusChip size="sm" tone="warning" label="Pending" />
+                        <StatusChip size="sm" tone="primary" label={roleLabel(invite.role)} />
+                        {invite.portalCode && (
+                          <StatusChip
+                            size="sm"
+                            tone="success"
+                            label={`Unit ${invite.portalCode}`}
+                          />
+                        )}
+                      </Inline>
+                      <Typography variant="labelSmall" tone="muted">
+                        Invited by {invite.invitedBy} · Expires {fmtTime(invite.expiresAt)}
+                      </Typography>
+                    </Stack>
+                    <Button
+                      size="xs"
+                      variant="tonal"
+                      className="dk-tone-error"
+                      loading={revokingInviteId === invite.id}
+                      disabled={pageDisabled || revokingInviteId !== null}
+                      onClick={() => {
+                        void revokeInvite(invite);
+                      }}
+                    >
+                      Revoke
+                    </Button>
+                  </Inline>
+                </Surface>
+              ))}
+            </Stack>
           )}
           {info && (
             <Typography variant="bodyMedium" tone="muted">

@@ -194,8 +194,20 @@ export function PortalGateTab({
     cards: me.unit.cards.map((c) => c.number),
   });
 
+  const copiedMessage =
+    copied === 'code'
+      ? 'Entry code copied'
+      : copied === 'welcome'
+        ? 'Welcome instructions copied'
+        : copied.startsWith('card-')
+          ? `Card ${copied.slice(5)} copied`
+          : '';
+
   return (
     <Stack gap={16}>
+      <span role="status" aria-live="polite" className="dk-sr-only">
+        {copiedMessage}
+      </span>
       {me.units.length > 1 && (
         <Chips
           selection="single"

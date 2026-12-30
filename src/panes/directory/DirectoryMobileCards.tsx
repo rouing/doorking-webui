@@ -68,18 +68,6 @@ interface DirectoryMobileCardsProps {
   onError: (msg: string) => void;
 }
 
-const SR_ONLY_STYLE: CSSProperties = {
-  position: 'absolute',
-  width: 1,
-  height: 1,
-  padding: 0,
-  margin: -1,
-  overflow: 'hidden',
-  clip: 'rect(0, 0, 0, 0)',
-  whiteSpace: 'nowrap',
-  border: 0,
-};
-
 const CARD_ICON = {
   remote: 'sensorsOutlined',
   fob: 'keyOutlined',
@@ -144,7 +132,7 @@ export function DirectoryMobileCards({
 
   return (
     <Stack gap={10}>
-      <span role="status" aria-live="polite" style={SR_ONLY_STYLE}>
+      <span role="status" aria-live="polite" className="dk-sr-only">
         {copiedCard ? `Copied card ${copiedCard}` : ''}
       </span>
       {visibleRows.map((resident) => {
@@ -286,9 +274,16 @@ export function DirectoryMobileCards({
                       />
                     )}
                     {is1812 && hasDirCodeAnomaly1812(resident) && (
-                      <StatusChip size="sm" tone="warning" label="DirCode mismatch" />
+                      <StatusChip
+                        size="sm"
+                        tone="warning"
+                        icon="warningAmberOutlined"
+                        label="DirCode mismatch"
+                      />
                     )}
-                    {hasDup && <StatusChip size="sm" tone="error" label="Duplicate" />}
+                    {hasDup && (
+                      <StatusChip size="sm" tone="error" icon="errorOutline" label="Duplicate" />
+                    )}
                   </Inline>
                 </Stack>
               </InteractiveRow>

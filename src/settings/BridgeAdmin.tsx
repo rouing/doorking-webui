@@ -39,6 +39,8 @@ import {
   setBridgeRtc,
 } from '../api.ts';
 import { useConfirm } from '../Confirm.tsx';
+import { triggerBlobDownload } from '../lib/download.ts';
+import { isAbortError, runWhileCurrent, useRequestGuard } from '../lib/request-guard.ts';
 import { detectUsbRadioKind } from '../lib/shared.ts';
 import {
   configDiffNeedsRestart,
@@ -78,6 +80,7 @@ const ADMIN_TAB_ITEMS: ReadonlyArray<{ value: AdminTab; label: string }> = [
 interface BridgeAdminProps {
   phone: string;
   bridge: BridgeDeviceInfo;
+  isServerAdmin?: boolean;
   jobRunning?: boolean;
   initialTab?: AdminTab;
   onClose?: () => void;
@@ -96,6 +99,7 @@ interface BridgeAdminProps {
 export function BridgeAdmin({
   phone,
   bridge,
+  isServerAdmin = false,
   jobRunning = false,
   initialTab = 'status',
   onClose,
@@ -113,6 +117,13 @@ export function BridgeAdmin({
   const onChangedRef = useRef(onChanged);
   onChangedRef.current = onChanged;
   const mountedRef = useRef(true);
+  const loadGenerationRef = useRef(0);
+  const statusGuard = useRequestGuard();
+  const logsGuard = useRequestGuard();
+  const configGuard = useRequestGuard();
+  const rtcGuard = useRequestGuard();
+  const coredumpGuard = useRequestGuard();
+  const auditGuard = useRequestGuard();
   const attemptedTabsRef = useRef<Set<string>>(new Set());
 
   const pageDisabled = usePageDisabled();
@@ -187,19 +198,21 @@ export function BridgeAdmin({
   }, []);
 
   const loadStatus = useCallback(async () => {
+    const token = statusGuard.begin();
     setStatusLoading(true);
     try {
-      const reply = await client.getStatus();
-      if (!mountedRef.current) return;
+      const reply = await client.getStatus(token.signal);
+      if (!mountedRef.current || !token.isCurrent()) return;
       setStatus(reply);
       onStatusSyncedRef.current?.({ serialReady: reply.serial.ready, firmware: reply.firmware });
     } catch (err) {
-      if (!mountedRef.current) return;
+      if (isAbortError(err) || !mountedRef.current || !token.isCurrent()) return;
       setFeedback({ severity: 'error', text: `Could not load bridge status: ${errorText(err)}` });
     } finally {
-      if (mountedRef.current) setStatusLoading(false);
+      token.done();
+      if (mountedRef.current && token.isCurrent()) setStatusLoading(false);
     }
-  }, [client]);
+  }, [client, statusGuard]);
 
   const radio = useBridgeAdminRadio({
     phone,
@@ -219,6 +232,8 @@ export function BridgeAdmin({
     tab,
     bridge,
     effectiveBridge,
+    gatePhone: phone,
+    isServerAdmin,
     client,
     mountedRef,
     onChangedRef,
@@ -239,6 +254,7 @@ export function BridgeAdmin({
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      loadGenerationRef.current += 1;
       stopTrialPolling();
       stopOtaPolling();
     };
@@ -252,7 +268,14 @@ export function BridgeAdmin({
   }, [detectedRadio, status, tab]);
 
   useEffect(() => {
+    loadGenerationRef.current += 1;
     attemptedTabsRef.current.clear();
+    statusGuard.abort();
+    logsGuard.abort();
+    configGuard.abort();
+    rtcGuard.abort();
+    coredumpGuard.abort();
+    auditGuard.abort();
     stopTrialPolling();
     resetOta();
     resetRadio();
@@ -271,95 +294,121 @@ export function BridgeAdmin({
     setBreakGlassResult(null);
     setAuditEvents(null);
     setAuditNextBefore(null);
+    setStatusLoading(false);
+    setLogsLoading(false);
+    setConfigLoading(false);
+    setRtcLoading(false);
+    setCoredumpLoading(false);
+    setAuditLoading(false);
     setFeedback(null);
-  }, [bridge.id, resetOta, resetRadio, stopTrialPolling]);
+  }, [
+    auditGuard,
+    bridge.id,
+    configGuard,
+    coredumpGuard,
+    logsGuard,
+    resetOta,
+    resetRadio,
+    rtcGuard,
+    statusGuard,
+    stopTrialPolling,
+  ]);
 
   const loadLogs = useCallback(
     async (sinceOverride?: number) => {
+      const token = logsGuard.begin();
       setLogsLoading(true);
       try {
         const parsedSince = sinceOverride ?? Math.max(0, Number.parseInt(logsSince, 10) || 0);
         const parsedMax = Math.min(2048, Math.max(1, Number.parseInt(logsMax, 10) || 2048));
-        const reply = await client.getLogs(parsedSince, parsedMax);
-        if (!mountedRef.current) return;
+        const reply = await client.getLogs(parsedSince, parsedMax, token.signal);
+        if (!mountedRef.current || !token.isCurrent()) return;
         setLogs(reply);
         setLogsSince(String(parsedSince));
       } catch (err) {
-        if (!mountedRef.current) return;
+        if (isAbortError(err) || !mountedRef.current || !token.isCurrent()) return;
         setFeedback({
           severity: 'error',
           text: `Could not load bridge logs: ${errorText(err)}`,
           offerStatus: true,
         });
       } finally {
-        if (mountedRef.current) setLogsLoading(false);
+        token.done();
+        if (mountedRef.current && token.isCurrent()) setLogsLoading(false);
       }
     },
-    [client, logsMax, logsSince],
+    [client, logsGuard, logsMax, logsSince],
   );
 
   const loadConfig = useCallback(async () => {
+    const token = configGuard.begin();
     setConfigLoading(true);
     try {
-      const reply = await client.getConfig();
-      if (!mountedRef.current) return;
+      const reply = await client.getConfig(token.signal);
+      if (!mountedRef.current || !token.isCurrent()) return;
       setConfig(reply);
       setConfigDraft(reply);
       setUseMdnsOverride(Boolean(reply.mdnsHostname));
     } catch (err) {
-      if (!mountedRef.current) return;
+      if (isAbortError(err) || !mountedRef.current || !token.isCurrent()) return;
       setFeedback({
         severity: 'error',
         text: `Could not load bridge config: ${errorText(err)}`,
         offerStatus: true,
       });
     } finally {
-      if (mountedRef.current) setConfigLoading(false);
+      token.done();
+      if (mountedRef.current && token.isCurrent()) setConfigLoading(false);
     }
-  }, [client]);
+  }, [client, configGuard]);
 
   const loadRtc = useCallback(async () => {
+    const token = rtcGuard.begin();
     setRtcLoading(true);
     try {
-      const reply = await getBridgeRtc(phone, bridge.id);
-      if (!mountedRef.current) return;
+      const reply = await getBridgeRtc(phone, bridge.id, token.signal);
+      if (!mountedRef.current || !token.isCurrent()) return;
       setRtc(reply);
     } catch (err) {
-      if (!mountedRef.current) return;
+      if (isAbortError(err) || !mountedRef.current || !token.isCurrent()) return;
       setFeedback({
         severity: 'error',
         text: `Could not load bridge RTC: ${errorText(err)}`,
         offerStatus: true,
       });
     } finally {
-      if (mountedRef.current) setRtcLoading(false);
+      token.done();
+      if (mountedRef.current && token.isCurrent()) setRtcLoading(false);
     }
-  }, [bridge.id, phone]);
+  }, [bridge.id, phone, rtcGuard]);
 
   const loadCoredump = useCallback(async () => {
+    const token = coredumpGuard.begin();
     setCoredumpLoading(true);
     try {
-      const reply = await getBridgeCoredumpSummary(phone, bridge.id);
-      if (!mountedRef.current) return;
+      const reply = await getBridgeCoredumpSummary(phone, bridge.id, token.signal);
+      if (!mountedRef.current || !token.isCurrent()) return;
       setCoredump(reply);
     } catch (err) {
-      if (!mountedRef.current) return;
+      if (isAbortError(err) || !mountedRef.current || !token.isCurrent()) return;
       setFeedback({
         severity: 'error',
         text: `Could not check bridge core dump: ${errorText(err)}`,
         offerStatus: true,
       });
     } finally {
-      if (mountedRef.current) setCoredumpLoading(false);
+      token.done();
+      if (mountedRef.current && token.isCurrent()) setCoredumpLoading(false);
     }
-  }, [bridge.id, phone]);
+  }, [bridge.id, coredumpGuard, phone]);
 
   const loadAudit = useCallback(
     async (before?: number | null) => {
+      const token = auditGuard.begin();
       setAuditLoading(true);
       try {
-        const reply = await client.getAudit(50, before);
-        if (!mountedRef.current) return;
+        const reply = await client.getAudit(50, before, token.signal);
+        if (!mountedRef.current || !token.isCurrent()) return;
         setAuditEvents((prev) =>
           before !== undefined && before !== null && prev
             ? [...prev, ...reply.entries]
@@ -367,16 +416,17 @@ export function BridgeAdmin({
         );
         setAuditNextBefore(reply.nextBefore);
       } catch (err) {
-        if (!mountedRef.current) return;
+        if (isAbortError(err) || !mountedRef.current || !token.isCurrent()) return;
         setFeedback({
           severity: 'error',
           text: `Could not load bridge audit log: ${errorText(err)}`,
         });
       } finally {
-        if (mountedRef.current) setAuditLoading(false);
+        token.done();
+        if (mountedRef.current && token.isCurrent()) setAuditLoading(false);
       }
     },
-    [client],
+    [auditGuard, client],
   );
 
   const pollTrial = useCallback(async () => {
@@ -460,18 +510,20 @@ export function BridgeAdmin({
         (effectiveBridge.features ?? []).includes('device_admin') &&
         !status &&
         !statusLoading;
-      void (async () => {
-        if (!config && !configLoading) await loadConfig();
-        if (needsBleStatus) await loadStatus();
-      })();
+      const gen = loadGenerationRef.current;
+      const steps: Array<() => Promise<void>> = [];
+      if (!config && !configLoading) steps.push(loadConfig);
+      if (needsBleStatus) steps.push(loadStatus);
+      void runWhileCurrent(() => loadGenerationRef.current === gen, steps);
     } else if (tab === 'device') {
       attemptedTabsRef.current.add(attemptKey);
       const hasDeviceAdmin = (effectiveBridge.features ?? []).includes('device_admin');
-      void (async () => {
-        if (!config && !configLoading) await loadConfig();
-        if (hasDeviceAdmin && !rtc && !rtcLoading) await loadRtc();
-        if (hasDeviceAdmin && !coredump && !coredumpLoading) await loadCoredump();
-      })();
+      const gen = loadGenerationRef.current;
+      const steps: Array<() => Promise<void>> = [];
+      if (!config && !configLoading) steps.push(loadConfig);
+      if (hasDeviceAdmin && !rtc && !rtcLoading) steps.push(loadRtc);
+      if (hasDeviceAdmin && !coredump && !coredumpLoading) steps.push(loadCoredump);
+      void runWhileCurrent(() => loadGenerationRef.current === gen, steps);
     } else if (tab === 'radio' && !radioInfo && !radioLoading && detectedRadio === 'waveshare') {
       attemptedTabsRef.current.add(attemptKey);
       void loadRadio();
@@ -731,9 +783,10 @@ export function BridgeAdmin({
     setCoredumpBusy(true);
     setFeedback(null);
     try {
-      await downloadBridgeCoredump(phone, bridge.id);
+      const { blob, filename } = await downloadBridgeCoredump(phone, bridge.id);
+      triggerBlobDownload(blob, filename);
       if (!mountedRef.current) return;
-      setFeedback({ severity: 'success', text: `Downloaded coredump-${bridge.id}.elf.` });
+      setFeedback({ severity: 'success', text: `Downloaded ${filename}.` });
     } catch (err) {
       if (mountedRef.current)
         setFeedback({
@@ -1177,6 +1230,8 @@ export function BridgeAdmin({
         {tab === 'ota' && (
           <OtaTab
             effectiveBridge={effectiveBridge}
+            gatePhone={phone}
+            isServerAdmin={isServerAdmin}
             writesDisabled={adminState.writesDisabled}
             otaSupported={ota.otaSupported}
             otaActive={ota.otaActive}
@@ -1195,6 +1250,8 @@ export function BridgeAdmin({
             ghUpdateAvailable={ota.ghUpdateAvailable}
             uploadVariant={ota.uploadVariant}
             setUploadVariant={ota.setUploadVariant}
+            uploadScope={ota.uploadScope}
+            setUploadScope={ota.setUploadScope}
             uploadVersion={ota.uploadVersion}
             setUploadVersion={ota.setUploadVersion}
             uploadNotes={ota.uploadNotes}

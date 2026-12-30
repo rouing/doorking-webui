@@ -13,21 +13,30 @@ import {
   type InitialHashState,
   type SocialHashNotice,
 } from './api.ts';
-import { detectWebSurface, startWebTrace } from './firebase.ts';
+import {
+  clearPendingAuthSignInMethod,
+  detectWebSurface,
+  flushPendingAuthSignIn,
+  initWebFirebase,
+  setWebSessionAuthenticated,
+  startWebTrace,
+} from './firebase.ts';
+import { DEVICE_APPROVE_KEY } from './lib/approval-keys.ts';
+import { isAbortError, useRequestGuard } from './lib/request-guard.ts';
+import { settleSession } from './lib/session-teardown.ts';
 import { Alert, ColorModeProvider, M3_DARK, M3_LIGHT, Stack, Typography } from './ui/index.ts';
 import { StepUpDialog } from './account/Passkeys.tsx';
-import { APPROVAL_KEY } from './account/ApproveDevice.tsx';
+import { DeleteAccountPage, isDeleteAccountPath } from './account/DeleteAccountPage.tsx';
 import { EmailLink, FirstSetup, ForcedPasswordChange } from './account/SignInPages.tsx';
 import { Login } from './Login.tsx';
 import { Gates } from './Gates.tsx';
 import { GateApp } from './GateApp.tsx';
 import { ResidentPortal } from './portal/ResidentPortal.tsx';
-import { clearPortalCache } from './portal/usePortalData.ts';
 import { UpdateNotice } from './UpdateNotice.tsx';
 import { OpenAppPage } from './OpenAppPage.tsx';
-import { isOpenAppPath } from './open-app-links.ts';
+import { isOpenAppPath, type OpenAppParams } from './open-app-links.ts';
 import { buildSessionUrl } from './lib/branding.ts';
-import { BridgeConsoleApprove } from './settings/BridgeConsoleApprove.tsx';
+import { BridgeConsoleApprove, scrubBridgeApproveCode } from './settings/BridgeConsoleApprove.tsx';
 
 function isBridgeApprovePath(pathname: string): boolean {
   return pathname === '/approve' || pathname === '/approve/';
@@ -46,15 +55,18 @@ function safeSessionStorage(): Pick<Storage, 'setItem'> | undefined {
 }
 
 /**
- * Parses and immediately scrubs one-time hash parameters once per page load (StrictMode-safe).
+ * Parses and immediately scrubs one-time hash parameters (and `/approve?code=`) once per page load (StrictMode-safe).
  */
-function readInitialHashOnce(): InitialHashState {
+export function readInitialHashOnce(): InitialHashState {
   if (consumedInitialHash) return consumedInitialHash;
+  if (isBridgeApprovePath(window.location.pathname)) {
+    scrubBridgeApproveCode();
+  }
   consumedInitialHash = consumeInitialHash({
     location: window.location,
     history: window.history,
     storage: safeSessionStorage(),
-    approvalKey: APPROVAL_KEY,
+    approvalKey: DEVICE_APPROVE_KEY,
   });
   return consumedInitialHash;
 }
@@ -99,12 +111,12 @@ function useThemeMode(preference: boolean | null): boolean {
   return dark;
 }
 
-function OpenAppShell() {
+function OpenAppShell({ initialParams }: { initialParams?: OpenAppParams }) {
   const [preference, setPreference] = useState(readThemePreference);
   const dark = useThemeMode(preference);
   return (
     <ColorModeProvider dark={dark}>
-      <OpenAppPage onDarkChange={setPreference} />
+      <OpenAppPage initialParams={initialParams} onDarkChange={setPreference} />
     </ColorModeProvider>
   );
 }
@@ -114,8 +126,10 @@ function OpenAppShell() {
  *
  * @returns Rendered React element.
  */
-export function App() {
-  if (isOpenAppPath(window.location.pathname)) return <OpenAppShell />;
+export function App({ initialOpenAppParams }: { initialOpenAppParams?: OpenAppParams } = {}) {
+  if (isOpenAppPath(window.location.pathname)) {
+    return <OpenAppShell initialParams={initialOpenAppParams} />;
+  }
   return <MainApp />;
 }
 
@@ -128,30 +142,47 @@ function MainApp() {
   const [error, setError] = useState('');
   const [portalMode, setPortalMode] = useState(false);
   const [choseGateList, setChoseGateList] = useState(false);
+  const [deleteAccountSignIn, setDeleteAccountSignIn] = useState(false);
   const initialLoadDone = useRef(false);
+  const wasAuthenticatedRef = useRef(false);
+  const reloadGuard = useRequestGuard();
 
   useEffect(() => {
     const initial = readInitialHashOnce();
     if (initial.link) setLink(initial.link);
     if (initial.ssoNotice) setSsoNotice(initial.ssoNotice);
     if (initial.socialNotice) setSocialNotice(initial.socialNotice);
+    if (initial.ssoNotice?.ok === false || initial.socialNotice?.ok === false) {
+      clearPendingAuthSignInMethod();
+    }
     if (initial.approvalNotice) setApprovalNotice(true);
   }, []);
 
   const reload = useCallback(async () => {
+    const token = reloadGuard.begin();
     const initial = !initialLoadDone.current;
     const trace = startWebTrace('session_load');
     trace?.putAttribute('trigger', initial ? 'initial' : 'reload');
     trace?.putAttribute('surface', detectWebSurface());
     try {
-      const raw = await api<SessionReply>('GET', buildSessionUrl(window.location.search));
+      const raw = await api<SessionReply>(
+        'GET',
+        buildSessionUrl(window.location.search),
+        undefined,
+        { signal: token.signal },
+      );
+      if (!token.isCurrent()) return;
       const reply: SessionReply =
         raw.loggedIn && raw.gate ? { ...raw, gate: normalizeGateInfo(raw.gate) } : raw;
       initialLoadDone.current = true;
+      wasAuthenticatedRef.current = settleSession(reply.loggedIn, wasAuthenticatedRef.current);
       if (reply.loggedIn) {
+        setDeleteAccountSignIn(false);
         lsSet('dk-theme', reply.dark);
+        setWebSessionAuthenticated(true);
+        void initWebFirebase();
+        flushPendingAuthSignIn();
       }
-      if (!reply.loggedIn) clearPortalCache();
       setSession(reply);
       setError('');
       trace?.putAttribute('result', 'success');
@@ -160,15 +191,18 @@ function MainApp() {
         reply.loggedIn ? 'authenticated' : reply.setup ? 'setup' : 'signed_out',
       );
     } catch (err) {
+      if (!token.isCurrent() || isAbortError(err)) return;
       trace?.putAttribute('result', 'error');
       setError(errorText(err));
     } finally {
+      token.done();
       trace?.stop();
     }
-  }, []);
+  }, [reloadGuard]);
 
   useEffect(() => {
     onSignedOut(() => {
+      wasAuthenticatedRef.current = settleSession(false, wasAuthenticatedRef.current);
       void reload();
     });
     void reload();
@@ -210,6 +244,27 @@ function MainApp() {
           onClearSocialError={clearSocialNotice}
           token={link.token}
           onDone={linkDone}
+        />
+      );
+    }
+    if (
+      isDeleteAccountPath(window.location.pathname) &&
+      !(deleteAccountSignIn && session && !session.loggedIn)
+    ) {
+      return (
+        <DeleteAccountPage
+          session={session}
+          onDeleted={() => {
+            void reload();
+          }}
+          onSignIn={() => {
+            setDeleteAccountSignIn(true);
+          }}
+          onBack={() => {
+            setDeleteAccountSignIn(false);
+            window.history.replaceState(null, '', '/');
+            void reload();
+          }}
         />
       );
     }

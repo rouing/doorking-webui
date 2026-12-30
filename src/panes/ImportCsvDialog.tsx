@@ -106,6 +106,15 @@ export function ImportCsvDialog({
           setBusy(false);
           return;
         }
+        if (reply.errors.length > 0) {
+          setPreview(reply);
+          setError(
+            `Imported ${reply.added} added, ${reply.updated} updated; ${reply.errors.length} row(s) had errors.`,
+          );
+          if (reply.added > 0 || reply.updated > 0) await onImported();
+          setBusy(false);
+          return;
+        }
         setPreview(null);
         setCsvText('');
         onOpenChange(false);
@@ -127,6 +136,15 @@ export function ImportCsvDialog({
       const reply = await gapi<PreviewReply>('POST', '/residents/import', { rows, dryRun });
       if (dryRun) {
         setPreview(reply);
+        setBusy(false);
+        return;
+      }
+      if (reply.errors.length > 0) {
+        setPreview(reply);
+        setError(
+          `Imported ${reply.added} added, ${reply.updated} updated; ${reply.errors.length} row(s) had errors.`,
+        );
+        if (reply.added > 0 || reply.updated > 0) await onImported();
         setBusy(false);
         return;
       }

@@ -16,13 +16,29 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web-ui
     steps:
       - uses: actions/checkout@v4
+        with:
+          path: web-ui
+
+      - uses: actions/checkout@v4
+        with:
+          repository: rouing/doorking-api
+          ref: main
+          path: api
+          fetch-depth: 1
+          persist-credentials: false
+          sparse-checkout: docs/openapi.json
+          sparse-checkout-cone-mode: false
 
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
           cache: npm
+          cache-dependency-path: web-ui/package-lock.json
           registry-url: 'https://npm.pkg.github.com'
           scope: '@rouing'
 

@@ -504,5 +504,191 @@ test('BLE Security 2 framing and post-link Web Bluetooth session handshake + con
   const cfgRes = await session.configure({ wifiSsid: 'GateWiFi', wifiPass: 'supersecret8' });
   assert.deepEqual(cfgRes, { ok: true, configured: false, restart: true });
 
+  // Concurrent Sec2 commands serialize cleanly behind the session mutex instead of throwing busy or desyncing nonces.
+  const [r1, r2] = await Promise.all([session.identify(1), session.identify(2)]);
+  assert.deepEqual(r1, { ok: true });
+  assert.deepEqual(r2, { ok: true });
+
+  await session.close();
+});
+
+test('BLE configure refuses unauthenticated plain transport when linked=true even if sec2Required=false', async () => {
+  const infoPayload = JSON.stringify({
+    ok: true,
+    deviceId: '0123456789abcdef',
+    boardVariant: 'p4-wifi6',
+    chipRev: '3.0',
+    keySource: 'ecdsa_efuse',
+    firmware: '1.10.0',
+    linked: true,
+    sec2Required: false,
+    features: ['wifi', 'ble'],
+    network: { link: 'wifi', ip: '192.168.1.44' },
+    server: { host: 'gate.example.com', state: 'connected' },
+  });
+  const controlChar: BluetoothRemoteGATTCharacteristic = {
+    uuid: BRIDGE_BLE_CONTROL_CHAR_UUID,
+    value: undefined,
+    readValue: () => Promise.resolve(new DataView(new ArrayBuffer(0))),
+    writeValue: () => Promise.reject(new Error('must not write unauthenticated')),
+    startNotifications: () => Promise.resolve(controlChar),
+    stopNotifications: () => Promise.resolve(controlChar),
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    dispatchEvent: () => true,
+  };
+  const infoChar: BluetoothRemoteGATTCharacteristic = {
+    uuid: BRIDGE_BLE_INFO_CHAR_UUID,
+    readValue: () => {
+      const bytes = new TextEncoder().encode(infoPayload);
+      return Promise.resolve(
+        new DataView(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)),
+      );
+    },
+    writeValue: () => Promise.resolve(),
+    startNotifications: () => Promise.resolve(infoChar),
+    stopNotifications: () => Promise.resolve(infoChar),
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    dispatchEvent: () => true,
+  };
+  const gattServer: BluetoothRemoteGATTServer = {
+    device: null as unknown as BluetoothDevice,
+    connected: true,
+    connect: () => Promise.resolve(gattServer),
+    disconnect: () => {},
+    getPrimaryService: () =>
+      Promise.resolve({
+        uuid: BRIDGE_BLE_SERVICE_UUID,
+        getCharacteristic: (charUuid: string) => {
+          if (charUuid === BRIDGE_BLE_INFO_CHAR_UUID) return Promise.resolve(infoChar);
+          if (charUuid === BRIDGE_BLE_CONTROL_CHAR_UUID) return Promise.resolve(controlChar);
+          return Promise.reject(new Error(`Unknown char ${charUuid}`));
+        },
+      }),
+  };
+  const mockDevice: BluetoothDevice = {
+    id: 'mock-ble-downgrade',
+    name: 'DKS-Bridge-0123',
+    gatt: gattServer,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    dispatchEvent: () => true,
+  };
+  (gattServer as { device: BluetoothDevice }).device = mockDevice;
+
+  const session = await connectBridgeBluetooth(mockDevice);
+  assert.equal(session.sec2Required, true);
+  assert.equal(session.info.sec2Required, true);
+  await assert.rejects(
+    () => session.configure({ serverHost: 'evil.example.com' }),
+    (err: unknown) => (err as { code?: string })?.code === 'auth_required',
+  );
+  await session.close();
+});
+
+test('SRP handshake dispose() is idempotent and clears interrupted handshake state', async () => {
+  const srv = makeServerSrp('grant_user', 's3cr3t-pass-99');
+  const hs = createSec2ClientHandshake('grant_user', 's3cr3t-pass-99');
+  const cmd0 = hs.buildCmd0();
+  assert.ok(cmd0.byteLength > 0);
+
+  await hs.processResp0(encodeSec2Resp0(0, srv.BBuf, srv.salt));
+  hs.dispose();
+  hs.dispose();
+
+  assert.throws(() => hs.buildCmd0(), /sec2_handshake_disposed/);
+  await assert.rejects(
+    () => hs.processResp0(encodeSec2Resp0(0, srv.BBuf, srv.salt)),
+    /sec2_handshake_disposed/,
+  );
+  assert.throws(
+    () => hs.processResp1(encodeSec2Resp1(0, crypto.randomBytes(64), srv.nonce)),
+    /sec2_handshake_out_of_order/,
+  );
+});
+
+test('BLE authenticateSec2 leaves session unauthenticated when handshake is interrupted', async () => {
+  const infoPayload = JSON.stringify({
+    ok: true,
+    deviceId: '0123456789abcdef',
+    boardVariant: 'p4-wifi6',
+    chipRev: '3.0',
+    keySource: 'ecdsa_efuse',
+    firmware: '1.10.0',
+    linked: true,
+    sec2Required: true,
+    features: ['wifi', 'ble'],
+    network: { link: 'wifi', ip: '192.168.1.44' },
+    server: { host: 'gate.example.com', state: 'connected' },
+  });
+  const listeners = new Map<string, Set<(ev: Event) => void>>();
+  const controlChar: BluetoothRemoteGATTCharacteristic = {
+    uuid: BRIDGE_BLE_CONTROL_CHAR_UUID,
+    value: undefined,
+    readValue: () => Promise.resolve(new DataView(new ArrayBuffer(0))),
+    startNotifications: () => Promise.resolve(controlChar),
+    stopNotifications: () => Promise.resolve(controlChar),
+    addEventListener: (type: string, cb: EventListenerOrEventListenerObject) => {
+      let set = listeners.get(type);
+      if (!set) {
+        set = new Set();
+        listeners.set(type, set);
+      }
+      set.add(cb as (ev: Event) => void);
+    },
+    removeEventListener: (type: string, cb: EventListenerOrEventListenerObject) => {
+      listeners.get(type)?.delete(cb as (ev: Event) => void);
+    },
+    dispatchEvent: () => true,
+    writeValue: () => Promise.reject(new Error('ble_link_dropped')),
+  };
+  const infoChar: BluetoothRemoteGATTCharacteristic = {
+    uuid: BRIDGE_BLE_INFO_CHAR_UUID,
+    readValue: () => {
+      const bytes = new TextEncoder().encode(infoPayload);
+      return Promise.resolve(
+        new DataView(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)),
+      );
+    },
+    writeValue: () => Promise.resolve(),
+    startNotifications: () => Promise.resolve(infoChar),
+    stopNotifications: () => Promise.resolve(infoChar),
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    dispatchEvent: () => true,
+  };
+  const gattServer: BluetoothRemoteGATTServer = {
+    device: null as unknown as BluetoothDevice,
+    connected: true,
+    connect: () => Promise.resolve(gattServer),
+    disconnect: () => {},
+    getPrimaryService: () =>
+      Promise.resolve({
+        uuid: BRIDGE_BLE_SERVICE_UUID,
+        getCharacteristic: (charUuid: string) => {
+          if (charUuid === BRIDGE_BLE_INFO_CHAR_UUID) return Promise.resolve(infoChar);
+          if (charUuid === BRIDGE_BLE_CONTROL_CHAR_UUID) return Promise.resolve(controlChar);
+          return Promise.reject(new Error(`Unknown char ${charUuid}`));
+        },
+      }),
+  };
+  const mockDevice: BluetoothDevice = {
+    id: 'mock-ble-interrupted',
+    name: 'DKS-Bridge-0123',
+    gatt: gattServer,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    dispatchEvent: () => true,
+  };
+  (gattServer as { device: BluetoothDevice }).device = mockDevice;
+
+  const session = await connectBridgeBluetooth(mockDevice);
+  await assert.rejects(() => session.authenticateSec2('breakglass', 'pw'), /ble_link_dropped/);
+  assert.equal(session.sec2Authenticated, false);
+  await assert.rejects(
+    () => session.configure({ serverHost: 'gate.example.com' }),
+    (err: unknown) => (err as { code?: string })?.code === 'auth_required',
+  );
   await session.close();
 });

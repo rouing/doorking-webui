@@ -86,7 +86,10 @@ export function GateAlertsCard({ prefs, gapi, emailEnabled, onSaved }: GateAlert
     severity: 'success' | 'error';
     text: string;
   } | null>(null);
+  const prevGapi = useRef(gapi);
   const prevAlertsJson = useRef(alertsJson);
+  const savedRulesRef = useRef<GateAlertSettings['repeatedDenied']>(initial.repeatedDenied);
+  const dirtyRef = useRef(false);
 
   // Add / Edit recipient dialog state
   const [editorOpen, setEditorOpen] = useState(false);
@@ -104,13 +107,38 @@ export function GateAlertsCard({ prefs, gapi, emailEnabled, onSaved }: GateAlert
   });
 
   useEffect(() => {
+    const gateChanged = prevGapi.current !== gapi;
+    if (gateChanged) {
+      prevGapi.current = gapi;
+      prevAlertsJson.current = alertsJson;
+      dirtyRef.current = false;
+      const next = normalizeGateAlerts(prefs.alerts);
+      savedRulesRef.current = next.repeatedDenied;
+      setCfg(next);
+      setThresholdText(String(next.repeatedDenied.threshold));
+      setWindowText(String(next.repeatedDenied.windowMinutes));
+      setFeedback(null);
+      setTestFeedback(null);
+      setEditorOpen(false);
+      setEditIndex(null);
+      setDraftEmail('');
+      setDraftLabel('');
+      setDraftCategories([...OPERATIONAL_ALERT_CATEGORIES]);
+      setDraftError('');
+      return;
+    }
     if (prevAlertsJson.current === alertsJson) return;
     prevAlertsJson.current = alertsJson;
     const next = normalizeGateAlerts(prefs.alerts);
+    savedRulesRef.current = next.repeatedDenied;
+    if (dirtyRef.current) {
+      setCfg((cur) => ({ ...cur, extraRecipients: next.extraRecipients }));
+      return;
+    }
     setCfg(next);
     setThresholdText(String(next.repeatedDenied.threshold));
     setWindowText(String(next.repeatedDenied.windowMinutes));
-  }, [alertsJson, prefs.alerts]);
+  }, [gapi, alertsJson, prefs.alerts]);
 
   const parsedThreshold = thresholdText.trim() === '' ? NaN : Number(thresholdText);
   const thresholdInvalid =
@@ -141,11 +169,15 @@ export function GateAlertsCard({ prefs, gapi, emailEnabled, onSaved }: GateAlert
     setFeedback(null);
     try {
       await gapi('PUT', '/prefs', { alerts: next });
+      if (prevGapi.current !== gapi) return false;
+      dirtyRef.current = false;
+      savedRulesRef.current = next.repeatedDenied;
+      prevAlertsJson.current = JSON.stringify(next);
       setCfg(next);
       setThresholdText(String(next.repeatedDenied.threshold));
       setWindowText(String(next.repeatedDenied.windowMinutes));
       await onSaved();
-      setFeedback({ severity: 'success', text: successMessage });
+      if (prevGapi.current === gapi) setFeedback({ severity: 'success', text: successMessage });
       return true;
     } catch (err) {
       setFeedback({ severity: 'error', text: `Not saved: ${errorText(err)}` });
@@ -234,20 +266,24 @@ export function GateAlertsCard({ prefs, gapi, emailEnabled, onSaved }: GateAlert
 
     const payload: GateAlertSettings = {
       extraRecipients: nextRecipients,
-      repeatedDenied: buildRepeatedDenied(),
+      repeatedDenied: savedRulesRef.current,
     };
     setDraftError('');
     setBusy(true);
     setFeedback(null);
     try {
       await gapi('PUT', '/prefs', { alerts: payload });
-      setCfg(payload);
+      if (prevGapi.current !== gapi) return;
+      if (!dirtyRef.current) prevAlertsJson.current = JSON.stringify(payload);
+      setCfg((cur) => ({ ...cur, extraRecipients: nextRecipients }));
       setEditorOpen(false);
       await onSaved();
-      setFeedback({
-        severity: 'success',
-        text: editIndex === null ? `Added ${cleanedEmail}.` : `Updated ${cleanedEmail}.`,
-      });
+      if (prevGapi.current === gapi) {
+        setFeedback({
+          severity: 'success',
+          text: editIndex === null ? `Added ${cleanedEmail}.` : `Updated ${cleanedEmail}.`,
+        });
+      }
     } catch (err) {
       setDraftError(`Not saved: ${errorText(err)}`);
     } finally {
@@ -268,10 +304,26 @@ export function GateAlertsCard({ prefs, gapi, emailEnabled, onSaved }: GateAlert
     )
       return;
     const nextRecipients = cfg.extraRecipients.filter((_, idx) => idx !== index);
-    await persistAlerts(
-      { extraRecipients: nextRecipients, repeatedDenied: buildRepeatedDenied() },
-      `Removed ${target.email}.`,
-    );
+    const payload: GateAlertSettings = {
+      extraRecipients: nextRecipients,
+      repeatedDenied: savedRulesRef.current,
+    };
+    setBusy(true);
+    setFeedback(null);
+    try {
+      await gapi('PUT', '/prefs', { alerts: payload });
+      if (prevGapi.current !== gapi) return;
+      if (!dirtyRef.current) prevAlertsJson.current = JSON.stringify(payload);
+      setCfg((cur) => ({ ...cur, extraRecipients: nextRecipients }));
+      await onSaved();
+      if (prevGapi.current === gapi) {
+        setFeedback({ severity: 'success', text: `Removed ${target.email}.` });
+      }
+    } catch (err) {
+      setFeedback({ severity: 'error', text: `Not saved: ${errorText(err)}` });
+    } finally {
+      setBusy(false);
+    }
   };
 
   const sendTestAlert = async () => {
@@ -332,12 +384,13 @@ export function GateAlertsCard({ prefs, gapi, emailEnabled, onSaved }: GateAlert
             <Switch
               checked={cfg.repeatedDenied.enabled}
               disabled={disabled}
-              onChange={(event) =>
+              onChange={(event) => {
+                dirtyRef.current = true;
                 setCfg((cur) => ({
                   ...cur,
                   repeatedDenied: { ...cur.repeatedDenied, enabled: event.detail.checked },
-                }))
-              }
+                }));
+              }}
             />
           }
           label="Enabled"
@@ -360,7 +413,10 @@ export function GateAlertsCard({ prefs, gapi, emailEnabled, onSaved }: GateAlert
               error={thresholdInvalid}
               supportingText={thresholdInvalid ? 'Enter 2–20' : '2–20 (default 3)'}
               aria-label="Repeated denied threshold"
-              onChange={(e) => setThresholdText(e.target.value)}
+              onChange={(e) => {
+                dirtyRef.current = true;
+                setThresholdText(e.target.value);
+              }}
             />
           </Field>
           <Field label="Window (minutes)">
@@ -374,7 +430,10 @@ export function GateAlertsCard({ prefs, gapi, emailEnabled, onSaved }: GateAlert
               error={windowInvalid}
               supportingText={windowInvalid ? 'Enter 1–120' : '1–120 (default 10)'}
               aria-label="Repeated denied window in minutes"
-              onChange={(e) => setWindowText(e.target.value)}
+              onChange={(e) => {
+                dirtyRef.current = true;
+                setWindowText(e.target.value);
+              }}
             />
           </Field>
         </div>

@@ -34,6 +34,22 @@ export function isOpenAppPath(pathname: string): boolean {
   return pathname === '/open-app' || pathname === '/open-app/';
 }
 
+/**
+ * Runs launcher param capture on `/open-app` or main-app hash capture elsewhere so one-time
+ * `#invite=` fragments are scrubbed before the main-app reader can consume them.
+ */
+export function resolveBootstrapPath<TOpenApp>(
+  pathname: string,
+  readOpenApp: () => TOpenApp,
+  readInvite: () => void,
+): TOpenApp | undefined {
+  if (isOpenAppPath(pathname)) {
+    return readOpenApp();
+  }
+  readInvite();
+  return undefined;
+}
+
 // Extracts and validates `#invite=<token>` from a URL hash without decoding control characters.
 function extractHashInviteToken(hash: string): string | null {
   const body = hash.startsWith('#') ? hash.slice(1) : hash;
@@ -139,10 +155,11 @@ export function resolveAndroidFallbackUrl(
   origin: string,
   apps: AppDownloadLinks,
   inviteToken: string | null,
+  gateSlug: string | null,
 ): string {
   const playUrl = resolveAppUrl(origin, apps.androidPlayUrl);
   if (playUrl) return playUrl;
   const apkUrl = resolveAppUrl(origin, apps.androidDownloadUrl);
   if (apkUrl) return apkUrl;
-  return `${origin.replace(/\/+$/, '')}${buildWebContinuePath(inviteToken)}`;
+  return `${origin.replace(/\/+$/, '')}${buildWebContinuePath(inviteToken, gateSlug)}`;
 }

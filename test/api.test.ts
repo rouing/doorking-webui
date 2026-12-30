@@ -7,12 +7,14 @@ import {
   bridgeAdminApi,
   consumeInitialHash,
   declineShareInvite,
+  DEFAULT_REQUEST_TIMEOUT_MS,
   deleteMe,
   downloadBridgeCoredump,
   eraseBridgeCoredump,
   fetchGithubBridgeAppBinary,
   fetchGithubMergedBridgeFirmware,
   formatSocialLinkedNotice,
+  gateApi,
   getBridgeConsoleAuth,
   getBridgeE220Config,
   getBridgeRtc,
@@ -533,6 +535,28 @@ test('ApiError exposes code and reauthProvider, and api propagates AbortSignal a
       assert.equal(seenSignal.aborted, true);
     },
   );
+});
+
+test('gateApi honors custom opts.timeoutMs and defaults to DEFAULT_REQUEST_TIMEOUT_MS', async () => {
+  const timeouts: number[] = [];
+  const origTimeout = AbortSignal.timeout.bind(AbortSignal);
+  AbortSignal.timeout = (ms: number) => {
+    timeouts.push(ms);
+    return origTimeout(ms);
+  };
+  try {
+    await withMockFetch(
+      () => jsonResponse(200, { ok: true }),
+      async () => {
+        const gapi = gateApi('555-0100');
+        await gapi('GET', '/status');
+        await gapi('POST', '/pull', { what: 'all' }, { timeoutMs: TRANSFER_TIMEOUT_MS });
+      },
+    );
+  } finally {
+    AbortSignal.timeout = origTimeout;
+  }
+  assert.deepEqual(timeouts, [DEFAULT_REQUEST_TIMEOUT_MS, TRANSFER_TIMEOUT_MS]);
 });
 
 test('downloadBridgeCoredump returns blob and filename without DOM, and eraseBridgeCoredump returns erased', async () => {

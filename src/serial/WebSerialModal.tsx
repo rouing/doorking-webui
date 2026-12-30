@@ -29,7 +29,7 @@ import {
   Surface,
   Typography,
 } from '../ui/index.ts';
-import { api, errorText, type GateApi } from '../api.ts';
+import { api, errorText, TRANSFER_TIMEOUT_MS, type GateApi } from '../api.ts';
 import { useBackLayer } from '../back.ts';
 import { useConfirm } from '../Confirm.tsx';
 import { Series30Error } from '@rouing/doorking-protocol/series30';
@@ -206,7 +206,7 @@ export function WebSerialModal({
     let alive = true;
     setPreviewLoading(true);
     setError('');
-    void gapi<SendPreview>('GET', '/send')
+    void gapi<SendPreview>('GET', '/send', undefined, { timeoutMs: TRANSFER_TIMEOUT_MS })
       .then(
         (preview) => {
           if (alive) setSendPreview(preview);
@@ -344,7 +344,7 @@ export function WebSerialModal({
         } catch {
           /* keep the 409 error visible */
         }
-        void gapi<SendPreview>('GET', '/send').then(
+        void gapi<SendPreview>('GET', '/send', undefined, { timeoutMs: TRANSFER_TIMEOUT_MS }).then(
           (preview) => {
             setSendPreview(preview);
           },
@@ -361,7 +361,7 @@ export function WebSerialModal({
   };
 
   const refreshSendPreview = () => {
-    void gapi<SendPreview>('GET', '/send').then(
+    void gapi<SendPreview>('GET', '/send', undefined, { timeoutMs: TRANSFER_TIMEOUT_MS }).then(
       (preview) => {
         setSendPreview(preview);
       },

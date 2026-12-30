@@ -25,7 +25,7 @@ import type {
   GateSmtpSecurity,
 } from '../types.ts';
 import { HiddenFormSubmit } from '../account/passwords.tsx';
-import { ApiError, errorText, type GateApi } from '../api.ts';
+import { ApiError, errorText, TRANSFER_TIMEOUT_MS, type GateApi } from '../api.ts';
 import { useConfirm } from '../Confirm.tsx';
 import { fmtTime } from '../format.ts';
 import { Field } from '../panes/fields.tsx';
@@ -446,7 +446,12 @@ export function GateEmailCard({ gapi, gate, siteName, onChanged }: GateEmailCard
     setTesting(true);
     setTestFeedback(null);
     try {
-      const result = await gapi<GateEmailTestResult>('POST', '/email/test', {});
+      const result = await gapi<GateEmailTestResult>(
+        'POST',
+        '/email/test',
+        {},
+        { timeoutMs: TRANSFER_TIMEOUT_MS },
+      );
       if (result.ok) {
         const nextTestedAt = result.testedAt ?? new Date().toISOString();
         setSaved((cur) => (cur ? { ...cur, testedAt: nextTestedAt } : cur));

@@ -26,6 +26,7 @@ import {
   GateCapabilitiesContext,
   GateRoleContext,
   ReadOnlyContext,
+  TRANSFER_TIMEOUT_MS,
   WorkingCopySavedContext,
   type DraftActions,
   type SocialHashNotice,
@@ -426,7 +427,7 @@ export function GateApp({
     )
       return;
     try {
-      await gapi('POST', '/pull', { what });
+      await gapi('POST', '/pull', { what }, { timeoutMs: TRANSFER_TIMEOUT_MS });
       jobStarted();
     } catch (err) {
       setError(errorText(err));

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button, IconButton, Switch, TextField } from 'material/react';
 import type { CameraSettings, GatePrefs } from '../types.ts';
-import { errorText, gateUrl, type GateApi } from '../api.ts';
+import { errorText, gateUrl, TRANSFER_TIMEOUT_MS, type GateApi } from '../api.ts';
 import { useConfirm } from '../Confirm.tsx';
 import { relayLabel } from '../format.ts';
 import { Choice, Field } from '../panes/fields.tsx';
@@ -261,7 +261,12 @@ export function CameraForm({
       setInfo('Connecting to the recorder… (up to a minute)');
       setTesting(true);
       try {
-        const reply = await gapi<{ channels: LiveFrame[] }>('POST', '/cameras/test', {});
+        const reply = await gapi<{ channels: LiveFrame[] }>(
+          'POST',
+          '/cameras/test',
+          {},
+          { timeoutMs: TRANSFER_TIMEOUT_MS },
+        );
         setLive({ frames: reply.channels, stamp: Date.now() });
         setInfo(
           `Live pictures from ${reply.channels.filter((channel) => channel.file).length} of ${reply.channels.length} channels.`,

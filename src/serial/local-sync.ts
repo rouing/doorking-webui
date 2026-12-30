@@ -11,7 +11,7 @@
  * - Callers MUST call `requestSerialPort()` inside the direct user click handler BEFORE invoking any
  *   orchestrator here so transient user activation is never lost across network/step-up awaits.
  */
-import { api, ApiError, errorText, gateUrl, lsGet, lsSet } from '../api.ts';
+import { api, ApiError, errorText, gateUrl, lsGet, lsSet, TRANSFER_TIMEOUT_MS } from '../api.ts';
 import { base64ToBytes, bytesToBase64 } from '../lib/shared.ts';
 import type {
   BoardInfo,
@@ -363,6 +363,7 @@ export async function runWebSerialPull(
       'POST',
       gateUrl(phone, `${leasePath}/complete`),
       payload,
+      { timeoutMs: TRANSFER_TIMEOUT_MS },
     );
     lease.markCompleted();
     opts.onProgress?.(100);
@@ -390,6 +391,7 @@ export async function runWebSerialSend(
     'POST',
     gateUrl(phone, '/local-sync/begin'),
     beginBody,
+    { timeoutMs: TRANSFER_TIMEOUT_MS },
   );
   if (!begin.sendImageB64) {
     await api('DELETE', gateUrl(phone, `/local-sync/${encodeURIComponent(begin.leaseId)}`), {
@@ -505,6 +507,7 @@ export async function runWebSerialSend(
         'POST',
         gateUrl(phone, `${leasePath}/complete`),
         completePayload,
+        { timeoutMs: TRANSFER_TIMEOUT_MS },
       );
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
@@ -613,6 +616,7 @@ export async function runWebSerialAddGate(
     'POST',
     '/api/gates/local-serial',
     body,
+    { timeoutMs: TRANSFER_TIMEOUT_MS },
   );
   opts.onProgress?.(100);
   return reply;
@@ -687,6 +691,7 @@ export async function runWebSerialLoginVerify(
     'POST',
     gateUrl(phone, '/login/local-serial'),
     body,
+    { timeoutMs: TRANSFER_TIMEOUT_MS },
   );
   opts.onProgress?.(100);
   return reply;

@@ -16,7 +16,7 @@ import type {
   SendChange,
 } from '../types.ts';
 import { ALERT_CATEGORIES } from '../lib/shared.ts';
-import { errorText, useIsAdmin, useReadOnly, type GateApi } from '../api.ts';
+import { errorText, TRANSFER_TIMEOUT_MS, useIsAdmin, useReadOnly, type GateApi } from '../api.ts';
 import { useBackLayer } from '../back.ts';
 import { useConfirm } from '../Confirm.tsx';
 import { fmtTime } from '../format.ts';
@@ -520,7 +520,12 @@ export function History({ gapi, onReverted }: HistoryProps) {
       return;
     setError('');
     try {
-      await gapi('POST', `/pull-archive/${pull.id}/restore`, {});
+      await gapi(
+        'POST',
+        `/pull-archive/${pull.id}/restore`,
+        {},
+        { timeoutMs: TRANSFER_TIMEOUT_MS },
+      );
       setDiffView(null);
       await load();
       setInfo(`Restored pull #${pull.id} into the working copy. Review it, then Send to gate.`);

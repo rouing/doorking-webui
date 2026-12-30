@@ -7,7 +7,7 @@ import { useState, type ChangeEvent, type CSSProperties } from 'react';
 import { Button, Dialog } from 'material/react';
 import type { SendChange } from '../types.ts';
 import { parseImportCsv } from '../csv.ts';
-import { errorText, type GateApi } from '../api.ts';
+import { errorText, TRANSFER_TIMEOUT_MS, type GateApi } from '../api.ts';
 import { useBackLayer } from '../back.ts';
 import { ChangesDiffTable } from './ChangesDiffTable.tsx';
 import { parseImportCsv1812, toApiImportRow1812, validateImportRow1812 } from './resident1812.ts';
@@ -97,10 +97,15 @@ export function ImportCsvDialog({
       setError('');
       try {
         const payload = rows1812.map(toApiImportRow1812);
-        const reply = await gapi<PreviewReply>('POST', '/residents/import', {
-          rows: payload,
-          dryRun,
-        });
+        const reply = await gapi<PreviewReply>(
+          'POST',
+          '/residents/import',
+          {
+            rows: payload,
+            dryRun,
+          },
+          { timeoutMs: TRANSFER_TIMEOUT_MS },
+        );
         if (dryRun) {
           setPreview(reply);
           setBusy(false);
@@ -133,7 +138,12 @@ export function ImportCsvDialog({
     setBusy(true);
     setError('');
     try {
-      const reply = await gapi<PreviewReply>('POST', '/residents/import', { rows, dryRun });
+      const reply = await gapi<PreviewReply>(
+        'POST',
+        '/residents/import',
+        { rows, dryRun },
+        { timeoutMs: TRANSFER_TIMEOUT_MS },
+      );
       if (dryRun) {
         setPreview(reply);
         setBusy(false);

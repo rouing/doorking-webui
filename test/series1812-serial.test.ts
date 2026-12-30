@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { must } from './helpers.ts';
 
+import { DEFAULT_REQUEST_TIMEOUT_MS, TRANSFER_TIMEOUT_MS } from '../src/api.ts';
 import { base64ToBytes } from '../src/lib/shared.ts';
 import {
   loadWebSerialPrefs,
@@ -757,15 +758,26 @@ test('runWebSerialPull and runWebSerialSend dispatch on begin.systemFamily === s
   image[0] = 0xd2;
   image[1] = 0x04;
   const origFetch = globalThis.fetch;
-  const calls: Array<{ method: string; url: string; body: Record<string, unknown> }> = [];
+  const origTimeout = AbortSignal.timeout.bind(AbortSignal);
+  const timeouts: number[] = [];
+  const calls: Array<{
+    method: string;
+    url: string;
+    body: Record<string, unknown>;
+    timeoutMs: number | undefined;
+  }> = [];
 
+  AbortSignal.timeout = (ms: number) => {
+    timeouts.push(ms);
+    return origTimeout(ms);
+  };
   globalThis.fetch = (input: string | URL | Request, init?: RequestInit) => {
     const url =
       typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
     const method = (init?.method ?? 'GET').toUpperCase();
     const body =
       typeof init?.body === 'string' ? (JSON.parse(init.body) as Record<string, unknown>) : {};
-    calls.push({ method, url, body });
+    calls.push({ method, url, body, timeoutMs: timeouts.at(-1) });
 
     if (url.endsWith('/local-sync/begin')) {
       const what = String(body.what);
@@ -822,9 +834,21 @@ test('runWebSerialPull and runWebSerialSend dispatch on begin.systemFamily === s
     assert.deepEqual(sendComplete.body.boardInfo, { boardId: 1971, fwRev: 15, compatSuffix: 'AA' });
     assert.equal(sendComplete.body.firmware, undefined);
 
+    const pullBegin = must(
+      calls.find((c) => c.url.endsWith('/local-sync/begin') && c.body.what === 'residents'),
+    );
+    const sendBegin = must(
+      calls.find((c) => c.url.endsWith('/local-sync/begin') && c.body.what === 'send'),
+    );
+    assert.equal(pullBegin.timeoutMs, DEFAULT_REQUEST_TIMEOUT_MS);
+    assert.equal(pullComplete.timeoutMs, TRANSFER_TIMEOUT_MS);
+    assert.equal(sendBegin.timeoutMs, TRANSFER_TIMEOUT_MS);
+    assert.equal(sendComplete.timeoutMs, TRANSFER_TIMEOUT_MS);
+
     assert.equal(loadWebSerialPrefs('5550000000', 19200, 'series1812').flowControl, 'none');
     assert.equal(loadWebSerialPrefs('5550000000', 19200, 'series30').flowControl, 'hardware');
   } finally {
+    AbortSignal.timeout = origTimeout;
     globalThis.fetch = origFetch;
   }
 });

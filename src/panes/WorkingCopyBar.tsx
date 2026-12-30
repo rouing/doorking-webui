@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { Button } from 'material/react';
 import { Alert, Inline, Stack, Typography } from '../ui/index.ts';
 import type { ConflictView, ResidentsReply, SendPreview, SystemFamily } from '../types.ts';
-import { errorText, useReadOnly, type GateApi } from '../api.ts';
+import { errorText, TRANSFER_TIMEOUT_MS, useReadOnly, type GateApi } from '../api.ts';
 import { useConfirm } from '../Confirm.tsx';
 import { ChangesDiffTable } from './ChangesDiffTable.tsx';
 import { FULL_IMAGE_SYNC_1812_NOTE, FULL_IMAGE_SYNC_NOTE } from '../lib/shared.ts';
@@ -215,7 +215,9 @@ export function useGateActions({
   async function send() {
     let preview: SendPreview;
     try {
-      preview = await gapi<SendPreview>('GET', '/send');
+      preview = await gapi<SendPreview>('GET', '/send', undefined, {
+        timeoutMs: TRANSFER_TIMEOUT_MS,
+      });
     } catch (err) {
       onNotify(errorText(err));
       return;
@@ -231,7 +233,7 @@ export function useGateActions({
     )
       return;
     try {
-      await gapi('POST', '/send', { confirm: true });
+      await gapi('POST', '/send', { confirm: true }, { timeoutMs: TRANSFER_TIMEOUT_MS });
       onNotify('Sending to the gate; see the progress window.');
       onJobStarted();
     } catch (err) {
@@ -250,7 +252,12 @@ export function useGateActions({
     )
       return;
     try {
-      await gapi('POST', '/send', { confirm: true, forceOverwrite: true });
+      await gapi(
+        'POST',
+        '/send',
+        { confirm: true, forceOverwrite: true },
+        { timeoutMs: TRANSFER_TIMEOUT_MS },
+      );
       onNotify('Sending to the gate; see the progress window.');
       onJobStarted();
     } catch (err) {

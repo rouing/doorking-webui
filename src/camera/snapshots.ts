@@ -15,7 +15,7 @@ import type {
   SnapshotsReply,
   TransactionRow,
 } from '../types.ts';
-import { errorText, gateUrl, type GateApi } from '../api.ts';
+import { errorText, gateUrl, TRANSFER_TIMEOUT_MS, type GateApi } from '../api.ts';
 import { startWebTrace } from '../firebase.ts';
 import { fmtTime } from '../format.ts';
 import { channelsForRelays, frameJobs, posterFile } from '../lib/shared.ts';
@@ -268,6 +268,7 @@ export function useSnapshots(phone: string, gapi: GateApi, settings: CameraSetti
           'POST',
           `/snapshots/${minute}/${encodeURIComponent(file)}/refresh`,
           {},
+          { timeoutMs: TRANSFER_TIMEOUT_MS },
         );
         setSnapshots((current) => ({ ...current, [minute]: out.snapshot }));
         setVersions((current) => ({ ...current, [key]: Date.now() }));

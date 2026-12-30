@@ -17,7 +17,7 @@ import type {
   RelayTimer,
   SystemFamily,
 } from '../types.ts';
-import { errorText, useIsAdmin, useReadOnly, type GateApi } from '../api.ts';
+import { errorText, TRANSFER_TIMEOUT_MS, useIsAdmin, useReadOnly, type GateApi } from '../api.ts';
 import { useBackLayer } from '../back.ts';
 import { detectWebSurface, startWebTrace } from '../firebase.ts';
 import { useConfirm } from '../Confirm.tsx';
@@ -157,6 +157,8 @@ function useLiveRelays(
       const reply = await gapi<{ checkedAt: string; relays: Relay[]; timers?: RelayTimer[] }>(
         'GET',
         '/relays',
+        undefined,
+        { timeoutMs: TRANSFER_TIMEOUT_MS },
       );
       setState(relayCodesMap(reply.relays, maxRelays));
       setTimers(reply.timers || []);
@@ -217,6 +219,7 @@ function useLiveRelays(
         'PUT',
         '/relays',
         payload,
+        { timeoutMs: TRANSFER_TIMEOUT_MS },
       );
       setState(relayCodesMap(reply.after, maxRelays));
       setTimers(reply.timers || []);

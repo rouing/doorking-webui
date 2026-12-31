@@ -4,6 +4,7 @@ import { deviceNumberMax1812, type DevType1812 } from '../panes/resident1812.ts'
 const ALL_BULLETS_RE = /^•+$/;
 const INT_RE = /^-?\d+$/;
 const TIME_RANGE_RE = /^(\d{2}):(\d{2})-(\d{2}):(\d{2})$/;
+const RANGE_SIDE_RE = /^\d{2}:\d{2}$/;
 const DATE_RE = /^(\d{2})-(\d{2})$/;
 const TIME_RE = /^(\d{1,2}):(\d{2})$/;
 const MONTH_DAY_RE = /^(\d{1,2})\/(\d{1,2})$/;
@@ -83,13 +84,14 @@ export function formatBool1812(checked: boolean): 'Yes' | 'No' {
   return checked ? 'Yes' : 'No';
 }
 
-// Parse 'HH:MM-HH:MM' into start and end time strings.
+// Parse 'HH:MM-HH:MM' into start and end time strings. While the first of the two times is being
+// entered the other side is still missing and stays blank.
 export function parseTimeRange1812(value: string): { start: string; end: string } {
-  const trimmed = value.trim();
-  if (!trimmed) return { start: '', end: '' };
-  const match = TIME_RANGE_RE.exec(trimmed);
-  if (!match) return { start: '', end: '' };
-  return { start: `${match[1]}:${match[2]}`, end: `${match[3]}:${match[4]}` };
+  const [start = '', end = ''] = value.trim().split('-');
+  return {
+    start: RANGE_SIDE_RE.test(start) ? start : '',
+    end: RANGE_SIDE_RE.test(end) ? end : '',
+  };
 }
 
 // Format start and end time strings into 'HH:MM-HH:MM' (or '' when both blank).

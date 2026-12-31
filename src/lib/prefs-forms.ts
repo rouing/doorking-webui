@@ -308,6 +308,16 @@ export function reconcileLockedBitfield(
   return chars.slice(0, saved.length || len).join('');
 }
 
+/**
+ * Sets one weekday (0 = Sunday) in a mask of seven '0'/'1' flags. A mask the board stored in a form
+ * nobody can name (shown as "? (...)") starts over with no day set: the server accepts only seven flags.
+ */
+export function setWeekday(days: string, day: number, on: boolean): string {
+  const flags = [...(/^[01]{7}$/.test(days) ? days : '0000000')];
+  flags[day] = on ? '1' : '0';
+  return flags.join('');
+}
+
 /** Row draft for Device Association with stable identity, saved original, and current content. */
 export interface DeviceAssociationRow {
   id: number;

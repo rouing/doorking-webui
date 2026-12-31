@@ -67,6 +67,14 @@ test('timeRange round-trip and validation', () => {
   assert.ok(validateTimeRange1812('24:00-25:00'));
 });
 
+test('an empty timeRange can be filled one side at a time', () => {
+  const afterStart = formatTimeRange1812('08:00', parseTimeRange1812('').end);
+  assert.ok(validateTimeRange1812(afterStart), 'half a range must not be savable');
+  assert.equal(formatTimeRange1812(parseTimeRange1812(afterStart).start, '17:00'), '08:00-17:00');
+  assert.deepEqual(parseTimeRange1812('-17:00'), { start: '', end: '17:00' });
+  assert.equal(formatTimeRange1812('', parseTimeRange1812('08:00-').end), '');
+});
+
 test('dayMask round-trip and toggle in SMTWTFS order', () => {
   assert.deepEqual(parseDayMask1812('-MTWTF-'), [false, true, true, true, true, true, false]);
   assert.equal(formatDayMask1812([true, false, false, false, false, false, true]), 'S-----S');

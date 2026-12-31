@@ -4,6 +4,7 @@ import { Choice } from '../panes/fields.tsx';
 import type { GateSettingRow } from '../types.ts';
 import type { GateApi } from '../api.ts';
 import { relayLabel } from '../format.ts';
+import { setWeekday } from '../lib/prefs-forms.ts';
 import { HelpTip } from '../HelpTip.tsx';
 import { usePhone } from '../phone.ts';
 import {
@@ -23,7 +24,6 @@ import {
   GroupPage,
   Head,
   rowState,
-  setBit,
   TimeBox,
   TogglePill,
   WeekdayRow,
@@ -347,7 +347,7 @@ export function ApbPage({ gapi, relayLabels, relays: shown }: ApbPageProps) {
                 <WeekdayRow
                   bits={settings.current(dy)}
                   labelPrefix="Re-Sync"
-                  onToggle={(i, on) => settings.edit(dy, setBit(settings.current(dy), i, on))}
+                  onToggle={(i, on) => settings.edit(dy, setWeekday(settings.current(dy), i, on))}
                 />
               </Stack>
             )}

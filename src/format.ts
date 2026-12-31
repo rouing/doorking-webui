@@ -171,20 +171,11 @@ export const trackerRelays = (
   });
 };
 
-/** Builds a clean 3-key GateTracker toggle request body (never includes legacy saved strike-time fields). */
+/** Builds a single-switch GateTracker update; the server derives `enabled` from its current values. */
 export const trackerToggleBody = (
-  tracker: GateTracker,
   which: 'tracker1' | 'tracker2',
   on: boolean,
-): GateTracker => {
-  const tracker1 = which === 'tracker1' ? on : tracker.tracker1;
-  const tracker2 = which === 'tracker2' ? on : tracker.tracker2;
-  return {
-    enabled: tracker1 || tracker2,
-    tracker1,
-    tracker2,
-  };
-};
+): { tracker1?: boolean; tracker2?: boolean } => ({ [which]: on });
 
 /**
  * The gate's Floors/Elevators switches (System Settings > Gate configuration); shown unless turned off.

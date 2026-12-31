@@ -21,6 +21,7 @@ import {
   type StatusChipTone,
 } from '../ui/index.ts';
 import { DAY_MASK_LETTERS, DAY_MASK_NAMES } from './setting-value-1812.ts';
+import { DroppedEditsNotice } from './settings-primitives.tsx';
 import type { GateSettings } from './useGateSettings.ts';
 
 export const DAY_LETTERS: readonly string[] = DAY_MASK_LETTERS;
@@ -341,7 +342,12 @@ export function GroupPage({
     setSaved('');
     setSaveError('');
   };
-  useDraftActions({ unsaved, blocked: settings.saving ? 'Saving…' : undefined, save, discard });
+  useDraftActions({
+    unsaved,
+    blocked: settings.saving ? 'Saving…' : undefined,
+    save,
+    discard,
+  });
   const canClear = Boolean(
     clearValue &&
     fields.some((setting) => {
@@ -432,7 +438,27 @@ export function GroupPage({
           )}
         </Inline>
       )}
-      {!settings.reply && settings.error && <Alert severity="error">{settings.error}</Alert>}
+      {settings.reloadFailed && (
+        <Alert severity="error" role="alert">
+          <Inline gap={8} align="center" wrap>
+            <span>{settings.error || 'Could not reload settings.'}</span>
+            <Button
+              size="s"
+              variant="tonal"
+              onClick={() => {
+                void settings.load();
+              }}
+            >
+              Retry
+            </Button>
+          </Inline>
+        </Alert>
+      )}
+      <DroppedEditsNotice
+        fields={settings.droppedByReload}
+        secretFields={settings.secretFields}
+        lockedFields={settings.lockedByReload}
+      />
       {saveError && <Alert severity="error">{saveError}</Alert>}
       {settings.reply &&
         fields.length > 0 &&

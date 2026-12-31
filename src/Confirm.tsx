@@ -28,7 +28,7 @@ function isWideDialog(maxWidth: string | undefined): boolean {
  *
  * @returns `[ReactNode, (ask: ConfirmAsk) => Promise<boolean>]` result.
  */
-export function useConfirm(): [ReactNode, (ask: ConfirmAsk) => Promise<boolean>] {
+export function useConfirm(): [ReactNode, (ask: ConfirmAsk) => Promise<boolean>, () => void] {
   const [ask, setAsk] = useState<ConfirmAsk | null>(null);
   const resolve = useRef<((ok: boolean) => void) | null>(null);
   const confirm = useCallback(
@@ -40,13 +40,14 @@ export function useConfirm(): [ReactNode, (ask: ConfirmAsk) => Promise<boolean>]
       }),
     [],
   );
-  const close = (ok: boolean) => {
+  const close = useCallback((ok: boolean) => {
     const fn = resolve.current;
     resolve.current = null;
     setAsk(null);
     fn?.(ok);
-  };
-  useBackLayer(ask !== null, () => close(false));
+  }, []);
+  const dismiss = useCallback(() => close(false), [close]);
+  useBackLayer(ask !== null, dismiss);
 
   const wide = isWideDialog(ask?.maxWidth);
   const dialogStyle =
@@ -83,5 +84,5 @@ export function useConfirm(): [ReactNode, (ask: ConfirmAsk) => Promise<boolean>]
       </Dialog>
     </OverlayHost>
   );
-  return [dialog, confirm];
+  return [dialog, confirm, dismiss];
 }

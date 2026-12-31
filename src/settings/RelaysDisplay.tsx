@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import {
+  GateEventGenContext,
+  GateResourcesContext,
+  PrefsReloadContext,
+  useResourceState,
+} from '../gate-data.ts';
+import { createEditModel, reduceEditModel, shownValues } from '../lib/form-edits.ts';
 import {
   BottomSheet,
   Button,
@@ -19,6 +26,7 @@ import type {
 } from '../types.ts';
 import { errorText, TRANSFER_TIMEOUT_MS, useIsAdmin, useReadOnly, type GateApi } from '../api.ts';
 import { useBackLayer } from '../back.ts';
+import { DroppedEditsNotice } from './settings-primitives.tsx';
 import { detectWebSurface, startWebTrace } from '../firebase.ts';
 import { useConfirm } from '../Confirm.tsx';
 import { trackerOf, trackerToggleBody } from '../format.ts';
@@ -27,6 +35,7 @@ import {
   isSeries1812,
   liveRelaysUnavailableNote,
   LOCAL_SERIAL_UNSUPPORTED_NOTE,
+  trackerSyncNote,
 } from '../lib/shared.ts';
 import { isWebSerialSupported } from '../serial/web-serial-stream.ts';
 import { GateSettingsEditor } from './GateSettingsEditor.tsx';
@@ -50,6 +59,7 @@ import {
 import { useGateSettings, type GateSettings } from './useGateSettings.ts';
 import {
   build1812RelayNamePatch,
+  relayLabelsFromSettings,
   relayNameMaxLength,
   SERIES1812_TCP_EMAIL_PAUSE_NOTE,
 } from './relay-names-1812.ts';
@@ -542,6 +552,7 @@ interface TrackerRelaysProps {
   prefs: GatePrefs;
   settings: GateSettings;
   gapi: GateApi;
+  dkCloudEnabled?: boolean;
   onReload: () => Promise<void>;
 }
 
@@ -557,9 +568,41 @@ interface TrackerRelaysProps {
  * @param props.onReload - Callback to reload the gate data.
  * @returns Rendered React element.
  */
-function TrackerRelays({ prefs, settings, gapi, onReload }: TrackerRelaysProps) {
+function TrackerRelays({ prefs, settings, dkCloudEnabled, onReload }: TrackerRelaysProps) {
   const pageDisabled = usePageDisabled();
-  const tracker = trackerOf(prefs);
+  const prefsReload = useContext(PrefsReloadContext);
+  const savedTracker = trackerOf(prefs);
+  const [trackerModel, dispatchTracker] = useReducer(
+    reduceEditModel<
+      { enabled: boolean; tracker1: boolean; tracker2: boolean } & Record<string, unknown>
+    >,
+    undefined,
+    () =>
+      createEditModel<
+        { enabled: boolean; tracker1: boolean; tracker2: boolean } & Record<string, unknown>
+      >({ ...savedTracker }, prefsReload.revision),
+  );
+  const tracker = shownValues(trackerModel);
+  const savedTrackerRef = useRef(savedTracker);
+  savedTrackerRef.current = savedTracker;
+  useEffect(() => {
+    if (prefsReload.failed) {
+      dispatchTracker({ type: 'reloadFailed', error: prefsReload.error });
+    } else {
+      dispatchTracker({
+        type: 'reloaded',
+        values: { ...savedTrackerRef.current },
+        revision: prefsReload.revision,
+      });
+    }
+  }, [
+    prefsReload.failed,
+    prefsReload.error,
+    prefsReload.revision,
+    savedTracker.enabled,
+    savedTracker.tracker1,
+    savedTracker.tracker2,
+  ]);
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const [info, setInfo] = useState('');
@@ -572,14 +615,23 @@ function TrackerRelays({ prefs, settings, gapi, onReload }: TrackerRelaysProps) 
    * @param on - `boolean` value.
    */
   async function toggle(key: 'tracker1' | 'tracker2', relay: 1 | 2, on: boolean) {
-    if (busyRef.current) return;
+    if (busyRef.current || trackerModel.revision === null) return;
+    const basedOn = trackerModel.revision;
     busyRef.current = true;
     setBusy(true);
     setError('');
     setInfo('Saving…');
     const timeKey = `relay${relay}Time`;
+    dispatchTracker({ type: 'edit', key, value: on });
+    dispatchTracker({ type: 'submit', keys: [key] });
     try {
-      await gapi('PUT', '/prefs', { tracker: trackerToggleBody(tracker, key, on) });
+      const reply = await prefsReload.savePrefs({ tracker: trackerToggleBody(key, on) }, basedOn);
+      dispatchTracker({
+        type: 'saveOk',
+        submitted: { [key]: on },
+        answer: reply.tracker,
+        revision: reply.revision ?? basedOn,
+      });
       settings.discard([timeKey]);
       await settings.load();
       setInfo(
@@ -589,6 +641,9 @@ function TrackerRelays({ prefs, settings, gapi, onReload }: TrackerRelaysProps) 
       );
       await onReload();
     } catch (err) {
+      // Immediate-save switch reverts to saved value after failed save.
+      dispatchTracker({ type: 'saveFailed' });
+      dispatchTracker({ type: 'discard', keys: [key] });
       setInfo('');
       setError(`Save failed: ${errorText(err)}`);
     } finally {
@@ -608,6 +663,23 @@ function TrackerRelays({ prefs, settings, gapi, onReload }: TrackerRelaysProps) 
           <span>Tracker expansion</span>
           <HelpTip of="trackerExpansion" />
         </Typography>
+        <DroppedEditsNotice fields={trackerModel.droppedByReload} />
+        {prefsReload.failed && (
+          <Alert severity="error" role="alert">
+            <Inline gap={8} align="center" wrap>
+              <span>Could not reload preferences ({prefsReload.error}). Retry before saving.</span>
+              <Button
+                size="s"
+                variant="tonal"
+                onClick={() => {
+                  void prefsReload.retry();
+                }}
+              >
+                Retry
+              </Button>
+            </Inline>
+          </Alert>
+        )}
         <Stack gap={4}>
           {TRACKERS.map((option) => (
             <FieldRow
@@ -627,8 +699,7 @@ function TrackerRelays({ prefs, settings, gapi, onReload }: TrackerRelaysProps) 
           ))}
         </Stack>
         <Typography variant="labelMedium" tone="muted">
-          Name the extra relays in the Relay settings table below. The switches are saved for this
-          page only.
+          Name the extra relays in the Relay settings table below. {trackerSyncNote(dkCloudEnabled)}
         </Typography>
         {info && (
           <Typography variant="bodyMedium" tone="muted">
@@ -648,6 +719,7 @@ interface RelaysPageProps extends Common {
   capabilities: GateCapabilities;
   boardRevision?: BoardRevision | null;
   openableRelays?: number[];
+  dkCloudEnabled?: boolean;
   onOpenWebSerialRelays?: () => void;
 }
 
@@ -669,13 +741,13 @@ export function RelaysPage({
   capabilities,
   boardRevision,
   openableRelays,
+  dkCloudEnabled,
   onOpenWebSerialRelays,
   ...common
 }: RelaysPageProps) {
   const isAdmin = useIsAdmin();
   const readOnly = useReadOnly();
   const webSerial = isWebSerialSupported();
-  const settings = useGateSettings(common.gapi);
   const caps = capabilities;
   const effectiveFamily = caps.systemFamily;
   const is1812 = effectiveFamily === 'series1812';
@@ -692,6 +764,7 @@ export function RelaysPage({
           TRACKER_NOTE(option.range),
         ]),
       );
+  const settings = useGateSettings(common.gapi, Object.keys(lockedRelays).map(Number));
   return (
     <Stack gap={24}>
       <Typography variant="headlineSmall" as="h1" style={{ fontWeight: 700, margin: 0 }}>
@@ -743,6 +816,7 @@ export function RelaysPage({
               prefs={prefs}
               settings={settings}
               gapi={common.gapi}
+              dkCloudEnabled={dkCloudEnabled}
               onReload={common.onReload}
             />
           )}
@@ -786,10 +860,10 @@ export function RelaySettingsPage({
   prefs,
   capabilities,
   openableRelays,
+  dkCloudEnabled,
   ...common
 }: RelaysPageProps) {
   const phone = usePhone();
-  const settings = useGateSettings(common.gapi);
   const caps = capabilities;
   const effectiveFamily = caps.systemFamily;
   const is1812 = effectiveFamily === 'series1812';
@@ -806,6 +880,7 @@ export function RelaySettingsPage({
           TRACKER_NOTE(option.range),
         ]),
       );
+  const settings = useGateSettings(common.gapi, Object.keys(lockedRelays).map(Number));
   return (
     <Stack gap={phone ? 10 : 24}>
       <Typography
@@ -825,6 +900,7 @@ export function RelaySettingsPage({
           prefs={prefs}
           settings={settings}
           gapi={common.gapi}
+          dkCloudEnabled={dkCloudEnabled}
           onReload={common.onReload}
         />
       )}
@@ -890,11 +966,22 @@ export function LiveRelaysSheet({
   const effectiveFamily = systemFamily ?? caps.systemFamily;
   const is1812 = effectiveFamily === 'series1812';
   const manualOnly = Boolean(caps.manualRelayRefreshOnly);
-  const openableRelays = serverOpenableRelays ?? [];
+  const openableRelays = useMemo(() => serverOpenableRelays ?? [], [serverOpenableRelays]);
+  const resources = useContext(GateResourcesContext);
+  const settingsResource = resources?.settings ?? null;
+  const settingsState = useResourceState(settingsResource);
+  const settingsLabels = useMemo(
+    () => (settingsState.data ? relayLabelsFromSettings(settingsState.data.fields) : null),
+    [settingsState.data],
+  );
+  const effectiveRelayLabels = useMemo(
+    () => (is1812 && settingsLabels ? settingsLabels : prefs.relayLabels),
+    [is1812, settingsLabels, prefs.relayLabels],
+  );
   const labels = Object.fromEntries(
     openableRelays.map((i) => [
       i,
-      (prefs.relayLabels && prefs.relayLabels[String(i)]) || `Relay ${i}`,
+      (effectiveRelayLabels && effectiveRelayLabels[String(i)]) || `Relay ${i}`,
     ]),
   );
 
@@ -914,8 +1001,23 @@ export function LiveRelaysSheet({
     cancelTimer,
   } = useLiveRelays(gapi, labels, open, capabilities.maxRelays, !manualOnly);
 
+  const prefsReload = useContext(PrefsReloadContext);
+  const gateEventGen = useContext(GateEventGenContext);
+  const activeRevision = is1812 ? settingsState.revision : prefsReload.revision;
+  const activeError = is1812 ? settingsState.error : prefsReload.error;
+  const activeRetry = is1812
+    ? () => {
+        if (settingsResource) void settingsResource.load();
+      }
+    : () => {
+        void prefsReload.retry();
+      };
   const [editingRelay, setEditingRelay] = useState<number | null>(null);
-  const [editingName, setEditingName] = useState('');
+  const [renameModel, dispatchRename] = useReducer(
+    reduceEditModel<Record<string, string>>,
+    undefined,
+    () => createEditModel<Record<string, string>>({}, activeRevision),
+  );
   const [savingName, setSavingName] = useState(false);
   const renameInputRef = useRef<HTMLElement | null>(null);
   const renameButtonRefs = useRef<Map<number, HTMLElement>>(new Map());
@@ -924,9 +1026,41 @@ export function LiveRelaysSheet({
   useEffect(() => {
     if (!open) {
       setEditingRelay(null);
-      setEditingName('');
+      dispatchRename({ type: 'discard' });
+      return;
     }
-  }, [open]);
+    if (is1812 && settingsResource) void settingsResource.load();
+  }, [open, is1812, settingsResource, gateEventGen]);
+
+  // Reconcile the open relay rename draft against the active owner's labels and revision.
+  useEffect(() => {
+    const labelMap: Record<string, string> = {};
+    for (const i of openableRelays) {
+      labelMap[String(i)] =
+        (effectiveRelayLabels && effectiveRelayLabels[String(i)]) || `Relay ${i}`;
+    }
+    if (activeError) {
+      dispatchRename({ type: 'reloadFailed', error: activeError });
+      return;
+    }
+    dispatchRename({
+      type: 'reloaded',
+      values: labelMap,
+      revision: activeRevision,
+    });
+  }, [activeRevision, activeError, effectiveRelayLabels, openableRelays]);
+
+  // Retire the open rename editor only when a new reload drops its edit, so reopening the same relay works.
+  const prevDroppedRef = useRef(renameModel.droppedByReload);
+  useEffect(() => {
+    if (prevDroppedRef.current === renameModel.droppedByReload) return;
+    prevDroppedRef.current = renameModel.droppedByReload;
+    if (editingRelay === null) return;
+    const key = String(editingRelay);
+    if (renameModel.droppedByReload.includes(key)) {
+      setEditingRelay(null);
+    }
+  }, [editingRelay, renameModel.droppedByReload]);
 
   useEffect(() => {
     const prev = prevEditingRelayRef.current;
@@ -943,37 +1077,67 @@ export function LiveRelaysSheet({
   }, [editingRelay, open]);
 
   const saveRelayName = async (relayNum: number) => {
+    const key = String(relayNum);
+    const basedOn = renameModel.revision;
+    if (basedOn === null) {
+      setError('Rename failed: Current relay names have not finished loading yet. Retry first.');
+      return;
+    }
+    // Only save a surviving edit entry; if a reload dropped it, close cleanly without overwriting.
+    const entry = renameModel.entries[key];
+    if (!entry) {
+      setEditingRelay(null);
+      return;
+    }
+    const draftValue = entry.value;
     if (is1812) {
-      const patch = build1812RelayNamePatch(
-        relayNum,
-        prefs.relayLabels?.[String(relayNum)],
-        editingName,
-      );
+      const currentLabel = effectiveRelayLabels?.[key];
+      const patch = build1812RelayNamePatch(relayNum, currentLabel, draftValue);
       if (Object.keys(patch).length === 0) {
+        dispatchRename({ type: 'discard', keys: [key] });
         setEditingRelay(null);
+        return;
+      }
+      if (!settingsResource) {
+        setError('Rename failed: Settings are not loaded yet. Reload and try again.');
         return;
       }
       setSavingName(true);
       setError('');
+      dispatchRename({ type: 'submit', keys: [key] });
       try {
-        await gapi('PUT', '/settings', patch);
+        const savedReply = await settingsResource.save(patch, basedOn);
+        dispatchRename({
+          type: 'saveOk',
+          submitted: { [key]: draftValue },
+          revision: savedReply.revision ?? basedOn,
+        });
         await onReload();
         setEditingRelay(null);
       } catch (err) {
+        dispatchRename({ type: 'saveFailed', keys: [key] });
         setError(`Rename failed: ${errorText(err)}`);
       } finally {
         setSavingName(false);
       }
       return;
     }
-    const next = editingName.trim() || `Relay ${relayNum}`;
+    const next = draftValue.trim() || `Relay ${relayNum}`;
     setSavingName(true);
     setError('');
+    dispatchRename({ type: 'submit', keys: [key] });
     try {
-      await gapi('PUT', '/prefs', { relayLabels: { [String(relayNum)]: next } });
+      const reply = await prefsReload.savePrefs({ relayLabels: { [key]: next } }, basedOn);
+      dispatchRename({
+        type: 'saveOk',
+        submitted: { [key]: next },
+        answer: { [key]: reply.relayLabels?.[key] ?? next },
+        revision: reply.revision ?? basedOn,
+      });
       await onReload();
       setEditingRelay(null);
     } catch (err) {
+      dispatchRename({ type: 'saveFailed', keys: [key] });
       setError(`Rename failed: ${errorText(err)}`);
     } finally {
       setSavingName(false);
@@ -1022,6 +1186,17 @@ export function LiveRelaysSheet({
           </Inline>
 
           {manualOnly && <Alert severity="info">{SERIES1812_TCP_EMAIL_PAUSE_NOTE}</Alert>}
+          <DroppedEditsNotice fields={renameModel.droppedByReload} />
+          {activeError && (
+            <Alert severity="error" role="alert">
+              <Inline gap={8} align="center" wrap>
+                <span>{activeError}</span>
+                <Button size="s" variant="tonal" onClick={activeRetry}>
+                  Retry
+                </Button>
+              </Inline>
+            </Alert>
+          )}
           {error && <Alert severity="error">{error}</Alert>}
 
           {isAdmin && (
@@ -1079,7 +1254,7 @@ export function LiveRelaysSheet({
                               disabled={savingName}
                               onClick={() => {
                                 setEditingRelay(i);
-                                setEditingName(prefs.relayLabels?.[String(i)] || '');
+                                dispatchRename({ type: 'discard', keys: [String(i)] });
                               }}
                             />
                           )}
@@ -1137,12 +1312,18 @@ export function LiveRelaysSheet({
                           variant="filled"
                           label="Relay name"
                           placeholder={`Relay ${i}`}
-                          value={editingName}
+                          value={shownValues(renameModel)[String(i)] ?? ''}
                           disabled={savingName || undefined}
                           maxlength={relayNameMaxLength(effectiveFamily)}
                           ariaLabel={`Relay ${i} name`}
                           style={{ flex: 1, minWidth: 0 }}
-                          onInput={(event) => setEditingName(event.detail.value)}
+                          onInput={(event) =>
+                            dispatchRename({
+                              type: 'edit',
+                              key: String(i),
+                              value: event.detail.value,
+                            })
+                          }
                           onKeyDown={(event) => {
                             if (event.key === 'Enter') {
                               event.preventDefault();
@@ -1154,7 +1335,10 @@ export function LiveRelaysSheet({
                           size="s"
                           variant="text"
                           disabled={savingName}
-                          onClick={() => setEditingRelay(null)}
+                          onClick={() => {
+                            dispatchRename({ type: 'discard', keys: [String(i)] });
+                            setEditingRelay(null);
+                          }}
                         >
                           Cancel
                         </Button>

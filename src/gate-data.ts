@@ -3,18 +3,319 @@
  *
  * The open gate's data and connection, and the sidebar's spacing, for GateApp.
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  createContext,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
+import { normalizeGateCapabilities } from '@rouing/doorking-protocol/contracts';
 import type {
   CameraSettings,
   DataReply,
+  GateCapabilities,
+  GateInfo,
+  GateLogin,
   GatePrefs,
   Job,
   PortalStatusReply,
+  RelayHold,
   ResidentsReply,
+  SettingsReply,
 } from './types.ts';
-import { ApiError, errorText, gateUrl, type GateApi } from './api.ts';
+
+import { ApiError, errorText, gateUrl, TRANSFER_TIMEOUT_MS, type GateApi } from './api.ts';
 import { detectWebSurface, startWebTrace, type WebTraceHandle } from './firebase.ts';
 import { isAbortError, useRequestGuard } from './lib/request-guard.ts';
+import {
+  createVersionedResource,
+  type ResourceOrigin,
+  type VersionedResource,
+  type VersionedResourceState,
+} from './lib/versioned-resource.ts';
+import { isMaskedSecret } from './settings/setting-value-1812.ts';
+
+/** Normalized login payload held by the single `/login` owner. */
+export type GateLoginWithHolds = GateLogin & { relayHolds: RelayHold[]; revision?: string };
+
+/** Save reply accepted by the single `/login` owner (full login, 202 partial, or bridge-assign revision). */
+export type GateLoginSaveReply = Partial<GateLoginWithHolds> & {
+  checking?: boolean;
+  changed?: boolean;
+  jobId?: string;
+  revision?: string;
+};
+
+/** Three single-owner versioned resources per open gate. */
+export interface GateResources {
+  prefs: VersionedResource<GatePrefs, PrefsPatch, GatePrefs & { revision?: string }>;
+  login: VersionedResource<GateLoginWithHolds, Record<string, unknown>, GateLoginSaveReply>;
+  settings: VersionedResource<
+    SettingsReply,
+    Record<string, unknown>,
+    SettingsReply & { revision?: string }
+  >;
+}
+
+const EMPTY_ORIGIN: ResourceOrigin = Object.freeze({ kind: 'init' });
+const EMPTY_RESOURCE_STATE: VersionedResourceState<never> = Object.freeze({
+  data: null,
+  revision: null,
+  origin: EMPTY_ORIGIN,
+  loaded: false,
+  loading: false,
+  saving: false,
+  error: '',
+});
+const EMPTY_PREFS: GatePrefs = Object.freeze({});
+
+/** Subscribes a React component to a {@link VersionedResource} snapshot. */
+export function useResourceState<T, TPatch, TReply extends { revision?: string }>(
+  resource: VersionedResource<T, TPatch, TReply> | null,
+): VersionedResourceState<T> {
+  const subscribe = useCallback(
+    (listener: () => void) => (resource ? resource.subscribe(listener) : () => {}),
+    [resource],
+  );
+  const getSnapshot = useCallback(
+    (): VersionedResourceState<T> =>
+      resource
+        ? resource.getState()
+        : (EMPTY_RESOURCE_STATE as unknown as VersionedResourceState<T>),
+    [resource],
+  );
+  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+}
+
+/** Creates the three single-owner resources bound to one gate's `gapi` helper. */
+export function createGateResources(gapi: GateApi): GateResources {
+  const prefs = createVersionedResource<GatePrefs, PrefsPatch, GatePrefs & { revision?: string }>({
+    load: async (signal) => {
+      try {
+        const reply = await gapi<GatePrefs & { revision?: string }>('GET', '/prefs', undefined, {
+          signal,
+        });
+        return { data: reply, revision: reply.revision ?? null };
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 404) {
+          return { data: {}, revision: null };
+        }
+        throw err;
+      }
+    },
+    save: (patch, expectedRevision) =>
+      gapi<GatePrefs & { revision?: string }>('PUT', '/prefs', {
+        ...patch,
+        expectedRevision,
+      }),
+    extractData: (reply) => reply,
+  });
+
+  const normalizeGateLogin = (
+    reply: Partial<GateLoginWithHolds> & { capabilities: GateCapabilities },
+    fallbackHolds: RelayHold[],
+  ): GateLoginWithHolds => ({
+    ...(reply as GateLoginWithHolds),
+    capabilities: normalizeGateCapabilities(reply.capabilities, reply.systemFamily),
+    relayHolds: Array.isArray(reply.relayHolds) ? reply.relayHolds : fallbackHolds,
+  });
+
+  const login = createVersionedResource<
+    GateLoginWithHolds,
+    Record<string, unknown>,
+    GateLoginSaveReply
+  >({
+    load: async (signal) => {
+      const reply = await gapi<GateLoginWithHolds>('GET', '/login', undefined, { signal });
+      return {
+        data: normalizeGateLogin(reply, []),
+        revision: reply.revision ?? null,
+      };
+    },
+    save: (patch, expectedRevision) =>
+      gapi<GateLoginSaveReply>(
+        'PUT',
+        '/login',
+        {
+          ...patch,
+          expectedRevision,
+        },
+        { timeoutMs: TRANSFER_TIMEOUT_MS },
+      ),
+    extractData: (reply, prev) => {
+      if (reply.capabilities) {
+        // Full server login answer replaces previous data so cleared optional fields are not retained.
+        return normalizeGateLogin(
+          reply as Partial<GateLoginWithHolds> & { capabilities: GateCapabilities },
+          prev.relayHolds,
+        );
+      }
+      // Reply has no login snapshot (e.g. bridge registration); keep old revision until reload finishes.
+      return null;
+    },
+    reloadAfterSave: (reply) => !reply.capabilities,
+  });
+
+  const settings = createVersionedResource<
+    SettingsReply,
+    Record<string, unknown>,
+    SettingsReply & { revision?: string }
+  >({
+    load: async (signal) => {
+      const reply = await gapi<SettingsReply & { revision?: string }>(
+        'GET',
+        '/settings',
+        undefined,
+        { signal },
+      );
+      return { data: reply, revision: reply.revision ?? null };
+    },
+    save: (patch, expectedRevision) =>
+      gapi<SettingsReply & { revision?: string }>('PUT', '/settings', {
+        ...patch,
+        expectedRevision,
+      }),
+    extractData: (reply, prev, patch) => {
+      if (Array.isArray(reply.fields)) return reply;
+      const fields = prev.fields.map((row) => {
+        if (!(row.key in patch)) return row;
+        const nextVal = patch[row.key];
+        if (typeof nextVal !== 'string') return row;
+        if (row.secret) {
+          const masked = isMaskedSecret(row.value)
+            ? row.value
+            : '\u2022'.repeat(Math.max(nextVal.length, 1));
+          return { ...row, value: masked };
+        }
+        return { ...row, value: nextVal };
+      });
+      return { ...prev, fields };
+    },
+    reloadAfterSave: (reply) => !Array.isArray(reply.fields),
+  });
+
+  return { prefs, login, settings };
+}
+
+/** React context providing the open gate's three single-owner resources (`/prefs`, `/login`, `/settings`). */
+export const GateResourcesContext = createContext<GateResources | null>(null);
+
+/** Monotonic counter incremented on every live `gate` SSE event (except an equal initial one). */
+export const GateEventGenContext = createContext(0);
+
+/** Deep-partial prefs payload supported by `PUT /prefs` server merges. */
+export type PrefsPatch = Omit<Partial<GatePrefs>, 'alerts' | 'residentPortal'> & {
+  alerts?: {
+    extraRecipients?: NonNullable<GatePrefs['alerts']>['extraRecipients'];
+    repeatedDenied?: Partial<NonNullable<GatePrefs['alerts']>['repeatedDenied']>;
+  };
+  residentPortal?: Partial<NonNullable<GatePrefs['residentPortal']>>;
+};
+
+/** Single owner of `/prefs` baseline, reload status, and server `revision` for all prefs writers. */
+export interface PrefsReloadState {
+  loaded: boolean;
+  failed: boolean;
+  error: string;
+  revision: string | null;
+  origin: ResourceOrigin;
+  savePrefs: (
+    patch: PrefsPatch,
+    basedOn: string,
+    submissionId?: string,
+  ) => Promise<GatePrefs & { revision?: string }>;
+  retry: () => Promise<void>;
+}
+
+export const PrefsReloadContext = createContext<PrefsReloadState>({
+  loaded: false,
+  failed: false,
+  error: '',
+  revision: null,
+  origin: { kind: 'init' },
+  savePrefs: () => Promise.reject(new Error('Preferences have not loaded yet.')),
+  retry: () => Promise.resolve(),
+});
+
+/**
+ * Live binding snapshot pushed on the `gate` SSE event (first on every connect/reconnect,
+ * then after every committed connection, profile, or DK Cloud change).
+ * Declared here because OpenAPI describes the stream only as text, without event schemas.
+ */
+export interface GateBindingEvent {
+  connType: GateInfo['connType'];
+  dkCloudEnabled: boolean;
+  capabilities: GateCapabilities;
+}
+
+/** Parses a `gate` SSE event payload, returning null if malformed. */
+export function extractGatePayload(data: unknown): GateBindingEvent | null {
+  if (!data || typeof data !== 'object') return null;
+  const record = data as Record<string, unknown>;
+  if (
+    typeof record.connType !== 'string' ||
+    typeof record.dkCloudEnabled !== 'boolean' ||
+    !record.capabilities ||
+    typeof record.capabilities !== 'object'
+  ) {
+    return null;
+  }
+  return {
+    connType: record.connType as GateInfo['connType'],
+    dkCloudEnabled: record.dkCloudEnabled,
+    capabilities: record.capabilities as GateCapabilities,
+  };
+}
+
+function sameValue(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (Array.isArray(a) && Array.isArray(b)) {
+    return a.length === b.length && a.every((item, idx) => item === b[idx]);
+  }
+  return false;
+}
+
+/** Key-order-independent check for whether a `gate` SSE binding event differs from current state. */
+export function gateBindingChanged(
+  current: Pick<GateInfo, 'connType' | 'dkCloudEnabled' | 'capabilities'>,
+  next: GateBindingEvent,
+): boolean {
+  if (current.connType !== next.connType) return true;
+  if (Boolean(current.dkCloudEnabled) !== next.dkCloudEnabled) return true;
+  const curCaps = current.capabilities as unknown as Record<string, unknown>;
+  const nextCaps = next.capabilities as unknown as Record<string, unknown>;
+  const keys = new Set([...Object.keys(curCaps), ...Object.keys(nextCaps)]);
+  for (const key of keys) {
+    if (!sameValue(curCaps[key], nextCaps[key])) return true;
+  }
+  return false;
+}
+
+export interface GateEventDecision {
+  ignore: boolean;
+  reloadSession: boolean;
+  reloadData: boolean;
+  bumpGateGen: boolean;
+}
+
+/**
+ * Only the very first `gate` event after initial page load may be ignored, and only when equal.
+ * Every other one (different first event, first after any reconnect, or later event) reloads
+ * session + working copy and bumps `gateEventGen` to invalidate stale previews/confirmations.
+ */
+export function applyGateEventDecision(opts: {
+  isFirst: boolean;
+  current: Pick<GateInfo, 'connType' | 'dkCloudEnabled' | 'capabilities'>;
+  next: GateBindingEvent;
+}): GateEventDecision {
+  if (opts.isFirst && !gateBindingChanged(opts.current, opts.next)) {
+    return { ignore: true, reloadSession: false, reloadData: false, bumpGateGen: false };
+  }
+  return { ignore: false, reloadSession: true, reloadData: true, bumpGateGen: true };
+}
 
 /**
  * The gate's transactions, residents, preferences and camera settings. loadData reloads them: nothing pulled yet
@@ -27,9 +328,17 @@ import { isAbortError, useRequestGuard } from './lib/request-guard.ts';
  * @returns Operation result.
  */
 export function useGateData(gapi: GateApi, afterLoad: () => void) {
+  const resources = useMemo(() => createGateResources(gapi), [gapi]);
+  useEffect(() => {
+    return () => {
+      resources.prefs.reset();
+      resources.login.reset();
+      resources.settings.reset();
+    };
+  }, [resources]);
+  const prefsState = useResourceState(resources.prefs);
   const [data, setData] = useState<DataReply | null>(null);
   const [residents, setResidents] = useState<ResidentsReply | null>(null);
-  const [prefs, setPrefs] = useState<GatePrefs>({});
   const [cameras, setCameras] = useState<CameraSettings | null>(null);
   const [loadError, setLoadError] = useState('');
   const after = useRef(afterLoad);
@@ -50,10 +359,10 @@ export function useGateData(gapi: GateApi, afterLoad: () => void) {
         return missing ? empty : undefined;
       });
     try {
-      const [dataReply, residentsReply, prefsReply, camerasReply] = await Promise.all([
+      const [dataReply, residentsReply, prefsResult, camerasReply] = await Promise.all([
         get<DataReply | null>('/data', null),
         get<ResidentsReply | null>('/residents', null),
-        get<GatePrefs>('/prefs', {}),
+        resources.prefs.load(),
         get<{ settings: CameraSettings | null } | null>('/cameras', null),
       ]);
       if (!token.isCurrent()) {
@@ -63,7 +372,10 @@ export function useGateData(gapi: GateApi, afterLoad: () => void) {
       if (dataReply !== undefined) setData(dataReply);
       if (residentsReply !== undefined)
         setResidents(residentsReply && residentsReply.rows ? residentsReply : null);
-      if (prefsReply !== undefined) setPrefs(prefsReply);
+      if (!prefsResult) {
+        const errMsg = resources.prefs.getState().error;
+        if (errMsg) failures.push(errMsg);
+      }
       if (camerasReply !== undefined) {
         const next = camerasReply ? camerasReply.settings : null;
         setCameras((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
@@ -83,7 +395,7 @@ export function useGateData(gapi: GateApi, afterLoad: () => void) {
       token.done();
       trace?.stop();
     }
-  }, [gapi, loadGuard]);
+  }, [gapi, loadGuard, resources]);
 
   const loadOlder = useCallback(async () => {
     const next = data?.transactions?.next;
@@ -125,13 +437,35 @@ export function useGateData(gapi: GateApi, afterLoad: () => void) {
     }
   }, [gapi, data, olderGuard]);
 
-  return { data, residents, prefs, cameras, loadError, loadData, loadOlder };
+  const savePrefs = useCallback(
+    (patch: PrefsPatch, basedOn: string, submissionId?: string) =>
+      resources.prefs.save(patch, basedOn, undefined, submissionId),
+    [resources],
+  );
+
+  return {
+    resources,
+    data,
+    residents,
+    prefs: prefsState.data ?? EMPTY_PREFS,
+    prefsLoaded: prefsState.loaded,
+    prefsRevision: prefsState.revision,
+    prefsOrigin: prefsState.origin,
+    savePrefs,
+    prefsReloadFailed: Boolean(prefsState.error),
+    prefsReloadError: prefsState.error,
+    cameras,
+    loadError,
+    loadData,
+    loadOlder,
+  };
 }
 
 interface GateJobEvents {
   onRunning: () => void; // a connection is running (GateApp opens the progress window)
   onFinished: (job: Job) => void; // a pull or send started from this page finished well
   onFailed?: (job: Job) => void; // a pull or send started from this page failed
+  onGateEvent?: (binding: GateBindingEvent, meta: { isFirst: boolean }) => void;
 }
 
 export interface VisibilitySseOptions {
@@ -331,13 +665,22 @@ export function parsePortalStatus(data: unknown): PortalStatusReply | null {
  * @param events - `GateJobEvents` value.
  * @returns Operation result.
  */
+/** Returns true when a job observation is at least as new as the last applied observation. */
+export function shouldApplyJobObservation(obs: number, lastAppliedObs: number): boolean {
+  return obs >= lastAppliedObs;
+}
+
 export function useGateJob(phone: string, gapi: GateApi, events: GateJobEvents) {
   const [job, setJob] = useState<Job | null>(null);
+  const [jobObs, setJobObs] = useState(0);
+  const obsCounterRef = useRef(0);
+  const lastAppliedObsRef = useRef(0);
   const sseRef = useRef<VisibilitySseHandle | null>(null);
   const sseTraceRef = useRef<WebTraceHandle | null>(null);
   const jobTraceRef = useRef<WebTraceHandle | null>(null);
   const jobTraceWhatRef = useRef<string>('');
   const gotFirstSseRef = useRef(false);
+  const firstGateEventRef = useRef(true);
   const pollGen = useRef(0);
   const prevState = useRef<Job['state'] | null>(null);
   const lastFinished = useRef<string | undefined>(undefined);
@@ -358,7 +701,8 @@ export function useGateJob(phone: string, gapi: GateApi, events: GateJobEvents) 
   );
 
   const applyJob = useCallback(
-    (latest: Job) => {
+    (latest: Job, obs: number) => {
+      if (!shouldApplyJobObservation(obs, lastAppliedObsRef.current)) return;
       const finishedAt = latest.finishedAt || '';
       const prevFinished = lastFinished.current;
       if (latest.state !== 'running' && finishedAt && prevFinished) {
@@ -372,7 +716,9 @@ export function useGateJob(phone: string, gapi: GateApi, events: GateJobEvents) 
       }
       const prev = prevState.current;
       prevState.current = latest.state;
+      lastAppliedObsRef.current = obs;
       setJob(latest);
+      setJobObs(obs);
       if (latest.state === 'running') {
         if (lastFinished.current === undefined) lastFinished.current = '';
         const what = latest.what || 'unknown';
@@ -405,9 +751,10 @@ export function useGateJob(phone: string, gapi: GateApi, events: GateJobEvents) 
 
   const pollOnce = useCallback(async () => {
     const gen = pollGen.current;
+    const obs = ++obsCounterRef.current;
     const latest = await gapi<Job>('GET', '/job').catch(() => null);
     if (gen !== pollGen.current || !latest) return;
-    applyJob(latest);
+    applyJob(latest, obs);
   }, [gapi, applyJob]);
 
   const stop = useCallback(() => {
@@ -422,11 +769,13 @@ export function useGateJob(phone: string, gapi: GateApi, events: GateJobEvents) 
     sseRef.current = null;
     prevState.current = null;
     lastFinished.current = undefined;
+    lastAppliedObsRef.current = 0;
   }, [finishJobTrace]);
 
   const start = useCallback(() => {
     stop();
     gotFirstSseRef.current = false;
+    firstGateEventRef.current = true;
     const sseTrace = startWebTrace('sse_first_event');
     sseTrace?.putAttribute('surface', 'staff');
     sseTraceRef.current = sseTrace;
@@ -441,8 +790,17 @@ export function useGateJob(phone: string, gapi: GateApi, events: GateJobEvents) 
             sseTrace?.stop();
             if (sseTraceRef.current === sseTrace) sseTraceRef.current = null;
           }
+          const obs = ++obsCounterRef.current;
           const nextJob = extractJobPayload(data);
-          if (nextJob) applyJob(nextJob);
+          if (nextJob) applyJob(nextJob, obs);
+        },
+        gate: (data) => {
+          pollGen.current += 1;
+          const payload = extractGatePayload(data);
+          if (!payload) return;
+          const isFirst = firstGateEventRef.current;
+          firstGateEventRef.current = false;
+          on.current.onGateEvent?.(payload, { isFirst });
         },
       },
       onFallbackPoll: () => {
@@ -458,5 +816,8 @@ export function useGateJob(phone: string, gapi: GateApi, events: GateJobEvents) 
     if (!sseRef.current?.isConnected()) void pollOnce();
   }, [pollOnce]);
 
-  return { job, start, stop, started };
+  const isConnected = useCallback(() => Boolean(sseRef.current?.isConnected()), []);
+  const getJobObs = useCallback(() => obsCounterRef.current, []);
+
+  return { job, jobObs, getJobObs, start, stop, started, isConnected };
 }

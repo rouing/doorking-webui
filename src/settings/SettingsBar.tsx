@@ -1,9 +1,11 @@
 import { useState } from 'react';
+import { Button } from 'material/react';
 import type { GateSettingRow } from '../types.ts';
 import { errorText, useDraftActions, type GateApi } from '../api.ts';
 import { ConflictList } from '../panes/WorkingCopyBar.tsx';
-import { Alert, Stack, Typography } from '../ui/index.ts';
+import { Alert, Inline, Stack, Typography } from '../ui/index.ts';
 import { PENDING_BG, UNSAVED_BG } from './GroupPage.tsx';
+import { DroppedEditsNotice } from './settings-primitives.tsx';
 import { formatSettingDisplay, type GateSettings } from './useGateSettings.ts';
 
 /**
@@ -90,7 +92,14 @@ export function SettingsBar({ settings, gapi, onReload, blocked }: SettingsBarPr
     setResult(null);
   };
   useDraftActions(
-    loaded ? { unsaved, blocked: settings.saving ? 'Saving…' : blocked, save, discard } : null,
+    loaded
+      ? {
+          unsaved,
+          blocked: settings.saving ? 'Saving…' : blocked,
+          save,
+          discard,
+        }
+      : null,
   );
 
   const status = !reply
@@ -119,7 +128,27 @@ export function SettingsBar({ settings, gapi, onReload, blocked }: SettingsBarPr
         changes).
       </Typography>
       {blocked && <Alert severity="error">{blocked}</Alert>}
-      {!loaded && settings.error && <Alert severity="error">{settings.error}</Alert>}
+      <DroppedEditsNotice
+        fields={settings.droppedByReload}
+        secretFields={settings.secretFields}
+        lockedFields={settings.lockedByReload}
+      />
+      {settings.error && (
+        <Alert severity="error" role="alert">
+          <Inline gap={8} align="center" wrap>
+            <span>{settings.error}</span>
+            <Button
+              size="s"
+              variant="tonal"
+              onClick={() => {
+                void settings.load();
+              }}
+            >
+              Retry
+            </Button>
+          </Inline>
+        </Alert>
+      )}
       {status && (
         <Typography variant="bodyMedium" tone="muted">
           {status}

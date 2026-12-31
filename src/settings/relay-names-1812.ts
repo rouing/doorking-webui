@@ -38,3 +38,16 @@ export function build1812RelayNamePatch(
   if (prev === next) return {};
   return { [relayNameSettingKey(relay)]: next };
 }
+
+// Extract relay 0..7 names from GET /settings fields so labels and revision come from the same read.
+export function relayLabelsFromSettings(
+  fields: readonly { key: string; value: string }[],
+): Record<string, string> {
+  const byKey = new Map(fields.map((field) => [field.key, field.value]));
+  const labels: Record<string, string> = {};
+  for (let relay = 0; relay < SERIES1812_MAX_RELAYS; relay += 1) {
+    const val = byKey.get(relayNameSettingKey(relay));
+    if (val !== undefined) labels[String(relay)] = val;
+  }
+  return labels;
+}

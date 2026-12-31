@@ -361,7 +361,7 @@ function MainApp() {
     }
     return (
       <GateApp
-        key={session.gate.phoneNumber}
+        key={`${session.user}:${session.gate.phoneNumber}`}
         session={session}
         gate={session.gate}
         initialNav={linkSocialNotice ? 'user' : undefined}

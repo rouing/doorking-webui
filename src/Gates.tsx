@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent, type PointerEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useReducer,
+  useRef,
+  useState,
+  type FormEvent,
+  type PointerEvent,
+} from 'react';
 import {
   AppBar,
   BottomSheet,
@@ -13,6 +21,7 @@ import type {
   BoardModel,
   BoardRevision,
   ConnType,
+  DkCloudDiscoverSystem,
   GateCapabilities,
   GateInfo,
   GateRole,
@@ -21,7 +30,13 @@ import type {
   SystemFamily,
 } from './types.ts';
 import { normalizeGateCapabilities } from '@rouing/doorking-protocol/contracts';
-import { api, errorText, normalizeGateInfo, type SocialHashNotice } from './api.ts';
+import {
+  api,
+  errorText,
+  normalizeGateInfo,
+  TRANSFER_TIMEOUT_MS,
+  type SocialHashNotice,
+} from './api.ts';
 import { useBackLayer } from './back.ts';
 import { startWebTrace } from './firebase.ts';
 import { useConfirm } from './Confirm.tsx';
@@ -31,20 +46,24 @@ import { isAbortError, useRequestGuard } from './lib/request-guard.ts';
 import { roleLabel } from './format.ts';
 import { usePhone } from './phone.ts';
 import {
+  activeDkCloudDiscovery,
   addGatePayload,
   CONN_TYPE_HELP,
   CONN_TYPE_LABELS,
   connTypeOptions,
   DEFAULT_CONN_TYPE,
   defaultNetPortFor,
+  dkCloudDiscoveryKey,
   EMPTY_GATE_LINK_FORM,
   fmtPhone,
   formatClaimCode,
   GATE_CONFIG_KEYS,
+  initialDkCloudSetupState,
   isClientConnType,
   isDirectConnType,
   isSeries1812,
   LOCAL_SERIAL_UNSUPPORTED_NOTE,
+  reduceDkCloudSetupState,
   selectSerialBaud,
   serialBaudChoices,
   SERIES1812_GATE_CONFIG_KEYS,
@@ -58,6 +77,7 @@ import { endClientSession } from './lib/session-teardown.ts';
 import { Choice, Field } from './panes/fields.tsx';
 import { BoardProfileFields } from './settings/BoardProfileFields.tsx';
 import { ConfigFields } from './settings/GateConfig.tsx';
+import { DkCloudSection } from './settings/gate-access/DkCloudSection.tsx';
 import {
   normalizeAreaCodeValue,
   sanitizeGateConfigForCapabilities,
@@ -110,6 +130,7 @@ function GateMetaChips({ gate }: { gate: GateInfo }) {
           label={CONN_TYPE_LABELS[gate.connType] ?? gate.connType}
         />
       )}
+      {gate.dkCloudEnabled === true && <StatusChip size="sm" tone="primary" label="DK Cloud" />}
     </>
   );
 }
@@ -211,17 +232,23 @@ function AddGate({ session, hideHeading = false, onAdded }: AddGateProps) {
   const [serialPhase, setSerialPhase] = useState<LocalSyncPhase | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [dkCloudState, dispatchDkCloud] = useReducer(reduceDkCloudSetupState, undefined, () =>
+    initialDkCloudSetupState(false, ''),
+  );
+  const dkCloudSeqRef = useRef(0);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const serialAbortRef = useRef<AbortController | null>(null);
   const serialPhaseRef = useRef<LocalSyncPhase | null>(null);
   const onAddedRef = useRef(onAdded);
   onAddedRef.current = onAdded;
-  const set = (key: keyof typeof form, value: string) =>
+  const set = (key: keyof typeof form, value: string) => {
     setForm((prev) => ({ ...prev, [key]: value }));
+  };
   const resetForm = () => {
     setForm(EMPTY_ADD_FORM);
     setCapabilityInputs({ ...DEFAULT_CAPABILITY_INPUTS });
     setFlowControl('hardware');
+    dispatchDkCloud({ type: 'reset', enabled: false, currentKey: '' });
     setCfg(Object.fromEntries(GATE_CONFIG_KEYS.map((key) => [key, session.defaults[key] || ''])));
   };
   const resetFormRef = useRef(resetForm);
@@ -292,6 +319,69 @@ function AddGate({ session, hideHeading = false, onAdded }: AddGateProps) {
   const direct = isDirectConnType(connType);
   const client = isClientConnType(connType);
   const webSerialSupported = isWebSerialSupported();
+  const dkCloudOffered = Boolean(transports?.cloudWebEnabled && previewCaps?.supportsDkCloud);
+  const currentDkCloudKey = dkCloudDiscoveryKey({
+    connType,
+    dksUser: form.dksUser,
+    dksPassword: form.dksPassword,
+    phoneNumber: form.phoneNumber,
+    dksPhone: form.dksPhone,
+    masterCode: form.masterCode,
+  });
+  useEffect(() => {
+    dispatchDkCloud({ type: 'inputsChanged', currentKey: currentDkCloudKey });
+  }, [currentDkCloudKey]);
+  const activeDiscovery = activeDkCloudDiscovery(dkCloudState.discovery, currentDkCloudKey);
+  const dkCloudSelectedId = activeDiscovery?.selectedId ?? '';
+
+  const discoverDkCloud = async () => {
+    if (dkCloudState.discovering || busy) return;
+    if (!form.dksUser.trim() || !form.dksPassword) {
+      dispatchDkCloud({
+        type: 'validationError',
+        error: 'Enter the DKS user and password first.',
+      });
+      return;
+    }
+    const seq = ++dkCloudSeqRef.current;
+    const reqKey = currentDkCloudKey;
+    dispatchDkCloud({ type: 'discoverStart', seq, key: reqKey });
+    try {
+      const body: {
+        dksUser: string;
+        dksPassword: string;
+        phoneNumber?: string;
+        masterCode?: string;
+      } = {
+        dksUser: form.dksUser.trim(),
+        dksPassword: form.dksPassword,
+      };
+      const wirePhone = form.dksPhone.trim() || form.phoneNumber.trim();
+      if (wirePhone) body.phoneNumber = wirePhone;
+      if (form.masterCode.trim()) body.masterCode = form.masterCode.trim();
+      const reply = await api<{ systems: DkCloudDiscoverSystem[] }>(
+        'POST',
+        '/api/gates/dk-cloud/discover',
+        body,
+        { timeoutMs: TRANSFER_TIMEOUT_MS },
+      );
+      if (!mounted.current) return;
+      dispatchDkCloud({
+        type: 'discoverSuccess',
+        seq,
+        key: reqKey,
+        systems: reply.systems || [],
+      });
+    } catch (err) {
+      if (!mounted.current) return;
+      dispatchDkCloud({
+        type: 'discoverError',
+        seq,
+        key: reqKey,
+        error: errorText(err),
+      });
+    }
+  };
   const availableConnTypes = connTypeOptions(
     transports,
     null,
@@ -357,6 +447,7 @@ function AddGate({ session, hideHeading = false, onAdded }: AddGateProps) {
     }));
     const isNext1812 = nextFamily === 'series1812';
     setFlowControl(isNext1812 ? 'none' : 'hardware');
+    dispatchDkCloud({ type: 'reset', enabled: false, currentKey: currentDkCloudKey });
     setError('');
     setSerialLog([]);
     setSerialProgress(null);
@@ -447,6 +538,14 @@ function AddGate({ session, hideHeading = false, onAdded }: AddGateProps) {
       return;
     }
 
+    const sendDkCloud = Boolean(
+      transports?.cloudWebEnabled && selection.capabilities.supportsDkCloud && dkCloudState.enabled,
+    );
+    if (sendDkCloud && !dkCloudSelectedId) {
+      setError('Find and select a DK Cloud entry system before adding the gate.');
+      return;
+    }
+
     setError('');
     setBusy(true);
     try {
@@ -459,7 +558,16 @@ function AddGate({ session, hideHeading = false, onAdded }: AddGateProps) {
           memPlus,
           supportsMemPlus: selection.capabilities.supportsMemPlus,
           supportsApb: selection.capabilities.supportsApb,
+          ...(sendDkCloud
+            ? {
+                dkCloud: {
+                  dkCloudEnabled: true,
+                  dkCloudEntrySystemId: dkCloudSelectedId,
+                },
+              }
+            : {}),
         }),
+        sendDkCloud ? { timeoutMs: TRANSFER_TIMEOUT_MS } : undefined,
       );
       setJob(null);
       checking.current = true;
@@ -537,6 +645,7 @@ function AddGate({ session, hideHeading = false, onAdded }: AddGateProps) {
                     boardRevision,
                     memPlus,
                   });
+                  dispatchDkCloud({ type: 'reset', enabled: false, currentKey: currentDkCloudKey });
                   setError('');
                   setSerialLog([]);
                   setSerialProgress(null);
@@ -757,6 +866,28 @@ function AddGate({ session, hideHeading = false, onAdded }: AddGateProps) {
             </>
           )}
         </div>
+        {dkCloudOffered && (
+          <DkCloudSection
+            enabled={dkCloudState.enabled}
+            canEnable
+            canFind
+            canDisable
+            selectedId={dkCloudSelectedId}
+            systems={activeDiscovery?.systems ?? null}
+            discovering={dkCloudState.discovering}
+            discoverError={dkCloudState.error}
+            disabled={busy}
+            onToggle={(next) => {
+              dispatchDkCloud({ type: 'toggle', enabled: next });
+            }}
+            onFind={() => {
+              void discoverDkCloud();
+            }}
+            onSelect={(id) => {
+              dispatchDkCloud({ type: 'select', id });
+            }}
+          />
+        )}
         {client && !webSerialSupported && (
           <Alert severity="info">
             Adding a Local RS-232 gate requires desktop Chrome, Edge, or Opera over HTTPS (or

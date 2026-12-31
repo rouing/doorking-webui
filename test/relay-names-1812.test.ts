@@ -9,6 +9,7 @@ import {
 import {
   build1812RelayNamePatch,
   normalize1812RelayName,
+  relayLabelsFromSettings,
   relayNameMaxLength,
   relayNameSettingKey,
   SERIES1812_RELAY_NAME_MAX_LENGTH,
@@ -65,5 +66,20 @@ describe('relayNames1812', () => {
     );
     assert.match(liveRelaysUnavailableNote('im_server_modem', 'series30'), /IM Server Modem/);
     assert.match(liveRelaysUnavailableNote('local_serial', 'series30'), /Web Serial/);
+  });
+
+  it('extracts relay labels from GET /settings fields so label and revision come from the same read', () => {
+    const labels = relayLabelsFromSettings([
+      { key: 'relay0Name', value: 'South Gate' },
+      { key: 'relay2Name', value: '' },
+      { key: 'relay8Name', value: 'Ignored' },
+      { key: 'siteName', value: 'Example' },
+    ]);
+    assert.deepEqual(labels, { '0': 'South Gate', '2': '' });
+    // Baseline comes from the fresh settings read ('South Gate'), not a stale prefs prop.
+    assert.deepEqual(build1812RelayNamePatch(0, labels['0'], 'South Gate'), {});
+    assert.deepEqual(build1812RelayNamePatch(0, labels['0'], 'West Gate'), {
+      relay0Name: 'West Gate',
+    });
   });
 });

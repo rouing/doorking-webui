@@ -514,7 +514,7 @@ export function SecurityPage({
                       }
                     />
                   ))}
-                  {showFloors && (
+                  {(showFloors || floors.key in settings.edits) && (
                     <TextField
                       variant="filled"
                       density={phone ? 'default' : 'compact'}

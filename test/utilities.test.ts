@@ -33,10 +33,7 @@ import {
 } from '../src/format.ts';
 import { normalizeGateCapabilities } from '@rouing/doorking-protocol/contracts';
 import { pageShown } from '../src/nav/pages.ts';
-import {
-  filterSettingsByCapabilities,
-  runGateSettingsSave,
-} from '../src/settings/useGateSettings.ts';
+import { filterSettingsByCapabilities } from '../src/settings/useGateSettings.ts';
 import { resolveUpdateUserOutcome } from '../src/settings/gate-access/user-update.ts';
 import { createRelayVisibilityQueue } from '../src/account/relay-visibility.ts';
 import { canSubmitPortalRequest, portalRequestsDraftKey } from '../src/portal/usePortalData.ts';
@@ -72,7 +69,7 @@ import {
   formatKeySource,
   fullImageSync,
   FULL_IMAGE_SYNC_1812_NOTE,
-  gateLoginPayload,
+  loginFormRequest,
   isDirectConnType,
   isSeries1812,
   liveRelaysSupported,
@@ -1387,7 +1384,7 @@ test('connTypeOptions consumes server-published allowedConnTypes, transports, an
   ]);
   assert.deepEqual(
     connTypeOptions(
-      { networkEnabled: true, allowedPorts: [1040], serialEnabled: false },
+      { networkEnabled: true, allowedPorts: [1040], serialEnabled: false, cloudWebEnabled: false },
       null,
       true,
       CONN_TYPES,
@@ -1396,7 +1393,7 @@ test('connTypeOptions consumes server-published allowedConnTypes, transports, an
   );
   assert.deepEqual(
     connTypeOptions(
-      { networkEnabled: false, allowedPorts: [], serialEnabled: true },
+      { networkEnabled: false, allowedPorts: [], serialEnabled: true, cloudWebEnabled: false },
       null,
       true,
       CONN_TYPES,
@@ -1405,7 +1402,13 @@ test('connTypeOptions consumes server-published allowedConnTypes, transports, an
   );
   assert.deepEqual(
     connTypeOptions(
-      { networkEnabled: false, allowedPorts: [], serialEnabled: false, bridgeEnabled: true },
+      {
+        networkEnabled: false,
+        allowedPorts: [],
+        serialEnabled: false,
+        bridgeEnabled: true,
+        cloudWebEnabled: false,
+      },
       null,
       true,
       CONN_TYPES,
@@ -1414,7 +1417,13 @@ test('connTypeOptions consumes server-published allowedConnTypes, transports, an
   );
   assert.deepEqual(
     connTypeOptions(
-      { networkEnabled: true, allowedPorts: [], serialEnabled: true, bridgeEnabled: true },
+      {
+        networkEnabled: true,
+        allowedPorts: [],
+        serialEnabled: true,
+        bridgeEnabled: true,
+        cloudWebEnabled: false,
+      },
       null,
       true,
       CONN_TYPES,
@@ -1423,7 +1432,13 @@ test('connTypeOptions consumes server-published allowedConnTypes, transports, an
   );
   assert.deepEqual(
     connTypeOptions(
-      { networkEnabled: false, allowedPorts: [], serialEnabled: false, bridgeEnabled: false },
+      {
+        networkEnabled: false,
+        allowedPorts: [],
+        serialEnabled: false,
+        bridgeEnabled: false,
+        cloudWebEnabled: false,
+      },
       'serial_bridge',
       true,
       CONN_TYPES,
@@ -1432,7 +1447,7 @@ test('connTypeOptions consumes server-published allowedConnTypes, transports, an
   );
   assert.deepEqual(
     connTypeOptions(
-      { networkEnabled: false, allowedPorts: [], serialEnabled: false },
+      { networkEnabled: false, allowedPorts: [], serialEnabled: false, cloudWebEnabled: false },
       'rs232',
       true,
       CONN_TYPES,
@@ -1445,7 +1460,7 @@ test('connTypeOptions consumes server-published allowedConnTypes, transports, an
   ]);
   assert.deepEqual(
     connTypeOptions(
-      { networkEnabled: true, allowedPorts: [1500], serialEnabled: false },
+      { networkEnabled: true, allowedPorts: [1500], serialEnabled: false, cloudWebEnabled: false },
       null,
       true,
       ['dks_cellular', 'network_tcp'],
@@ -1454,7 +1469,7 @@ test('connTypeOptions consumes server-published allowedConnTypes, transports, an
   );
   assert.deepEqual(
     connTypeOptions(
-      { networkEnabled: true, allowedPorts: [1500], serialEnabled: true },
+      { networkEnabled: true, allowedPorts: [1500], serialEnabled: true, cloudWebEnabled: false },
       null,
       true,
     ),
@@ -1672,7 +1687,7 @@ test('addGatePayload places board profile fields at top level, gates memPlus, an
   assert.deepEqual(payload1812.gateConfig, { siteName: '1812 Gate' });
 });
 
-test('gateLoginPayload keeps blanks out, sends connType only when changed and clears dksPhone when blanked', () => {
+test('loginFormRequest sends only edited link fields when connType is unchanged, and target companions when switching', () => {
   const form = {
     ...EMPTY_GATE_LINK_FORM,
     masterCode: '',
@@ -1681,36 +1696,35 @@ test('gateLoginPayload keeps blanks out, sends connType only when changed and cl
     serialDevice: 'COM3',
     bridgeDevice: 'fedcba9876543210',
   };
-  assert.deepEqual(gateLoginPayload(form, 'dks_cellular', undefined), {
-    dksUser: 'user',
-    dksPassword: '',
-    dksPhone: '',
-  });
   assert.deepEqual(
-    gateLoginPayload({ ...form, masterCode: '4321' }, 'network_tcp', 'dks_cellular'),
+    loginFormRequest(form, { dksUser: 'user', dksPhone: '' }, 'dks_cellular', undefined),
+    { dksUser: 'user', dksPhone: '' },
+  );
+  assert.deepEqual(
+    loginFormRequest(
+      { ...form, masterCode: '4321' },
+      { masterCode: '4321' },
+      'network_tcp',
+      'dks_cellular',
+    ),
     { masterCode: '4321', connType: 'network_tcp', netHost: 'gate.local', netPort: 1040 },
   );
-  assert.deepEqual(gateLoginPayload(form, 'rs232', 'rs232'), {
-    serialDevice: 'COM3',
-    serialBaud: 19200,
-  });
-  assert.deepEqual(gateLoginPayload(form, 'serial_bridge', 'dks_cellular'), {
+  assert.deepEqual(loginFormRequest(form, {}, 'rs232', 'rs232'), {});
+  assert.deepEqual(loginFormRequest(form, {}, 'serial_bridge', 'dks_cellular'), {
     connType: 'serial_bridge',
     bridgeDevice: 'fedcba9876543210',
   });
-  assert.deepEqual(gateLoginPayload({ ...form, netPort: 'abc' }, 'network_tcp', 'network_tcp'), {
-    netHost: 'gate.local',
-    netPort: 'abc',
-  });
   assert.deepEqual(
-    gateLoginPayload(form, 'rs232', 'rs232', {
+    loginFormRequest({ ...form, netPort: 'abc' }, { netPort: 'abc' }, 'network_tcp', 'network_tcp'),
+    { netPort: 'abc' },
+  );
+  assert.deepEqual(
+    loginFormRequest(form, {}, 'rs232', 'rs232', {
       boardModel: '1803PC',
       boardRevision: null,
       memPlus: 'Y',
     }),
     {
-      serialDevice: 'COM3',
-      serialBaud: 19200,
       boardModel: '1803PC',
       boardRevision: null,
       memPlus: 'Y',
@@ -1839,7 +1853,13 @@ test('Wave 2 capability helpers: normalizeCapabilities, serialBaudChoices, connT
 
   assert.deepEqual(
     connTypeOptions(
-      { networkEnabled: true, allowedPorts: [1040], serialEnabled: true, bridgeEnabled: true },
+      {
+        networkEnabled: true,
+        allowedPorts: [1040],
+        serialEnabled: true,
+        bridgeEnabled: true,
+        cloudWebEnabled: false,
+      },
       null,
       true,
       ['im_server_modem', 'rs232', 'local_serial'],
@@ -1848,7 +1868,7 @@ test('Wave 2 capability helpers: normalizeCapabilities, serialBaudChoices, connT
   );
   assert.deepEqual(
     connTypeOptions(
-      { networkEnabled: true, allowedPorts: [1040], serialEnabled: true },
+      { networkEnabled: true, allowedPorts: [1040], serialEnabled: true, cloudWebEnabled: false },
       'dks_cellular',
       true,
       ['rs232', 'local_serial'],
@@ -1935,25 +1955,12 @@ test('Wave 2 capability helpers: normalizeCapabilities, serialBaudChoices, connT
 });
 
 test('Wave 2 relay, settings, and page helpers: trackerToggleBody, trackerRelays, openableRelaysOf, filterSettingsByCapabilities, pageShown', () => {
-  const toggled1 = trackerToggleBody(
-    { enabled: false, tracker1: false, tracker2: false },
-    'tracker1',
-    true,
-  );
-  assert.deepEqual(toggled1, { enabled: true, tracker1: true, tracker2: false });
-  assert.deepEqual(Object.keys(toggled1).sort(), ['enabled', 'tracker1', 'tracker2']);
-  const toggled2 = trackerToggleBody(
-    { enabled: true, tracker1: true, tracker2: true },
-    'tracker2',
-    false,
-  );
-  assert.deepEqual(toggled2, { enabled: true, tracker1: true, tracker2: false });
-  const toggledOff = trackerToggleBody(
-    { enabled: true, tracker1: true, tracker2: false },
-    'tracker1',
-    false,
-  );
-  assert.deepEqual(toggledOff, { enabled: false, tracker1: false, tracker2: false });
+  const toggled1 = trackerToggleBody('tracker1', true);
+  assert.deepEqual(toggled1, { tracker1: true });
+  const toggled2 = trackerToggleBody('tracker2', false);
+  assert.deepEqual(toggled2, { tracker2: false });
+  const toggledOff = trackerToggleBody('tracker1', false);
+  assert.deepEqual(toggledOff, { tracker1: false });
 
   assert.deepEqual(trackerRelays({ enabled: true, tracker1: false, tracker2: true }), []);
   assert.deepEqual(
@@ -2419,83 +2426,6 @@ test('portalRequestsDraftKey and canSubmitPortalRequest isolate drafts across un
     canSubmitPortalRequest({ offline: false, submitting: true, unitMismatch: false }),
     false,
   );
-});
-
-test('runGateSettingsSave calls saved after unmount and ignores stale gapi switches', async () => {
-  let resolveReq: (value: {
-    changed: { name: string; from: string; to: string }[];
-    changedBlocks: number[];
-  }) => void = () => {};
-  const gapiA = () =>
-    new Promise<{
-      changed: { name: string; from: string; to: string }[];
-      changedBlocks: number[];
-    }>((resolve) => {
-      resolveReq = resolve;
-    });
-  const gapiB = () => Promise.resolve({ changed: [], changedBlocks: [] });
-
-  let cleared = 0;
-  let loaded = 0;
-  let savedCount = 0;
-  let mounted = true;
-  let currentGapi = gapiA;
-
-  const savePromise = runGateSettingsSave({
-    reqGapi: gapiA as never,
-    getCurrentGapi: () => currentGapi as never,
-    isMounted: () => mounted,
-    body: { relay1Time: '5' },
-    onClearEdits: () => {
-      cleared += 1;
-    },
-    load: () => {
-      loaded += 1;
-      return Promise.resolve();
-    },
-    saved: () => {
-      savedCount += 1;
-      return Promise.resolve();
-    },
-  });
-
-  // Unmount while save is in flight: local state updates skipped, saved() still called.
-  mounted = false;
-  resolveReq({ changed: [{ name: 'relay1Time', from: '3', to: '5' }], changedBlocks: [0] });
-  const result = await savePromise;
-  assert.deepEqual(result, {
-    changed: [{ name: 'relay1Time', from: '3', to: '5' }],
-    changedBlocks: [0],
-  });
-  assert.equal(cleared, 0);
-  assert.equal(loaded, 0);
-  assert.equal(savedCount, 1);
-
-  // Switch gapi while save is in flight: stale result ignored completely.
-  let staleSaved = 0;
-  const stalePromise = runGateSettingsSave({
-    reqGapi: gapiA as never,
-    getCurrentGapi: () => currentGapi as never,
-    isMounted: () => true,
-    body: { relay1Time: '7' },
-    onClearEdits: () => {
-      cleared += 1;
-    },
-    load: () => {
-      loaded += 1;
-      return Promise.resolve();
-    },
-    saved: () => {
-      staleSaved += 1;
-      return Promise.resolve();
-    },
-  });
-  currentGapi = gapiB;
-  resolveReq({ changed: [], changedBlocks: [] });
-  assert.equal(await stalePromise, null);
-  assert.equal(cleared, 0);
-  assert.equal(loaded, 0);
-  assert.equal(staleSaved, 0);
 });
 
 test('createRelayVisibilityQueue serializes writes and rolls back only the latest failure', async () => {

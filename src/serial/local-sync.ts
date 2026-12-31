@@ -106,7 +106,8 @@ export interface LocalSyncOptions {
 }
 
 export interface WebSerialSendOptions extends LocalSyncOptions {
-  expectedChangedBlocks?: ChangedBlocksSummary;
+  /** Required canonical `diffHash` from the `GET /send` preview shown to the user. */
+  expectedDiffHash: string;
   forceOverwrite?: boolean;
 }
 
@@ -156,26 +157,21 @@ function sanitizeLogLine(line: string): string {
 function formatChangedBlocks(blocks: ChangedBlocksSummary | undefined): {
   count: number;
   detail: string;
-  canonical: string;
 } {
-  if (!blocks) return { count: 0, detail: '', canonical: '' };
+  if (!blocks) return { count: 0, detail: '' };
   if (Array.isArray(blocks)) {
-    const sorted = [...blocks].sort((a, b) => a - b);
     const detail = `${blocks.slice(0, 12).join(', ')}${blocks.length > 12 ? ', ...' : ''}`;
-    return { count: blocks.length, detail, canonical: JSON.stringify(sorted) };
+    return { count: blocks.length, detail };
   }
   const entries = Object.entries(blocks)
     .filter(([, list]) => Array.isArray(list) && list.length > 0)
     .sort(([a], [b]) => a.localeCompare(b));
   const flatItems: string[] = [];
-  const canonicalEntries: [string, number[]][] = [];
   for (const [file, list] of entries) {
-    const sorted = [...list].sort((a, b) => a - b);
-    canonicalEntries.push([file, sorted]);
     for (const block of list) flatItems.push(`${file}#${block}`);
   }
   const detail = `${flatItems.slice(0, 12).join(', ')}${flatItems.length > 12 ? ', ...' : ''}`;
-  return { count: flatItems.length, detail, canonical: JSON.stringify(canonicalEntries) };
+  return { count: flatItems.length, detail };
 }
 
 function attachLeaseLifecycle(
@@ -386,7 +382,9 @@ export async function runWebSerialSend(
   opts.onPhase?.('connecting');
   opts.onProgress?.(null);
   opts.onLog?.('Preparing working copy and requesting local sync lease…');
-  const beginBody = opts.forceOverwrite ? { what: 'send', forceOverwrite: true } : { what: 'send' };
+  const beginBody = opts.forceOverwrite
+    ? { what: 'send', forceOverwrite: true, expectedDiffHash: opts.expectedDiffHash }
+    : { what: 'send', expectedDiffHash: opts.expectedDiffHash };
   const begin = await api<LocalSyncBeginReply>(
     'POST',
     gateUrl(phone, '/local-sync/begin'),
@@ -415,12 +413,6 @@ export async function runWebSerialSend(
         ? `Prepared send: ${actualBlocks.count} changed block(s) (${actualBlocks.detail})`
         : 'No changed blocks to write',
     );
-    if (opts.expectedChangedBlocks !== undefined) {
-      const expectedBlocks = formatChangedBlocks(opts.expectedChangedBlocks);
-      if (expectedBlocks.canonical !== actualBlocks.canonical) {
-        lease.pushLog('Note: working copy changed since preview; writing current server diff.');
-      }
-    }
 
     lease.setPhase('connecting');
     lease.pushLog(`Opening serial port (${opts.baudRate} baud, flow: ${flowControl})…`);
@@ -626,6 +618,7 @@ export interface WebSerialLoginVerifyOptions extends LocalSyncOptions {
   masterCode: string;
   systemFamily?: SystemFamily;
   firmwareRange?: readonly [number, number] | null;
+  expectedRevision?: string;
 }
 
 /**
@@ -635,7 +628,7 @@ export interface WebSerialLoginVerifyOptions extends LocalSyncOptions {
 export async function runWebSerialLoginVerify(
   phone: string,
   opts: WebSerialLoginVerifyOptions,
-): Promise<GateLogin & { changed: boolean; checking: boolean }> {
+): Promise<GateLogin & { changed: boolean; checking: boolean; revision?: string }> {
   const masterCode = opts.masterCode.trim();
   const is1812 = opts.systemFamily === 'series1812';
   const { flowControl } = opts;
@@ -686,8 +679,9 @@ export async function runWebSerialLoginVerify(
     serialBaud: opts.baudRate,
     verifiedImageB64: bytesToBase64(image),
   };
+  if (opts.expectedRevision) body.expectedRevision = opts.expectedRevision;
   if (boardInfo) body.boardInfo = boardInfo;
-  const reply = await api<GateLogin & { changed: boolean; checking: boolean }>(
+  const reply = await api<GateLogin & { changed: boolean; checking: boolean; revision?: string }>(
     'POST',
     gateUrl(phone, '/login/local-serial'),
     body,

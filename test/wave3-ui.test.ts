@@ -103,6 +103,8 @@ const capabilities: GateCapabilities = {
   supportsRelay0: false,
   supportsCards: false,
   supportsSecurityLevels: false,
+  supportsDkCloud: false,
+  supportsLocalSerialSend: true,
   serialBauds: [9600, 19200],
   localRelays: false,
   manualRelayRefreshOnly: false,

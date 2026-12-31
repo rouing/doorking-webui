@@ -31,8 +31,16 @@ import {
   type DraftActions,
   type SocialHashNotice,
 } from './api.ts';
+import { canLocalSerialSend } from './lib/send-state.ts';
 import { endClientSession } from './lib/session-teardown.ts';
-import { useGateData, useGateJob } from './gate-data.ts';
+import {
+  applyGateEventDecision,
+  GateEventGenContext,
+  GateResourcesContext,
+  PrefsReloadContext,
+  useGateData,
+  useGateJob,
+} from './gate-data.ts';
 import { useBackLayer } from './back.ts';
 import { usePhone } from './phone.ts';
 import { UserSettings } from './account/UserSettings.tsx';
@@ -287,9 +295,41 @@ export function GateApp({
   const [viewing, setViewing] = useState<SnapshotTarget | null>(null);
   const loadSnaps = useRef<() => void>(() => {});
   const afterLoad = useCallback(() => loadSnaps.current(), []);
-  const { data, residents, prefs, cameras, loadError, loadData, loadOlder } = useGateData(
-    gapi,
-    afterLoad,
+  const {
+    resources,
+    data,
+    residents,
+    prefs,
+    prefsLoaded,
+    prefsRevision,
+    prefsOrigin,
+    savePrefs,
+    prefsReloadFailed,
+    prefsReloadError,
+    cameras,
+    loadError,
+    loadData,
+    loadOlder,
+  } = useGateData(gapi, afterLoad);
+  const prefsReload = useMemo(
+    () => ({
+      loaded: prefsLoaded,
+      failed: prefsReloadFailed,
+      error: prefsReloadError,
+      revision: prefsRevision,
+      origin: prefsOrigin,
+      savePrefs,
+      retry: loadData,
+    }),
+    [
+      prefsLoaded,
+      prefsReloadFailed,
+      prefsReloadError,
+      prefsRevision,
+      prefsOrigin,
+      savePrefs,
+      loadData,
+    ],
   );
   const snaps = useSnapshots(gate.phoneNumber, gapi, cameras);
   loadSnaps.current = () => {
@@ -336,13 +376,18 @@ export function GateApp({
       color: 'red',
     });
   }, [confirm]);
-  const connTypeCheck = useRef(false); // a connection type change is being checked: the gate's capabilities reload when it succeeds
   /** When a pull or send finishes, the data reloads and its page shows. */
+  const [gateEventGen, setGateEventGen] = useState(0);
+  const gateRef = useRef(gate);
+  gateRef.current = gate;
   const {
     job,
+    jobObs,
+    getJobObs,
     start: watchJob,
     stop: stopWatching,
     started,
+    isConnected: isSseConnected,
   } = useGateJob(gate.phoneNumber, gapi, {
     onRunning: () => setDock((current) => (current === 'closed' ? 'open' : current)),
     onFinished: (finished) => {
@@ -353,13 +398,23 @@ export function GateApp({
       setNav(nextNav);
       window.scrollTo(0, 0);
       void loadData();
-      if (connTypeCheck.current) {
-        connTypeCheck.current = false;
-        onChange();
-      }
+      // Polling fallback has no `gate` SSE events, so keep session refresh when disconnected.
+      if (finished.what === 'residents' && !isSseConnected()) onChange();
     },
     onFailed: () => {
-      if (connTypeCheck.current) connTypeCheck.current = false;
+      void loadData();
+      if (!isSseConnected()) onChange();
+    },
+    onGateEvent: (binding, { isFirst }) => {
+      const decision = applyGateEventDecision({
+        isFirst,
+        current: gateRef.current,
+        next: binding,
+      });
+      if (decision.ignore) return;
+      if (decision.bumpGateGen) setGateEventGen((n) => n + 1);
+      if (decision.reloadSession) onChange();
+      if (decision.reloadData) void loadData();
     },
   });
 
@@ -381,10 +436,6 @@ export function GateApp({
   const jobStarted = () => {
     setDock('open');
     started();
-  };
-  const connTypeCheckStarted = () => {
-    connTypeCheck.current = true;
-    jobStarted();
   };
   const caps = gate.capabilities;
   const features = featuresOf(prefs);
@@ -657,8 +708,11 @@ export function GateApp({
         onReload={loadData}
         onSessionChange={onChange}
         onJobStarted={jobStarted}
+        job={job}
+        jobObs={jobObs}
+        getJobObs={getJobObs}
         jobRunning={job?.state === 'running'}
-        onConnTypeCheckStarted={connTypeCheckStarted}
+        gateEventGen={gateEventGen}
         transports={session.transports}
         boardModels={session.boardModels}
         boardRevisions={session.boardRevisions}
@@ -682,8 +736,12 @@ export function GateApp({
         capabilities={caps}
         boardRevision={gate.boardRevision}
         openableRelays={gate.openableRelays}
+        dkCloudEnabled={gate.dkCloudEnabled === true}
         onOpenWebSerialRelays={() => openWebSerial('relays', false)}
-        onReload={loadData}
+        onReload={async () => {
+          onChange();
+          await loadData();
+        }}
       />
     ),
     relaySettings: () => (
@@ -693,7 +751,11 @@ export function GateApp({
         connType={gate.connType}
         capabilities={caps}
         openableRelays={gate.openableRelays}
-        onReload={loadData}
+        dkCloudEnabled={gate.dkCloudEnabled === true}
+        onReload={async () => {
+          onChange();
+          await loadData();
+        }}
       />
     ),
     display: () => <DisplayPage gapi={gapi} onReload={loadData} capabilities={caps} />,
@@ -731,6 +793,8 @@ export function GateApp({
     workingCopy,
     hasWorkingCopy: Boolean(residents),
     running,
+    job,
+    gateEventGen,
     onReset: afterReset,
     onJobStarted: jobStarted,
     onNotify: setActionInfo,
@@ -980,24 +1044,30 @@ export function GateApp({
           />
         )}
         <div hidden={isPhone && moreHub}>
-          <GateCapabilitiesContext.Provider value={caps}>
-            <GateRoleContext.Provider value={gate.role}>
-              <ReadOnlyContext.Provider value={readOnly}>
-                <WorkingCopySavedContext.Provider value={loadData}>
-                  <DraftActionsContext.Provider value={setDraft}>
-                    <DisabledFieldset
-                      disabled={
-                        (readOnly && EDIT_PAGES.includes(effectiveNav)) ||
-                        (!isAdmin && ADMIN_ONLY_PAGES.includes(effectiveNav))
-                      }
-                    >
-                      {page}
-                    </DisabledFieldset>
-                  </DraftActionsContext.Provider>
-                </WorkingCopySavedContext.Provider>
-              </ReadOnlyContext.Provider>
-            </GateRoleContext.Provider>
-          </GateCapabilitiesContext.Provider>
+          <GateResourcesContext.Provider value={resources}>
+            <GateEventGenContext.Provider value={gateEventGen}>
+              <PrefsReloadContext.Provider value={prefsReload}>
+                <GateCapabilitiesContext.Provider value={caps}>
+                  <GateRoleContext.Provider value={gate.role}>
+                    <ReadOnlyContext.Provider value={readOnly}>
+                      <WorkingCopySavedContext.Provider value={loadData}>
+                        <DraftActionsContext.Provider value={setDraft}>
+                          <DisabledFieldset
+                            disabled={
+                              (readOnly && EDIT_PAGES.includes(effectiveNav)) ||
+                              (!isAdmin && ADMIN_ONLY_PAGES.includes(effectiveNav))
+                            }
+                          >
+                            {page}
+                          </DisabledFieldset>
+                        </DraftActionsContext.Provider>
+                      </WorkingCopySavedContext.Provider>
+                    </ReadOnlyContext.Provider>
+                  </GateRoleContext.Provider>
+                </GateCapabilitiesContext.Provider>
+              </PrefsReloadContext.Provider>
+            </GateEventGenContext.Provider>
+          </GateResourcesContext.Provider>
         </div>
       </main>
       {(isPhone || isTablet) && (
@@ -1041,17 +1111,23 @@ export function GateApp({
             />
           )}
           {liveRelays && (
-            <LiveRelaysSheet
-              open={liveRelaysSheet}
-              onOpenChange={setLiveRelaysSheet}
-              gapi={gapi}
-              prefs={prefs}
-              isAdmin={isAdmin}
-              systemFamily={caps.systemFamily}
-              capabilities={caps}
-              openableRelays={gate.openableRelays}
-              onReload={loadData}
-            />
+            <GateResourcesContext.Provider value={resources}>
+              <GateEventGenContext.Provider value={gateEventGen}>
+                <PrefsReloadContext.Provider value={prefsReload}>
+                  <LiveRelaysSheet
+                    open={liveRelaysSheet}
+                    onOpenChange={setLiveRelaysSheet}
+                    gapi={gapi}
+                    prefs={prefs}
+                    isAdmin={isAdmin}
+                    systemFamily={caps.systemFamily}
+                    capabilities={caps}
+                    openableRelays={gate.openableRelays}
+                    onReload={loadData}
+                  />
+                </PrefsReloadContext.Provider>
+              </GateEventGenContext.Provider>
+            </GateResourcesContext.Provider>
           )}
         </>
       )}
@@ -1076,7 +1152,10 @@ export function GateApp({
         gapi={gapi}
         prefs={prefs}
         capabilities={caps}
-        canSend={workingCopy.edited && workingCopy.conflicts.length === 0}
+        canSend={canLocalSerialSend(workingCopy)}
+        otherJobRunning={running}
+        job={job}
+        gateEventGen={gateEventGen}
         isAdmin={isAdmin}
         readOnly={readOnly}
         onClose={() => setWebSerialModal((cur) => ({ ...cur, open: false }))}
@@ -1104,13 +1183,21 @@ export function GateApp({
         job={job}
         state={dock}
         onState={setDock}
+        isAdmin={isAdmin}
         onPull={() => {
           void pull('residents');
         }}
+        onRetry={
+          isAdmin
+            ? () => {
+                void actions.send();
+              }
+            : undefined
+        }
         onOverwrite={
           isAdmin
             ? () => {
-                void actions.overwrite();
+                void actions.overwrite({ cloud: job?.recovery === 'overwrite' });
               }
             : undefined
         }

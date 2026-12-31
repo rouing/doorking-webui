@@ -7,7 +7,7 @@
  * - Send to Gate (`FULLHTTP.BIN` + mandatory verify pull)
  * - Live Relays (`'K'` read + `'M'/'P'/'R'/'T'` toggle + audit log)
  */
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useReducer, useRef, useState, type CSSProperties } from 'react';
 import {
   Button,
   ButtonGroup,
@@ -17,7 +17,7 @@ import {
   Select,
   SelectOption,
 } from 'material/react';
-import type { GateCapabilities, GateInfo, GatePrefs, SendPreview } from '../types.ts';
+import type { GateCapabilities, GateInfo, GatePrefs, Job, SendPreview } from '../types.ts';
 import {
   Alert,
   ICON_SVG,
@@ -29,7 +29,7 @@ import {
   Surface,
   Typography,
 } from '../ui/index.ts';
-import { api, errorText, TRANSFER_TIMEOUT_MS, type GateApi } from '../api.ts';
+import { api, ApiError, errorText, TRANSFER_TIMEOUT_MS, type GateApi } from '../api.ts';
 import { useBackLayer } from '../back.ts';
 import { useConfirm } from '../Confirm.tsx';
 import { Series30Error } from '@rouing/doorking-protocol/series30';
@@ -42,7 +42,17 @@ import {
   serialBaudChoices,
 } from '../lib/shared.ts';
 import { ChangesDiffTable } from '../panes/ChangesDiffTable.tsx';
-import { OverwriteConfirmBody } from '../panes/WorkingCopyBar.tsx';
+import {
+  INITIAL_SERIAL_TRANSFER_STATE,
+  isConfirmationStale,
+  jobIdentity,
+  resolveSerialPreviewAction,
+  serialProgressLabel,
+  serialTransferReducer,
+  webSerialSendAllowed,
+} from '../lib/send-state.ts';
+import { OverwriteConfirmBody, SendBlockersAlert } from '../panes/WorkingCopyBar.tsx';
+
 import {
   isSendVerificationMismatch,
   loadWebSerialPrefs,
@@ -75,14 +85,14 @@ export interface WebSerialModalProps {
   prefs: GatePrefs;
   capabilities?: GateCapabilities;
   canSend: boolean;
+  otherJobRunning?: boolean;
+  job?: Job | null;
+  gateEventGen?: number;
   isAdmin: boolean;
   readOnly: boolean;
   onClose: () => void;
   onSynced: (summary: string) => Promise<void> | void;
 }
-
-const SERIES1812_WRITES_DISABLED_NOTE =
-  'Sending changes to 1812 gates is currently disabled on this server.';
 
 const MODE_TITLES: Record<WebSerialMode, string> = {
   residents: 'Pull residents via Local RS-232',
@@ -117,6 +127,9 @@ export function WebSerialModal({
   prefs,
   capabilities,
   canSend,
+  otherJobRunning = false,
+  job = null,
+  gateEventGen = 0,
   isAdmin,
   readOnly,
   onClose,
@@ -129,7 +142,7 @@ export function WebSerialModal({
   const { bauds: offeredBauds, defaultBaud } = serialBaudChoices(caps);
   const baudChoicesRef = useRef({ offeredBauds, defaultBaud });
   baudChoicesRef.current = { offeredBauds, defaultBaud };
-  const writesEnabled = caps.writesEnabled;
+  const serialSend = webSerialSendAllowed(caps, gate.dkCloudEnabled);
   const effectiveInitialMode: WebSerialMode =
     !localRelaysAllowed && initialMode === 'relays' ? 'residents' : initialMode;
   const [mode, setMode] = useState<WebSerialMode>(effectiveInitialMode);
@@ -142,20 +155,42 @@ export function WebSerialModal({
     () => loadWebSerialPrefs(gate.phoneNumber, gate.serialBaud, gate.systemFamily).flowControl,
   );
   const [port, setPort] = useState<SerialPort | null>(null);
-  const [running, setRunning] = useState(false);
+  const [transfer, dispatchTransfer] = useReducer(
+    serialTransferReducer,
+    INITIAL_SERIAL_TRANSFER_STATE,
+  );
   const [phase, setPhase] = useState<LocalSyncPhase | null>(null);
-  const [progress, setProgress] = useState<number | null>(null);
   const [log, setLog] = useState<string[]>([]);
-  const [error, setError] = useState('');
-  const [oobError, setOobError] = useState('');
-  const [summary, setSummary] = useState('');
   const [sendPreview, setSendPreview] = useState<SendPreview | null>(null);
+  const [previewConsumed, setPreviewConsumed] = useState(false);
+  const [previewReloadSeq, setPreviewReloadSeq] = useState(0);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [relayCodes, setRelayCodes] = useState<string | null>(null);
   const [hiddenRelays, setHiddenRelays] = useState<number[]>([]);
-  const [confirmDialog, confirm] = useConfirm();
+  const [confirmDialog, confirm, dismissConfirm] = useConfirm();
+  const running = transfer.status === 'running';
+  const { progress, summary, error, oobError } = transfer;
+  const setError = useCallback((msg: string) => {
+    dispatchTransfer(msg ? { type: 'fail', error: msg } : { type: 'clearMessages' });
+  }, []);
+  const setSummary = useCallback((msg: string) => {
+    dispatchTransfer(msg ? { type: 'succeed', summary: msg } : { type: 'clearMessages' });
+  }, []);
+  const setProgress = useCallback((percent: number | null) => {
+    dispatchTransfer({ type: 'progress', percent });
+  }, []);
   const abortRef = useRef<AbortController | null>(null);
   const logRef = useRef<HTMLPreElement>(null);
+  const previewSeqRef = useRef(0);
+  const gateEventGenRef = useRef(gateEventGen);
+  gateEventGenRef.current = gateEventGen;
+  const lastGateEventGenRef = useRef(gateEventGen);
+  const jobKeyRef = useRef(jobIdentity(job));
+  jobKeyRef.current = jobIdentity(job);
+  const sendPreviewHashRef = useRef<string | null>(sendPreview?.diffHash ?? null);
+  sendPreviewHashRef.current = sendPreview?.diffHash ?? null;
+  const runningRef = useRef(running);
+  runningRef.current = running;
 
   // Sync mode + preferences when opening or switching gate.
   useEffect(() => {
@@ -170,14 +205,14 @@ export function WebSerialModal({
       ),
     );
     setFlowControl(saved.flowControl);
-    setError('');
-    setOobError('');
-    setSummary('');
+    dispatchTransfer({ type: 'reset' });
     setLog([]);
-    setProgress(null);
     setPhase(null);
     setRelayCodes(null);
     setSendPreview(null);
+    setPreviewConsumed(false);
+    setPreviewLoading(false);
+    previewSeqRef.current += 1;
 
     if (supported) {
       let alive = true;
@@ -197,31 +232,72 @@ export function WebSerialModal({
     if (logRef.current) logRef.current.scrollTop = logRef.current.scrollHeight;
   }, [log]);
 
-  // Fetch GET /send diff preview when in 'send' mode.
+  // Apply keep | clear | fetch from resolveSerialPreviewAction.
   useEffect(() => {
-    if (!open || mode !== 'send' || !canSend || readOnly || !isAdmin || !writesEnabled) {
+    const action = resolveSerialPreviewAction({
+      open,
+      mode,
+      canSend,
+      readOnly,
+      isAdmin,
+      serialSendAllowed: serialSend.allowed,
+      transferActive: running,
+      previewConsumed,
+      hasPreview: sendPreview !== null,
+    });
+    if (action === 'keep') return;
+    if (action === 'clear') {
+      previewSeqRef.current += 1;
+      setPreviewLoading(false);
       setSendPreview(null);
+      if (previewConsumed) setPreviewConsumed(false);
       return;
     }
+    const seq = ++previewSeqRef.current;
     let alive = true;
     setPreviewLoading(true);
-    setError('');
     void gapi<SendPreview>('GET', '/send', undefined, { timeoutMs: TRANSFER_TIMEOUT_MS })
       .then(
         (preview) => {
-          if (alive) setSendPreview(preview);
+          if (alive && previewSeqRef.current === seq) setSendPreview(preview);
         },
         (err) => {
-          if (alive) setError(errorText(err));
+          if (alive && previewSeqRef.current === seq) setError(errorText(err));
         },
       )
       .finally(() => {
-        if (alive) setPreviewLoading(false);
+        if (alive && previewSeqRef.current === seq) setPreviewLoading(false);
       });
     return () => {
       alive = false;
     };
-  }, [open, mode, canSend, readOnly, isAdmin, writesEnabled, gapi]);
+  }, [
+    open,
+    mode,
+    canSend,
+    readOnly,
+    isAdmin,
+    serialSend.allowed,
+    running,
+    previewConsumed,
+    previewReloadSeq,
+    sendPreview,
+    gapi,
+    setError,
+  ]);
+
+  // Drop open/loading preview, OOB alert, and open confirm on live `gate` events (never touches active transfers).
+  useEffect(() => {
+    if (lastGateEventGenRef.current === gateEventGen) return;
+    lastGateEventGenRef.current = gateEventGen;
+    if (runningRef.current) return;
+    dismissConfirm();
+    dispatchTransfer({ type: 'clearOob' });
+    previewSeqRef.current += 1;
+    setPreviewConsumed(false);
+    setSendPreview(null);
+    setPreviewLoading(false);
+  }, [gateEventGen, dismissConfirm]);
 
   // Fetch per-user hiddenRelays when in 'relays' mode.
   useEffect(() => {
@@ -308,14 +384,14 @@ export function WebSerialModal({
       setError('No serial baud rate is available for this gate.');
       return;
     }
+    if (isSend) {
+      previewSeqRef.current += 1;
+      setPreviewLoading(false);
+    }
     const controller = new AbortController();
     abortRef.current = controller;
-    setRunning(true);
-    setError('');
-    setOobError('');
-    setSummary('');
+    dispatchTransfer({ type: 'start' });
     setLog([]);
-    setProgress(null);
 
     try {
       await action({
@@ -329,53 +405,77 @@ export function WebSerialModal({
       });
     } catch (err) {
       if (controller.signal.aborted) {
-        setError('Operation cancelled.');
+        dispatchTransfer({ type: 'fail', error: 'Operation cancelled.' });
         return;
       }
       if (err instanceof Series30Error && err.code === 'BOARD_CHANGED_OUT_OF_BAND') {
-        setOobError(err.message);
+        dispatchTransfer({ type: 'failOob', message: err.message });
         return;
       }
-      setError(errorText(err));
-      if (isSend && isSendVerificationMismatch(err)) {
-        // Server already ran applyResidentsPull on verification mismatch; sync UI state & preview.
-        try {
-          await onSynced?.('Send verification mismatch; refreshed working copy from gate.');
-        } catch {
-          /* keep the 409 error visible */
+      dispatchTransfer({ type: 'fail', error: errorText(err) });
+      if (
+        isSend &&
+        (isSendVerificationMismatch(err) || (err instanceof ApiError && err.status === 409))
+      ) {
+        if (isSendVerificationMismatch(err)) {
+          // Server already ran applyResidentsPull on verification mismatch; sync UI state & preview.
+          try {
+            await onSynced?.('Send verification mismatch; refreshed working copy from gate.');
+          } catch {
+            /* keep the 409 error visible */
+          }
         }
-        void gapi<SendPreview>('GET', '/send', undefined, { timeoutMs: TRANSFER_TIMEOUT_MS }).then(
-          (preview) => {
-            setSendPreview(preview);
-          },
-          () => {
-            setSendPreview(null);
-          },
-        );
+        invalidateSendPreview();
+      } else if (isSend) {
+        setPreviewConsumed(true);
+        setSendPreview(null);
       }
     } finally {
       abortRef.current = null;
-      setRunning(false);
       setPhase(null);
     }
   };
 
+  // Invalidate preview state without clearing `error` or `summary`; effect runs the single fetch.
+  const invalidateSendPreview = () => {
+    previewSeqRef.current += 1;
+    setPreviewConsumed(false);
+    setSendPreview(null);
+    setPreviewLoading(false);
+    setPreviewReloadSeq((n) => n + 1);
+  };
+
+  // Explicit user click: clear messages and reload a fresh preview.
   const refreshSendPreview = () => {
-    void gapi<SendPreview>('GET', '/send', undefined, { timeoutMs: TRANSFER_TIMEOUT_MS }).then(
-      (preview) => {
-        setSendPreview(preview);
-      },
-      () => {
-        setSendPreview(null);
-      },
-    );
+    dispatchTransfer({ type: 'clearMessages' });
+    invalidateSendPreview();
   };
 
   const startTransfer = async () => {
     if (running || !supported || !hasAllowedBaud) return;
+    const isSendMode = mode === 'send';
+    const originGateGen = gateEventGenRef.current;
+    const originJobKey = jobKeyRef.current;
+    const originDiffHash = sendPreviewHashRef.current;
+    if (isSendMode && !originDiffHash) return;
     // CRITICAL: requestSerialPort() MUST run before any api() call to preserve transient user gesture.
     const chosen = await ensurePortInGesture();
     if (!chosen) return;
+    if (
+      isSendMode &&
+      (isConfirmationStale({
+        originJobKey,
+        currentJobKey: jobKeyRef.current,
+        originGateGen,
+        currentGateGen: gateEventGenRef.current,
+      }) ||
+        sendPreviewHashRef.current !== originDiffHash)
+    ) {
+      setError(
+        'The gate connection or preview changed while selecting a port. Review the preview and try again.',
+      );
+      return;
+    }
 
     await runWithPort(
       chosen,
@@ -389,18 +489,22 @@ export function WebSerialModal({
           return;
         }
         if (mode === 'send') {
+          if (!originDiffHash) return;
           const reply = await runWebSerialSend(gate.phoneNumber, {
             ...commonOpts,
-            expectedChangedBlocks: sendPreview?.changedBlocks,
+            expectedDiffHash: originDiffHash,
           });
-          setSummary(reply.summary || 'Working copy sent and verified.');
+          setPreviewConsumed(true);
+          setSendPreview(null);
           await onSynced(reply.summary || 'Local RS-232 send verified.');
+          setSummary(reply.summary || 'Working copy sent and verified.');
           return;
         }
         const codes = await runWebSerialRelaysRead(commonOpts);
         setRelayCodes(codes);
+        dispatchTransfer({ type: 'finishIdle' });
       },
-      mode === 'send',
+      isSendMode,
     );
   };
 
@@ -412,12 +516,25 @@ export function WebSerialModal({
       const reply = await runWebSerialPull(gate.phoneNumber, 'residents', commonOpts);
       setSummary(reply.summary || 'Residents pulled.');
       await onSynced(reply.summary || 'Local RS-232 sync completed.');
-      if (mode === 'send') refreshSendPreview();
+      if (mode === 'send') invalidateSendPreview();
     });
   };
 
   const handleOobOverwrite = async () => {
-    if (running || !supported || !hasAllowedBaud || !isAdmin || readOnly) return;
+    if (
+      running ||
+      otherJobRunning ||
+      !supported ||
+      !hasAllowedBaud ||
+      !isAdmin ||
+      readOnly ||
+      sendBlocked
+    )
+      return;
+    const originGateGen = gateEventGenRef.current;
+    const originJobKey = jobKeyRef.current;
+    const originDiffHash = sendPreviewHashRef.current;
+    if (!originDiffHash) return;
     // CRITICAL: Ensure port is selected before awaiting confirm() while inside the click gesture.
     const chosen = await ensurePortInGesture();
     if (!chosen) return;
@@ -428,16 +545,32 @@ export function WebSerialModal({
       body: <OverwriteConfirmBody />,
     });
     if (!ok) return;
+    if (
+      isConfirmationStale({
+        originJobKey,
+        currentJobKey: jobKeyRef.current,
+        originGateGen,
+        currentGateGen: gateEventGenRef.current,
+      }) ||
+      sendPreviewHashRef.current !== originDiffHash
+    ) {
+      setError(
+        'The gate connection, job, or preview changed while this dialog was open. Review the current state and try again.',
+      );
+      return;
+    }
     await runWithPort(
       chosen,
       async (commonOpts) => {
         const reply = await runWebSerialSend(gate.phoneNumber, {
           ...commonOpts,
-          expectedChangedBlocks: sendPreview?.changedBlocks,
+          expectedDiffHash: originDiffHash,
           forceOverwrite: true,
         });
-        setSummary(reply.summary || 'Working copy sent and verified.');
+        setPreviewConsumed(true);
+        setSendPreview(null);
         await onSynced(reply.summary || 'Local RS-232 send verified.');
+        setSummary(reply.summary || 'Working copy sent and verified.');
       },
       true,
     );
@@ -464,9 +597,7 @@ export function WebSerialModal({
 
     const controller = new AbortController();
     abortRef.current = controller;
-    setRunning(true);
-    setError('');
-    setSummary('');
+    dispatchTransfer({ type: 'start' });
     try {
       const result = await runWebSerialRelaysSet(gate.phoneNumber, relayNum, on, {
         port: chosen,
@@ -477,19 +608,21 @@ export function WebSerialModal({
         onPhase: setPhase,
       });
       setRelayCodes(result.codes);
-      setSummary(`${label} ${on ? 'held open' : 'released'} (cmd ${result.command}).`);
+      dispatchTransfer({
+        type: 'succeed',
+        summary: `${label} ${on ? 'held open' : 'released'} (cmd ${result.command}).`,
+      });
     } catch (err) {
       if (err instanceof LocalRelayUnconfirmedError) {
         setRelayCodes(err.codes ?? null);
-        setError(err.message);
+        dispatchTransfer({ type: 'fail', error: err.message });
       } else if (controller.signal.aborted) {
-        setError('Operation cancelled.');
+        dispatchTransfer({ type: 'fail', error: 'Operation cancelled.' });
       } else {
-        setError(errorText(err));
+        dispatchTransfer({ type: 'fail', error: errorText(err) });
       }
     } finally {
       abortRef.current = null;
-      setRunning(false);
       setPhase(null);
     }
   };
@@ -500,18 +633,17 @@ export function WebSerialModal({
   const changedBlocks = sendPreview
     ? Object.entries(sendPreview.changedBlocks).filter(([, list]) => list.length > 0)
     : [];
-  const profileBlockers = sendPreview?.profileBlockers ?? [];
   const sendBlocked =
     mode === 'send' &&
     (!isAdmin ||
       readOnly ||
       !canSend ||
-      !writesEnabled ||
+      !serialSend.allowed ||
       previewLoading ||
       !sendPreview ||
-      profileBlockers.length > 0);
+      sendPreview.sendBlockers.length > 0);
 
-  const progressLabel = phase ? PHASE_LABELS[phase] : progress === 100 ? 'Complete' : 'Working…';
+  const progressLabel = serialProgressLabel(transfer, phase ? PHASE_LABELS[phase] : null);
 
   return (
     <>
@@ -561,7 +693,9 @@ export function WebSerialModal({
                 <Button
                   variant="filled"
                   loading={running}
-                  disabled={running || !supported || !hasAllowedBaud || sendBlocked}
+                  disabled={
+                    running || otherJobRunning || !supported || !hasAllowedBaud || sendBlocked
+                  }
                   onClick={() => {
                     void startTransfer();
                   }}
@@ -601,11 +735,13 @@ export function WebSerialModal({
                   if (typeof next !== 'string' || !isWebSerialMode(next)) return;
                   if (next === 'relays' && !localRelaysAllowed) return;
                   setMode(next);
-                  setError('');
-                  setOobError('');
-                  setSummary('');
+                  dispatchTransfer({ type: 'clearMessages' });
                   setLog([]);
                   setProgress(null);
+                  setPreviewConsumed(false);
+                  setSendPreview(null);
+                  setPreviewLoading(false);
+                  previewSeqRef.current += 1;
                 }}
               >
                 <ButtonGroupItem value="residents" label="Pull residents" />
@@ -613,11 +749,20 @@ export function WebSerialModal({
                 <ButtonGroupItem
                   value="send"
                   label="Send"
-                  disabled={!isAdmin || readOnly || !canSend || !writesEnabled}
+                  disabled={!isAdmin || readOnly || !canSend || !serialSend.allowed}
                 />
                 {localRelaysAllowed && <ButtonGroupItem value="relays" label="Live relays" />}
               </ButtonGroup>
             )}
+            {allowModeSwitch &&
+              mode !== 'send' &&
+              gate.dkCloudEnabled === true &&
+              !serialSend.allowed &&
+              serialSend.reason && (
+                <Typography variant="bodySmall" tone="muted">
+                  {serialSend.reason}
+                </Typography>
+              )}
 
             <Surface level={4} pad={14} radius="lg">
               <Stack gap={12}>
@@ -682,17 +827,29 @@ export function WebSerialModal({
 
             {mode === 'send' && (
               <Stack gap={10}>
-                {!writesEnabled && <Alert severity="info">{SERIES1812_WRITES_DISABLED_NOTE}</Alert>}
-                {writesEnabled && !canSend && (
+                {!serialSend.allowed && serialSend.reason && (
+                  <Alert severity="info">{serialSend.reason}</Alert>
+                )}
+                {serialSend.allowed && !canSend && (
                   <Alert severity="info">
                     No unsent working-copy changes are ready to send (or there are unresolved
                     conflicts on the Residents page).
                   </Alert>
                 )}
-                {writesEnabled && canSend && previewLoading && (
+                {serialSend.allowed && canSend && previewLoading && (
                   <Typography variant="bodyMedium" tone="muted">
                     Loading send preview…
                   </Typography>
+                )}
+                {serialSend.allowed && canSend && !running && !previewLoading && !sendPreview && (
+                  <Inline gap={8} align="center" wrap>
+                    <Typography variant="bodySmall" tone="muted">
+                      Load a fresh preview before sending.
+                    </Typography>
+                    <Button size="s" variant="tonal" onClick={refreshSendPreview}>
+                      Refresh preview
+                    </Button>
+                  </Inline>
                 )}
                 {sendPreview && (
                   <Stack gap={8}>
@@ -701,19 +858,10 @@ export function WebSerialModal({
                       {is1812 ? FULL_IMAGE_SYNC_1812_NOTE : FULL_IMAGE_SYNC_NOTE} A check pull runs
                       immediately afterward to verify.
                     </Alert>
-                    {profileBlockers.length > 0 && (
-                      <Alert severity="error">
-                        <Stack gap={4}>
-                          <strong>Send blocked by gate profile restrictions:</strong>
-                          <ChangesDiffTable
-                            changes={profileBlockers}
-                            fromLabel="Gate"
-                            toLabel="New"
-                            maxHeight={180}
-                          />
-                        </Stack>
-                      </Alert>
-                    )}
+                    <SendBlockersAlert
+                      sendBlockers={sendPreview.sendBlockers}
+                      tableMaxHeight={180}
+                    />
                     {sendPreview.changes && sendPreview.changes.length > 0 && (
                       <ChangesDiffTable
                         changes={sendPreview.changes}
@@ -811,7 +959,7 @@ export function WebSerialModal({
                   {progress !== null && (
                     <Typography
                       variant="labelMedium"
-                      tone={progress === 100 ? 'success' : 'primary'}
+                      tone={transfer.status === 'succeeded' ? 'success' : 'primary'}
                       tabularNums
                       style={{ fontWeight: 700 }}
                     >
@@ -827,7 +975,7 @@ export function WebSerialModal({
                     max={100}
                     indeterminate={false}
                     ariaLabel="Serial transfer progress"
-                    className={progress === 100 ? 'dk-tone-success' : undefined}
+                    className={transfer.status === 'succeeded' ? 'dk-tone-success' : undefined}
                   />
                 ) : (
                   <Progress
@@ -882,7 +1030,9 @@ export function WebSerialModal({
                         size="s"
                         variant="filled"
                         className="dk-tone-error"
-                        disabled={running || !supported}
+                        disabled={
+                          running || otherJobRunning || !supported || !hasAllowedBaud || sendBlocked
+                        }
                         onClick={() => {
                           void handleOobOverwrite();
                         }}

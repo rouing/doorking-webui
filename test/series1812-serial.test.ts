@@ -825,6 +825,7 @@ test('runWebSerialPull and runWebSerialSend dispatch on begin.systemFamily === s
       baudRate: 19200,
       flowControl: 'none',
       timing1812: FAST,
+      expectedDiffHash: 'a'.repeat(64),
     });
     assert.equal(sendReply.ok, true);
     assert.equal(must(sendBoard.handle.openCalls[0]).flowControl, 'none');

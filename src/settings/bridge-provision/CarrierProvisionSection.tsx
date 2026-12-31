@@ -15,6 +15,7 @@ import { errorText, fetchGithubBridgeAppBinary, getPendingBridgeStatus } from '.
 import { formatClaimCode, sha256Hex } from '../../lib/shared.ts';
 import { Field } from '../../panes/fields.tsx';
 import { usePhone } from '../../phone.ts';
+import { reconcileBridgeAssignChoice, type BridgeAssignChoice } from '../gate-login.ts';
 import { Alert, FieldRow, Inline, NativeField, Stack, Typography } from '../../ui/index.ts';
 import { serverHostError, type BridgeProvisionInfo } from '../../bridge/provisioning.ts';
 import type { BleOtaProgress } from '../../bridge/web-bluetooth.ts';
@@ -43,14 +44,16 @@ interface CarrierProvisionSectionProps {
   reconnectLabel: string;
   carrierLabel: string;
   gatePhone?: string;
-  bridgeHost?: string | null;
+  bridgeHost: string | null;
+  loginRevision: string | null;
   onFeedback: (feedback: Feedback | null) => void;
   submitClaim: (
     deviceId: string,
     name: string,
     claimCode: string,
     assign: boolean,
-  ) => Promise<BridgeDeviceInfo>;
+    basedOn: string | null,
+  ) => Promise<{ bridge: BridgeDeviceInfo; checking: boolean }>;
   onClaimed?: (bridge: BridgeDeviceInfo, assigned: boolean) => void;
   onBusyChange?: (busy: boolean) => void;
   startConnect: () => (isStale: () => boolean) => Promise<CarrierConnection | null>;
@@ -67,6 +70,7 @@ export function CarrierProvisionSection({
   carrierLabel,
   gatePhone,
   bridgeHost,
+  loginRevision,
   onFeedback,
   submitClaim,
   onClaimed,
@@ -86,7 +90,8 @@ export function CarrierProvisionSection({
   const [restartMsg, setRestartMsg] = useState('');
   const [claimName, setClaimName] = useState('');
   const [claimCode, setClaimCode] = useState('');
-  const [assign, setAssign] = useState(false);
+  const [assignChoice, setAssignChoice] = useState<BridgeAssignChoice | null>(null);
+  const [assignExpiredMsg, setAssignExpiredMsg] = useState('');
   const [sec2Unlocked, setSec2Unlocked] = useState(false);
   const [sec2User, setSec2User] = useState('');
   const [sec2Pass, setSec2Pass] = useState('');
@@ -128,6 +133,26 @@ export function CarrierProvisionSection({
       void closeConnection();
     };
   }, [closeConnection]);
+
+  useEffect(() => {
+    if (!visible) {
+      setAssignChoice(null);
+      setAssignExpiredMsg('');
+      return;
+    }
+    const { choice, expired } = reconcileBridgeAssignChoice(
+      assignChoice,
+      loginRevision,
+      false,
+      busy,
+    );
+    if (choice !== assignChoice) setAssignChoice(choice);
+    if (expired) {
+      setAssignExpiredMsg(
+        'The gate connection changed. Re-select Switch gate to Serial Bridge if you still want to assign.',
+      );
+    }
+  }, [visible, assignChoice, loginRevision, busy]);
 
   useEffect(() => {
     onBusyChange?.(busy || otaBusy);
@@ -362,6 +387,9 @@ export function CarrierProvisionSection({
     const controller = new AbortController();
     pollAbortRef.current = controller;
 
+    // Capture the assignment choice and its base revision before configuring/polling.
+    const claimAssign = assignChoice?.assign === true;
+    const claimBasedOn = assignChoice?.basedOn ?? loginRevision;
     setBusy(true);
     onFeedback(null);
     setRestartMsg('');
@@ -414,15 +442,25 @@ export function CarrierProvisionSection({
       }
 
       if (isStale() || controller.signal.aborted) return;
-      const created = await submitClaim(info.deviceId, claimName, claimCode, assign);
+      const { bridge: created, checking } = await submitClaim(
+        info.deviceId,
+        claimName,
+        claimCode,
+        claimAssign,
+        claimBasedOn,
+      );
       if (isStale() || controller.signal.aborted) return;
-      onFeedback({
-        severity: 'success',
-        text: assign
-          ? `Registered bridge "${created.name}" and switched gate to Serial Bridge.`
-          : `Registered bridge "${created.name}".`,
-      });
-      onClaimed?.(created, assign);
+      setAssignChoice(null);
+      setAssignExpiredMsg('');
+      if (!checking) {
+        onFeedback({
+          severity: 'success',
+          text: claimAssign
+            ? `Registered bridge "${created.name}" and switched gate to Serial Bridge.`
+            : `Registered bridge "${created.name}".`,
+        });
+        onClaimed?.(created, claimAssign);
+      }
     } catch (err) {
       if (!isStale() && !controller.signal.aborted) {
         if (isSec2LockError(err)) setSec2Unlocked(false);
@@ -723,13 +761,25 @@ export function CarrierProvisionSection({
                         disabled={busy}
                         control={
                           <Checkbox
-                            checked={assign}
+                            checked={assignChoice?.assign === true}
                             disabled={busy}
-                            onChange={(e) => setAssign(e.detail.checked)}
+                            onChange={(e) => {
+                              setAssignExpiredMsg('');
+                              setAssignChoice({
+                                assign: e.detail.checked,
+                                basedOn: loginRevision,
+                                userSet: true,
+                              });
+                            }}
                           />
                         }
                         label="Switch gate to Serial Bridge after claiming"
                       />
+                      {assignExpiredMsg && (
+                        <Typography variant="bodySmall" tone="muted">
+                          {assignExpiredMsg}
+                        </Typography>
+                      )}
                     </Stack>
                   </>
                 )}

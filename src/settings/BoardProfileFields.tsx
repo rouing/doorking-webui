@@ -72,7 +72,7 @@ export function BoardProfileFields({
           </Field>
           <Field label="Board revision (optional)">
             <Choice
-              value={boardRevision ?? ''}
+              value={boardModel ? (boardRevision ?? '') : ''}
               ariaLabel="Board revision"
               disabled={disabled || boardModel === null || boardModel === undefined}
               options={revisionOptions}

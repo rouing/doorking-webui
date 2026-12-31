@@ -4,7 +4,21 @@
  * Admin sections in System Settings for configuring the Resident Self-Service Portal & "Buzz Me In" PWA and viewing
  * the per-gate Login Audit Log.
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { PrefsReloadContext } from '../gate-data.ts';
+import {
+  createEditModel,
+  createEditModelReducer,
+  requestBody,
+  shownValues,
+} from '../lib/form-edits.ts';
+import {
+  buildPortalSavePatch,
+  parseBuzzRelays,
+  portalLockedKeys,
+  portalModelValues,
+  type PortalFormValues,
+} from '../lib/prefs-forms.ts';
 import { Button, ButtonGroup, ButtonGroupItem, LoadingIndicator, Switch } from 'material/react';
 import type {
   BoardRevision,
@@ -12,7 +26,6 @@ import type {
   GateCapabilities,
   GatePrefs,
   LoginAuditEntry,
-  ResidentPortalPrefs,
   ResidentRequest,
   SuspiciousReport,
   SystemFamily,
@@ -20,6 +33,7 @@ import type {
 import { DEFAULT_RESIDENT_PORTAL_PREFS, liveRelaysUnavailableNote } from '../lib/shared.ts';
 import { errorText, useIsAdmin, useReadOnly, type GateApi } from '../api.ts';
 import { fmtTime, relayLabel } from '../format.ts';
+import { DroppedEditsNotice } from './settings-primitives.tsx';
 import { usePhone } from '../phone.ts';
 import { Field } from '../panes/fields.tsx';
 import { ResidentRequestsSection, SuspiciousReportsSection } from '../panes/AuditSections.tsx';
@@ -53,7 +67,7 @@ interface ResidentPortalSettingsCardProps {
 
 export function ResidentPortalSettingsCard({
   prefs,
-  gapi,
+  gapi: _gapi,
   socialConfigured,
   liveRelays = true,
   serverInitiated = true,
@@ -65,33 +79,62 @@ export function ResidentPortalSettingsCard({
   onSaved,
 }: ResidentPortalSettingsCardProps) {
   const pageDisabled = usePageDisabled();
+  const prefsReload = useContext(PrefsReloadContext);
   const portalJson = JSON.stringify(prefs.residentPortal || {});
-  const initial: ResidentPortalPrefs = {
+  const supportsHiddenDirectory = Boolean(capabilities.supportsHiddenDirectory);
+  const openableRelays = serverOpenableRelays;
+  const lockCaps = useMemo(
+    () => ({ serverInitiated, supportsHiddenDirectory }),
+    [serverInitiated, supportsHiddenDirectory],
+  );
+  const portalEditReducer = useMemo(
+    () => createEditModelReducer<PortalFormValues>((values) => portalLockedKeys(values, lockCaps)),
+    [lockCaps],
+  );
+  const [portalModel, dispatchPortal] = useReducer(portalEditReducer, undefined, () =>
+    createEditModel<PortalFormValues>(
+      portalModelValues(prefs.residentPortal),
+      prefsReload.revision,
+    ),
+  );
+  const shown = shownValues(portalModel);
+  const buzzRelays = parseBuzzRelays(shown.buzzRelays);
+  const cfg = {
     ...DEFAULT_RESIDENT_PORTAL_PREFS,
-    ...(prefs.residentPortal || {}),
+    ...shown,
+    buzzRelays,
+    pulseSeconds: Number(shown.pulseSeconds) || DEFAULT_RESIDENT_PORTAL_PREFS.pulseSeconds,
+    maxRerollsPerDay:
+      Number(shown.maxRerollsPerDay) || DEFAULT_RESIDENT_PORTAL_PREFS.maxRerollsPerDay,
   };
-  const [cfg, setCfg] = useState<ResidentPortalPrefs>(initial);
-  const [pulseText, setPulseText] = useState(String(initial.pulseSeconds));
-  const [rerollsText, setRerollsText] = useState(String(initial.maxRerollsPerDay));
+  const pulseText = shown.pulseSeconds;
+  const rerollsText = shown.maxRerollsPerDay;
   const [busy, setBusy] = useState(false);
   const [info, setInfo] = useState('');
   const [error, setError] = useState('');
   const prevPortalJson = useRef(portalJson);
+  const prevRevision = useRef(prefsReload.revision);
   const caps = capabilities;
   const is1812 = (systemFamily ?? caps.systemFamily) === 'series1812';
-  const openableRelays = serverOpenableRelays;
 
   useEffect(() => {
-    if (prevPortalJson.current === portalJson) return;
+    if (prevPortalJson.current === portalJson && prevRevision.current === prefsReload.revision) {
+      return;
+    }
     prevPortalJson.current = portalJson;
-    const next: ResidentPortalPrefs = {
-      ...DEFAULT_RESIDENT_PORTAL_PREFS,
-      ...(prefs.residentPortal || {}),
-    };
-    setCfg(next);
-    setPulseText(String(next.pulseSeconds));
-    setRerollsText(String(next.maxRerollsPerDay));
-  }, [portalJson, prefs.residentPortal]);
+    prevRevision.current = prefsReload.revision;
+    const nextValues = portalModelValues(prefs.residentPortal);
+    dispatchPortal({
+      type: 'reloaded',
+      values: nextValues,
+      revision: prefsReload.revision,
+    });
+  }, [portalJson, prefs.residentPortal, prefsReload.revision]);
+
+  // Run the reducer's settle step whenever gate capabilities change, even at the same revision.
+  useEffect(() => {
+    dispatchPortal({ type: 'settle' });
+  }, [lockCaps]);
 
   const parsedPulse = pulseText.trim() === '' ? NaN : Number(pulseText);
   const pulseInvalid =
@@ -102,34 +145,33 @@ export function ResidentPortalSettingsCard({
   const rerollsInvalid =
     cfg.enabled && (!Number.isInteger(parsedRerolls) || parsedRerolls < 0 || parsedRerolls > 10);
 
-  const toggleRelay = (relay: number, checked: boolean) => {
-    const next = checked
-      ? [...new Set([...cfg.buzzRelays, relay])].sort((a, b) => a - b)
-      : cfg.buzzRelays.filter((r) => r !== relay);
-    setCfg({ ...cfg, buzzRelays: next.length ? next : openableRelays.slice(0, 1) });
+  const setPortal = <K extends keyof PortalFormValues>(key: K, value: PortalFormValues[K]) => {
+    dispatchPortal({ type: 'edit', key, value });
   };
 
-  const buildPayload = (base: ResidentPortalPrefs): ResidentPortalPrefs => ({
-    ...base,
-    pulseSeconds:
-      Number.isInteger(parsedPulse) && parsedPulse >= 2 && parsedPulse <= 15
-        ? parsedPulse
-        : base.pulseSeconds,
-    maxRerollsPerDay:
-      Number.isInteger(parsedRerolls) && parsedRerolls >= 0 && parsedRerolls <= 10
-        ? parsedRerolls
-        : base.maxRerollsPerDay,
-  });
+  const toggleRelay = (relay: number, checked: boolean) => {
+    const next = checked
+      ? [...new Set([...buzzRelays, relay])].sort((a, b) => a - b)
+      : buzzRelays.filter((r) => r !== relay);
+    const finalRelays = next.length ? next : openableRelays.slice(0, 1);
+    setPortal('buzzRelays', [...new Set(finalRelays)].sort((a, b) => a - b).join(','));
+  };
 
   const toggleEnabled = async (enabled: boolean) => {
-    const prev = cfg;
-    const next = buildPayload({ ...cfg, enabled });
-    setCfg(next);
+    if (!prefsReload.loaded || busy || portalModel.revision === null) return;
+    const basedOn = portalModel.revision;
     setBusy(true);
     setError('');
     setInfo('Saving…');
     try {
-      await gapi('PUT', '/prefs', { residentPortal: next });
+      const reply = await prefsReload.savePrefs({ residentPortal: { enabled } }, basedOn);
+      const nextValues = portalModelValues(reply.residentPortal);
+      dispatchPortal({
+        type: 'saveOk',
+        submitted: { enabled },
+        answer: nextValues,
+        revision: reply.revision ?? basedOn,
+      });
       await onSaved();
       setInfo(
         enabled
@@ -137,7 +179,7 @@ export function ResidentPortalSettingsCard({
           : 'Resident Self-Service Portal disabled.',
       );
     } catch (err) {
-      setCfg(prev);
+      // Keep all other unsaved portal edits untouched when the immediate toggle fails.
       setInfo('');
       setError(`Not saved: ${errorText(err)}`);
     } finally {
@@ -146,22 +188,36 @@ export function ResidentPortalSettingsCard({
   };
 
   const save = async () => {
+    if (!prefsReload.loaded || busy || portalModel.revision === null) return;
+    const basedOn = portalModel.revision;
     if (pulseInvalid || rerollsInvalid) {
       setError('Fix the highlighted fields before saving.');
       return;
     }
-    const payload = buildPayload(cfg);
-    setCfg(payload);
-    setPulseText(String(payload.pulseSeconds));
-    setRerollsText(String(payload.maxRerollsPerDay));
+    const submittedSnapshot = requestBody(portalModel);
+    const patch = buildPortalSavePatch(portalModel, { caps: lockCaps });
+    const submittedKeys = Object.keys(patch);
+    if (submittedKeys.length === 0) {
+      setError('');
+      setInfo('No changes to save.');
+      return;
+    }
     setBusy(true);
     setError('');
     setInfo('Saving…');
+    dispatchPortal({ type: 'submit', keys: submittedKeys });
     try {
-      await gapi('PUT', '/prefs', { residentPortal: payload });
+      const reply = await prefsReload.savePrefs({ residentPortal: patch }, basedOn);
+      dispatchPortal({
+        type: 'saveOk',
+        submitted: submittedSnapshot,
+        answer: portalModelValues(reply.residentPortal),
+        revision: reply.revision ?? basedOn,
+      });
       await onSaved();
       setInfo('Resident Portal settings saved.');
     } catch (err) {
+      dispatchPortal({ type: 'saveFailed', keys: submittedKeys });
       setInfo('');
       setError(`Not saved: ${errorText(err)}`);
     } finally {
@@ -169,7 +225,7 @@ export function ResidentPortalSettingsCard({
     }
   };
 
-  const disabled = busy || pageDisabled;
+  const disabled = busy || pageDisabled || !prefsReload.loaded;
 
   return (
     <Stack gap={16}>
@@ -203,7 +259,7 @@ export function ResidentPortalSettingsCard({
                 <Switch
                   checked={cfg.buzzEnabled}
                   disabled={disabled}
-                  onChange={(event) => setCfg({ ...cfg, buzzEnabled: event.detail.checked })}
+                  onChange={(event) => setPortal('buzzEnabled', event.detail.checked)}
                 />
               }
               label="Enable “Buzz Me In” remote gate opening (momentary pulse backed by auto-release timer)"
@@ -252,7 +308,7 @@ export function ResidentPortalSettingsCard({
                     supportingText={pulseInvalid ? '2–15 sec' : undefined}
                     aria-label="Pulse duration in seconds"
                     wrapperStyle={{ width: '6.5rem' }}
-                    onChange={(e) => setPulseText(e.target.value)}
+                    onChange={(e) => setPortal('pulseSeconds', e.target.value)}
                   />
                 </Inline>
                 <FieldRow
@@ -261,9 +317,7 @@ export function ResidentPortalSettingsCard({
                     <Switch
                       checked={cfg.requirePasskeyForBuzz}
                       disabled={disabled}
-                      onChange={(event) =>
-                        setCfg({ ...cfg, requirePasskeyForBuzz: event.detail.checked })
-                      }
+                      onChange={(event) => setPortal('requirePasskeyForBuzz', event.detail.checked)}
                     />
                   }
                   label="Require passkey confirmation to buzz"
@@ -277,7 +331,7 @@ export function ResidentPortalSettingsCard({
                   <Switch
                     disabled={disabled || !serverInitiated}
                     checked={serverInitiated && cfg.autoSendReroll}
-                    onChange={(event) => setCfg({ ...cfg, autoSendReroll: event.detail.checked })}
+                    onChange={(event) => setPortal('autoSendReroll', event.detail.checked)}
                   />
                 }
                 label="Auto-send to gate immediately when a resident rerolls their entry code (off = save to working copy & notify admins / wait for scheduled send)"
@@ -302,9 +356,7 @@ export function ResidentPortalSettingsCard({
                     <Switch
                       disabled={disabled || !serverInitiated}
                       checked={serverInitiated && Boolean(cfg.autoSendVisibility)}
-                      onChange={(event) =>
-                        setCfg({ ...cfg, autoSendVisibility: event.detail.checked })
-                      }
+                      onChange={(event) => setPortal('autoSendVisibility', event.detail.checked)}
                     />
                   }
                   label="Auto-send to gate immediately when a resident hides or unhides themselves"
@@ -323,7 +375,7 @@ export function ResidentPortalSettingsCard({
                 <Switch
                   checked={cfg.showSnapshots}
                   disabled={disabled}
-                  onChange={(event) => setCfg({ ...cfg, showSnapshots: event.detail.checked })}
+                  onChange={(event) => setPortal('showSnapshots', event.detail.checked)}
                 />
               }
               label="Allow residents to view camera snapshots for their own unit's activity"
@@ -334,7 +386,7 @@ export function ResidentPortalSettingsCard({
                 <Switch
                   checked={cfg.allowRequests}
                   disabled={disabled}
-                  onChange={(event) => setCfg({ ...cfg, allowRequests: event.detail.checked })}
+                  onChange={(event) => setPortal('allowRequests', event.detail.checked)}
                 />
               }
               label="Allow residents to submit self-service change requests"
@@ -346,7 +398,7 @@ export function ResidentPortalSettingsCard({
                   <Switch
                     checked={cfg.allowSocialLogin !== false}
                     disabled={disabled}
-                    onChange={(event) => setCfg({ ...cfg, allowSocialLogin: event.detail.checked })}
+                    onChange={(event) => setPortal('allowSocialLogin', event.detail.checked)}
                   />
                 }
                 label="Allow resident social sign-in"
@@ -379,7 +431,7 @@ export function ResidentPortalSettingsCard({
                 error={rerollsInvalid}
                 supportingText={rerollsInvalid ? 'Enter 0–10' : undefined}
                 aria-label="Max entry code rerolls per 24h"
-                onChange={(e) => setRerollsText(e.target.value)}
+                onChange={(e) => setPortal('maxRerollsPerDay', e.target.value)}
               />
             </Field>
           </div>
@@ -401,6 +453,20 @@ export function ResidentPortalSettingsCard({
           </Typography>
         )}
       </Inline>
+      <DroppedEditsNotice
+        fields={portalModel.droppedByReload}
+        lockedFields={portalModel.lockedByReload}
+      />
+      {prefsReload.failed && (
+        <Alert severity="error" role="alert">
+          <Inline gap={8} align="center" wrap>
+            <span>Could not reload preferences ({prefsReload.error}).</span>
+            <Button size="s" variant="tonal" onClick={() => void prefsReload.retry()}>
+              Retry
+            </Button>
+          </Inline>
+        </Alert>
+      )}
       {error && <Alert severity="error">{error}</Alert>}
     </Stack>
   );

@@ -4,7 +4,22 @@
  * Admin System Settings section for viewing, claiming, activating, renaming, identifying, revoking, and forgetting
  * Serial Bridge devices owned by the current gate.
  */
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+} from 'react';
+import {
+  GateEventGenContext,
+  GateResourcesContext,
+  useResourceState,
+  type GateLoginWithHolds,
+} from '../gate-data.ts';
 import {
   Button,
   Checkbox,
@@ -14,12 +29,7 @@ import {
   TextField,
   Tooltip,
 } from 'material/react';
-import type {
-  BridgeDeviceInfo,
-  GateLogin,
-  GithubBridgeOtaLatest,
-  GithubBridgeOtaVariant,
-} from '../types.ts';
+import type { BridgeDeviceInfo, GithubBridgeOtaLatest, GithubBridgeOtaVariant } from '../types.ts';
 import { formatBoardVariant, formatClaimCode, formatKeySource } from '../lib/shared.ts';
 import {
   bridgeAdminApi,
@@ -31,6 +41,14 @@ import {
 import { useConfirm } from '../Confirm.tsx';
 import { Field } from '../panes/fields.tsx';
 import { usePhone } from '../phone.ts';
+import {
+  executeBridgeAssign,
+  reconcileBridgeAssignChoice,
+  settleBridgeCheckJob,
+  type BridgeAssignChoice,
+  type LoginCheckWatch,
+} from './gate-login.ts';
+import type { Job } from '../types.ts';
 import {
   Alert,
   Collapse,
@@ -355,6 +373,9 @@ interface BridgeDevicesCardProps {
   isServerAdmin?: boolean;
   bridgeHost?: string | null;
   jobRunning?: boolean;
+  job?: Job | null;
+  jobObs?: number;
+  getJobObs?: () => number;
   onChanged?: () => void;
 }
 
@@ -374,6 +395,9 @@ export function BridgeDevicesCard({
   isServerAdmin,
   bridgeHost,
   jobRunning = false,
+  job = null,
+  jobObs = 0,
+  getJobObs,
   onChanged,
 }: BridgeDevicesCardProps) {
   const isPhone = usePhone();
@@ -382,7 +406,12 @@ export function BridgeDevicesCard({
   const [bridges, setBridges] = useState<BridgeDeviceInfo[]>([]);
   const [bridgesLoading, setBridgesLoading] = useState(Boolean(gapi));
   const [bridgesError, setBridgesError] = useState('');
-  const [gateLogin, setGateLogin] = useState<GateLogin | null>(null);
+  const resources = useContext(GateResourcesContext);
+  const loginResource = resources?.login ?? null;
+  const loginState = useResourceState(loginResource);
+  const gateLogin = loginState.data;
+  const gateEventGen = useContext(GateEventGenContext);
+  const lastGateEventGenRef = useRef(gateEventGen);
   const [bridgesFeedback, setBridgesFeedback] = useState<{
     severity: 'success' | 'error';
     text: string;
@@ -398,12 +427,15 @@ export function BridgeDevicesCard({
   const [bridgeDeviceId, setBridgeDeviceId] = useState('');
   const [bridgeName, setBridgeName] = useState('');
   const [bridgeClaimCode, setBridgeClaimCode] = useState('');
-  const [assignAfterRegister, setAssignAfterRegister] = useState(false);
-  const [assignTouched, setAssignTouched] = useState(false);
+  const [assignChoice, setAssignChoice] = useState<BridgeAssignChoice | null>(null);
+  const [assignExpiredMsg, setAssignExpiredMsg] = useState('');
   const [claimingBridge, setClaimingBridge] = useState(false);
+  const [bridgeCheckWatch, setBridgeCheckWatch] = useState<{
+    watch: LoginCheckWatch;
+    bridgeName: string;
+  } | null>(null);
   const [dialog, confirm] = useConfirm();
   const bridgesReqId = useRef(0);
-  const gateReqId = useRef(0);
   const [updatingBridgeId, setUpdatingBridgeId] = useState('');
   const mountedRef = useRef(true);
   useEffect(() => {
@@ -435,28 +467,25 @@ export function BridgeDevicesCard({
   }, [gapi]);
 
   const loadGateLogin = useCallback(async () => {
-    const id = ++gateReqId.current;
-    if (!gapi) {
-      setGateLogin(null);
-      return;
-    }
-    try {
-      const login = await gapi<GateLogin>('GET', '/login');
-      if (gateReqId.current === id) setGateLogin(login);
-    } catch {
-      if (gateReqId.current === id) setGateLogin(null);
-    }
-  }, [gapi]);
+    if (!loginResource) return;
+    await loginResource.load();
+  }, [loginResource]);
 
   useEffect(() => {
-    setAssignTouched(false);
+    setAssignChoice(null);
+    setAssignExpiredMsg('');
     void loadBridges();
     void loadGateLogin();
     return () => {
       bridgesReqId.current += 1;
-      gateReqId.current += 1;
     };
   }, [loadBridges, loadGateLogin]);
+
+  useEffect(() => {
+    if (lastGateEventGenRef.current === gateEventGen) return;
+    lastGateEventGenRef.current = gateEventGen;
+    void Promise.all([loadBridges(), loadGateLogin()]);
+  }, [gateEventGen, loadBridges, loadGateLogin]);
 
   useEffect(() => {
     let cancelled = false;
@@ -482,40 +511,120 @@ export function BridgeDevicesCard({
   }, [ghLatest]);
 
   useEffect(() => {
-    if (!assignTouched && gateLogin) {
-      setAssignAfterRegister(
-        gateLogin.connType === 'serial_bridge' && !bridges.some((b) => b.active),
+    if (!gateLogin) return;
+    const autoAssign = gateLogin.connType === 'serial_bridge' && !gateLogin.bridge?.id;
+    const { choice, expired } = reconcileBridgeAssignChoice(
+      assignChoice,
+      loginState.revision,
+      autoAssign,
+      claimingBridge,
+    );
+    if (choice !== assignChoice) setAssignChoice(choice);
+    if (expired) {
+      setAssignExpiredMsg(
+        'The gate connection changed. Re-select Switch gate to Serial Bridge if you still want to assign.',
       );
     }
-  }, [assignTouched, bridges, gateLogin]);
+  }, [assignChoice, claimingBridge, gateLogin, loginState.revision]);
+
+  const jobRef = useRef<Job | null>(job);
+  jobRef.current = job;
+  useEffect(() => {
+    if (!bridgeCheckWatch) return;
+    const outcome = settleBridgeCheckJob(
+      bridgeCheckWatch.watch,
+      job,
+      jobObs,
+      bridgeCheckWatch.bridgeName,
+    );
+    if (outcome.checkWatch === bridgeCheckWatch.watch) return;
+    setBridgeCheckWatch(
+      outcome.checkWatch
+        ? { watch: outcome.checkWatch, bridgeName: bridgeCheckWatch.bridgeName }
+        : null,
+    );
+    if (outcome.status === 'done') {
+      setBridgesFeedback({ severity: 'success', text: outcome.message });
+      void Promise.all([loadBridges(), loadGateLogin()]);
+      onChanged?.();
+    } else if (outcome.status === 'failed' || outcome.status === 'unknown') {
+      setBridgesFeedback({ severity: 'error', text: outcome.message });
+      void loadGateLogin();
+    }
+  }, [bridgeCheckWatch, job, jobObs, loadBridges, loadGateLogin, onChanged]);
 
   if (!gapi) return null;
 
   const claimBridge = async (event: FormEvent) => {
     event.preventDefault();
+    const shouldAssign = assignChoice?.assign === true;
+    const expectedRevision = assignChoice?.basedOn ?? loginState.revision;
+    if (shouldAssign && !loginResource) return;
     setClaimingBridge(true);
     setBridgesFeedback(null);
     setBridgesError('');
     try {
-      const reply = await gapi<{ bridge: BridgeDeviceInfo }>('POST', '/bridges', {
+      const baseBody = {
         deviceId: bridgeDeviceId.trim(),
         name: bridgeName.trim(),
         claimCode: bridgeClaimCode.trim(),
-        ...(assignAfterRegister && { assign: true }),
-      });
-      const created = reply.bridge;
-      setBridgeDeviceId('');
-      setBridgeName('');
-      setBridgeClaimCode('');
-      setAssignTouched(false);
-      await Promise.all([loadBridges(), loadGateLogin()]);
-      setBridgesFeedback({
-        severity: 'success',
-        text: assignAfterRegister
-          ? `Registered bridge "${created.name}" and switched gate to Serial Bridge.`
-          : `Registered bridge "${created.name}".`,
-      });
-      onChanged?.();
+      };
+      if (shouldAssign && loginResource) {
+        const outcome = await executeBridgeAssign({
+          loginResource,
+          expectedRevision,
+          currentJob: jobRef.current,
+          jobObs,
+          getCurrentJob: () => jobRef.current,
+          getCurrentJobObs: getJobObs,
+          request: {
+            kind: 'claim',
+            ...baseBody,
+            postClaim: (body: Record<string, unknown>) =>
+              gapi<{
+                bridge: BridgeDeviceInfo;
+                login?: GateLoginWithHolds;
+                checking?: boolean;
+                jobId?: string;
+                revision?: string;
+              }>('POST', '/bridges', body),
+          },
+        });
+        setBridgeDeviceId('');
+        setBridgeName('');
+        setBridgeClaimCode('');
+        setAssignChoice(null);
+        setAssignExpiredMsg('');
+        if (outcome.checkWatch) {
+          setBridgeCheckWatch({
+            watch: outcome.checkWatch,
+            bridgeName: outcome.bridge?.name ?? baseBody.name,
+          });
+        }
+        if (outcome.status === 'done') {
+          await Promise.all([loadBridges(), loadGateLogin()]);
+          setBridgesFeedback({ severity: 'success', text: outcome.message });
+          onChanged?.();
+        } else if (outcome.status === 'checking') {
+          setBridgesFeedback({ severity: 'success', text: outcome.message });
+        } else {
+          await loadGateLogin();
+          setBridgesFeedback({ severity: 'error', text: outcome.message });
+        }
+      } else {
+        const res = await gapi<{ bridge: BridgeDeviceInfo }>('POST', '/bridges', baseBody);
+        setBridgeDeviceId('');
+        setBridgeName('');
+        setBridgeClaimCode('');
+        setAssignChoice(null);
+        setAssignExpiredMsg('');
+        await loadBridges();
+        setBridgesFeedback({
+          severity: 'success',
+          text: `Registered bridge "${res.bridge.name}".`,
+        });
+        onChanged?.();
+      }
     } catch (err) {
       setBridgesFeedback({ severity: 'error', text: errorText(err) });
     } finally {
@@ -524,6 +633,9 @@ export function BridgeDevicesCard({
   };
 
   const switchToBridgeForGate = async (bridge: BridgeDeviceInfo) => {
+    if (!loginResource) return;
+    // Capture the rendered revision shown when the user chose, before any confirm dialog.
+    const expectedRevision = loginState.revision;
     if (gateLogin?.connType !== 'serial_bridge') {
       const gateLabel = phone ? `gate ${phone}` : 'this gate';
       const ok = await confirm({
@@ -536,14 +648,30 @@ export function BridgeDevicesCard({
     setBridgeBusyId(bridge.id);
     setBridgesFeedback(null);
     try {
-      await gapi('PUT', '/login', { connType: 'serial_bridge', bridgeDevice: bridge.id });
-      setAssignTouched(false);
-      await Promise.all([loadBridges(), loadGateLogin()]);
-      setBridgesFeedback({
-        severity: 'success',
-        text: `Switched Serial Bridge to "${bridge.name}".`,
+      const outcome = await executeBridgeAssign({
+        loginResource,
+        expectedRevision,
+        currentJob: jobRef.current,
+        jobObs,
+        getCurrentJob: () => jobRef.current,
+        getCurrentJobObs: getJobObs,
+        request: { kind: 'use', bridgeId: bridge.id, bridgeName: bridge.name },
       });
-      onChanged?.();
+      setAssignChoice(null);
+      setAssignExpiredMsg('');
+      if (outcome.checkWatch) {
+        setBridgeCheckWatch({ watch: outcome.checkWatch, bridgeName: bridge.name });
+      }
+      if (outcome.status === 'done') {
+        await Promise.all([loadBridges(), loadGateLogin()]);
+        setBridgesFeedback({ severity: 'success', text: outcome.message });
+        onChanged?.();
+      } else if (outcome.status === 'checking') {
+        setBridgesFeedback({ severity: 'success', text: outcome.message });
+      } else {
+        await loadGateLogin();
+        setBridgesFeedback({ severity: 'error', text: outcome.message });
+      }
     } catch (err) {
       setBridgesFeedback({
         severity: 'error',
@@ -743,6 +871,9 @@ export function BridgeDevicesCard({
         gatePhone={phone}
         gapi={gapi}
         bridgeHost={bridgeHost}
+        job={job}
+        jobObs={jobObs}
+        getJobObs={getJobObs}
         onClaimed={(created, assigned) => {
           void Promise.all([loadBridges(), loadGateLogin()]);
           setBridgesFeedback({
@@ -934,16 +1065,25 @@ export function BridgeDevicesCard({
             disabled={pageDisabled}
             control={
               <Checkbox
-                checked={assignAfterRegister}
+                checked={assignChoice?.assign === true}
                 disabled={pageDisabled}
                 onChange={(event) => {
-                  setAssignTouched(true);
-                  setAssignAfterRegister(event.detail.checked);
+                  setAssignExpiredMsg('');
+                  setAssignChoice({
+                    assign: event.detail.checked,
+                    basedOn: loginState.revision,
+                    userSet: true,
+                  });
                 }}
               />
             }
             label="Switch gate to Serial Bridge after registering"
           />
+          {assignExpiredMsg && (
+            <Typography variant="bodySmall" tone="muted">
+              {assignExpiredMsg}
+            </Typography>
+          )}
         </Stack>
       </form>
       <Inline justify="flex-end" style={{ paddingTop: 4 }}>

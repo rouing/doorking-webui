@@ -1,4 +1,14 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useReducer,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
+import { PrefsReloadContext } from '../gate-data.ts';
+import { createEditModel, reduceEditModel, shownValues } from '../lib/form-edits.ts';
 import { Button, Divider, Switch } from 'material/react';
 import type {
   BoardInfo,
@@ -10,6 +20,7 @@ import type {
   GateInfo,
   GatePrefs,
   GateSsoListReply,
+  Job,
   GateSsoProvider,
   ResidentsReply,
   SystemFamily,
@@ -18,6 +29,7 @@ import type {
 import { errorText, gateUrl, useIsAdmin, useReadOnly, type GateApi } from '../api.ts';
 import { useConfirm } from '../Confirm.tsx';
 import { HelpTip } from '../HelpTip.tsx';
+import { DroppedEditsNotice } from './settings-primitives.tsx';
 import { usePhone } from '../phone.ts';
 import {
   isSeries1812,
@@ -50,6 +62,7 @@ import { DeviceAssociation } from './ServerPrefs.tsx';
 import { firmwareBanners1812 } from './setting-value-1812.ts';
 import { useGateSettings } from './useGateSettings.ts';
 import { AddGateUserCard, ApiKeysCard, GateLoginCard, GateUsersCard } from './GateAccess.tsx';
+import { CloudSnapshotsCard } from './gate-access/CloudSnapshotsCard.tsx';
 import { PortalReviewsSection, ResidentPortalSettingsCard } from './PortalAdminCards.tsx';
 import { WebhooksCard } from './Webhooks.tsx';
 
@@ -214,18 +227,50 @@ interface StrongAdminPolicyCardProps {
   onSaved: () => Promise<void>;
 }
 
-function StrongAdminPolicyCard({ prefs, gapi, onSaved }: StrongAdminPolicyCardProps) {
+function StrongAdminPolicyCard({ prefs, onSaved }: StrongAdminPolicyCardProps) {
   const pageDisabled = usePageDisabled();
   const [busy, setBusy] = useState(false);
+  const prefsReload = useContext(PrefsReloadContext);
   const [info, setInfo] = useState('');
   const [error, setError] = useState('');
-  const enabled = Boolean(prefs.requireStrongAdmin);
+  const savedEnabled = Boolean(prefs.requireStrongAdmin);
+  const [model, dispatch] = useReducer(
+    reduceEditModel<{ requireStrongAdmin: boolean }>,
+    undefined,
+    () =>
+      createEditModel<{ requireStrongAdmin: boolean }>(
+        { requireStrongAdmin: savedEnabled },
+        prefsReload.revision,
+      ),
+  );
+  useEffect(() => {
+    if (prefsReload.failed) {
+      dispatch({ type: 'reloadFailed', error: prefsReload.error });
+    } else {
+      dispatch({
+        type: 'reloaded',
+        values: { requireStrongAdmin: savedEnabled },
+        revision: prefsReload.revision,
+      });
+    }
+  }, [savedEnabled, prefsReload.failed, prefsReload.error, prefsReload.revision]);
+  const enabled = shownValues(model).requireStrongAdmin ?? savedEnabled;
   const toggle = async (next: boolean) => {
+    if (busy || model.revision === null) return;
+    const basedOn = model.revision;
     setBusy(true);
     setInfo('');
     setError('');
+    dispatch({ type: 'edit', key: 'requireStrongAdmin', value: next });
+    dispatch({ type: 'submit', keys: ['requireStrongAdmin'] });
     try {
-      await gapi('PUT', '/prefs', { requireStrongAdmin: next });
+      const reply = await prefsReload.savePrefs({ requireStrongAdmin: next }, basedOn);
+      dispatch({
+        type: 'saveOk',
+        submitted: { requireStrongAdmin: next },
+        answer: { requireStrongAdmin: Boolean(reply.requireStrongAdmin ?? next) },
+        revision: reply.revision ?? basedOn,
+      });
       await onSaved();
       setInfo(
         next
@@ -233,6 +278,8 @@ function StrongAdminPolicyCard({ prefs, gapi, onSaved }: StrongAdminPolicyCardPr
           : 'Standard step-up rules restored.',
       );
     } catch (err) {
+      dispatch({ type: 'saveFailed' });
+      dispatch({ type: 'discard', keys: ['requireStrongAdmin'] });
       setError(`Not saved: ${errorText(err)}`);
     } finally {
       setBusy(false);
@@ -262,6 +309,17 @@ function StrongAdminPolicyCard({ prefs, gapi, onSaved }: StrongAdminPolicyCardPr
           }}
         />
       </Inline>
+      <DroppedEditsNotice fields={model.droppedByReload} />
+      {prefsReload.failed && (
+        <Alert severity="error" role="alert">
+          <Inline gap={8} align="center" wrap>
+            <span>Could not reload preferences ({prefsReload.error}).</span>
+            <Button size="s" variant="tonal" onClick={() => void prefsReload.retry()}>
+              Retry
+            </Button>
+          </Inline>
+        </Alert>
+      )}
       {info && (
         <Typography variant="bodyMedium" tone="muted">
           {info}
@@ -316,8 +374,11 @@ interface SystemSettingsProps {
   onReload: () => Promise<void>;
   onSessionChange: () => void;
   onJobStarted: () => void;
-  jobRunning?: boolean;
-  onConnTypeCheckStarted?: () => void;
+  job?: Job | null;
+  jobObs?: number;
+  getJobObs?: () => number;
+  jobRunning: boolean;
+  gateEventGen?: number;
   transports?: TransportsInfo;
   boardModels?: { model: BoardModel; systemFamily: SystemFamily }[];
   boardRevisions?: BoardRevision[];
@@ -344,8 +405,11 @@ export function SystemSettings({
   onReload,
   onSessionChange,
   onJobStarted,
+  job,
+  jobObs = 0,
+  getJobObs,
   jobRunning,
-  onConnTypeCheckStarted,
+  gateEventGen,
   transports,
   boardModels,
   boardRevisions,
@@ -435,6 +499,7 @@ export function SystemSettings({
       memory: settings.field('systemMemory')?.gate,
       chips: settings.field('memoryChips')?.gate,
       systemFamily: gate.systemFamily,
+      dkCloudEnabled: gate.dkCloudEnabled,
     },
     onSaved: async () => {
       onSessionChange();
@@ -486,8 +551,21 @@ export function SystemSettings({
           boardModels={boardModels}
           boardRevisions={boardRevisions}
           onJobStarted={onJobStarted}
-          onConnTypeCheckStarted={onConnTypeCheckStarted}
+          job={job}
+          jobObs={jobObs}
+          getJobObs={getJobObs}
+          gateEventGen={gateEventGen}
           onChange={onSessionChange}
+          onReload={() => {
+            void onReload();
+          }}
+        />
+        <CloudSnapshotsCard
+          gapi={gapi}
+          dkCloudEnabled={gate.dkCloudEnabled === true}
+          onRestored={() => {
+            void reloadAll();
+          }}
         />
       </SettingsSection>
       {transports?.bridgeEnabled && (
@@ -498,6 +576,9 @@ export function SystemSettings({
             isServerAdmin={isServerAdmin}
             bridgeHost={transports.bridgeHost}
             jobRunning={jobRunning}
+            job={job}
+            jobObs={jobObs}
+            getJobObs={getJobObs}
             onChanged={onSessionChange}
           />
         </SettingsSection>

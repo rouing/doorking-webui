@@ -408,21 +408,21 @@ test('shared helpers: isClientConnType, serverInitiated, labels, connTypeOptions
 
   const allowed = ['dks_cellular', 'local_serial'] as const;
   const optsSupported = connTypeOptions(
-    { networkEnabled: false, serialEnabled: false, allowedPorts: [] },
+    { networkEnabled: false, serialEnabled: false, allowedPorts: [], cloudWebEnabled: false },
     undefined,
     true,
     allowed,
   );
   assert.ok(optsSupported.includes('local_serial'));
   const optsUnsupported = connTypeOptions(
-    { networkEnabled: false, serialEnabled: false, allowedPorts: [] },
+    { networkEnabled: false, serialEnabled: false, allowedPorts: [], cloudWebEnabled: false },
     undefined,
     false,
     allowed,
   );
   assert.ok(!optsUnsupported.includes('local_serial'));
   const optsPreserved = connTypeOptions(
-    { networkEnabled: false, serialEnabled: false, allowedPorts: [] },
+    { networkEnabled: false, serialEnabled: false, allowedPorts: [], cloudWebEnabled: false },
     'local_serial',
     false,
     allowed,
@@ -1499,16 +1499,11 @@ test('L3 + L5 + M2: runWebSerialSend buffers multiple logLines per heartbeat, lo
       baudRate: 19200,
       flowControl: 'hardware',
       timing: FAST_TIMING,
-      expectedChangedBlocks: { 'names.bin': [0] },
+      expectedDiffHash: 'a'.repeat(64),
       onLog: (line) => clientLogs.push(line),
     });
     assert.equal(reply.ok, true);
     assert.ok(clientLogs.some((l) => l.includes('Prepared send: 3 changed block(s)')));
-    assert.ok(
-      clientLogs.some(
-        (l) => l === 'Note: working copy changed since preview; writing current server diff.',
-      ),
-    );
 
     // First heartbeat (at 'writing') must carry all buffered pre-write lines, not just the last one!
     assert.ok(heartbeats.length >= 2);
@@ -1518,7 +1513,6 @@ test('L3 + L5 + M2: runWebSerialSend buffers multiple logLines per heartbeat, lo
       `expected >=3 buffered logLines in first heartbeat, got ${JSON.stringify(firstBatch)}`,
     );
     assert.ok(firstBatch.some((l) => l.includes('Prepared send: 3 changed block(s)')));
-    assert.ok(firstBatch.some((l) => l.includes('working copy changed since preview')));
     assert.ok(firstBatch.some((l) => l.includes('Opening serial port')));
 
     // Second heartbeat (at 'verifying') must carry intermediate send lines ('Sent ...') and NOT re-send drained lines!
@@ -1542,6 +1536,7 @@ test('L3 + L5 + M2: runWebSerialSend buffers multiple logLines per heartbeat, lo
           baudRate: 19200,
           flowControl: 'hardware',
           timing: FAST_TIMING,
+          expectedDiffHash: 'a'.repeat(64),
         }),
       /The gate image was written and verified on the board, but the server could not record completion/,
     );
@@ -1555,6 +1550,7 @@ test('L3 + L5 + M2: runWebSerialSend buffers multiple logLines per heartbeat, lo
           baudRate: 19200,
           flowControl: 'hardware',
           timing: FAST_TIMING,
+          expectedDiffHash: 'a'.repeat(64),
         }),
       (err: unknown) =>
         err instanceof ApiError && err.status === 409 && err.message === 'Board verify mismatch',
@@ -1819,10 +1815,11 @@ test('runWebSerialSend passes expectedStamps/firmwareRange, sends errorCode on O
           baudRate: 19200,
           flowControl: 'hardware',
           timing: FAST_TIMING,
+          expectedDiffHash: 'a'.repeat(64),
         }),
       (err: unknown) => err instanceof Series30Error && err.code === 'BOARD_CHANGED_OUT_OF_BAND',
     );
-    assert.deepEqual(beginBodies[0], { what: 'send' });
+    assert.deepEqual(beginBodies[0], { what: 'send', expectedDiffHash: 'a'.repeat(64) });
     assert.equal(deleteBodies[0]?.errorCode, 'BOARD_CHANGED_OUT_OF_BAND');
 
     // 2. forceOverwrite posts forceOverwrite: true and honors firmwareRange [0x15, 0x1e]
@@ -1842,10 +1839,15 @@ test('runWebSerialSend passes expectedStamps/firmwareRange, sends errorCode on O
       baudRate: 19200,
       flowControl: 'hardware',
       timing: FAST_TIMING,
+      expectedDiffHash: 'b'.repeat(64),
       forceOverwrite: true,
     });
     assert.equal(ok.ok, true);
-    assert.deepEqual(beginBodies[1], { what: 'send', forceOverwrite: true });
+    assert.deepEqual(beginBodies[1], {
+      what: 'send',
+      forceOverwrite: true,
+      expectedDiffHash: 'b'.repeat(64),
+    });
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -1917,6 +1919,7 @@ test('runWebSerialSend tags only complete 409 as verification mismatch (never be
           baudRate: 19200,
           flowControl: 'hardware',
           timing: FAST_TIMING,
+          expectedDiffHash: 'a'.repeat(64),
         }),
       (err: unknown) =>
         err instanceof ApiError && err.status === 409 && !isSendVerificationMismatch(err),
@@ -1978,6 +1981,7 @@ test('runWebSerialSend tags only complete 409 as verification mismatch (never be
           baudRate: 19200,
           flowControl: 'hardware',
           timing: FAST_TIMING,
+          expectedDiffHash: 'a'.repeat(64),
         }),
       (err: unknown) =>
         err instanceof ApiError && err.status === 409 && isSendVerificationMismatch(err),

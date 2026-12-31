@@ -4,7 +4,15 @@
  * Server-stored gate preferences shared across every account managing a gate (not written to the physical gate):
  * relay display names and Device Association card-code ranges.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useReducer, useRef, useState } from 'react';
+import { PrefsReloadContext } from '../gate-data.ts';
+import { createEditModel, reduceEditModel, shownValues } from '../lib/form-edits.ts';
+import {
+  buildDeviceAssociationPayload,
+  createDeviceAssociationRows,
+  reconcileDeviceAssociationRows,
+  type DeviceAssociationRow,
+} from '../lib/prefs-forms.ts';
 import { Button, IconButton, TextField } from 'material/react';
 import type { DeviceRange, GatePrefs, SystemFamily } from '../types.ts';
 import { errorText, type GateApi } from '../api.ts';
@@ -21,7 +29,7 @@ import {
   Typography,
   usePageDisabled,
 } from '../ui/index.ts';
-import { SettingCard } from './settings-primitives.tsx';
+import { DroppedEditsNotice, SettingCard } from './settings-primitives.tsx';
 
 interface RelayNameBoxProps {
   relay: number;
@@ -40,7 +48,7 @@ interface RelayNameBoxProps {
 export function RelayNameBox({
   relay,
   prefs,
-  gapi,
+  gapi: _gapi,
   onSaved,
   fullWidth = false,
   label,
@@ -50,30 +58,52 @@ export function RelayNameBox({
   const pageDisabled = usePageDisabled();
   const k = String(relay);
   const saved = (prefs.relayLabels && prefs.relayLabels[k]) || `Relay ${k}`;
-  const [value, setValue] = useState(saved);
+  const prefsReload = useContext(PrefsReloadContext);
+  const [model, dispatch] = useReducer(reduceEditModel<Record<string, string>>, undefined, () =>
+    createEditModel<Record<string, string>>({ [k]: saved }, prefsReload.revision),
+  );
+  const value = shownValues(model)[k] ?? saved;
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const savingRef = useRef(false);
   useEffect(() => {
-    setValue(saved);
-  }, [saved]);
+    if (prefsReload.failed) {
+      dispatch({ type: 'reloadFailed', error: prefsReload.error });
+    } else {
+      dispatch({
+        type: 'reloaded',
+        values: { [k]: saved },
+        revision: prefsReload.revision,
+      });
+    }
+  }, [k, saved, prefsReload.failed, prefsReload.error, prefsReload.revision]);
   if (isSeries1812(systemFamily)) return null;
   const save = async () => {
-    if (savingRef.current) return;
+    if (savingRef.current || model.revision === null) return;
+    const basedOn = model.revision;
     const next = value.trim() || `Relay ${k}`;
-    setValue(next);
     if (next === saved) {
+      dispatch({ type: 'discard', keys: [k] });
       setError('');
       return;
     }
     savingRef.current = true;
     setSaving(true);
     setError('');
+    dispatch({ type: 'edit', key: k, value: next });
+    dispatch({ type: 'submit', keys: [k] });
     try {
-      await gapi('PUT', '/prefs', { relayLabels: { [k]: next } });
+      const reply = await prefsReload.savePrefs({ relayLabels: { [k]: next } }, basedOn);
+      dispatch({
+        type: 'saveOk',
+        submitted: { [k]: next },
+        answer: { [k]: reply.relayLabels?.[k] ?? next },
+        revision: reply.revision ?? basedOn,
+      });
       await onSaved();
     } catch (err) {
-      setValue(saved);
+      dispatch({ type: 'saveFailed' });
+      dispatch({ type: 'discard', keys: [k] });
       setError(`Not saved: ${errorText(err)}`);
     } finally {
       savingRef.current = false;
@@ -81,32 +111,45 @@ export function RelayNameBox({
     }
   };
   return (
-    <TextField
-      variant="filled"
-      density={isPhone ? 'default' : 'compact'}
-      label={label}
-      value={value}
-      disabled={pageDisabled || saving}
-      error={Boolean(error)}
-      supportingText={error || (saving ? 'Saving…' : undefined)}
-      maxlength={24}
-      aria-label={`Relay ${relay} name`}
-      title={
-        error ||
-        'Relay name, saved when you leave the box. Stored on the server and shared by every account that manages this gate; not sent to the gate.'
-      }
-      style={{ width: fullWidth ? '100%' : '16ch' }}
-      onInput={(event) => {
-        setValue(event.detail.value);
-        if (error) setError('');
-      }}
-      onBlur={() => {
-        void save();
-      }}
-      onKeyDown={(event) => {
-        if (event.key === 'Enter') event.currentTarget.blur();
-      }}
-    />
+    <Stack gap={4} style={{ width: fullWidth ? '100%' : undefined }}>
+      <TextField
+        variant="filled"
+        density={isPhone ? 'default' : 'compact'}
+        label={label}
+        value={value}
+        disabled={pageDisabled || saving}
+        error={Boolean(error)}
+        supportingText={error || (saving ? 'Saving…' : undefined)}
+        maxlength={24}
+        aria-label={`Relay ${relay} name`}
+        title={
+          error ||
+          'Relay name, saved when you leave the box. Stored on the server and shared by every account that manages this gate; not sent to the gate.'
+        }
+        style={{ width: fullWidth ? '100%' : '16ch' }}
+        onInput={(event) => {
+          dispatch({ type: 'edit', key: k, value: event.detail.value });
+          if (error) setError('');
+        }}
+        onBlur={() => {
+          void save();
+        }}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') event.currentTarget.blur();
+        }}
+      />
+      <DroppedEditsNotice fields={model.droppedByReload} />
+      {prefsReload.failed && (
+        <Alert severity="error" role="alert">
+          <Inline gap={8} align="center" wrap>
+            <span>Could not reload preferences ({prefsReload.error}).</span>
+            <Button size="s" variant="tonal" onClick={() => void prefsReload.retry()}>
+              Retry
+            </Button>
+          </Inline>
+        </Alert>
+      )}
+    </Stack>
   );
 }
 
@@ -119,72 +162,113 @@ interface DeviceAssociationProps {
 
 const MAX_DEVICE_ASSOCIATIONS = 10;
 
-interface DeviceRow extends DeviceRange {
-  id: number;
-}
-
 /**
  * Device Association: names for ranges of device codes (00000-65405), up to 10 rows. The server checks names,
  * ranges and overlaps on save.
  */
-export function DeviceAssociation({ prefs, gapi, onSaved, flat = false }: DeviceAssociationProps) {
+export function DeviceAssociation({ prefs, onSaved, flat = false }: DeviceAssociationProps) {
   const isPhone = usePhone();
   const pageDisabled = usePageDisabled();
-  const initialList = prefs.deviceAssociation ?? DEFAULT_DEVICE_ASSOCIATION;
-  const nextRowId = useRef(initialList.length + 1);
-  const savingRef = useRef(false);
-  const toRows = (list: DeviceRange[]): DeviceRow[] =>
-    list
-      .slice(0, MAX_DEVICE_ASSOCIATIONS)
-      .map((row) => ({ id: nextRowId.current++, name: row.name, from: row.from, to: row.to }));
-  const [rows, setRows] = useState<DeviceRow[]>(() =>
-    initialList
-      .slice(0, MAX_DEVICE_ASSOCIATIONS)
-      .map((row, i) => ({ id: i + 1, name: row.name, from: row.from, to: row.to })),
+  const prefsReload = useContext(PrefsReloadContext);
+  const savedList = (prefs.deviceAssociation ?? DEFAULT_DEVICE_ASSOCIATION).slice(
+    0,
+    MAX_DEVICE_ASSOCIATIONS,
   );
+  const propKey = JSON.stringify(savedList);
+  const savedListRef = useRef(savedList);
+  savedListRef.current = savedList;
+  const nextIdRef = useRef(1);
+  const nextId = () => nextIdRef.current++;
+  const savingRef = useRef(false);
+  const ownSaveSeqRef = useRef(0);
+  const ownSaveIdRef = useRef<string | null>(null);
+  const [rowState, setRowState] = useState<{
+    rows: DeviceAssociationRow[];
+    droppedByReload: string[];
+  }>(() => ({
+    rows: createDeviceAssociationRows(savedList, nextId),
+    droppedByReload: [],
+  }));
+  const { rows, droppedByReload } = rowState;
+  const [basedOnRevision, setBasedOnRevision] = useState<string | null>(prefsReload.revision);
   const [saving, setSaving] = useState(false);
   const [info, setInfo] = useState('');
   const [error, setError] = useState('');
-  const propKey = JSON.stringify(prefs.deviceAssociation ?? DEFAULT_DEVICE_ASSOCIATION);
-  const lastPropKey = useRef(propKey);
   useEffect(() => {
-    if (lastPropKey.current === propKey) return;
-    lastPropKey.current = propKey;
-    setRows(toRows(prefs.deviceAssociation ?? DEFAULT_DEVICE_ASSOCIATION));
-  }, [propKey, prefs.deviceAssociation]);
-  const set = (i: number, key: keyof DeviceRange, value: string) =>
-    setRows((prev) => prev.map((row, j) => (j === i ? { ...row, [key]: value } : row)));
+    const isOwnSave =
+      prefsReload.origin.kind === 'save' &&
+      ownSaveIdRef.current !== null &&
+      prefsReload.origin.submissionId === ownSaveIdRef.current;
+    if (isOwnSave || prefsReload.failed) return;
+    setBasedOnRevision(prefsReload.revision);
+    setRowState((prev) => reconcileDeviceAssociationRows(prev.rows, savedListRef.current, nextId));
+  }, [propKey, prefsReload.revision, prefsReload.failed, prefsReload.origin]);
+  const set = (rowId: number, key: keyof DeviceRange, value: string) => {
+    setRowState((prev) => ({
+      ...prev,
+      rows: prev.rows.map((row) =>
+        row.id === rowId ? { ...row, current: { ...row.current, [key]: value } } : row,
+      ),
+    }));
+  };
+  const visibleRows = rows.filter((row) => !row.deleted);
   const addRow = () => {
-    setRows((prev) =>
-      prev.length >= MAX_DEVICE_ASSOCIATIONS
+    setRowState((prev) =>
+      prev.rows.filter((row) => !row.deleted).length >= MAX_DEVICE_ASSOCIATIONS
         ? prev
-        : [...prev, { id: nextRowId.current++, name: '', from: '', to: '' }],
+        : {
+            ...prev,
+            rows: [
+              ...prev.rows,
+              { id: nextId(), original: null, current: { name: '', from: '', to: '' } },
+            ],
+          },
     );
   };
-  const removeRow = (index: number) => {
-    setRows((prev) => prev.filter((_, j) => j !== index));
+  const removeRow = (rowId: number) => {
+    setRowState((prev) => ({
+      ...prev,
+      rows: prev.rows.flatMap((row) => {
+        if (row.id !== rowId) return [row];
+        if (row.original === null) return [];
+        return [{ ...row, deleted: true }];
+      }),
+    }));
   };
   const save = async () => {
-    if (savingRef.current) return;
+    if (savingRef.current || basedOnRevision === null) return;
+    const basedOn = basedOnRevision;
+    const normalized = buildDeviceAssociationPayload(rows);
+    if (JSON.stringify(normalized) === propKey) {
+      setError('');
+      setInfo('No changes to save.');
+      return;
+    }
+    const submissionId = `device-assoc-${++ownSaveSeqRef.current}`;
+    ownSaveIdRef.current = submissionId;
     savingRef.current = true;
     setSaving(true);
     setError('');
     setInfo('Saving…');
     try {
-      const reply = await gapi<GatePrefs>('PUT', '/prefs', {
-        deviceAssociation: rows.map((row) => ({
-          name: row.name.trim(),
-          from: row.from.trim(),
-          to: row.to.trim(),
-        })),
+      const reply = await prefsReload.savePrefs(
+        { deviceAssociation: normalized },
+        basedOn,
+        submissionId,
+      );
+      const savedReply = (reply.deviceAssociation ?? normalized).slice(0, MAX_DEVICE_ASSOCIATIONS);
+      setRowState({
+        rows: createDeviceAssociationRows(savedReply, nextId),
+        droppedByReload: [],
       });
-      setRows(toRows(reply.deviceAssociation || []));
+      setBasedOnRevision(reply.revision ?? basedOn);
       setInfo('Saved.');
       await onSaved(); // card transactions take their Event Type from these ranges
     } catch (err) {
       setInfo('');
       setError(`Save failed: ${errorText(err)}`);
     } finally {
+      ownSaveIdRef.current = null;
       savingRef.current = false;
       setSaving(false);
     }
@@ -212,26 +296,28 @@ export function DeviceAssociation({ prefs, gapi, onSaved, flat = false }: Device
       <Stack gap={8} style={{ width: '100%', maxWidth: 640 }}>
         <Inline gap={8} align="center" justify="space-between" wrap>
           <Typography variant="labelSmall" tone="muted" tabularNums>
-            {rows.length} / {MAX_DEVICE_ASSOCIATIONS}
+            {visibleRows.length} / {MAX_DEVICE_ASSOCIATIONS}
           </Typography>
           <Button
             size="s"
             variant="tonal"
             icon={ICON_SVG.add}
-            disabled={pageDisabled || saving || rows.length >= MAX_DEVICE_ASSOCIATIONS}
+            disabled={pageDisabled || saving || visibleRows.length >= MAX_DEVICE_ASSOCIATIONS}
             onClick={addRow}
           >
             Add device association
           </Button>
         </Inline>
-        {rows.length === 0 ? (
+        {visibleRows.length === 0 ? (
           <Typography variant="bodyMedium" tone="muted">
             No device associations configured. Click <strong>Add device association</strong> to add
             a range.
           </Typography>
         ) : (
-          rows.map((row, i) => {
-            const active = Boolean(row.name.trim() || row.from.trim() || row.to.trim());
+          visibleRows.map((row, i) => {
+            const active = Boolean(
+              row.current.name.trim() || row.current.from.trim() || row.current.to.trim(),
+            );
             return (
               <Surface
                 key={row.id}
@@ -257,12 +343,12 @@ export function DeviceAssociation({ prefs, gapi, onSaved, flat = false }: Device
                       variant="filled"
                       density={isPhone ? 'default' : 'compact'}
                       placeholder="Device name"
-                      value={row.name}
+                      value={row.current.name}
                       disabled={pageDisabled || saving}
                       maxlength={12}
                       aria-label={`Row ${i + 1} device name`}
                       style={{ flex: '1 1 auto', minWidth: 0 }}
-                      onInput={(event) => set(i, 'name', event.detail.value)}
+                      onInput={(event) => set(row.id, 'name', event.detail.value)}
                     />
                     <IconButton
                       size="xs"
@@ -271,7 +357,7 @@ export function DeviceAssociation({ prefs, gapi, onSaved, flat = false }: Device
                       disabled={pageDisabled || saving}
                       icon={ICON_SVG.deleteOutlined}
                       aria-label={`Remove device association ${i + 1}`}
-                      onClick={() => removeRow(i)}
+                      onClick={() => removeRow(row.id)}
                     />
                   </Inline>
                   <Inline gap={8} align="center" wrap style={{ width: '100%' }}>
@@ -287,7 +373,7 @@ export function DeviceAssociation({ prefs, gapi, onSaved, flat = false }: Device
                       variant="filled"
                       density={isPhone ? 'default' : 'compact'}
                       placeholder="From"
-                      value={row.from}
+                      value={row.current.from}
                       disabled={pageDisabled || saving}
                       maxlength={5}
                       inputmode="numeric"
@@ -297,7 +383,7 @@ export function DeviceAssociation({ prefs, gapi, onSaved, flat = false }: Device
                           ? { flex: '1 1 0', minWidth: '10ch' }
                           : { width: '12ch', minWidth: '12ch', flexShrink: 0 }
                       }
-                      onInput={(event) => set(i, 'from', event.detail.value)}
+                      onInput={(event) => set(row.id, 'from', event.detail.value)}
                     />
                     <Typography
                       as="span"
@@ -311,7 +397,7 @@ export function DeviceAssociation({ prefs, gapi, onSaved, flat = false }: Device
                       variant="filled"
                       density={isPhone ? 'default' : 'compact'}
                       placeholder="To"
-                      value={row.to}
+                      value={row.current.to}
                       disabled={pageDisabled || saving}
                       maxlength={5}
                       inputmode="numeric"
@@ -321,7 +407,7 @@ export function DeviceAssociation({ prefs, gapi, onSaved, flat = false }: Device
                           ? { flex: '1 1 0', minWidth: '10ch' }
                           : { width: '12ch', minWidth: '12ch', flexShrink: 0 }
                       }
-                      onInput={(event) => set(i, 'to', event.detail.value)}
+                      onInput={(event) => set(row.id, 'to', event.detail.value)}
                     />
                   </Inline>
                 </Stack>
@@ -334,7 +420,7 @@ export function DeviceAssociation({ prefs, gapi, onSaved, flat = false }: Device
         <Button
           variant="filled"
           loading={saving}
-          disabled={pageDisabled || saving}
+          disabled={pageDisabled || saving || basedOnRevision === null}
           onClick={() => {
             void save();
           }}
@@ -347,6 +433,17 @@ export function DeviceAssociation({ prefs, gapi, onSaved, flat = false }: Device
           </Typography>
         )}
       </Inline>
+      <DroppedEditsNotice fields={droppedByReload} />
+      {prefsReload.failed && (
+        <Alert severity="error" role="alert">
+          <Inline gap={8} align="center" wrap>
+            <span>Could not reload preferences ({prefsReload.error}).</span>
+            <Button size="s" variant="tonal" onClick={() => void prefsReload.retry()}>
+              Retry
+            </Button>
+          </Inline>
+        </Alert>
+      )}
       {error && <Alert severity="error">{error}</Alert>}
     </SettingCard>
   );

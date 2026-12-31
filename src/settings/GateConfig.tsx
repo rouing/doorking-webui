@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useContext, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { PrefsReloadContext } from '../gate-data.ts';
+import { createEditModel, reduceEditModel, requestBody, shownValues } from '../lib/form-edits.ts';
 import { Button, Select, SelectOption, Switch, TextField } from 'material/react';
 import type {
   GateCapabilities,
@@ -13,11 +15,16 @@ import { useConfirm } from '../Confirm.tsx';
 import { featuresOf, trackerOf } from '../format.ts';
 import { Choice, Field } from '../panes/fields.tsx';
 import { HelpTip } from '../HelpTip.tsx';
-import { GATE_CONFIG_KEYS, isSeries1812, SERIES1812_GATE_CONFIG_KEYS } from '../lib/shared.ts';
+import {
+  GATE_CONFIG_KEYS,
+  isSeries1812,
+  SERIES1812_GATE_CONFIG_KEYS,
+  trackerSyncNote,
+} from '../lib/shared.ts';
 import { usePhone } from '../phone.ts';
 import { Alert, FieldRow, Inline, Stack, Typography, usePageDisabled } from '../ui/index.ts';
 import { areaCodeOptionsFor, sanitizeGateConfigForCapabilities } from './gate-config-helpers.ts';
-import { FieldGrid, SettingCard, ToggleRow } from './settings-primitives.tsx';
+import { DroppedEditsNotice, FieldGrid, SettingCard, ToggleRow } from './settings-primitives.tsx';
 
 export const CONFIG_OPTIONS: Partial<Record<keyof Config, string[]>> = {
   memorySize: ['1000', '2000', '3000'],
@@ -138,7 +145,12 @@ interface GateConfigProps {
   defaults: Config;
   list: ResidentsReply | null;
   gapi: GateApi;
-  gate?: { memory?: string; chips?: string; systemFamily?: SystemFamily };
+  gate?: {
+    memory?: string;
+    chips?: string;
+    systemFamily?: SystemFamily;
+    dkCloudEnabled?: boolean;
+  };
   systemFamily: SystemFamily;
   onSaved: () => Promise<void>;
   flat?: boolean;
@@ -169,11 +181,12 @@ export function GateConfig({
 }: GateConfigProps) {
   const pageDisabled = usePageDisabled();
   const caps = useGateCapabilities();
+  const prefsReload = useContext(PrefsReloadContext);
   const hideApb = caps?.supportsApb !== true;
   const hideTracker = caps?.supportsTracker !== true;
   const effectiveFamily: SystemFamily = systemFamily;
   const is1812 = isSeries1812(effectiveFamily);
-  const initialCfg = useCallback(
+  const savedCfg = useMemo<Record<string, string>>(
     () =>
       Object.fromEntries(
         GATE_CONFIG_KEYS.map((key) => [
@@ -183,25 +196,103 @@ export function GateConfig({
       ),
     [prefs, defaults],
   );
-  const [cfg, setCfg] = useState<Record<string, string>>(initialCfg);
+  const [cfgModel, dispatchCfg] = useReducer(
+    reduceEditModel<Record<string, string>>,
+    undefined,
+    () => createEditModel<Record<string, string>>(savedCfg, prefsReload.revision),
+  );
+  const cfg = shownValues(cfgModel);
+  const setCfg = (next: Record<string, string>) => {
+    const patch: Record<string, string> = {};
+    for (const key of Object.keys(next)) {
+      if (!Object.is(next[key], cfg[key])) patch[key] = next[key] ?? '';
+    }
+    if (Object.keys(patch).length > 0) dispatchCfg({ type: 'editMany', patch });
+  };
   const [info, setInfo] = useState('');
   const [error, setError] = useState('');
   const [digits, setDigits] = useState(String(list ? list.dirDigits : 3));
   const [digitsInfo, setDigitsInfo] = useState('');
   const [digitsError, setDigitsError] = useState('');
-  const [features, setFeatures] = useState<GateFeatures>(() => featuresOf(prefs));
+  const savedFeatures = useMemo(() => featuresOf(prefs), [prefs]);
+  const [featuresModel, dispatchFeatures] = useReducer(
+    reduceEditModel<GateFeatures & Record<string, unknown>>,
+    undefined,
+    () =>
+      createEditModel<GateFeatures & Record<string, unknown>>(
+        { ...savedFeatures },
+        prefsReload.revision,
+      ),
+  );
+  const features = shownValues(featuresModel);
+  const savedCfgRef = useRef(savedCfg);
+  savedCfgRef.current = savedCfg;
+  const savedFeaturesRef = useRef(savedFeatures);
+  savedFeaturesRef.current = savedFeatures;
+  const cfgReloadKey = `${prefsReload.revision ?? ''}|${JSON.stringify(savedCfg)}`;
+  const featuresReloadKey = `${prefsReload.revision ?? ''}|${JSON.stringify(savedFeatures)}`;
+  const prevCfgReloadKeyRef = useRef(cfgReloadKey);
+  const prevFeaturesReloadKeyRef = useRef(featuresReloadKey);
+  useEffect(() => {
+    if (prefsReload.failed) {
+      dispatchCfg({ type: 'reloadFailed', error: prefsReload.error });
+      dispatchFeatures({ type: 'reloadFailed', error: prefsReload.error });
+      return;
+    }
+    if (cfgReloadKey !== prevCfgReloadKeyRef.current) {
+      prevCfgReloadKeyRef.current = cfgReloadKey;
+      dispatchCfg({
+        type: 'reloaded',
+        values: savedCfgRef.current,
+        revision: prefsReload.revision,
+      });
+    }
+    if (featuresReloadKey !== prevFeaturesReloadKeyRef.current) {
+      prevFeaturesReloadKeyRef.current = featuresReloadKey;
+      dispatchFeatures({
+        type: 'reloaded',
+        values: { ...savedFeaturesRef.current },
+        revision: prefsReload.revision,
+      });
+    }
+  }, [
+    prefsReload.failed,
+    prefsReload.error,
+    prefsReload.revision,
+    cfgReloadKey,
+    featuresReloadKey,
+  ]);
   const [featuresInfo, setFeaturesInfo] = useState('');
   const [featuresError, setFeaturesError] = useState('');
-  const [tracker, setTracker] = useState(() => trackerOf(prefs).enabled);
+  const savedTracker = trackerOf(prefs).enabled;
+  const [trackerModel, dispatchTracker] = useReducer(
+    reduceEditModel<{ enabled: boolean } & Record<string, unknown>>,
+    undefined,
+    () =>
+      createEditModel<{ enabled: boolean } & Record<string, unknown>>(
+        { enabled: savedTracker },
+        prefsReload.revision,
+      ),
+  );
+  const tracker = shownValues(trackerModel).enabled;
+  const savedTrackerRef = useRef(savedTracker);
+  savedTrackerRef.current = savedTracker;
+  useEffect(() => {
+    if (prefsReload.failed) {
+      dispatchTracker({ type: 'reloadFailed', error: prefsReload.error });
+    } else {
+      dispatchTracker({
+        type: 'reloaded',
+        values: { enabled: savedTrackerRef.current },
+        revision: prefsReload.revision,
+      });
+    }
+  }, [prefsReload.failed, prefsReload.error, prefsReload.revision, savedTracker]);
   const [trackerInfo, setTrackerInfo] = useState('');
   const [trackerError, setTrackerError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
   const [dialog, confirm] = useConfirm();
-
-  useEffect(() => {
-    setCfg(initialCfg());
-    setFeatures(featuresOf(prefs));
-    setTracker(trackerOf(prefs).enabled);
-  }, [initialCfg, prefs, is1812]);
 
   const listDirDigits = list ? list.dirDigits : 3;
   useEffect(() => {
@@ -233,29 +324,72 @@ export function GateConfig({
           : []),
       ];
 
+  // Compute area-code lock from the saved baseline, not the unsaved edit.
+  useEffect(() => {
+    const savedAreaCodeField = areaCodeOptionsFor(caps, savedCfg.areaCodes);
+    const lockedKeys: string[] = [];
+    if (hideApb) lockedKeys.push('antiPassBack');
+    if (savedAreaCodeField.hidden || savedAreaCodeField.locked) lockedKeys.push('areaCodes');
+    if (lockedKeys.length > 0) dispatchCfg({ type: 'lockFields', keys: lockedKeys });
+  }, [caps, hideApb, savedCfg.areaCodes]);
+
   async function save() {
+    if (savingRef.current) return;
+    if (cfgModel.revision === null) {
+      setError('Reloading preferences. Try saving again in a moment.');
+      return;
+    }
+    const basedOn = cfgModel.revision;
+    const snapshot = requestBody(cfgModel);
+    const editedKeys = Object.keys(snapshot);
+    if (editedKeys.length === 0) {
+      setError('');
+      setInfo('No changes to save.');
+      return;
+    }
+    savingRef.current = true;
+    setSaving(true);
     setError('');
     setInfo('Saving…');
-    const areaCodeField = areaCodeOptionsFor(caps, cfg.areaCodes);
-    const payload = is1812
-      ? Object.fromEntries(SERIES1812_GATE_CONFIG_KEYS.map((key) => [key, cfg[key] ?? '']))
-      : sanitizeGateConfigForCapabilities(
-          {
-            siteName: cfg.siteName ?? '',
-            memorySize: cfg.memorySize ?? '',
-            areaCodes: areaCodeField.locked ? areaCodeField.options[0] : (cfg.areaCodes ?? ''),
-            antiPassBack: cfg.antiPassBack === 'Y' ? 'Y' : 'N',
-            interface1816: cfg.interface1816 === 'Y' ? 'Y' : 'N',
-          },
-          caps,
-        );
+    dispatchCfg({ type: 'submit' });
+    const allowedKeys = is1812
+      ? new Set<string>(SERIES1812_GATE_CONFIG_KEYS)
+      : new Set<string>(GATE_CONFIG_KEYS);
+    const areaCodeField = areaCodeOptionsFor(caps, savedCfg.areaCodes);
+    const partial: Record<string, string> = {};
+    for (const key of editedKeys) {
+      if (!allowedKeys.has(key)) continue;
+      if (hideApb && key === 'antiPassBack') continue;
+      if (areaCodeField.hidden && key === 'areaCodes') continue;
+      if (key === 'antiPassBack' || key === 'interface1816') {
+        partial[key] = snapshot[key] === 'Y' ? 'Y' : 'N';
+      } else if (key === 'areaCodes' && areaCodeField.locked) {
+        partial[key] = areaCodeField.options[0] ?? '';
+      } else {
+        partial[key] = snapshot[key] ?? '';
+      }
+    }
+    const payload =
+      is1812 || !('antiPassBack' in partial)
+        ? partial
+        : sanitizeGateConfigForCapabilities(partial, caps);
     try {
-      await gapi('PUT', '/prefs', { gateConfig: payload });
+      const reply = await prefsReload.savePrefs({ gateConfig: payload }, basedOn);
+      dispatchCfg({
+        type: 'saveOk',
+        submitted: snapshot,
+        answer: reply.gateConfig,
+        revision: reply.revision ?? basedOn,
+      });
       setInfo('Saved. Pulls and sends will use these.');
       await onSaved();
     } catch (err) {
+      dispatchCfg({ type: 'saveFailed' });
       setInfo('');
       setError(`Save failed: ${errorText(err)}`);
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
     }
   }
 
@@ -266,41 +400,77 @@ export function GateConfig({
    * @param on - `boolean` value.
    */
   async function toggle(key: keyof GateFeatures, on: boolean) {
-    const next = { ...features, [key]: on };
-    setFeatures(next);
+    if (savingRef.current) return;
+    if (featuresModel.revision === null) {
+      setFeaturesError('Reloading preferences. Try saving again in a moment.');
+      return;
+    }
+    const basedOn = featuresModel.revision;
+    savingRef.current = true;
+    setSaving(true);
+    dispatchFeatures({ type: 'edit', key, value: on });
+    dispatchFeatures({ type: 'submit', keys: [key] });
     setFeaturesError('');
     setFeaturesInfo('Saving…');
     try {
-      await gapi('PUT', '/prefs', { features: next });
+      const reply = await prefsReload.savePrefs({ features: { [key]: on } }, basedOn);
+      dispatchFeatures({
+        type: 'saveOk',
+        submitted: { [key]: on },
+        answer: reply.features ? { [key]: reply.features[key] ?? on } : { [key]: on },
+        revision: reply.revision ?? basedOn,
+      });
       setFeaturesInfo('Saved.');
       await onSaved();
     } catch (err) {
-      setFeatures(features);
+      // Immediate-save switch reverts to saved value after failed save.
+      dispatchFeatures({ type: 'saveFailed' });
+      dispatchFeatures({ type: 'discard', keys: [key] });
       setFeaturesInfo('');
       setFeaturesError(`Save failed: ${errorText(err)}`);
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
     }
   }
 
   async function toggleTracker(on: boolean) {
-    setTracker(on);
+    if (savingRef.current) return;
+    if (trackerModel.revision === null) {
+      setTrackerError('Reloading preferences. Try saving again in a moment.');
+      return;
+    }
+    const basedOn = trackerModel.revision;
+    savingRef.current = true;
+    setSaving(true);
+    dispatchTracker({ type: 'edit', key: 'enabled', value: on });
+    dispatchTracker({ type: 'submit', keys: ['enabled'] });
     setTrackerError('');
     setTrackerInfo('Saving…');
     try {
-      await gapi('PUT', '/prefs', {
-        tracker: on
-          ? {
-              enabled: true,
-              tracker1: Boolean(prefs.tracker?.tracker1),
-              tracker2: Boolean(prefs.tracker?.tracker2),
-            }
-          : { enabled: false, tracker1: false, tracker2: false },
+      const reply = await prefsReload.savePrefs(
+        {
+          tracker: on ? { enabled: true } : { enabled: false, tracker1: false, tracker2: false },
+        },
+        basedOn,
+      );
+      dispatchTracker({
+        type: 'saveOk',
+        submitted: { enabled: on },
+        answer: { enabled: reply.tracker?.enabled ?? on },
+        revision: reply.revision ?? basedOn,
       });
       setTrackerInfo('Saved.');
       await onSaved();
     } catch (err) {
-      setTracker(!on);
+      // Immediate-save switch reverts to saved value after failed save.
+      dispatchTracker({ type: 'saveFailed' });
+      dispatchTracker({ type: 'discard', keys: ['enabled'] });
       setTrackerInfo('');
       setTrackerError(`Save failed: ${errorText(err)}`);
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
     }
   }
 
@@ -363,8 +533,24 @@ export function GateConfig({
           {mismatch} They must match, or pulls and sends fail.
         </Alert>
       ))}
+      {prefsReload.failed && (
+        <Alert severity="error" role="alert">
+          <Inline gap={8} align="center" wrap>
+            <span>Could not reload preferences ({prefsReload.error}). Retry before saving.</span>
+            <Button
+              size="s"
+              variant="tonal"
+              onClick={() => {
+                void prefsReload.retry();
+              }}
+            >
+              Retry
+            </Button>
+          </Inline>
+        </Alert>
+      )}
       <Inline gap={16} align="center" wrap>
-        <Button variant="filled" disabled={pageDisabled} onClick={save}>
+        <Button variant="filled" disabled={pageDisabled || saving} onClick={save}>
           Save gate configuration
         </Button>
         {info && (
@@ -373,17 +559,21 @@ export function GateConfig({
           </Typography>
         )}
       </Inline>
+      <DroppedEditsNotice
+        fields={cfgModel.droppedByReload}
+        lockedFields={cfgModel.lockedByReload}
+      />
       {error && <Alert severity="error">{error}</Alert>}
 
       {!is1812 && !hideTracker && (
         <Stack gap={4}>
           <ToggleRow
-            disabled={pageDisabled}
+            disabled={pageDisabled || saving}
             control={
               <Switch
                 aria-label="Tracker expansion boards"
                 checked={tracker}
-                disabled={pageDisabled}
+                disabled={pageDisabled || saving}
                 onChange={(event) => toggleTracker(event.detail.checked)}
               />
             }
@@ -396,7 +586,7 @@ export function GateConfig({
                 </Typography>
               )
             }
-            description='Shows the "Additional relays" choices on the Relays page. Saved for this page only, not sent to the gate.'
+            description={`Shows the "Additional relays" choices on the Relays page. ${trackerSyncNote(gate.dkCloudEnabled)}`}
           />
           {trackerError && <Alert severity="error">{trackerError}</Alert>}
         </Stack>
@@ -418,22 +608,22 @@ export function GateConfig({
           </Typography>
           <Inline gap={20} align="center" wrap>
             <FieldRow
-              disabled={pageDisabled}
+              disabled={pageDisabled || saving}
               control={
                 <Switch
                   checked={features.floors}
-                  disabled={pageDisabled}
+                  disabled={pageDisabled || saving}
                   onChange={(event) => toggle('floors', event.detail.checked)}
                 />
               }
               label="Floors (Residents Floor column and field, Security Levels Floors column)"
             />
             <FieldRow
-              disabled={pageDisabled}
+              disabled={pageDisabled || saving}
               control={
                 <Switch
                   checked={features.elevators}
-                  disabled={pageDisabled}
+                  disabled={pageDisabled || saving}
                   onChange={(event) => toggle('elevators', event.detail.checked)}
                 />
               }

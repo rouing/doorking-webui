@@ -740,6 +740,8 @@ test('resolveEffectiveBranding and resolvePortalBranding prioritize lookup and m
       supportsRelay0: true,
       supportsCards: true,
       supportsSecurityLevels: true,
+      supportsDkCloud: false,
+      supportsLocalSerialSend: true,
       serialBauds: [9600, 19200],
       localRelays: true,
       manualRelayRefreshOnly: false,

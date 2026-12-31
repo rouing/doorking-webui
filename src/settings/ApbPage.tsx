@@ -146,6 +146,8 @@ function Resync({ settings, all, list }: ResyncProps) {
   const pageDisabled = usePageDisabled();
   const enabled = settings.current(all) === 'Yes';
   const cur = settings.current(list);
+  // Device IDs with an unsaved change stay visible, so Save never sends a value the page does not show.
+  const showList = enabled || (cur !== '' && list.key in settings.edits);
   const slots = (cur || ',,,,').split(',');
   return (
     <Stack gap={10}>
@@ -165,7 +167,7 @@ function Resync({ settings, all, list }: ResyncProps) {
           }}
         />
       </Inline>
-      {enabled && (
+      {showList && (
         <Stack gap={6}>
           <Typography variant="labelMedium" tone="muted" style={{ fontWeight: 500 }}>
             Re-Sync List (optional device IDs)
@@ -333,7 +335,7 @@ export function ApbPage({ gapi, relayLabels, relays: shown }: ApbPageProps) {
                 onChange={(event) => settings.edit(en, event.detail.checked ? 'Yes' : 'No')}
               />
             </Inline>
-            {schedOn && (
+            {(schedOn || tm.key in settings.edits || dy.key in settings.edits) && (
               <Stack gap={10}>
                 <TimeBox
                   label="Re-Sync time"
@@ -355,7 +357,10 @@ export function ApbPage({ gapi, relayLabels, relays: shown }: ApbPageProps) {
       visible: apbOn,
     },
   ];
-  const rows = allRows.filter((entry) => entry.visible);
+  // Rows with an unsaved change stay visible while APB is off, so Save never sends a hidden value.
+  const rows = allRows.filter(
+    (entry) => entry.visible || entry.fields.some((field) => field && field.key in settings.edits),
+  );
   const intro =
     'Set the anti-pass back mode, In/Out relays (up to 10 each), facility counter, one-time re-sync functions and the scheduled Re-Sync All. Anti-pass back applies only to cards in security levels 02–27; levels 01, 28, 29 and 30 are never limited by it. Clear sets every setting on this page back to unset. Edits go to the working copy (blue = unsaved, green = saved but not sent to the gate).';
   if (phone) {

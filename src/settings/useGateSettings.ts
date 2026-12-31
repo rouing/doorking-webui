@@ -4,11 +4,15 @@
  * Gate settings from the working copy of names.bin, with unsaved edits kept on the page (keyed by setting).
  * Save writes them into the working copy; settings saved but not yet on the gate are "pending".
  */
-import { useCallback, useContext, useEffect, useRef, useState } from 'react';
-import type { GateCapabilities, GateSettingRow, SettingsReply } from '../types.ts';
-import { errorText, useGateCapabilities, WorkingCopySavedContext, type GateApi } from '../api.ts';
-import { isAbortError, useRequestGuard } from '../lib/request-guard.ts';
+import { useCallback, useContext, useEffect, useReducer, useRef } from 'react';
+import { GateEventGenContext, GateResourcesContext, useResourceState } from '../gate-data.ts';
+import { createEditModel, reduceEditModel, requestBody, shownValues } from '../lib/form-edits.ts';
+import type { GateCapabilities, GateSettingRow } from '../types.ts';
+import { useGateCapabilities, WorkingCopySavedContext, type GateApi } from '../api.ts';
+import { reconcileLockedBitfield } from '../lib/prefs-forms.ts';
 import { stripMaskedSecretEdits } from './setting-value-1812.ts';
+
+const SHARED_RELAY_BITFIELD_KEYS = ['relayPostalSwitch', 'relayRotaryDial9'] as const;
 
 /** Formats a gate setting value for tooltips/diffs, rendering empty strings explicitly. */
 export const formatSettingDisplay = (value: string) => (value === '' ? '(empty)' : `"${value}"`);
@@ -21,33 +25,6 @@ export function filterSettingsByCapabilities(
   return fields.filter((row) => !(row.requires && !capabilities?.[row.requires]));
 }
 
-/**
- * Runs a `PUT /settings` save that survives unmount (only skips local React updates when unmounted)
- * while ignoring results when `gapi` has switched to a different gate.
- */
-export async function runGateSettingsSave<T>(opts: {
-  reqGapi: GateApi;
-  getCurrentGapi: () => GateApi;
-  isMounted: () => boolean;
-  body: Record<string, string>;
-  onClearEdits: (body: Record<string, string>) => void;
-  load: () => Promise<void>;
-  saved: () => T | Promise<T>;
-}) {
-  const result = await opts.reqGapi<{
-    changed: { name: string; from: string; to: string }[];
-    changedBlocks: number[];
-  }>('PUT', '/settings', opts.body);
-  if (opts.getCurrentGapi() !== opts.reqGapi) return null;
-  if (opts.isMounted()) {
-    opts.onClearEdits(opts.body);
-    await Promise.all([opts.load(), opts.saved()]);
-  } else {
-    await opts.saved();
-  }
-  return result;
-}
-
 export type GateSettings = ReturnType<typeof useGateSettings>;
 
 /**
@@ -56,18 +33,41 @@ export type GateSettings = ReturnType<typeof useGateSettings>;
  * @param gapi - Gate-scoped API fetch helper.
  * @returns Operation result.
  */
-export function useGateSettings(gapi: GateApi) {
+const isRelayKeyLocked = (key: string, lockedRelays: readonly number[]): boolean =>
+  lockedRelays.some(
+    (relay) => key.startsWith(`relay${relay}`) && !/^\d/.test(key.slice(`relay${relay}`.length)),
+  );
+
+export function useGateSettings(gapi: GateApi, lockedRelays: readonly number[] = []) {
   const saved = useContext(WorkingCopySavedContext);
+  const resources = useContext(GateResourcesContext);
+  const settingsResource = resources?.settings ?? null;
+  const settingsState = useResourceState(settingsResource);
   const capabilities = useGateCapabilities();
-  const [reply, setReply] = useState<SettingsReply | null>(null);
-  const [error, setError] = useState('');
-  const [edits, setEdits] = useState<Record<string, string>>({});
-  const [saving, setSaving] = useState(false);
-  const savingRef = useRef(false);
+  const gateEventGen = useContext(GateEventGenContext);
+  const lastGateEventGenRef = useRef(gateEventGen);
+  const lockedRelaysKey = lockedRelays.join(',');
+  const lockedRelaysRef = useRef(lockedRelays);
+  lockedRelaysRef.current = lockedRelays;
+  const reply = settingsState.data;
+  const error = settingsState.error;
+  const [model, dispatchModel] = useReducer(
+    reduceEditModel<Record<string, string>>,
+    undefined,
+    () => createEditModel<Record<string, string>>({}, settingsState.revision),
+  );
+  const saving = settingsState.saving;
+  const reloadFailed = Boolean(settingsState.error);
+  const edits: Record<string, string> = {};
+  for (const [k, entry] of Object.entries(model.entries)) {
+    if (entry !== undefined) edits[k] = entry.value;
+  }
+  const shown = shownValues(model);
   const mountedRef = useRef(true);
   const gapiRef = useRef(gapi);
   gapiRef.current = gapi;
-  const loadGuard = useRequestGuard();
+  const ownSaveSeqRef = useRef(0);
+  const ownSaveIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -77,43 +77,92 @@ export function useGateSettings(gapi: GateApi) {
   }, []);
 
   const load = useCallback(async () => {
-    const token = loadGuard.begin();
-    try {
-      const next = await gapi<SettingsReply>('GET', '/settings', undefined, {
-        signal: token.signal,
-      });
-      if (token.isCurrent()) {
-        setReply(next);
-        setError('');
-      }
-    } catch (err) {
-      if (isAbortError(err) || !token.isCurrent()) return;
-      setReply(null);
-      setError(errorText(err));
-    } finally {
-      token.done();
+    if (!settingsResource) return;
+    await settingsResource.load();
+  }, [settingsResource]);
+
+  // Reconcile local edit model on every snapshot, capability, or lock change (even with unchanged revision).
+  // Skip the owner's emission from our own in-flight save so saveOk runs first and typing during save survives.
+  useEffect(() => {
+    if (settingsState.error && !settingsState.loading) {
+      dispatchModel({ type: 'reloadFailed', error: settingsState.error });
     }
-  }, [gapi, loadGuard]);
+    const next = settingsState.data;
+    if (!next) return;
+    const isOwnSave =
+      settingsState.origin.kind === 'save' &&
+      ownSaveIdRef.current !== null &&
+      settingsState.origin.submissionId === ownSaveIdRef.current;
+    if (isOwnSave) return;
+    // Keep secrets out of the baseline; masked values stay only in `settingsState.data`.
+    const nextValues = Object.fromEntries(
+      next.fields.map((row) => [row.key, row.secret ? '' : row.value]),
+    );
+    const editableVisible = new Set(
+      filterSettingsByCapabilities(next.fields, capabilities)
+        .filter((row) => row.editable)
+        .map((row) => row.key),
+    );
+    const lockedKeys = next.fields
+      .filter(
+        (row) =>
+          !editableVisible.has(row.key) || isRelayKeyLocked(row.key, lockedRelaysRef.current),
+      )
+      .map((row) => row.key);
+    const secretKeys = next.fields.filter((row) => row.secret).map((row) => row.key);
+    dispatchModel({
+      type: 'reloaded',
+      values: nextValues,
+      lockedKeys,
+      secretKeys,
+      revision: settingsState.revision,
+    });
+  }, [
+    settingsState.data,
+    settingsState.revision,
+    settingsState.origin,
+    settingsState.error,
+    settingsState.loading,
+    capabilities,
+    lockedRelaysKey,
+  ]);
 
   useEffect(() => {
-    setReply(null);
-    setError('');
-    setEdits({});
-    savingRef.current = false;
-    setSaving(false);
+    dispatchModel({ type: 'discard' });
     void load();
-    return () => {
-      loadGuard.abort();
-    };
-  }, [load, loadGuard]);
+  }, [gapi, load]);
+
+  // Reload saved baselines on live `gate` events without discarding unsaved edits.
+  useEffect(() => {
+    if (lastGateEventGenRef.current === gateEventGen) return;
+    lastGateEventGenRef.current = gateEventGen;
+    void load();
+  }, [gateEventGen, load]);
+
+  useEffect(() => {
+    const locked = lockedRelaysRef.current;
+    if (locked.length === 0) return;
+    const keys = Object.keys(model.entries).filter((k) => isRelayKeyLocked(k, locked));
+    if (keys.length > 0) dispatchModel({ type: 'lockFields', keys });
+    for (const bitKey of SHARED_RELAY_BITFIELD_KEYS) {
+      const entry = model.entries[bitKey];
+      const savedVal = model.saved[bitKey];
+      if (!entry || savedVal === undefined) continue;
+      const reconciled = reconcileLockedBitfield(entry.value, savedVal, locked);
+      if (reconciled === entry.value) continue;
+      if (reconciled === savedVal) {
+        dispatchModel({ type: 'discard', keys: [bitKey] });
+      } else {
+        dispatchModel({ type: 'edit', key: bitKey, value: reconciled });
+      }
+    }
+  }, [lockedRelaysKey, model.entries, model.saved]);
 
   const allFields = reply ? reply.fields : [];
   const fields = filterSettingsByCapabilities(allFields, capabilities);
-  const current = (setting: GateSettingRow): string => edits[setting.key] ?? setting.value;
+  const current = (setting: GateSettingRow): string => shown[setting.key] ?? setting.value;
   const edit = (setting: GateSettingRow, value: string) =>
-    setEdits(({ [setting.key]: _, ...rest }) =>
-      value === setting.value ? rest : { ...rest, [setting.key]: value },
-    );
+    dispatchModel({ type: 'edit', key: setting.key, value });
   const field = (key: string) => allFields.find((setting) => setting.key === key);
   const pending = allFields.filter((setting) => setting.value !== setting.gate);
   const boardFile = reply
@@ -127,48 +176,70 @@ export function useGateSettings(gapi: GateApi) {
    * @returns Promise resolving to the operation result.
    */
   const save = async (keys?: string[]) => {
-    if (savingRef.current) return null;
-    const rawBody = keys
-      ? Object.fromEntries(Object.entries(edits).filter(([k]) => keys.includes(k)))
-      : { ...edits };
+    if (!settingsResource || saving || model.revision === null) return null;
+    const basedOn = model.revision;
+    const editableKeys = new Set(fields.filter((row) => row.editable).map((row) => row.key));
+    const rawAll = requestBody(model);
+    const rawBody: Record<string, string> = {};
+    for (const [k, v] of Object.entries(rawAll)) {
+      if (v === undefined) continue;
+      if (keys && !keys.includes(k)) continue;
+      if (!editableKeys.has(k) || isRelayKeyLocked(k, lockedRelaysRef.current)) continue;
+      if (
+        (SHARED_RELAY_BITFIELD_KEYS as readonly string[]).includes(k) &&
+        lockedRelaysRef.current.length > 0
+      ) {
+        const savedVal = model.saved[k] ?? '';
+        const reconciled = reconcileLockedBitfield(v, savedVal, lockedRelaysRef.current);
+        if (reconciled === savedVal) continue;
+        rawBody[k] = reconciled;
+        continue;
+      }
+      rawBody[k] = v;
+    }
     const body = stripMaskedSecretEdits(fields, rawBody);
     if (Object.keys(body).length === 0) return null;
     const reqGapi = gapi;
-    savingRef.current = true;
-    setSaving(true);
+    const secretKeys = fields.filter((row) => row.secret && row.key in body).map((row) => row.key);
+    const submissionId = `settings-${++ownSaveSeqRef.current}`;
+    ownSaveIdRef.current = submissionId;
+    dispatchModel({ type: 'submit', keys: Object.keys(body) });
     try {
-      return await runGateSettingsSave({
-        reqGapi,
-        getCurrentGapi: () => gapiRef.current,
-        isMounted: () => mountedRef.current,
-        body,
-        onClearEdits: (savedBody) =>
-          setEdits((current) =>
-            Object.fromEntries(
-              Object.entries(current).filter(([k, v]) => !(k in savedBody && savedBody[k] === v)),
-            ),
-          ),
-        load,
-        saved,
+      const saveReply = await settingsResource.save(body, basedOn, undefined, submissionId);
+      if (gapiRef.current !== reqGapi || !mountedRef.current) return null;
+      dispatchModel({
+        type: 'saveOk',
+        submitted: body,
+        secretKeys,
+        revision: saveReply.revision ?? basedOn,
       });
+      if (saved) await saved();
+      const changed = saveReply as unknown as {
+        changed?: { name: string; from: string; to: string }[];
+        changedBlocks?: number[];
+      };
+      return {
+        changed: Array.isArray(changed.changed) ? changed.changed : [],
+        changedBlocks: Array.isArray(changed.changedBlocks) ? changed.changedBlocks : [],
+        ...(saveReply.revision !== undefined ? { revision: saveReply.revision } : {}),
+      };
     } catch (err) {
+      dispatchModel({ type: 'saveFailed' });
       if (gapiRef.current !== reqGapi || !mountedRef.current) return null;
       throw err;
     } finally {
-      if (gapiRef.current === reqGapi) {
-        savingRef.current = false;
-        if (mountedRef.current) setSaving(false);
-      }
+      ownSaveIdRef.current = null;
     }
   };
-  const discard = (keys?: string[]) =>
-    setEdits((current) =>
-      keys ? Object.fromEntries(Object.entries(current).filter(([k]) => !keys.includes(k))) : {},
-    );
+  const discard = (keys?: string[]) => dispatchModel({ type: 'discard', keys });
 
   return {
     reply,
     error,
+    reloadFailed,
+    droppedByReload: model.droppedByReload,
+    lockedByReload: model.lockedByReload,
+    secretFields: allFields.filter((row) => row.secret).map((row) => row.key),
     fields,
     edits,
     saving,

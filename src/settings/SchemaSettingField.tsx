@@ -101,15 +101,18 @@ export function SchemaSettingField({
   }
 
   if (setting.secret) {
-    const masked = isMaskedSecret(value);
+    const editValue = settings.edits[setting.key] ?? '';
+    const hasSavedMask = isMaskedSecret(setting.value) && !editValue;
     return (
       <Inline gap={8} align="flex-start" wrap title={title}>
         <NativeField
           type={revealSecret ? 'text' : 'password'}
-          value={masked ? '' : value}
-          placeholder={masked ? 'Unchanged (hidden)' : undefined}
+          value={isMaskedSecret(editValue) ? '' : editValue}
+          placeholder={hasSavedMask ? 'Unchanged (hidden)' : undefined}
           error={Boolean(invalid)}
-          supportingText={invalid ?? (masked ? 'Leave blank to keep the current value.' : helper)}
+          supportingText={
+            invalid ?? (hasSavedMask ? 'Leave blank to keep the current value.' : helper)
+          }
           maxLength={setting.maxLength ?? undefined}
           autoComplete="new-password"
           aria-label={setting.name}
@@ -119,7 +122,7 @@ export function SchemaSettingField({
           onChange={(event) => {
             const next = event.target.value;
             if (!shouldSubmitSecretEdit(setting, next)) {
-              settings.edit(setting, setting.value);
+              settings.edit(setting, '');
               return;
             }
             settings.edit(setting, next);

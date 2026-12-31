@@ -20,9 +20,12 @@ import type {
   BoardRevision,
   CameraChannel,
   CameraSettings,
+  CloudSnapshotRestoreReply,
+  CloudSnapshotSummary,
   ConnType,
   DeviceRange,
   DirectConnType,
+  DkCloudDiscoverSystem,
   GateAlertSettings,
   GateCapabilities,
   GateConfig,
@@ -283,12 +286,19 @@ export function formatClaimCode(raw: string): string {
   return clean.length > 4 ? `${clean.slice(0, 4)}-${clean.slice(4)}` : clean;
 }
 
+/** DK Cloud overlay fields sent when enabling, disabling, or rebinding a gate. */
+export interface DkCloudOverlayChoice {
+  dkCloudEnabled?: boolean;
+  dkCloudEntrySystemId?: string | null;
+}
+
 interface AddGateProfileOptions {
   boardModel?: BoardModel | null;
   boardRevision?: BoardRevision | null;
   memPlus?: MemPlus | null;
   supportsMemPlus?: boolean;
   supportsApb?: boolean;
+  dkCloud?: DkCloudOverlayChoice;
 }
 
 /**
@@ -321,6 +331,13 @@ export function addGatePayload(
   const boardModel = profile?.boardModel ?? null;
   const boardRevision = boardModel !== null ? (profile?.boardRevision ?? null) : null;
   const memPlus = profile?.supportsMemPlus ? (profile.memPlus ?? null) : null;
+  const dkCloudFields =
+    profile?.dkCloud?.dkCloudEnabled === true && profile.dkCloud.dkCloudEntrySystemId
+      ? {
+          dkCloudEnabled: true,
+          dkCloudEntrySystemId: profile.dkCloud.dkCloudEntrySystemId,
+        }
+      : {};
   return {
     ...(phoneNumber && { phoneNumber }),
     masterCode: form.masterCode,
@@ -330,8 +347,24 @@ export function addGatePayload(
     ...(boardRevision !== null && { boardRevision }),
     ...(memPlus !== null && { memPlus }),
     ...link,
+    ...dkCloudFields,
     gateConfig: nextConfig,
   };
+}
+
+function dkCloudLoginFields(dkCloud?: DkCloudOverlayChoice): Record<string, unknown> {
+  if (!dkCloud) return {};
+  if (dkCloud.dkCloudEnabled === false) return { dkCloudEnabled: false };
+  if (dkCloud.dkCloudEnabled === true) {
+    return {
+      dkCloudEnabled: true,
+      ...(dkCloud.dkCloudEntrySystemId
+        ? { dkCloudEntrySystemId: dkCloud.dkCloudEntrySystemId }
+        : {}),
+    };
+  }
+  if (dkCloud.dkCloudEntrySystemId) return { dkCloudEntrySystemId: dkCloud.dkCloudEntrySystemId };
+  return {};
 }
 
 /**
@@ -342,21 +375,482 @@ export function addGatePayload(
  * @param connType - The chosen connection type.
  * @param [savedConnType] - The gate's saved connection type (missing means DKS Cellular).
  * @param [profile] - Optional changed board-profile keys to spread at top level.
+ * @param [dkCloud] - Optional DK Cloud overlay fields.
  * @returns Computed result.
  */
-export function gateLoginPayload(
-  form: GateLinkForm & { masterCode: string },
+/**
+ * Builds the `PUT /login` body directly from the edit model's `edits` snapshot.
+ * Untouched link fields are never included unless `connType` itself changed.
+ */
+const sharedLinkKeys = (a: ConnType, b: ConnType): ReadonlySet<string> => {
+  const keysA = Object.keys(gateLinkFields(EMPTY_GATE_LINK_FORM, a));
+  const keysB = new Set(Object.keys(gateLinkFields(EMPTY_GATE_LINK_FORM, b)));
+  return new Set(keysA.filter((k) => keysB.has(k)));
+};
+
+export function loginFormRequest(
+  shown: GateLinkForm & { masterCode: string },
+  edits: Readonly<Partial<GateLinkForm & { masterCode: string }>>,
   connType: ConnType,
   savedConnType?: ConnType | null,
   profile?: Record<string, unknown>,
+  dkCloud?: DkCloudOverlayChoice,
+  expectedRevision?: string | null,
 ): Record<string, unknown> {
-  const masterCode = form.masterCode.trim();
+  const prevType = savedConnType ?? DEFAULT_CONN_TYPE;
+  const masterCode = (edits.masterCode ?? '').trim();
+  const connTypeChanged = connType !== prevType;
+  const rawLink = gateLinkFields(shown, connType);
+  const shared = connTypeChanged ? sharedLinkKeys(prevType, connType) : null;
+  const link = Object.fromEntries(
+    Object.entries(rawLink).filter(([key]) => {
+      if (Object.prototype.hasOwnProperty.call(edits, key)) return true;
+      // Never re-send untouched fields shared by both old and new connection types.
+      return connTypeChanged && !(shared?.has(key) ?? false);
+    }),
+  );
   return {
+    ...(expectedRevision ? { expectedRevision } : {}),
     ...(masterCode && { masterCode }),
-    ...(connType !== (savedConnType ?? DEFAULT_CONN_TYPE) && { connType }),
-    ...gateLinkFields(form, connType),
+    ...(connTypeChanged && { connType }),
+    ...link,
     ...(profile ?? {}),
+    ...dkCloudLoginFields(dkCloud),
   };
+}
+
+/** UI visibility and action availability for the DK Cloud section in Gate login settings. */
+export interface DkCloudControlsState {
+  showSection: boolean;
+  canEnable: boolean;
+  canFind: boolean;
+  canDisable: boolean;
+  leavingSupportedConnType: boolean;
+}
+
+/**
+ * Decides which DK Cloud controls are shown/available for Edit Gate based on server support,
+ * current binding, and whether the chosen connection type supports DK Cloud.
+ */
+export function dkCloudControlsState(input: {
+  cloudWebEnabled: boolean;
+  dkCloudEnabled: boolean;
+  supportsDkCloud: boolean;
+}): DkCloudControlsState {
+  return {
+    showSection: (input.cloudWebEnabled && input.supportsDkCloud) || input.dkCloudEnabled,
+    canEnable: input.cloudWebEnabled && !input.dkCloudEnabled && input.supportsDkCloud,
+    canFind: input.cloudWebEnabled && input.supportsDkCloud,
+    canDisable: input.dkCloudEnabled,
+    leavingSupportedConnType: input.dkCloudEnabled && !input.supportsDkCloud,
+  };
+}
+
+/** Builds a cache key for DK Cloud discovery inputs so changes drop stale results. */
+export function dkCloudDiscoveryKey(inputs: {
+  connType: ConnType;
+  dksUser: string;
+  dksPassword: string;
+  phoneNumber?: string;
+  dksPhone?: string;
+  masterCode?: string;
+}): string {
+  return JSON.stringify([
+    inputs.connType,
+    inputs.dksUser.trim(),
+    inputs.dksPassword,
+    (inputs.phoneNumber ?? '').trim(),
+    (inputs.dksPhone ?? '').trim(),
+    (inputs.masterCode ?? '').trim(),
+  ]);
+}
+
+/** Discovery result and selection kept together and keyed by the inputs that produced them. */
+export interface DkCloudDiscoveryState {
+  key: string;
+  systems: DkCloudDiscoverSystem[];
+  selectedId: string;
+}
+
+/** Complete UI state for the DK Cloud toggle and discovery lifecycle. */
+export interface DkCloudSetupState {
+  enabled: boolean;
+  seq: number;
+  currentKey: string;
+  discovering: boolean;
+  error: string;
+  notice: string;
+  /** Saved entry system binding that a pending Disable was made against. */
+  pendingDisableBinding: string | null;
+  /** Login revision active when the current discovery started or succeeded. */
+  discoveryRevision: string | null;
+  discovery: DkCloudDiscoveryState | null;
+}
+
+/** Transitions for the shared DK Cloud setup state machine. */
+export type DkCloudSetupEvent =
+  | { type: 'reset'; enabled: boolean; currentKey: string }
+  | {
+      type: 'reconcile';
+      prevSavedEnabled: boolean;
+      nextSavedEnabled: boolean;
+      prevSavedEntrySystemId?: string | null;
+      nextSavedEntrySystemId?: string | null;
+      prevRevision?: string | null;
+      nextRevision?: string | null;
+      currentKey: string;
+    }
+  | {
+      type: 'toggle';
+      enabled: boolean;
+      savedBinding?: string | null;
+    }
+  | { type: 'sidecarUnavailable'; savedEnabled: boolean }
+  | { type: 'inputsChanged'; currentKey: string }
+  | {
+      type: 'discoverStart';
+      seq: number;
+      key: string;
+      revision?: string | null;
+    }
+  | { type: 'validationError'; error: string }
+  | {
+      type: 'discoverSuccess';
+      seq: number;
+      key: string;
+      systems: readonly DkCloudDiscoverSystem[];
+    }
+  | { type: 'discoverError'; seq: number; key: string; error: string }
+  | { type: 'select'; id: string };
+
+/** Creates the initial DK Cloud setup state. */
+export function initialDkCloudSetupState(enabled = false, currentKey = ''): DkCloudSetupState {
+  return {
+    enabled,
+    seq: 0,
+    currentKey,
+    discovering: false,
+    error: '',
+    notice: '',
+    pendingDisableBinding: null,
+    discoveryRevision: null,
+    discovery: null,
+  };
+}
+
+/**
+ * Pure reducer for DK Cloud toggle and discovery state.
+ * Bumps `seq` on every reset, toggle-off, input change, and new request so late or
+ * out-of-order responses never overwrite current state or leak a hidden selection.
+ */
+export function reduceDkCloudSetupState(
+  state: DkCloudSetupState,
+  event: DkCloudSetupEvent,
+): DkCloudSetupState {
+  switch (event.type) {
+    case 'reset':
+      return {
+        ...initialDkCloudSetupState(event.enabled, event.currentKey),
+        seq: state.seq + 1,
+      };
+    case 'reconcile': {
+      const keyChanged = state.currentKey !== event.currentKey;
+      const bindingChanged =
+        event.prevSavedEntrySystemId !== undefined &&
+        event.nextSavedEntrySystemId !== undefined &&
+        event.prevSavedEntrySystemId !== event.nextSavedEntrySystemId;
+      const revisionChanged =
+        event.prevRevision !== undefined &&
+        event.nextRevision !== undefined &&
+        event.prevRevision !== event.nextRevision;
+
+      // A pending choice ends silently when the server now holds exactly that choice (whoever saved it).
+      const isPendingDisable = state.enabled === false && event.prevSavedEnabled === true;
+      const pendingOffFulfilled = isPendingDisable && event.nextSavedEnabled === false;
+      const pendingOnFulfilled =
+        state.enabled === true &&
+        event.nextSavedEnabled === true &&
+        Boolean(state.discovery?.selectedId) &&
+        state.discovery?.selectedId === event.nextSavedEntrySystemId;
+
+      const disableExpired =
+        isPendingDisable &&
+        !pendingOffFulfilled &&
+        (bindingChanged ||
+          (state.pendingDisableBinding !== null &&
+            event.nextSavedEntrySystemId !== undefined &&
+            event.nextSavedEntrySystemId !== state.pendingDisableBinding));
+
+      const nextEnabled = disableExpired
+        ? event.nextSavedEnabled
+        : state.enabled === event.prevSavedEnabled
+          ? event.nextSavedEnabled
+          : state.enabled;
+
+      const hasDiscoveryOrRun = state.discovery !== null || state.discovering;
+      const discoveryRevisionMismatch =
+        hasDiscoveryOrRun &&
+        event.nextRevision !== undefined &&
+        state.discoveryRevision !== null &&
+        state.discoveryRevision !== event.nextRevision;
+      const invalidateDiscovery =
+        pendingOnFulfilled ||
+        keyChanged ||
+        bindingChanged ||
+        discoveryRevisionMismatch ||
+        (hasDiscoveryOrRun && revisionChanged && state.discoveryRevision === null);
+
+      let nextNotice = state.notice;
+      if (pendingOffFulfilled || pendingOnFulfilled) {
+        nextNotice = '';
+      } else if (disableExpired) {
+        nextNotice =
+          'DK Cloud binding changed by another administrator. Your pending change to turn DK Cloud off was cleared.';
+      } else if (
+        invalidateDiscovery &&
+        (bindingChanged || revisionChanged) &&
+        (state.discovery?.selectedId || state.discovering)
+      ) {
+        nextNotice =
+          'The gate connection changed. Your DK Cloud entry system selection was cleared.';
+      }
+
+      if (
+        !pendingOffFulfilled &&
+        !pendingOnFulfilled &&
+        !invalidateDiscovery &&
+        !disableExpired &&
+        nextEnabled === state.enabled
+      ) {
+        return state;
+      }
+      return {
+        ...state,
+        enabled: nextEnabled,
+        currentKey: event.currentKey,
+        notice: nextNotice,
+        ...(disableExpired || pendingOffFulfilled ? { pendingDisableBinding: null } : {}),
+        ...(invalidateDiscovery
+          ? {
+              seq: state.seq + 1,
+              discovering: false,
+              error: '',
+              discovery: null,
+              discoveryRevision: null,
+            }
+          : {}),
+      };
+    }
+    case 'toggle':
+      if (event.enabled) {
+        return {
+          ...state,
+          enabled: true,
+          notice: '',
+          pendingDisableBinding: null,
+        };
+      }
+      return {
+        ...state,
+        enabled: false,
+        seq: state.seq + 1,
+        discovering: false,
+        error: '',
+        notice: '',
+        pendingDisableBinding: event.savedBinding ?? null,
+        discoveryRevision: null,
+        discovery: null,
+      };
+    case 'sidecarUnavailable': {
+      const nextEnabled = event.savedEnabled ? state.enabled : false;
+      if (
+        nextEnabled === state.enabled &&
+        !state.discovering &&
+        state.discovery === null &&
+        state.error === ''
+      ) {
+        return state;
+      }
+      return {
+        ...state,
+        enabled: nextEnabled,
+        seq: state.seq + 1,
+        discovering: false,
+        error: '',
+        discoveryRevision: null,
+        discovery: null,
+      };
+    }
+    case 'inputsChanged':
+      if (event.currentKey === state.currentKey) return state;
+      return {
+        ...state,
+        seq: state.seq + 1,
+        currentKey: event.currentKey,
+        discovering: false,
+        error: '',
+        notice: '',
+        discoveryRevision: null,
+        discovery: null,
+      };
+    case 'discoverStart':
+      return {
+        ...state,
+        seq: event.seq,
+        currentKey: event.key,
+        discovering: true,
+        error: '',
+        notice: '',
+        discoveryRevision: event.revision ?? null,
+        discovery: null,
+      };
+    case 'validationError':
+      return {
+        ...state,
+        seq: state.seq + 1,
+        discovering: false,
+        error: event.error,
+        discoveryRevision: null,
+        discovery: null,
+      };
+    case 'discoverSuccess':
+      if (event.seq !== state.seq || event.key !== state.currentKey) return state;
+      return {
+        ...state,
+        discovering: false,
+        error: '',
+        discovery: createDkCloudDiscoveryState(event.key, event.systems),
+      };
+    case 'discoverError':
+      if (event.seq !== state.seq || event.key !== state.currentKey) return state;
+      return {
+        ...state,
+        discovering: false,
+        error: event.error,
+        discoveryRevision: null,
+        discovery: null,
+      };
+    case 'select': {
+      const active = activeDkCloudDiscovery(state.discovery, state.currentKey);
+      if (!active) return state;
+      return { ...state, notice: '', discovery: { ...active, selectedId: event.id } };
+    }
+  }
+}
+
+/** Preselects an entry system only when exactly one discovered system matched. */
+export function selectInitialDkCloudSystem(systems: readonly DkCloudDiscoverSystem[]): string {
+  const matched = systems.filter((s) => s.matched);
+  return matched.length === 1 && matched[0] ? matched[0].id : '';
+}
+
+/** Builds a keyed discovery state with single-match preselection. */
+export function createDkCloudDiscoveryState(
+  key: string,
+  systems: readonly DkCloudDiscoverSystem[],
+): DkCloudDiscoveryState {
+  return {
+    key,
+    systems: [...systems],
+    selectedId: selectInitialDkCloudSystem(systems),
+  };
+}
+
+/** Returns the discovery state only when it still matches the current input key. */
+export function activeDkCloudDiscovery(
+  state: DkCloudDiscoveryState | null,
+  currentKey: string,
+): DkCloudDiscoveryState | null {
+  return state && state.key === currentKey ? state : null;
+}
+
+/**
+ * Returns the entry system ID to submit: the visible discovered selection when active,
+ * otherwise the gate's saved binding when still enabled (never a hidden stale selection).
+ */
+export function dkCloudSelectedIdForSave(input: {
+  discovery: DkCloudDiscoveryState | null;
+  currentKey: string;
+  savedEnabled: boolean;
+  savedEntrySystemId: string | null;
+}): string | null {
+  const active = activeDkCloudDiscovery(input.discovery, input.currentKey);
+  if (active) return active.selectedId || null;
+  return input.savedEnabled ? input.savedEntrySystemId : null;
+}
+
+/**
+ * Computes the minimal DK Cloud overlay fields for `PUT /api/gates/:phone/login`,
+ * or `undefined` when nothing in the overlay changes.
+ */
+export function resolveDkCloudSaveOverlay(input: {
+  savedEnabled: boolean;
+  savedEntrySystemId: string | null;
+  nextEnabled: boolean;
+  nextEntrySystemId: string | null;
+  targetSupportsDkCloud: boolean;
+}): DkCloudOverlayChoice | undefined {
+  if (!input.targetSupportsDkCloud) {
+    return input.savedEnabled ? { dkCloudEnabled: false } : undefined;
+  }
+  if (input.savedEnabled && !input.nextEnabled) {
+    return { dkCloudEnabled: false };
+  }
+  if (!input.savedEnabled && input.nextEnabled) {
+    return { dkCloudEnabled: true, dkCloudEntrySystemId: input.nextEntrySystemId };
+  }
+  if (
+    input.savedEnabled &&
+    input.nextEnabled &&
+    input.nextEntrySystemId &&
+    input.nextEntrySystemId !== input.savedEntrySystemId
+  ) {
+    return { dkCloudEntrySystemId: input.nextEntrySystemId };
+  }
+  return undefined;
+}
+
+/** Shared predicate for whether the DK Cloud toggle switch is disabled. */
+export function dkCloudSwitchDisabled(input: {
+  enabled: boolean;
+  savedEnabled: boolean;
+  canEnable: boolean;
+  canDisable: boolean;
+  leavingSupportedConnType?: boolean;
+  disabled?: boolean;
+}): boolean {
+  return Boolean(
+    input.disabled ||
+    input.leavingSupportedConnType ||
+    (input.enabled
+      ? !input.canDisable && !input.canEnable
+      : !input.canEnable && !input.savedEnabled),
+  );
+}
+
+/** Shared note explaining whether Tracker preferences stay local or travel on DK Cloud sends. */
+export function trackerSyncNote(dkCloudEnabled?: boolean): string {
+  return dkCloudEnabled === true
+    ? 'These switches are sent with the next DK Cloud send.'
+    : 'Saved for this page only, not sent to the gate.';
+}
+
+/** Plain-English label for a DK Cloud portal snapshot reason. */
+export function cloudSnapshotReasonLabel(reason: CloudSnapshotSummary['reason']): string {
+  return reason === 'pre_overwrite' ? 'Before an overwrite' : 'Before a send';
+}
+
+/** Summarizes the result of restoring a DK Cloud portal snapshot into the working copy. */
+export function formatSnapshotRestoreSummary(
+  reply: Pick<CloudSnapshotRestoreReply, 'restored' | 'notRestored'>,
+): { restoredCount: number; notRestoredCount: number; headline: string } {
+  const restoredCount = reply.restored.length;
+  const notRestoredCount = reply.notRestored.length;
+  const headline =
+    notRestoredCount > 0
+      ? `Restored ${restoredCount} item${restoredCount === 1 ? '' : 's'} into the working copy (${notRestoredCount} not restored).`
+      : `Restored ${restoredCount} item${restoredCount === 1 ? '' : 's'} into the working copy.`;
+  return { restoredCount, notRestoredCount, headline };
 }
 
 const LIVE_RELAYS_UNAVAILABLE_NOTE =

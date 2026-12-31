@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button, IconButton, Progress } from 'material/react';
 import type { Job } from './types.ts';
+import { resolveJobRecovery } from './lib/send-state.ts';
 import {
   Alert,
   ICON_SVG,
@@ -45,16 +46,28 @@ function formatJobTitle(what: string | undefined, complete: boolean): string {
   return what ? `Gate job (${what})` : 'Gate connection';
 }
 
+const DK_CLOUD_PORTAL_URL = 'https://access.doorking.com';
+
 interface JobDockProps {
   job: Job | null;
   state: DockState;
   onState: (state: DockState) => void;
+  isAdmin?: boolean;
   onPull?: () => void;
   onOverwrite?: () => void;
+  onRetry?: () => void;
 }
 
 // Gate connection progress dock with an expandable raw log view.
-export function JobDock({ job, state, onState, onPull, onOverwrite }: JobDockProps) {
+export function JobDock({
+  job,
+  state,
+  onState,
+  isAdmin = false,
+  onPull,
+  onOverwrite,
+  onRetry,
+}: JobDockProps) {
   const log = useRef<HTMLPreElement>(null);
   const [showRawLog, setShowRawLog] = useState(false);
   useEffect(() => {
@@ -62,7 +75,9 @@ export function JobDock({ job, state, onState, onPull, onOverwrite }: JobDockPro
   }, [job, state, showRawLog]);
   if (state === 'closed' || !job) return null;
   const isLinkOffline = job.state === 'idle' && Boolean(job.linkOffline);
-  const isOobFailure = job.state === 'failed' && job.errorCode === 'BOARD_CHANGED_OUT_OF_BAND';
+  const recovery = resolveJobRecovery(job, isAdmin);
+  const isOobFailure =
+    job.state === 'failed' && !recovery && job.errorCode === 'BOARD_CHANGED_OUT_OF_BAND';
   const { phase } = job;
   const complete = job.state === 'done';
   const percent = complete ? 100 : job.percent;
@@ -74,6 +89,8 @@ export function JobDock({ job, state, onState, onPull, onOverwrite }: JobDockPro
       pad={16}
       className="dock"
       style={{
+        maxHeight: 'calc(100vh - 32px)',
+        overflowY: 'auto',
         boxShadow: '0 6px 20px color-mix(in srgb, var(--mtrl-sys-color-shadow) 22%, transparent)',
       }}
     >
@@ -139,6 +156,55 @@ export function JobDock({ job, state, onState, onPull, onOverwrite }: JobDockPro
         <Alert severity="warning" style={{ marginTop: 8 }}>
           Bridge device is offline. Pulls, sends, and live relays are unavailable until it
           reconnects.
+        </Alert>
+      )}
+      {recovery && (
+        <Alert severity="error" role="alert" style={{ marginTop: 8 }}>
+          <Stack gap={8}>
+            {job.error && <Typography variant="bodySmall">{job.error}</Typography>}
+            {recovery.conflictLines.length > 0 && (
+              <Stack gap={2} style={{ maxHeight: '30vh', overflowY: 'auto' }}>
+                {recovery.conflictLines.map((line, idx) => (
+                  <Typography key={`${line}-${idx}`} variant="bodySmall" tone="muted">
+                    {line}
+                  </Typography>
+                ))}
+              </Stack>
+            )}
+            <Typography variant="bodySmall" tone="muted">
+              {recovery.instruction}
+            </Typography>
+            <Inline gap={8} wrap align="center">
+              {recovery.showOverwrite && onOverwrite && (
+                <Button size="xs" variant="filled" className="dk-tone-error" onClick={onOverwrite}>
+                  Overwrite
+                </Button>
+              )}
+              {recovery.showRetry && onRetry && (
+                <Button size="xs" variant="filled" onClick={onRetry}>
+                  Send again
+                </Button>
+              )}
+              {recovery.showPortalLink && (
+                <a
+                  href={DK_CLOUD_PORTAL_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{
+                    color: 'inherit',
+                    fontSize: 'var(--mtrl-sys-typescale-body-small-size)',
+                  }}
+                >
+                  Open DK Cloud
+                </a>
+              )}
+              {recovery.showPull && onPull && (
+                <Button size="xs" variant="tonal" onClick={onPull}>
+                  Pull
+                </Button>
+              )}
+            </Inline>
+          </Stack>
         </Alert>
       )}
       {isOobFailure && (

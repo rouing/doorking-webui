@@ -1,18 +1,24 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useId, useReducer, useRef, useState } from 'react';
+import {
+  GateResourcesContext,
+  useResourceState,
+  type GateLoginWithHolds,
+} from '../../gate-data.ts';
 import { Button, Progress, TextField, Tooltip } from 'material/react';
 import type {
   BoardModel,
   BoardRevision,
   BridgeDeviceInfo,
   ConnType,
-  GateLogin,
-  MemPlus,
+  DkCloudDiscoverSystem,
+  GateCapabilities,
+  Job,
   RelayHold,
   SystemFamily,
   TransportsInfo,
 } from '../../types.ts';
-import { normalizeGateCapabilities } from '@rouing/doorking-protocol/contracts';
-import { errorText, type GateApi } from '../../api.ts';
+import { api, errorText, TRANSFER_TIMEOUT_MS, type GateApi } from '../../api.ts';
+import { createEditModel, shownValues } from '../../lib/form-edits.ts';
 import { fmtTime, relayLabel } from '../../format.ts';
 import {
   CONN_TYPE_HELP,
@@ -20,15 +26,20 @@ import {
   connTypeOptions,
   DEFAULT_CONN_TYPE,
   defaultNetPortFor,
-  DEFAULT_SERIAL_BAUD,
+  activeDkCloudDiscovery,
+  dkCloudControlsState,
+  dkCloudDiscoveryKey,
+  dkCloudSelectedIdForSave,
   EMPTY_GATE_LINK_FORM,
   formatBoardVariant,
   formatKeySource,
-  gateLoginPayload,
+  initialDkCloudSetupState,
   isClientConnType,
   isDirectConnType,
   liveRelaysSupported,
   LOCAL_SERIAL_UNSUPPORTED_NOTE,
+  reduceDkCloudSetupState,
+  resolveDkCloudSaveOverlay,
   selectSerialBaud,
   serialBaudChoices,
 } from '../../lib/shared.ts';
@@ -46,15 +57,29 @@ import {
 import { Choice, Field } from '../../panes/fields.tsx';
 import { BoardProfileFields } from '../BoardProfileFields.tsx';
 import {
+  advanceLoginCheckWatch,
+  buildLoginReloadEvent,
+  buildSavedLoginModel,
+  EMPTY_LOGIN_MODEL,
+  executeLoginSave,
+  executeWebSerialLoginVerify,
   formatProfileMismatchNotice,
+  LOGIN_SECRET_KEYS,
   profileDiffPayload,
+  reduceLoginModel,
   removeRelayHoldRecord,
+  resolveCheckDroppedNotice,
+  selectBridgeStatusForLogin,
+  settleInFlightSecretHold,
   shouldReloadLoginAfterError,
-  webSerialProfilePreSavePayload,
-  webSerialVerifyErrorOutcome,
+  type LoginCheckWatch,
+  type LoginModelShape,
+  type WebSerialLoginSaveResult,
 } from '../gate-login.ts';
 import { useConfirm } from '../../Confirm.tsx';
 import { usePhone } from '../../phone.ts';
+import { DroppedEditsNotice } from '../settings-primitives.tsx';
+import { DkCloudSection } from './DkCloudSection.tsx';
 import {
   Alert,
   Inline,
@@ -72,23 +97,15 @@ interface GateLoginCardProps {
   boardModels?: { model: BoardModel; systemFamily: SystemFamily }[];
   boardRevisions?: BoardRevision[];
   onJobStarted: () => void;
-  onConnTypeCheckStarted?: () => void; // a connection type change started its checking pull (instead of onJobStarted)
+  job?: Job | null;
+  jobObs?: number;
+  getJobObs?: () => number;
+  gateEventGen?: number;
   phone: string;
   relayLabels?: Partial<Record<string, string>>;
   onChange?: () => void; // reloads gate session metadata after synchronous connType/baud/profile updates
+  onReload?: () => void; // reloads working copy after synchronous login/overlay changes
 }
-
-const loginForm = (login: GateLogin) => ({
-  ...EMPTY_GATE_LINK_FORM,
-  masterCode: '',
-  dksUser: login.dksUser,
-  dksPhone: login.dksPhone ?? '',
-  netHost: login.netHost ?? '',
-  netPort: String(login.netPort ?? defaultNetPortFor(login.systemFamily)),
-  serialDevice: login.serialDevice ?? '',
-  serialBaud: String(login.serialBaud ?? DEFAULT_SERIAL_BAUD),
-  bridgeDevice: login.bridge?.id ?? '',
-});
 
 /**
  * The gate's connection (admins): connection type, DKS Cloud login or direct-link target, and master code.
@@ -101,18 +118,34 @@ export function GateLoginCard({
   boardModels,
   boardRevisions,
   onJobStarted,
-  onConnTypeCheckStarted,
+  job = null,
+  jobObs = 0,
+  getJobObs,
+  gateEventGen = 0,
   onChange,
+  onReload,
 }: GateLoginCardProps) {
   const isPhone = usePhone();
   const pageDisabled = usePageDisabled();
   const bridgeDotId = useId();
-  const [login, setLogin] = useState<(GateLogin & { relayHolds: RelayHold[] }) | null>(null);
-  const [form, setForm] = useState({ ...EMPTY_GATE_LINK_FORM, masterCode: '' });
-  const [boardModel, setBoardModel] = useState<BoardModel | null>(null);
-  const [boardRevision, setBoardRevision] = useState<BoardRevision | null>(null);
-  const [memPlus, setMemPlus] = useState<MemPlus | null>(null);
-  const [connType, setConnType] = useState<ConnType>(DEFAULT_CONN_TYPE);
+  const resources = useContext(GateResourcesContext);
+  const loginResource = resources?.login ?? null;
+  const loginState = useResourceState(loginResource);
+  const login = loginState.data;
+  const [loginModel, dispatchLogin] = useReducer(reduceLoginModel, undefined, () =>
+    createEditModel<LoginModelShape>(EMPTY_LOGIN_MODEL, null),
+  );
+  const loginModelRef = useRef(loginModel);
+  loginModelRef.current = loginModel;
+  const shownLogin = shownValues(loginModel);
+  const form = shownLogin;
+  const { connType, boardModel, boardRevision, memPlus } = shownLogin;
+  const reconcileError = loginModel.reloadError;
+  const [checkWatch, setCheckWatch] = useState<LoginCheckWatch | null>(null);
+  const checkWatchRef = useRef<LoginCheckWatch | null>(null);
+  checkWatchRef.current = checkWatch;
+  const jobRef = useRef<Job | null>(job);
+  jobRef.current = job;
   const [flowControl, setFlowControl] = useState<SerialFlowControl>(
     () => loadWebSerialPrefs(phone).flowControl,
   );
@@ -129,69 +162,202 @@ export function GateLoginCard({
     serialBaudWarning?: string;
   } | null>(null);
   const [bridgeBusy, setBridgeBusy] = useState(false);
+  const [dkCloud, dispatchDkCloud] = useReducer(reduceDkCloudSetupState, undefined, () =>
+    initialDkCloudSetupState(false, ''),
+  );
+  const [targetCapState, setTargetCapState] = useState<{
+    connType: ConnType;
+    supportsDkCloud?: boolean;
+    error?: string;
+  } | null>(null);
+  const [targetCapRetry, setTargetCapRetry] = useState(0);
   const [confirmDialog, confirm] = useConfirm();
   const abortRef = useRef<AbortController | null>(null);
   const serialPhaseRef = useRef<LocalSyncPhase | null>(null);
   const mountedRef = useRef(true);
-  const reqId = useRef(0);
-  const fetchLogin = useCallback(async () => {
-    const raw = await gapi<GateLogin>('GET', '/login');
-    const reply: GateLogin & { relayHolds: RelayHold[] } = {
-      ...raw,
-      capabilities: normalizeGateCapabilities(raw.capabilities, raw.systemFamily),
-    };
-    const nextBridge =
-      reply.connType === 'serial_bridge'
-        ? await gapi<{ bridges: BridgeDeviceInfo[]; serialBaudWarning?: string }>('GET', '/bridges')
-            .then((res) => ({
-              bridge: res.bridges.find((b) => b.active) ?? null,
-              serialBaudWarning: res.serialBaudWarning,
-            }))
-            .catch(() => ({ bridge: reply.bridge ?? null }))
-        : null;
-    return { reply, nextBridge };
-  }, [gapi]);
+  const dkCloudSeqRef = useRef(0);
+  const submissionSeqRef = useRef(0);
+  const activeSubmissionIdRef = useRef<string | null>(null);
+  const ownCheckRevisionRef = useRef<string | null>(null);
+  const awaitingSaveReplyRef = useRef(false);
+  const inFlightReloadRevRef = useRef<string | null>(null);
+  const bridgeStatusSeqRef = useRef(0);
+  const pendingCheckDroppedRef = useRef<(keyof LoginModelShape)[]>([]);
+  const [deferredDroppedKeys, setDeferredDroppedKeys] = useState<(keyof LoginModelShape)[]>([]);
+  useEffect(() => {
+    if (checkWatch === null || loginModel.droppedByReload.length === 0) return;
+    pendingCheckDroppedRef.current = resolveCheckDroppedNotice({
+      pending: pendingCheckDroppedRef.current,
+      latestDropped: loginModel.droppedByReload,
+      checkActive: true,
+      outcome: null,
+    }).pending;
+  }, [checkWatch, loginModel.droppedByReload]);
+  const lastGateEventGenRef = useRef(gateEventGen);
+  const prevResourceDataRef = useRef<GateLoginWithHolds | null>(null);
+  const prevResourceErrorRef = useRef('');
+  const prevResourceRevRef = useRef<string | null>(null);
+  // Single reconciliation path: every change to the shared /login resource
+  // (from this card, BridgeDevicesCard, a gate event, a conflict reload, or Retry)
+  // reconciles the edit model and DK Cloud state here.
+  useEffect(() => {
+    const prevData = prevResourceDataRef.current;
+    const prevRev = prevResourceRevRef.current;
+    const dataChanged = loginState.data !== prevData;
+    const revChanged = loginState.revision !== prevRev;
+    const errorChanged = loginState.error !== prevResourceErrorRef.current;
+    if (!dataChanged && !revChanged && !errorChanged) return;
+    prevResourceDataRef.current = loginState.data;
+    prevResourceRevRef.current = loginState.revision;
+    prevResourceErrorRef.current = loginState.error;
+    if (checkWatchRef.current === null && dataChanged && revChanged && !prevData) {
+      pendingCheckDroppedRef.current = [];
+      setDeferredDroppedKeys([]);
+    }
+    if (!loginState.loaded || !loginState.data) {
+      if (loginState.error) {
+        if (!prevData) setError(loginState.error);
+        dispatchLogin({
+          type: 'reloadFailed',
+          error: `Could not reload the latest gate connection (${loginState.error}). Retry before saving.`,
+        });
+      }
+      return;
+    }
+    if (loginState.error) {
+      dispatchLogin({
+        type: 'reloadFailed',
+        error: `Could not reload the latest gate connection (${loginState.error}). Retry before saving.`,
+      });
+      return;
+    }
+    const reply = loginState.data;
+    const nextValues = buildSavedLoginModel(reply);
+    const rev = loginState.revision;
+    setTargetCapState(null);
+    if (!prevData) {
+      dispatchLogin({ type: 'discard' });
+      dispatchLogin({
+        type: 'reloaded',
+        values: nextValues,
+        secretKeys: LOGIN_SECRET_KEYS,
+        revision: rev,
+      });
+      setFlowControl(loadWebSerialPrefs(phone, reply.serialBaud, reply.systemFamily).flowControl);
+      dispatchDkCloud({
+        type: 'reset',
+        enabled: reply.dkCloudEnabled === true,
+        currentKey: dkCloudDiscoveryKey({
+          connType: nextValues.connType,
+          dksUser: nextValues.dksUser,
+          dksPassword: nextValues.dksPassword,
+          dksPhone: nextValues.dksPhone,
+          masterCode: nextValues.masterCode,
+        }),
+      });
+      setError('');
+    } else {
+      if (awaitingSaveReplyRef.current && loginState.origin.kind === 'load' && revChanged) {
+        inFlightReloadRevRef.current = rev;
+      }
+      const reloadEvent = buildLoginReloadEvent(loginState, {
+        ownSubmissionId: activeSubmissionIdRef.current,
+        awaitingSaveReply: awaitingSaveReplyRef.current,
+        ownCheckRevision: checkWatchRef.current !== null ? ownCheckRevisionRef.current : null,
+      });
+      if (reloadEvent) {
+        const nextModel = reduceLoginModel(loginModelRef.current, reloadEvent);
+        const effective = shownValues(nextModel);
+        dispatchLogin(reloadEvent);
+        dispatchDkCloud({
+          type: 'reconcile',
+          prevSavedEnabled: prevData.dkCloudEnabled === true,
+          nextSavedEnabled: reply.dkCloudEnabled === true,
+          prevSavedEntrySystemId: prevData.dkCloudEntrySystemId ?? null,
+          nextSavedEntrySystemId: reply.dkCloudEntrySystemId ?? null,
+          prevRevision: prevRev,
+          nextRevision: rev,
+          currentKey: dkCloudDiscoveryKey({
+            connType: effective.connType,
+            dksUser: effective.dksUser,
+            dksPassword: effective.dksPassword,
+            dksPhone: effective.dksPhone,
+            masterCode: effective.masterCode,
+          }),
+        });
+      }
+    }
+    const bridgeSeq = ++bridgeStatusSeqRef.current;
+    if (reply.connType === 'serial_bridge') {
+      const targetBridgeId = reply.bridge?.id ?? null;
+      void gapi<{ bridges: BridgeDeviceInfo[]; serialBaudWarning?: string }>('GET', '/bridges')
+        .then((res) => {
+          if (!mountedRef.current || bridgeStatusSeqRef.current !== bridgeSeq) return;
+          setBridgeStatus(
+            selectBridgeStatusForLogin(targetBridgeId, res.bridges, res.serialBaudWarning),
+          );
+        })
+        .catch(() => {
+          if (!mountedRef.current || bridgeStatusSeqRef.current !== bridgeSeq) return;
+          setBridgeStatus({ bridge: reply.bridge ?? null });
+        });
+    } else {
+      setBridgeStatus(null);
+    }
+  }, [gapi, loginState, phone]);
   const load = useCallback(async () => {
-    const id = ++reqId.current;
-    try {
-      const { reply, nextBridge } = await fetchLogin();
-      if (reqId.current === id) {
-        const { bauds, defaultBaud } = serialBaudChoices(reply.capabilities);
-        const nextForm = loginForm(reply);
-        const nextBaud = selectSerialBaud(Number(nextForm.serialBaud), bauds, defaultBaud);
-        nextForm.serialBaud = nextBaud !== null ? String(nextBaud) : '';
-        setLogin(reply);
-        setForm(nextForm);
-        setBoardModel(reply.boardModel ?? null);
-        setBoardRevision(reply.boardModel ? (reply.boardRevision ?? null) : null);
-        setMemPlus(reply.capabilities.supportsMemPlus ? (reply.memPlus ?? null) : null);
-        setConnType(reply.connType ?? DEFAULT_CONN_TYPE);
-        setFlowControl(loadWebSerialPrefs(phone, reply.serialBaud, reply.systemFamily).flowControl);
-        setBridgeStatus(nextBridge);
-        setError('');
+    if (!loginResource) return;
+    await loginResource.load();
+  }, [loginResource]);
+  const refreshLoginOnly = load;
+  // Settle a 202 checking submission strictly by its server jobId, ignoring pre-202 snapshots.
+  useEffect(() => {
+    if (!checkWatch) return;
+    const { state: nextWatch, outcome } = advanceLoginCheckWatch(checkWatch, job, jobObs);
+    if (nextWatch !== checkWatch) setCheckWatch(nextWatch);
+    if (outcome === 'saveOk') {
+      activeSubmissionIdRef.current = null;
+      ownCheckRevisionRef.current = null;
+      pendingCheckDroppedRef.current = [];
+      setDeferredDroppedKeys([]);
+      dispatchLogin({
+        type: 'saveOk',
+        answer: { masterCode: '', dksPassword: '' },
+        revision: loginState.revision ?? loginModelRef.current.revision,
+      });
+      setInfo('Connection verified and saved.');
+      void refreshLoginOnly();
+    } else if (outcome === 'saveFailed' || outcome === 'unknown') {
+      activeSubmissionIdRef.current = null;
+      ownCheckRevisionRef.current = null;
+      const settledNotice = resolveCheckDroppedNotice({
+        pending: pendingCheckDroppedRef.current,
+        latestDropped: loginModelRef.current.droppedByReload,
+        checkActive: false,
+        outcome,
+      });
+      pendingCheckDroppedRef.current = settledNotice.pending;
+      setDeferredDroppedKeys(settledNotice.visible);
+      dispatchLogin({ type: 'saveFailed' });
+      if (outcome === 'saveFailed') {
+        setInfo('');
+        setError('Connection check failed.');
+      } else {
+        setInfo('The connection check job changed. Connection settings were reloaded.');
+        void refreshLoginOnly();
       }
-    } catch (err) {
-      if (reqId.current === id) setError(errorText(err));
     }
-  }, [fetchLogin, phone]);
-  const refreshLoginOnly = useCallback(async () => {
-    const id = ++reqId.current;
-    try {
-      const { reply, nextBridge } = await fetchLogin();
-      if (reqId.current === id) {
-        setLogin(reply);
-        setBridgeStatus(nextBridge);
-      }
-    } catch {
-      // Preserve the active error banner and unsaved form values if the background reload fails.
-    }
-  }, [fetchLogin]);
+  }, [checkWatch, job, jobObs, loginState.revision, refreshLoginOnly]);
+  useEffect(() => {
+    if (lastGateEventGenRef.current === gateEventGen) return;
+    lastGateEventGenRef.current = gateEventGen;
+    void refreshLoginOnly();
+  }, [gateEventGen, refreshLoginOnly]);
   useEffect(() => {
     mountedRef.current = true;
     void load();
     return () => {
       mountedRef.current = false;
-      reqId.current += 1;
       if (serialPhaseRef.current !== 'committing') abortRef.current?.abort();
     };
   }, [load]);
@@ -213,12 +379,143 @@ export function GateLoginCard({
   const connTypeChanged = Boolean(login) && connType !== savedConnType;
   const direct = isDirectConnType(connType);
   const client = isClientConnType(connType);
+  const savedSupportsDkCloud = Boolean(login?.capabilities.supportsDkCloud);
+  const matchedTargetCap =
+    connTypeChanged && targetCapState?.connType === connType ? targetCapState : null;
+  const targetCapPending =
+    connTypeChanged &&
+    (!matchedTargetCap ||
+      (matchedTargetCap.supportsDkCloud === undefined && !matchedTargetCap.error));
+  const targetCapError = matchedTargetCap?.error ?? '';
+  const targetCapNeedsCheck = Boolean(
+    connTypeChanged && (login?.dkCloudEnabled === true || dkCloud.enabled),
+  );
+  const targetCapBlocked = targetCapNeedsCheck && (targetCapPending || Boolean(targetCapError));
+  const effectiveSupportsDkCloud = connTypeChanged
+    ? (matchedTargetCap?.supportsDkCloud ?? savedSupportsDkCloud)
+    : savedSupportsDkCloud;
+  const cloudWebEnabled = transports?.cloudWebEnabled === true;
+  const dkCloudState = dkCloudControlsState({
+    cloudWebEnabled,
+    dkCloudEnabled: login?.dkCloudEnabled === true,
+    supportsDkCloud: effectiveSupportsDkCloud,
+  });
+  const currentDkCloudKey = dkCloudDiscoveryKey({
+    connType,
+    dksUser: form.dksUser,
+    dksPassword: form.dksPassword,
+    dksPhone: form.dksPhone,
+    masterCode: form.masterCode,
+  });
+  useEffect(() => {
+    dispatchDkCloud({ type: 'inputsChanged', currentKey: currentDkCloudKey });
+  }, [currentDkCloudKey]);
+  const savedDkCloudEnabled = login?.dkCloudEnabled === true;
+  useEffect(() => {
+    if (!cloudWebEnabled && login) {
+      dispatchDkCloud({ type: 'sidecarUnavailable', savedEnabled: savedDkCloudEnabled });
+    }
+  }, [cloudWebEnabled, login, savedDkCloudEnabled]);
+  const activeDiscovery = activeDkCloudDiscovery(dkCloud.discovery, currentDkCloudKey);
+  const editedDkCloudEnabled = dkCloud.enabled;
+  // Provisional selection lives only in the keyed discovery state; saved binding is separate.
+  // Changing inputs, starting a new Find, failing, or toggling off clears the provisional ID immediately.
+  const dkCloudSelectedId = dkCloudSelectedIdForSave({
+    discovery: dkCloud.discovery,
+    currentKey: currentDkCloudKey,
+    savedEnabled: login?.dkCloudEnabled === true,
+    savedEntrySystemId: login?.dkCloudEntrySystemId ?? null,
+  });
+  const unsavedBindingIdentity = Boolean(
+    login && (form.dksPhone.trim() !== (login.dksPhone ?? '') || form.masterCode.trim()),
+  );
+  const findDisabledReason = unsavedBindingIdentity
+    ? 'Save your DKS System Phone or master code change before searching for entry systems.'
+    : undefined;
+
+  useEffect(() => {
+    if (!login || !connTypeChanged) {
+      setTargetCapState(null);
+      return;
+    }
+    let active = true;
+    setTargetCapState({ connType });
+    const params = new URLSearchParams({
+      systemFamily: login.systemFamily,
+      connType,
+    });
+    void api<{ capabilities: GateCapabilities }>('GET', `/api/gate-capabilities?${params}`).then(
+      (res) => {
+        if (!active) return;
+        setTargetCapState({
+          connType,
+          supportsDkCloud: Boolean(res.capabilities.supportsDkCloud),
+        });
+      },
+      (err) => {
+        if (active) setTargetCapState({ connType, error: errorText(err) });
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [login, connType, connTypeChanged, targetCapRetry]);
+
+  const discoverDkCloud = async () => {
+    if (!login || dkCloud.discovering || busy || !dkCloudState.canFind || findDisabledReason)
+      return;
+    const typedUser = form.dksUser.trim();
+    if (!typedUser) {
+      dispatchDkCloud({ type: 'validationError', error: 'Enter a DKS user first.' });
+      return;
+    }
+    const seq = ++dkCloudSeqRef.current;
+    const reqKey = currentDkCloudKey;
+    dispatchDkCloud({
+      type: 'discoverStart',
+      seq,
+      key: reqKey,
+      revision: loginState.revision,
+    });
+    try {
+      const body: { dksUser: string; dksPassword?: string } = { dksUser: typedUser };
+      if (form.dksPassword) body.dksPassword = form.dksPassword;
+      const reply = await gapi<{ systems: DkCloudDiscoverSystem[] }>(
+        'POST',
+        '/dk-cloud/discover',
+        body,
+        { timeoutMs: TRANSFER_TIMEOUT_MS },
+      );
+      if (!mountedRef.current) return;
+      dispatchDkCloud({
+        type: 'discoverSuccess',
+        seq,
+        key: reqKey,
+        systems: reply.systems || [],
+      });
+    } catch (err) {
+      if (!mountedRef.current) return;
+      dispatchDkCloud({
+        type: 'discoverError',
+        seq,
+        key: reqKey,
+        error: errorText(err),
+      });
+    }
+  };
   const webSerialSupported = isWebSerialSupported();
   const changingMasterOnLocalSerial = client && Boolean(form.masterCode.trim());
   const allowedPorts = transports?.allowedPorts ?? [];
+  const matchedBridgeStatus =
+    bridgeStatus?.bridge && login?.bridge?.id && bridgeStatus.bridge.id === login.bridge.id
+      ? bridgeStatus
+      : null;
   const activeBridge =
-    bridgeStatus?.bridge ?? (savedConnType === 'serial_bridge' ? (login?.bridge ?? null) : null);
-  const serialBaudWarning = bridgeStatus?.serialBaudWarning;
+    matchedBridgeStatus?.bridge ??
+    (savedConnType === 'serial_bridge' ? (login?.bridge ?? null) : null);
+  const serialBaudWarning = matchedBridgeStatus?.bridge?.active
+    ? matchedBridgeStatus.serialBaudWarning
+    : undefined;
   const bridgeChoices: BridgeDeviceInfo[] = [
     ...(login?.bridge ? [login.bridge] : []),
     ...availableBridges.filter(
@@ -253,8 +550,22 @@ export function GateLoginCard({
     ? formatProfileMismatchNotice(login.systemFamily, login.profileCheck)
     : null;
   const relayHolds = login?.relayHolds ?? [];
-  const set = (key: keyof typeof form, value: string) =>
-    setForm((prev) => ({ ...prev, [key]: value }));
+  const set = (key: keyof typeof EMPTY_GATE_LINK_FORM | 'masterCode', value: string) => {
+    dispatchLogin({ type: 'edit', key, value });
+    setDeferredDroppedKeys((prev) => (prev.includes(key) ? prev.filter((k) => k !== key) : prev));
+  };
+  const handleWebSerialFailure = (result: {
+    profileSaved: boolean;
+    errorOutcome?: { message: string; reloadLogin: boolean };
+  }) => {
+    const outcome = mountedRef.current ? result.errorOutcome : undefined;
+    if (outcome) {
+      setInfo('');
+      setError(outcome.message);
+      if (outcome.reloadLogin) void refreshLoginOnly();
+    }
+    if (result.profileSaved) onChange?.();
+  };
   const removeHold = async (hold: RelayHold) => {
     if (removingHold !== null || busy) return;
     const label = relayLabel(relayLabels ?? {}, hold.relay);
@@ -271,8 +582,8 @@ export function GateLoginCard({
     setInfo('');
     setRemovingHold(hold.relay);
     try {
-      const nextHolds = await removeRelayHoldRecord(gapi, hold.relay);
-      setLogin((prev) => (prev ? { ...prev, relayHolds: nextHolds } : prev));
+      await removeRelayHoldRecord(gapi, hold.relay);
+      await load();
       setInfo(`Removed hold record for ${label}.`);
     } catch (err) {
       setError(`Not removed: ${errorText(err)}`);
@@ -317,10 +628,15 @@ export function GateLoginCard({
         `/bridges/${encodeURIComponent(activeBridge.id)}/revoke`,
         { confirm: true },
       );
-      setBridgeStatus((prev) => ({
-        ...prev,
-        bridge: reply.bridge ?? { ...activeBridge, state: 'revoked', online: false },
-      }));
+      const revokedId = activeBridge.id;
+      setBridgeStatus((prev) =>
+        prev?.bridge?.id === revokedId
+          ? {
+              ...prev,
+              bridge: reply.bridge ?? { ...activeBridge, state: 'revoked', online: false },
+            }
+          : prev,
+      );
       setInfo('Bridge revoked.');
       await load();
       await loadAvailableBridges();
@@ -333,15 +649,40 @@ export function GateLoginCard({
   };
   const save = async () => {
     if (busy) return;
+    if (checkWatch) {
+      setError('A connection check is already running. Wait for it to finish before saving again.');
+      return;
+    }
     setError('');
     if (needsBaud && effectiveSerialBaud === null) {
       setError('No serial baud rate is available for this gate.');
       return;
     }
+    if (targetCapBlocked) {
+      setError(
+        targetCapError
+          ? `Could not check whether this connection type supports DK Cloud: ${targetCapError}`
+          : 'Checking whether this connection type supports DK Cloud. Try saving again in a moment.',
+      );
+      return;
+    }
     const profileForm = { boardModel, boardRevision, memPlus };
     const profileDiff = login ? profileDiffPayload(login, profileForm, supportsMemPlus) : {};
     const hasProfileChange = Object.keys(profileDiff).length > 0;
-    const hasConnectionChange = Boolean(
+    const dkCloudOverlay = login
+      ? resolveDkCloudSaveOverlay({
+          savedEnabled: login.dkCloudEnabled === true,
+          savedEntrySystemId: login.dkCloudEntrySystemId ?? null,
+          nextEnabled: editedDkCloudEnabled,
+          nextEntrySystemId: dkCloudSelectedId,
+          targetSupportsDkCloud: effectiveSupportsDkCloud,
+        })
+      : undefined;
+    if (dkCloudOverlay?.dkCloudEnabled === true && !dkCloudOverlay.dkCloudEntrySystemId) {
+      setError('Find and select a DK Cloud entry system before saving.');
+      return;
+    }
+    const hasLinkOrTargetChange = Boolean(
       connTypeChanged ||
       form.masterCode.trim() ||
       (direct
@@ -356,7 +697,10 @@ export function GateLoginCard({
           Boolean(form.dksPassword) ||
           form.dksPhone.trim() !== (login?.dksPhone ?? '')),
     );
+    const hasConnectionChange = hasLinkOrTargetChange || dkCloudOverlay !== undefined;
     const onlyProfileChanged = hasProfileChange && !hasConnectionChange;
+    const onlyOverlayChanged =
+      dkCloudOverlay !== undefined && !hasLinkOrTargetChange && !hasProfileChange;
     const saveForm =
       effectiveSerialBaud === null || String(effectiveSerialBaud) === form.serialBaud
         ? form
@@ -379,6 +723,10 @@ export function GateLoginCard({
           setError('Master code must be 4 digits.');
           return;
         }
+        // Capture the form's login snapshot and revision before opening the port chooser.
+        const verifyExpectedRevision = loginModelRef.current.revision;
+        const verifyStored = login;
+        const verifyProfileForm = { ...profileForm, serialBaud: baudRate };
         // CRITICAL: requestSerialPort() must be called directly inside the click handler before any await!
         let port: SerialPort;
         try {
@@ -396,57 +744,104 @@ export function GateLoginCard({
         setSerialPhase(null);
         setSerialLog([]);
         setSerialProgress(null);
-        let profileSaved = false;
         try {
-          const preSave = login
-            ? webSerialProfilePreSavePayload(
-                login,
-                { ...profileForm, serialBaud: baudRate },
-                supportsMemPlus,
-              )
-            : null;
-          if (preSave) {
-            setInfo('Saving board profile…');
-            await gapi('PUT', '/login', preSave);
-            profileSaved = true;
+          if (!loginResource || !verifyStored) {
+            throw new Error('Gate connection owner is unavailable.');
           }
-          if (controller.signal.aborted || !mountedRef.current) {
-            throw new Error('Operation cancelled');
+          const typedSecretKeys = LOGIN_SECRET_KEYS.filter((k) => form[k].trim() !== '');
+          const submissionId = `login-${++submissionSeqRef.current}`;
+          activeSubmissionIdRef.current = submissionId;
+          setDeferredDroppedKeys([]);
+          awaitingSaveReplyRef.current = true;
+          inFlightReloadRevRef.current = null;
+          let result: WebSerialLoginSaveResult;
+          try {
+            result = await executeWebSerialLoginVerify({
+              loginResource,
+              expectedRevision: verifyExpectedRevision,
+              stored: verifyStored,
+              profileForm: verifyProfileForm,
+              supportsMemPlus,
+              masterCode: newMasterCode,
+              submissionId,
+              signal: controller.signal,
+              onStatus: (msg) => {
+                if (mountedRef.current) setInfo(msg);
+              },
+              verify: (expectedRevision) =>
+                runWebSerialLoginVerify(phone, {
+                  port,
+                  baudRate,
+                  flowControl,
+                  masterCode: newMasterCode,
+                  systemFamily: login.systemFamily,
+                  firmwareRange: login.firmwareRange,
+                  expectedRevision,
+                  signal: controller.signal,
+                  onPhase: (nextPhase) => {
+                    serialPhaseRef.current = nextPhase;
+                    if (mountedRef.current) setSerialPhase(nextPhase);
+                  },
+                  onLog: (line) => {
+                    if (mountedRef.current) setSerialLog((prev) => [...prev.slice(-199), line]);
+                  },
+                  onProgress: (pct) => {
+                    if (mountedRef.current) setSerialProgress(pct);
+                  },
+                }),
+            });
+          } finally {
+            awaitingSaveReplyRef.current = false;
           }
-          setInfo('Pulling from gate over Local RS-232 to verify master code…');
-          await runWebSerialLoginVerify(phone, {
-            port,
-            baudRate,
-            flowControl,
-            masterCode: newMasterCode,
-            systemFamily: login?.systemFamily,
-            firmwareRange: login?.firmwareRange,
-            signal: controller.signal,
-            onPhase: (nextPhase) => {
-              serialPhaseRef.current = nextPhase;
-              if (mountedRef.current) setSerialPhase(nextPhase);
-            },
-            onLog: (line) => {
-              if (mountedRef.current) setSerialLog((prev) => [...prev.slice(-199), line]);
-            },
-            onProgress: (pct) => {
-              if (mountedRef.current) setSerialProgress(pct);
-            },
+          const verifyHoldOutcome = settleInFlightSecretHold({
+            inFlightReloadRevision: inFlightReloadRevRef.current,
+            replyRevision: result.verifyReply?.revision ?? null,
+            confirmedProfileRevision: result.profileRevision ?? null,
+            status: result.ok ? 'done' : 'failed',
+            typedSecretKeys,
           });
+          inFlightReloadRevRef.current = null;
+          if (verifyHoldOutcome.dropSecrets) {
+            dispatchLogin({ type: 'discard', keys: verifyHoldOutcome.droppedKeys });
+            setDeferredDroppedKeys(verifyHoldOutcome.droppedKeys);
+          }
+          if (!result.ok) {
+            activeSubmissionIdRef.current = null;
+            handleWebSerialFailure(result);
+            return;
+          }
+          setDeferredDroppedKeys([]);
+          activeSubmissionIdRef.current = null;
           saveWebSerialPrefs(phone, { baudRate, flowControl });
-          if (mountedRef.current) {
+          const normalizedVerify = loginResource.getState().data;
+          if (mountedRef.current && normalizedVerify) {
+            dispatchLogin({
+              type: 'saveOk',
+              submitted: {
+                ...(result.preSave ?? {}),
+                connType,
+                serialBaud: String(baudRate),
+                masterCode: newMasterCode,
+              },
+              answer: buildSavedLoginModel(normalizedVerify),
+              secretKeys: LOGIN_SECRET_KEYS,
+              revision: result.verifyReply?.revision ?? loginModelRef.current.revision,
+            });
+            dispatchDkCloud({
+              type: 'reset',
+              enabled: normalizedVerify.dkCloudEnabled === true,
+              currentKey: dkCloudDiscoveryKey({
+                connType: normalizedVerify.connType ?? DEFAULT_CONN_TYPE,
+                dksUser: normalizedVerify.dksUser,
+                dksPassword: '',
+                dksPhone: normalizedVerify.dksPhone ?? '',
+                masterCode: '',
+              }),
+            });
             setInfo('Local RS-232 connection and master code verified and saved.');
-            await load();
           }
           onChange?.();
-        } catch (err) {
-          const outcome = webSerialVerifyErrorOutcome(err, profileSaved, controller.signal.aborted);
-          if (mountedRef.current) {
-            setInfo('');
-            setError(outcome.message);
-          }
-          if (mountedRef.current && outcome.reloadLogin) void refreshLoginOnly();
-          if (profileSaved) onChange?.();
+          onReload?.();
         } finally {
           abortRef.current = null;
           serialPhaseRef.current = null;
@@ -461,24 +856,63 @@ export function GateLoginCard({
       setBusy(true);
       setInfo('Saving Local RS-232 settings…');
       try {
-        const reply = await gapi<{ changed?: boolean; checking?: boolean }>(
-          'PUT',
-          '/login',
-          gateLoginPayload(saveForm, connType, savedConnType, profileDiff),
-        );
+        if (!loginResource) throw new Error('Gate connection owner is unavailable.');
+        const submissionId = `login-${++submissionSeqRef.current}`;
+        activeSubmissionIdRef.current = submissionId;
+        dispatchLogin({ type: 'submit' });
+        const result = await executeLoginSave({
+          loginResource,
+          model: loginModelRef.current,
+          saveForm,
+          connType,
+          savedConnType,
+          profileDiff,
+          dkCloudOverlay,
+          currentJob: jobRef.current,
+          onlyProfileChanged,
+          onlyOverlayChanged,
+          checkedLabel: '',
+          isClientLocal: true,
+          flowChanged,
+          submissionId,
+        });
+        activeSubmissionIdRef.current = null;
+        if (result.status === 'failed') {
+          setInfo('');
+          setError(result.message);
+          dispatchLogin({ type: 'saveFailed' });
+          if (result.reloadSession) void refreshLoginOnly();
+          return;
+        }
         saveWebSerialPrefs(phone, { baudRate, flowControl });
-        setInfo(
-          reply.changed || flowChanged
-            ? onlyProfileChanged && !flowChanged
-              ? 'Board profile saved.'
-              : 'Local RS-232 connection saved.'
-            : 'Nothing changed.',
-        );
-        await load();
+        const normalized = loginResource.getState().data;
+        if (normalized) {
+          dispatchLogin({
+            type: 'saveOk',
+            submitted: result.submitted,
+            answer: buildSavedLoginModel(normalized),
+            secretKeys: LOGIN_SECRET_KEYS,
+            revision: result.reply?.revision ?? loginModelRef.current.revision,
+          });
+          dispatchDkCloud({
+            type: 'reset',
+            enabled: normalized.dkCloudEnabled === true,
+            currentKey: dkCloudDiscoveryKey({
+              connType: normalized.connType ?? DEFAULT_CONN_TYPE,
+              dksUser: normalized.dksUser,
+              dksPassword: '',
+              dksPhone: normalized.dksPhone ?? '',
+              masterCode: '',
+            }),
+          });
+        }
+        setInfo(result.message);
         onChange?.();
+        if (result.reply?.changed) onReload?.();
       } catch (err) {
         setInfo('');
         setError(`Not saved: ${errorText(err)}`);
+        dispatchLogin({ type: 'saveFailed' });
         if (shouldReloadLoginAfterError(err, 'save')) void refreshLoginOnly();
       } finally {
         setBusy(false);
@@ -494,32 +928,136 @@ export function GateLoginCard({
       .filter(Boolean)
       .join(' and ');
     try {
-      const reply = await gapi<{ changed?: boolean; checking?: boolean }>(
-        'PUT',
-        '/login',
-        gateLoginPayload(saveForm, requested, savedConnType, profileDiff),
-      );
-      setInfo(
-        reply.checking
-          ? `Checking the new ${checked || 'settings'} with a residents pull. It is saved when the pull succeeds (see Gate connection).`
-          : reply.changed
-            ? onlyProfileChanged
-              ? 'Board profile saved.'
-              : 'DKS login saved.'
-            : 'Nothing changed.',
-      );
-      if (reply.checking) {
-        (changingConnType && onConnTypeCheckStarted ? onConnTypeCheckStarted : onJobStarted)();
-        void refreshLoginOnly();
-        onChange?.();
-        setForm((prev) => ({ ...prev, dksPassword: '', masterCode: '' }));
+      if (!loginResource) throw new Error('Gate connection owner is unavailable.');
+      const submissionId = `login-${++submissionSeqRef.current}`;
+      activeSubmissionIdRef.current = submissionId;
+      const typedSecretKeys = LOGIN_SECRET_KEYS.filter((k) => form[k].trim() !== '');
+      setDeferredDroppedKeys([]);
+      awaitingSaveReplyRef.current = true;
+      inFlightReloadRevRef.current = null;
+      dispatchLogin({ type: 'submit' });
+      let result: Awaited<ReturnType<typeof executeLoginSave>>;
+      try {
+        result = await executeLoginSave({
+          loginResource,
+          model: loginModelRef.current,
+          saveForm,
+          connType: requested,
+          savedConnType,
+          profileDiff,
+          dkCloudOverlay,
+          currentJob: jobRef.current,
+          jobObs,
+          getCurrentJob: () => jobRef.current,
+          getCurrentJobObs: getJobObs,
+          onlyProfileChanged,
+          onlyOverlayChanged,
+          checkedLabel: checked,
+          submissionId,
+        });
+      } finally {
+        awaitingSaveReplyRef.current = false;
+      }
+      const holdOutcome = settleInFlightSecretHold({
+        inFlightReloadRevision: inFlightReloadRevRef.current,
+        replyRevision: result.reply?.revision ?? null,
+        replyChecking: Boolean(result.reply?.checking),
+        status: result.status,
+        typedSecretKeys,
+      });
+      inFlightReloadRevRef.current = null;
+      if (holdOutcome.dropSecrets) {
+        dispatchLogin({ type: 'discard', keys: holdOutcome.droppedKeys });
+        setDeferredDroppedKeys(holdOutcome.droppedKeys);
+      }
+      if (result.status === 'failed') {
+        activeSubmissionIdRef.current = null;
+        setInfo('');
+        setError(result.message);
+        dispatchLogin({ type: 'saveFailed' });
+        if (result.reloadSession) {
+          void refreshLoginOnly();
+          onChange?.();
+        }
         return;
       }
-      await load();
-      if (reply.changed) onChange?.();
+      setInfo(result.message);
+      if (result.status === 'checking' || result.status === 'unknown') {
+        const normalized202 = loginResource.getState().data;
+        if (result.reply?.capabilities && normalized202) {
+          dispatchLogin({
+            type: 'saveOk',
+            submitted: profileDiff,
+            answer: buildSavedLoginModel(normalized202),
+            secretKeys: LOGIN_SECRET_KEYS,
+            revision: result.reply.revision ?? loginModelRef.current.revision,
+          });
+        }
+        if (result.status === 'unknown') {
+          activeSubmissionIdRef.current = null;
+          ownCheckRevisionRef.current = null;
+          pendingCheckDroppedRef.current = [];
+          if (!holdOutcome.dropSecrets) setDeferredDroppedKeys([]);
+          setCheckWatch(null);
+          dispatchLogin({ type: 'saveFailed' });
+          void refreshLoginOnly();
+        } else {
+          ownCheckRevisionRef.current = result.reply?.revision ?? null;
+          pendingCheckDroppedRef.current = holdOutcome.dropSecrets ? holdOutcome.droppedKeys : [];
+          if (!holdOutcome.dropSecrets) setDeferredDroppedKeys([]);
+          setCheckWatch(result.checkWatch);
+          onJobStarted();
+          onChange?.();
+        }
+        return;
+      }
+      activeSubmissionIdRef.current = null;
+      ownCheckRevisionRef.current = null;
+      pendingCheckDroppedRef.current = [];
+      if (!holdOutcome.dropSecrets) setDeferredDroppedKeys([]);
+      // An already-finished 202 reply carries pre-check login fields and revision: reload instead of adopting them.
+      if (result.reply?.checking) {
+        dispatchLogin({
+          type: 'saveOk',
+          submitted: result.submitted,
+          answer: { masterCode: '', dksPassword: '' },
+          secretKeys: LOGIN_SECRET_KEYS,
+          revision: loginModelRef.current.revision,
+        });
+        void refreshLoginOnly();
+        onChange?.();
+        onReload?.();
+        return;
+      }
+      const normalized = loginResource.getState().data;
+      if (normalized) {
+        dispatchLogin({
+          type: 'saveOk',
+          submitted: result.submitted,
+          answer: buildSavedLoginModel(normalized),
+          secretKeys: LOGIN_SECRET_KEYS,
+          revision: result.reply?.revision ?? loginModelRef.current.revision,
+        });
+        dispatchDkCloud({
+          type: 'reset',
+          enabled: normalized.dkCloudEnabled === true,
+          currentKey: dkCloudDiscoveryKey({
+            connType: normalized.connType ?? DEFAULT_CONN_TYPE,
+            dksUser: normalized.dksUser,
+            dksPassword: '',
+            dksPhone: normalized.dksPhone ?? '',
+            masterCode: '',
+          }),
+        });
+      }
+      if (result.reply?.changed) {
+        onChange?.();
+        onReload?.();
+      }
     } catch (err) {
       setInfo('');
       setError(`Not saved: ${errorText(err)}`);
+      dispatchLogin({ type: 'saveFailed' });
       if (shouldReloadLoginAfterError(err, 'save')) {
         void refreshLoginOnly();
         if (hasProfileChange) onChange?.();
@@ -564,7 +1102,7 @@ export function GateLoginCard({
                 login?.capabilities.allowedConnTypes,
               ).map((type) => [type, CONN_TYPE_LABELS[type]] as const)}
               onChange={(next) => {
-                setConnType(next as ConnType);
+                dispatchLogin({ type: 'edit', key: 'connType', value: next });
                 setError('');
                 setInfo('');
                 setSerialLog([]);
@@ -587,9 +1125,14 @@ export function GateLoginCard({
             supportsMemPlus={supportsMemPlus}
             disabled={disabled}
             onChange={(next) => {
-              setBoardModel(next.boardModel);
-              setBoardRevision(next.boardRevision);
-              setMemPlus(next.memPlus);
+              dispatchLogin({
+                type: 'editMany',
+                patch: {
+                  boardModel: next.boardModel,
+                  boardRevision: next.boardRevision,
+                  memPlus: next.memPlus,
+                },
+              });
               setError('');
               setInfo('');
             }}
@@ -752,6 +1295,38 @@ export function GateLoginCard({
           />
         </Field>
       </div>
+      {login && dkCloudState.showSection && (
+        <DkCloudSection
+          enabled={dkCloudState.leavingSupportedConnType ? false : editedDkCloudEnabled}
+          savedEnabled={login.dkCloudEnabled === true}
+          canEnable={dkCloudState.canEnable}
+          canFind={dkCloudState.canFind}
+          canDisable={dkCloudState.canDisable}
+          leavingSupportedConnType={dkCloudState.leavingSupportedConnType}
+          serverDisabled={!cloudWebEnabled}
+          selectedId={dkCloudSelectedId ?? ''}
+          savedEntrySystemId={login.dkCloudEntrySystemId ?? null}
+          systems={activeDiscovery?.systems ?? null}
+          discovering={dkCloud.discovering}
+          discoverError={dkCloud.error}
+          notice={dkCloud.notice}
+          findDisabledReason={findDisabledReason}
+          disabled={disabled}
+          onToggle={(next) => {
+            dispatchDkCloud({
+              type: 'toggle',
+              enabled: next,
+              savedBinding: login.dkCloudEntrySystemId ?? null,
+            });
+          }}
+          onFind={() => {
+            void discoverDkCloud();
+          }}
+          onSelect={(id) => {
+            dispatchDkCloud({ type: 'select', id });
+          }}
+        />
+      )}
       {connType === 'serial_bridge' && liveRelays && (
         <Alert severity="info">
           Timed relay holds set while the bridge is online remain energized on the gate controller
@@ -883,11 +1458,33 @@ export function GateLoginCard({
       {baudUnavailable && (
         <Alert severity="warning">No serial baud rate is available for this gate.</Alert>
       )}
+      {targetCapNeedsCheck && targetCapError && (
+        <Alert severity="error">
+          <Inline gap={12} align="center" wrap>
+            <span>
+              Could not check whether this connection type supports DK Cloud: {targetCapError}
+            </span>
+            <Button
+              size="s"
+              variant="tonal"
+              disabled={disabled}
+              onClick={() => setTargetCapRetry((n) => n + 1)}
+            >
+              Retry
+            </Button>
+          </Inline>
+        </Alert>
+      )}
       <Inline gap={16} align="center" wrap>
         <Button
           variant="filled"
           disabled={
-            disabled || (changingMasterOnLocalSerial && !webSerialSupported) || baudUnavailable
+            disabled ||
+            !login ||
+            Boolean(checkWatch) ||
+            (changingMasterOnLocalSerial && !webSerialSupported) ||
+            baudUnavailable ||
+            targetCapBlocked
           }
           onClick={() => {
             void save();
@@ -936,6 +1533,31 @@ export function GateLoginCard({
           />
         ))}
       {client && serialLog.length > 0 && <pre className="job-log">{serialLog.join('\n')}</pre>}
+      {reconcileError && (
+        <Alert severity="error" role="alert">
+          <Inline gap={8} align="center" wrap>
+            <span>{reconcileError}</span>
+            <Button
+              size="s"
+              variant="tonal"
+              onClick={() => {
+                void refreshLoginOnly();
+              }}
+            >
+              Retry
+            </Button>
+          </Inline>
+        </Alert>
+      )}
+      <DroppedEditsNotice
+        fields={
+          checkWatch !== null
+            ? []
+            : Array.from(new Set([...deferredDroppedKeys, ...loginModel.droppedByReload]))
+        }
+        lockedFields={loginModel.lockedByReload}
+        secretFields={LOGIN_SECRET_KEYS}
+      />
       {error && <Alert severity="error">{error}</Alert>}
       {relayHolds.length > 0 && (
         <Surface level={2} radius="md" pad={16}>

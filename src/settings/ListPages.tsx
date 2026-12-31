@@ -302,6 +302,8 @@ export function FacilityPage({ gapi }: FacilityPageProps) {
   const toggleField = fields.find((f) => f.key === 'facilityEnabled');
   const enabled = toggleField ? settings.current(toggleField) === 'Yes' : false;
   const codeFields = fields.filter((f) => f.key !== 'facilityEnabled');
+  // Codes with an unsaved change stay visible, so Save never sends a value the page does not show.
+  const showCodes = enabled || codeFields.some((f) => f.key in settings.edits);
 
   return (
     <GroupPage
@@ -323,7 +325,7 @@ export function FacilityPage({ gapi }: FacilityPageProps) {
       clearValue={(setting) => (setting.key === 'facilityEnabled' ? 'No' : '')}
       intro={`Enable facility codes and set up to 10 values (000–255; blank = unused). For MicroPLUS transmitters, leave off the leading 0 of the 4-digit facility code (0124 → 124). ${CLEAR_NOTE} Edits go to the working copy.`}
     >
-      {enabled && (
+      {showCodes && (
         <Stack gap={10} style={{ width: '100%', maxWidth: 640 }}>
           {codeFields.map((setting) => {
             const row = rowState(settings, [setting], { pendingText: 'Not sent' });

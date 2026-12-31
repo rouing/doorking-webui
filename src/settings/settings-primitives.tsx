@@ -5,7 +5,8 @@
  * `ServerPrefs`, `GateConfig`).
  */
 import type { CSSProperties, ReactNode } from 'react';
-import { FieldRow, Stack, Surface, Typography } from '../ui/index.ts';
+import { formatDroppedEditsNotice } from '../lib/form-edits.ts';
+import { Alert, FieldRow, Stack, Surface, Typography } from '../ui/index.ts';
 
 interface SettingCardProps {
   /** Omit the outer Surface wrapper when rendered inside an Accordion. */
@@ -87,5 +88,29 @@ export function FieldGrid({ children, style }: FieldGridProps) {
     <div className="dk-field-grid" style={style}>
       {children}
     </div>
+  );
+}
+
+/** Shared info banner shown once when a reload ends one or more unsaved edits. */
+export function DroppedEditsNotice({
+  fields,
+  secretFields,
+  lockedFields,
+}: {
+  fields: readonly (string | number | symbol)[];
+  secretFields?: readonly (string | number | symbol)[];
+  lockedFields?: readonly (string | number | symbol)[];
+}) {
+  const lines = formatDroppedEditsNotice(fields, secretFields, lockedFields);
+  if (lines.length === 0) return null;
+  return (
+    <Alert severity="info">
+      {lines.map((line, i) => (
+        <span key={i}>
+          {i > 0 ? ' ' : ''}
+          {line}
+        </span>
+      ))}
+    </Alert>
   );
 }

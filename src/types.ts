@@ -13,6 +13,8 @@ import type {
   BoardNotice,
   BoardRevision,
   ClientConnType,
+  CloudConflictItem,
+  CloudRecoveryAction,
   ConnType,
   DirectConnType,
   GateCapabilities,
@@ -26,6 +28,7 @@ import type {
   LogoMode,
   LogoSlot,
   MemPlus,
+  SendBlocker,
   SendChange,
   SendDiffField,
   SendDiffItem,
@@ -51,6 +54,8 @@ export type {
   BoardNotice,
   BoardRevision,
   ClientConnType,
+  CloudConflictItem,
+  CloudRecoveryAction,
   ConnType,
   DirectConnType,
   GateCapabilities,
@@ -63,6 +68,7 @@ export type {
   LogoMode,
   LogoSlot,
   MemPlus,
+  SendBlocker,
   SendChange,
   SendDiffField,
   SendDiffItem,
@@ -481,7 +487,15 @@ export interface ResidentsReply {
   areaCodes: { index: number; code: string | null; uses: number }[];
   emptyCodes: string[];
   dirDigits: number;
-  cache: { exists: boolean; edited: boolean; conflicts: ConflictView[] };
+  cache: {
+    exists: boolean;
+    edited: boolean;
+    /** DK Cloud: the last send did not verify, so the next one reconciles the portal even with nothing edited. */
+    portalReconcilePending?: boolean;
+    /** DK Cloud: saved Tracker preferences differ from what the portal was last verified to hold. */
+    nonBinaryPending?: boolean;
+    conflicts: ConflictView[];
+  };
   pulled: string;
   saved: string;
   duplicates: {
@@ -528,9 +542,26 @@ export interface SendPreview {
   changedBlocks: Record<string, number[]>;
   residentCounts: number[];
   changes?: SendChange[];
-  profileBlockers?: SendChange[];
+  /** Reasons the server would refuse this send; empty when nothing blocks it. */
+  sendBlockers: SendBlocker[];
+  /** Identifies exactly these pending changes; sent back so only what was shown can be sent. */
+  diffHash: string;
   bridgeUnsafeSection?: 'header' | 'names' | 'phone' | 'cards' | null;
+  portalReconcilePending?: boolean;
+  nonBinaryPending?: boolean;
+  /** DK Cloud: the next send is a full transfer, which also sets the board clock. */
+  clockWarning?: boolean;
 }
+
+/** One retained DK Cloud portal snapshot, taken before a send changed the portal. */
+export type CloudSnapshotSummary = components['schemas']['CloudSnapshotSummary'];
+
+/** Reply of restoring a portal snapshot into the working copy. */
+export type CloudSnapshotRestoreReply =
+  operations['postGatesByPhoneCloudSnapshotsByIdRestore']['responses'][200]['content']['application/json'];
+
+/** One DK Cloud entry system the supplied login can see. */
+export type DkCloudDiscoverSystem = components['schemas']['DkCloudDiscoverSystem'];
 
 export interface GateBranding {
   siteName: string;
@@ -1000,6 +1031,8 @@ export interface TransportsInfo {
   bridgeEnabled?: boolean;
   bridgeHost?: string | null;
   radioUpdateEnabled?: boolean;
+  /** Whether this server has a DK Cloud Web sidecar configured. */
+  cloudWebEnabled: boolean;
 }
 
 export interface GateUser {
@@ -1045,6 +1078,9 @@ export interface GateLogin {
   connType?: ConnType;
   capabilities: GateCapabilities;
   dksPhone?: string;
+  dkCloudEnabled: boolean;
+  /** Bound DK Cloud entry system; null while DK Cloud is off. */
+  dkCloudEntrySystemId: string | null;
   netHost?: string;
   netPort?: number;
   serialDevice?: string;

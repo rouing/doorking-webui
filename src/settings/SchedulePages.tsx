@@ -3,6 +3,7 @@ import { Select, SelectOption, TextField } from 'material/react';
 import type { GatePrefs, GateSettingRow } from '../types.ts';
 import { useGateCapabilities, type GateApi } from '../api.ts';
 import { relayLabel, trackerOf, trackerRelays } from '../format.ts';
+import { setWeekday } from '../lib/prefs-forms.ts';
 import { MobileFilterChip } from '../panes/MobilePrimitives.tsx';
 import { usePhone } from '../phone.ts';
 import {
@@ -157,7 +158,7 @@ export function HoldOpenPage({ gapi, relays: shown, relayLabels }: HoldOpenPageP
                 <WeekdayRow
                   bits={curDays}
                   labelPrefix={`Row ${label}`}
-                  onToggle={(day, on) => settings.edit(days, setBit(curDays, day, on))}
+                  onToggle={(day, on) => settings.edit(days, setWeekday(curDays, day, on))}
                 />
                 <Inline gap={6} align="center" wrap>
                   <Typography
@@ -492,7 +493,7 @@ export function SecurityPage({
                 <WeekdayRow
                   bits={curDays}
                   labelPrefix={tzLabel}
-                  onToggle={(day, on) => settings.edit(days, setBit(curDays, day, on))}
+                  onToggle={(day, on) => settings.edit(days, setWeekday(curDays, day, on))}
                 />
                 <Inline gap={6} align="center" wrap>
                   <Typography

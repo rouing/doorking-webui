@@ -10,16 +10,19 @@ import {
   type GateLoginSaveReply,
   type GateLoginWithHolds,
 } from '../src/gate-data.ts';
-import { createEditModel, reduceEditModel } from '../src/lib/form-edits.ts';
+import { createEditModel, reduceEditModel, shownValues } from '../src/lib/form-edits.ts';
 import {
   dkCloudDiscoveryKey,
   dkCloudSelectedIdForSave,
   initialDkCloudSetupState,
+  loginFormRequest,
   reduceDkCloudSetupState,
   resolveDkCloudSaveOverlay,
 } from '../src/lib/shared.ts';
 import { createVersionedResource } from '../src/lib/versioned-resource.ts';
 import {
+  profileDiffPayload,
+  effectiveBoardRevision,
   advanceLoginCheckWatch,
   buildLoginReloadEvent,
   buildSavedLoginModel,
@@ -1234,4 +1237,69 @@ test('DK Cloud pending off/on ends silently when fulfilled by a newer revision a
   });
   assert.equal(foreignState.enabled, true);
   assert.match(foreignState.notice, /cleared/i);
+});
+
+test('loginFormRequest includes shown serialBaud when stored rate differs or type/profile changes, and omits when allowed and unchanged', () => {
+  // 1. Stored 19200, allowed [9600], nothing edited -> sends shown serialBaud 9600.
+  const corrected = loginFormRequest(
+    { ...EMPTY_LOGIN_MODEL, serialBaud: '9600' },
+    {},
+    'rs232',
+    'rs232',
+    {},
+    undefined,
+    undefined,
+    { serialBaud: 19200 },
+  );
+  assert.equal(corrected.serialBaud, 9600);
+
+  // 2. TCP rev L -> RS-232 rev M: shown rate from target caps is sent.
+  const switched = loginFormRequest(
+    { ...EMPTY_LOGIN_MODEL, serialBaud: '9600' },
+    {},
+    'rs232',
+    'network_tcp',
+    { boardRevision: 'M' },
+    undefined,
+    undefined,
+    { serialBaud: null, netPort: 10001 },
+  );
+  assert.equal(switched.connType, 'rs232');
+  assert.equal(switched.serialBaud, 9600);
+
+  // 3. Stored rate 9600 allowed and unchanged -> serialBaud is not sent.
+  const unchanged = loginFormRequest(
+    { ...EMPTY_LOGIN_MODEL, serialBaud: '9600' },
+    {},
+    'rs232',
+    'rs232',
+    {},
+    undefined,
+    undefined,
+    { serialBaud: 9600 },
+  );
+  assert.equal('serialBaud' in unchanged, false);
+
+  // 4. TCP with stored netPort null and default shown -> sends shown netPort.
+});
+
+test('clearing a stored board model also clears the revision for display, capability request and save', () => {
+  const saved = { ...EMPTY_LOGIN_MODEL, boardModel: '1835' as const, boardRevision: 'M' as const };
+  const loaded = reduceLoginModel(createEditModel<LoginModelShape>(EMPTY_LOGIN_MODEL, null), {
+    type: 'reloaded',
+    values: saved,
+    revision: 'r1',
+  });
+  const cleared = shownValues(
+    reduceLoginModel(loaded, {
+      type: 'editMany',
+      patch: { boardModel: null, boardRevision: null },
+    }),
+  );
+  assert.equal(effectiveBoardRevision(cleared), null);
+  assert.deepEqual(profileDiffPayload(saved, cleared, false), {
+    boardModel: null,
+    boardRevision: null,
+  });
+  assert.equal(effectiveBoardRevision(saved), 'M');
 });

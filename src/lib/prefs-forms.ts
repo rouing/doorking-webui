@@ -29,10 +29,22 @@ export type PortalFormValues = {
   maxRerollsPerDay: string;
 } & Record<string, unknown>;
 
-/** Converts a saved `ResidentPortalPrefs` object into a flat `EditModelState` baseline. */
-export function portalModelValues(raw?: Partial<ResidentPortalPrefs> | null): PortalFormValues {
+/**
+ * Converts a saved `ResidentPortalPrefs` object into a flat `EditModelState` baseline.
+ * When `buzzRelays` has never been saved, defaults to the first openable relay (if known)
+ * so boards without relay 0 show and submit the same relay the server allows.
+ */
+export function portalModelValues(
+  raw?: Partial<ResidentPortalPrefs> | null,
+  openableRelays?: readonly number[],
+): PortalFormValues {
   const src: ResidentPortalPrefs = { ...DEFAULT_RESIDENT_PORTAL_PREFS, ...(raw || {}) };
-  const relays = [...new Set(src.buzzRelays)].sort((a, b) => a - b);
+  const baseRelays = Array.isArray(raw?.buzzRelays)
+    ? raw.buzzRelays
+    : openableRelays !== undefined
+      ? openableRelays.slice(0, 1)
+      : DEFAULT_RESIDENT_PORTAL_PREFS.buzzRelays;
+  const relays = [...new Set(baseRelays)].sort((a, b) => a - b);
   return {
     enabled: Boolean(src.enabled),
     buzzEnabled: Boolean(src.buzzEnabled),
@@ -109,18 +121,24 @@ export function portalLockedKeys(
  */
 export function buildPortalSavePatch(
   model: EditModelState<PortalFormValues>,
-  opts?: { includeEnabled?: boolean; caps?: PortalLockCapabilities },
+  opts?: { includeEnabled?: boolean; caps?: PortalLockCapabilities; buzzRelaysStored?: boolean },
 ): Partial<ResidentPortalPrefs> {
   const raw = requestBody(model);
-  const locked = new Set<keyof PortalFormValues>(portalLockedKeys(shownValues(model), opts?.caps));
+  const shown = shownValues(model);
+  const locked = new Set<keyof PortalFormValues>(portalLockedKeys(shown, opts?.caps));
   const patch: Partial<ResidentPortalPrefs> = {};
   const includeEnabled = opts?.includeEnabled ?? false;
   if (includeEnabled && raw.enabled !== undefined) patch.enabled = raw.enabled;
   if (!locked.has('buzzEnabled') && raw.buzzEnabled !== undefined) {
     patch.buzzEnabled = raw.buzzEnabled;
   }
-  if (!locked.has('buzzRelays') && raw.buzzRelays !== undefined) {
-    patch.buzzRelays = parseBuzzRelays(raw.buzzRelays);
+  if (!locked.has('buzzRelays')) {
+    if (raw.buzzRelays !== undefined) {
+      patch.buzzRelays = parseBuzzRelays(raw.buzzRelays);
+    } else if (opts?.buzzRelaysStored === false) {
+      // Unstored list with Buzz enabled: always submit the shown list (even untouched or empty).
+      patch.buzzRelays = parseBuzzRelays(shown.buzzRelays);
+    }
   }
   if (!locked.has('pulseSeconds') && raw.pulseSeconds !== undefined) {
     const parsed = Number(raw.pulseSeconds.trim());

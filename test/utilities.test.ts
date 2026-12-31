@@ -1725,6 +1725,7 @@ test('loginFormRequest sends only edited link fields when connType is unchanged,
       memPlus: 'Y',
     }),
     {
+      serialBaud: 19200,
       boardModel: '1803PC',
       boardRevision: null,
       memPlus: 'Y',

@@ -83,6 +83,7 @@ export function ResidentPortalSettingsCard({
   const portalJson = JSON.stringify(prefs.residentPortal || {});
   const supportsHiddenDirectory = Boolean(capabilities.supportsHiddenDirectory);
   const openableRelays = serverOpenableRelays;
+  const buzzRelaysStored = Array.isArray(prefs.residentPortal?.buzzRelays);
   const lockCaps = useMemo(
     () => ({ serverInitiated, supportsHiddenDirectory }),
     [serverInitiated, supportsHiddenDirectory],
@@ -93,7 +94,7 @@ export function ResidentPortalSettingsCard({
   );
   const [portalModel, dispatchPortal] = useReducer(portalEditReducer, undefined, () =>
     createEditModel<PortalFormValues>(
-      portalModelValues(prefs.residentPortal),
+      portalModelValues(prefs.residentPortal, openableRelays),
       prefsReload.revision,
     ),
   );
@@ -112,24 +113,31 @@ export function ResidentPortalSettingsCard({
   const [busy, setBusy] = useState(false);
   const [info, setInfo] = useState('');
   const [error, setError] = useState('');
+  const defaultRelayKey = buzzRelaysStored ? '' : String(openableRelays[0] ?? '');
   const prevPortalJson = useRef(portalJson);
   const prevRevision = useRef(prefsReload.revision);
+  const prevDefaultRelayKey = useRef(defaultRelayKey);
   const caps = capabilities;
   const is1812 = (systemFamily ?? caps.systemFamily) === 'series1812';
 
   useEffect(() => {
-    if (prevPortalJson.current === portalJson && prevRevision.current === prefsReload.revision) {
+    if (
+      prevPortalJson.current === portalJson &&
+      prevRevision.current === prefsReload.revision &&
+      prevDefaultRelayKey.current === defaultRelayKey
+    ) {
       return;
     }
     prevPortalJson.current = portalJson;
     prevRevision.current = prefsReload.revision;
-    const nextValues = portalModelValues(prefs.residentPortal);
+    prevDefaultRelayKey.current = defaultRelayKey;
+    const nextValues = portalModelValues(prefs.residentPortal, openableRelays);
     dispatchPortal({
       type: 'reloaded',
       values: nextValues,
       revision: prefsReload.revision,
     });
-  }, [portalJson, prefs.residentPortal, prefsReload.revision]);
+  }, [portalJson, prefs.residentPortal, prefsReload.revision, defaultRelayKey, openableRelays]);
 
   // Run the reducer's settle step whenever gate capabilities change, even at the same revision.
   useEffect(() => {
@@ -153,22 +161,27 @@ export function ResidentPortalSettingsCard({
     const next = checked
       ? [...new Set([...buzzRelays, relay])].sort((a, b) => a - b)
       : buzzRelays.filter((r) => r !== relay);
-    const finalRelays = next.length ? next : openableRelays.slice(0, 1);
-    setPortal('buzzRelays', [...new Set(finalRelays)].sort((a, b) => a - b).join(','));
+    setPortal('buzzRelays', next.join(','));
   };
 
   const toggleEnabled = async (enabled: boolean) => {
     if (!prefsReload.loaded || busy || portalModel.revision === null) return;
     const basedOn = portalModel.revision;
+    const body: Partial<typeof DEFAULT_RESIDENT_PORTAL_PREFS> = { enabled };
+    const submitted: Partial<PortalFormValues> = { enabled };
+    if (enabled && !buzzRelaysStored && shown.buzzEnabled) {
+      body.buzzRelays = parseBuzzRelays(shown.buzzRelays);
+      submitted.buzzRelays = shown.buzzRelays;
+    }
     setBusy(true);
     setError('');
     setInfo('Saving…');
     try {
-      const reply = await prefsReload.savePrefs({ residentPortal: { enabled } }, basedOn);
-      const nextValues = portalModelValues(reply.residentPortal);
+      const reply = await prefsReload.savePrefs({ residentPortal: body }, basedOn);
+      const nextValues = portalModelValues(reply.residentPortal, openableRelays);
       dispatchPortal({
         type: 'saveOk',
-        submitted: { enabled },
+        submitted,
         answer: nextValues,
         revision: reply.revision ?? basedOn,
       });
@@ -195,7 +208,7 @@ export function ResidentPortalSettingsCard({
       return;
     }
     const submittedSnapshot = requestBody(portalModel);
-    const patch = buildPortalSavePatch(portalModel, { caps: lockCaps });
+    const patch = buildPortalSavePatch(portalModel, { caps: lockCaps, buzzRelaysStored });
     const submittedKeys = Object.keys(patch);
     if (submittedKeys.length === 0) {
       setError('');
@@ -211,7 +224,7 @@ export function ResidentPortalSettingsCard({
       dispatchPortal({
         type: 'saveOk',
         submitted: submittedSnapshot,
-        answer: portalModelValues(reply.residentPortal),
+        answer: portalModelValues(reply.residentPortal, openableRelays),
         revision: reply.revision ?? basedOn,
       });
       await onSaved();

@@ -142,6 +142,16 @@ export function loginModelLockedKeys(values: LoginModelShape): (keyof LoginModel
   return locked;
 }
 
+/**
+ * The board revision the form stands for: none without a board model, even while a revision is stored.
+ * Used for display, the capability request and the save alike.
+ */
+export function effectiveBoardRevision(
+  values: Pick<LoginModelShape, 'boardModel' | 'boardRevision'>,
+): LoginModelShape['boardRevision'] {
+  return values.boardModel ? values.boardRevision : null;
+}
+
 /** Login edit-model reducer enforcing `loginModelLockedKeys` on every transition. */
 export const reduceLoginModel = createEditModelReducer<LoginModelShape>(loginModelLockedKeys);
 
@@ -446,6 +456,7 @@ export async function executeLoginSave(opts: {
   connType: ConnType;
   savedConnType: ConnType;
   profileDiff: Record<string, unknown>;
+  savedLink?: { serialBaud?: number | null; netPort?: number | null };
   dkCloudOverlay?: DkCloudOverlayChoice;
   currentJob?: Job | null;
   jobObs?: number;
@@ -468,6 +479,8 @@ export async function executeLoginSave(opts: {
     opts.savedConnType,
     opts.profileDiff,
     opts.dkCloudOverlay,
+    undefined,
+    opts.savedLink,
   );
   try {
     if (opts.model.revision === null) {
@@ -654,7 +667,7 @@ export function profileDiffPayload(
   const storedModel = stored.boardModel ?? null;
   const storedRevision = stored.boardRevision ?? null;
   const storedMemPlus = stored.memPlus ?? null;
-  const nextRevision = form.boardModel === null ? null : form.boardRevision;
+  const nextRevision = effectiveBoardRevision(form);
   const diff: Record<string, unknown> = {};
   if (form.boardModel !== storedModel) diff.boardModel = form.boardModel;
   if (nextRevision !== storedRevision) diff.boardRevision = nextRevision;

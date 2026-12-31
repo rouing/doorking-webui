@@ -1064,6 +1064,30 @@ test('portal capability locks drop auto-send edits on Local RS-232 and hidden di
   assert.equal('antiPassBack' in cfgM.entries, false);
 });
 
+test('unstored portal buzzRelays defaults to first openable relay and is always sent when buzz is on', () => {
+  // Relays [1, 2], never configured, Buzz on and untouched -> [1] shown and sent.
+  const unstored = portalModelValues({ enabled: true, buzzEnabled: true }, [1, 2]);
+  assert.equal(unstored.buzzRelays, '1');
+  const m1 = createEditModel<PortalFormValues>(unstored, 'p1');
+  assert.deepEqual(buildPortalSavePatch(m1, { buzzRelaysStored: false }), { buzzRelays: [1] });
+
+  // Unstored, tick/untick back to empty -> [] is sent.
+  const r = createEditModelReducer<PortalFormValues>(portalLockedKeys);
+  let m2 = createEditModel<PortalFormValues>(unstored, 'p1');
+  m2 = r(m2, { type: 'edit', key: 'buzzRelays', value: '1,2' });
+  m2 = r(m2, { type: 'edit', key: 'buzzRelays', value: '' });
+  assert.deepEqual(buildPortalSavePatch(m2, { buzzRelaysStored: false }), { buzzRelays: [] });
+
+  // Stored list [3, 11] untouched -> omitted from patch (no filter, no resend).
+  const stored = portalModelValues(
+    { enabled: true, buzzEnabled: true, buzzRelays: [3, 11] },
+    [1, 2],
+  );
+  assert.equal(stored.buzzRelays, '3,11');
+  const m3 = createEditModel<PortalFormValues>(stored, 'p1');
+  assert.deepEqual(buildPortalSavePatch(m3, { buzzRelaysStored: true }), {});
+});
+
 test('portal reducer derives locks from resulting values so enabling buzz keeps relays across unrelated reload', () => {
   const portalReducer = createEditModelReducer<PortalFormValues>(portalLockedKeys);
   const buzzOff = portalModelValues({

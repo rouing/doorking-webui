@@ -396,15 +396,30 @@ export function loginFormRequest(
   profile?: Record<string, unknown>,
   dkCloud?: DkCloudOverlayChoice,
   expectedRevision?: string | null,
+  savedLink?: { serialBaud?: number | null; netPort?: number | null },
 ): Record<string, unknown> {
   const prevType = savedConnType ?? DEFAULT_CONN_TYPE;
   const masterCode = (edits.masterCode ?? '').trim();
   const connTypeChanged = connType !== prevType;
+  const hasProfileChange = profile !== undefined && Object.keys(profile).length > 0;
+  const isSerial = connType === 'rs232' || connType === 'local_serial';
   const rawLink = gateLinkFields(shown, connType);
   const shared = connTypeChanged ? sharedLinkKeys(prevType, connType) : null;
   const link = Object.fromEntries(
-    Object.entries(rawLink).filter(([key]) => {
+    Object.entries(rawLink).filter(([key, value]) => {
       if (Object.prototype.hasOwnProperty.call(edits, key)) return true;
+      // Include the shown serial baud whenever type/profile changes or it differs from stored.
+      if (key === 'serialBaud' && isSerial) {
+        return (
+          connTypeChanged ||
+          hasProfileChange ||
+          (savedLink?.serialBaud !== undefined && value !== savedLink.serialBaud)
+        );
+      }
+      // Include the shown TCP port whenever it differs from the stored one.
+      if (key === 'netPort' && connType === 'network_tcp') {
+        return connTypeChanged || (savedLink?.netPort !== undefined && value !== savedLink.netPort);
+      }
       // Never re-send untouched fields shared by both old and new connection types.
       return connTypeChanged && !(shared?.has(key) ?? false);
     }),

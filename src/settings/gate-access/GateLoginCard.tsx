@@ -9,7 +9,6 @@ import type {
   BoardModel,
   BoardRevision,
   BridgeDeviceInfo,
-  ConnType,
   DkCloudDiscoverSystem,
   GateCapabilities,
   Job,
@@ -60,6 +59,7 @@ import {
   advanceLoginCheckWatch,
   buildLoginReloadEvent,
   buildSavedLoginModel,
+  effectiveBoardRevision,
   EMPTY_LOGIN_MODEL,
   executeLoginSave,
   executeWebSerialLoginVerify,
@@ -139,7 +139,8 @@ export function GateLoginCard({
   loginModelRef.current = loginModel;
   const shownLogin = shownValues(loginModel);
   const form = shownLogin;
-  const { connType, boardModel, boardRevision, memPlus } = shownLogin;
+  const { connType, boardModel, memPlus } = shownLogin;
+  const boardRevision = effectiveBoardRevision(shownLogin);
   const reconcileError = loginModel.reloadError;
   const [checkWatch, setCheckWatch] = useState<LoginCheckWatch | null>(null);
   const checkWatchRef = useRef<LoginCheckWatch | null>(null);
@@ -166,7 +167,8 @@ export function GateLoginCard({
     initialDkCloudSetupState(false, ''),
   );
   const [targetCapState, setTargetCapState] = useState<{
-    connType: ConnType;
+    key: string;
+    capabilities?: GateCapabilities;
     supportsDkCloud?: boolean;
     error?: string;
   } | null>(null);
@@ -380,15 +382,25 @@ export function GateLoginCard({
   const direct = isDirectConnType(connType);
   const client = isClientConnType(connType);
   const savedSupportsDkCloud = Boolean(login?.capabilities.supportsDkCloud);
+  const profileChanged = Boolean(
+    login &&
+    (boardModel !== (login.boardModel ?? null) ||
+      boardRevision !== (login.boardRevision ?? null) ||
+      memPlus !== (login.memPlus ?? null)),
+  );
+  const targetCapKey = `${connType}|${boardModel ?? ''}|${boardRevision ?? ''}|${memPlus ?? ''}`;
+  const targetCapFetchNeeded = connTypeChanged || profileChanged;
   const matchedTargetCap =
-    connTypeChanged && targetCapState?.connType === connType ? targetCapState : null;
+    targetCapFetchNeeded && targetCapState?.key === targetCapKey ? targetCapState : null;
   const targetCapPending =
-    connTypeChanged &&
+    targetCapFetchNeeded &&
     (!matchedTargetCap ||
       (matchedTargetCap.supportsDkCloud === undefined && !matchedTargetCap.error));
   const targetCapError = matchedTargetCap?.error ?? '';
+  // DK Cloud support and the allowed baud rates come from the target, so Save waits for its answer.
   const targetCapNeedsCheck = Boolean(
-    connTypeChanged && (login?.dkCloudEnabled === true || dkCloud.enabled),
+    (connTypeChanged && (login?.dkCloudEnabled === true || dkCloud.enabled)) ||
+    (targetCapFetchNeeded && (client || connType === 'rs232')),
   );
   const targetCapBlocked = targetCapNeedsCheck && (targetCapPending || Boolean(targetCapError));
   const effectiveSupportsDkCloud = connTypeChanged
@@ -434,32 +446,45 @@ export function GateLoginCard({
     : undefined;
 
   useEffect(() => {
-    if (!login || !connTypeChanged) {
+    if (!login || !targetCapFetchNeeded) {
       setTargetCapState(null);
       return;
     }
     let active = true;
-    setTargetCapState({ connType });
+    setTargetCapState({ key: targetCapKey });
     const params = new URLSearchParams({
       systemFamily: login.systemFamily,
       connType,
     });
+    if (boardModel) params.set('boardModel', boardModel);
+    if (boardRevision) params.set('boardRevision', boardRevision);
+    if (memPlus) params.set('memPlus', memPlus);
     void api<{ capabilities: GateCapabilities }>('GET', `/api/gate-capabilities?${params}`).then(
       (res) => {
         if (!active) return;
         setTargetCapState({
-          connType,
+          key: targetCapKey,
+          capabilities: res.capabilities,
           supportsDkCloud: Boolean(res.capabilities.supportsDkCloud),
         });
       },
       (err) => {
-        if (active) setTargetCapState({ connType, error: errorText(err) });
+        if (active) setTargetCapState({ key: targetCapKey, error: errorText(err) });
       },
     );
     return () => {
       active = false;
     };
-  }, [login, connType, connTypeChanged, targetCapRetry]);
+  }, [
+    login,
+    connType,
+    boardModel,
+    boardRevision,
+    memPlus,
+    targetCapKey,
+    targetCapFetchNeeded,
+    targetCapRetry,
+  ]);
 
   const discoverDkCloud = async () => {
     if (!login || dkCloud.discovering || busy || !dkCloudState.canFind || findDisabledReason)
@@ -542,7 +567,9 @@ export function GateLoginCard({
   const canIdentifyLed = Boolean(activeBridge?.features?.includes('identify_led'));
   const liveRelays = liveRelaysSupported(login);
   const supportsMemPlus = Boolean(login?.capabilities.supportsMemPlus);
-  const { bauds: offeredBauds, defaultBaud } = serialBaudChoices(login?.capabilities);
+  const { bauds: offeredBauds, defaultBaud } = serialBaudChoices(
+    matchedTargetCap?.capabilities ?? login?.capabilities,
+  );
   const effectiveSerialBaud = selectSerialBaud(Number(form.serialBaud), offeredBauds, defaultBaud);
   const needsBaud = client || connType === 'rs232';
   const baudUnavailable = Boolean(login && needsBaud && effectiveSerialBaud === null);
@@ -661,8 +688,8 @@ export function GateLoginCard({
     if (targetCapBlocked) {
       setError(
         targetCapError
-          ? `Could not check whether this connection type supports DK Cloud: ${targetCapError}`
-          : 'Checking whether this connection type supports DK Cloud. Try saving again in a moment.',
+          ? `Could not check what this connection supports: ${targetCapError}`
+          : 'Checking what this connection supports. Try saving again in a moment.',
       );
       return;
     }
@@ -685,17 +712,20 @@ export function GateLoginCard({
     const hasLinkOrTargetChange = Boolean(
       connTypeChanged ||
       form.masterCode.trim() ||
-      (direct
-        ? connType === 'network_tcp'
-          ? form.netHost.trim() !== (login?.netHost ?? '') ||
-            form.netPort.trim() !== String(login?.netPort ?? defaultNetPortFor(login?.systemFamily))
-          : connType === 'rs232'
-            ? form.serialDevice.trim() !== (login?.serialDevice ?? '') ||
-              effectiveSerialBaud !== (login?.serialBaud ?? defaultBaud)
-            : form.bridgeDevice !== (login?.bridge?.id ?? '')
-        : form.dksUser.trim() !== (login?.dksUser ?? '') ||
-          Boolean(form.dksPassword) ||
-          form.dksPhone.trim() !== (login?.dksPhone ?? '')),
+      (client
+        ? effectiveSerialBaud !== (login?.serialBaud ?? defaultBaud)
+        : direct
+          ? connType === 'network_tcp'
+            ? form.netHost.trim() !== (login?.netHost ?? '') ||
+              form.netPort.trim() !==
+                String(login?.netPort ?? defaultNetPortFor(login?.systemFamily))
+            : connType === 'rs232'
+              ? form.serialDevice.trim() !== (login?.serialDevice ?? '') ||
+                effectiveSerialBaud !== (login?.serialBaud ?? defaultBaud)
+              : form.bridgeDevice !== (login?.bridge?.id ?? '')
+          : form.dksUser.trim() !== (login?.dksUser ?? '') ||
+            Boolean(form.dksPassword) ||
+            form.dksPhone.trim() !== (login?.dksPhone ?? '')),
     );
     const hasConnectionChange = hasLinkOrTargetChange || dkCloudOverlay !== undefined;
     const onlyProfileChanged = hasProfileChange && !hasConnectionChange;
@@ -867,6 +897,11 @@ export function GateLoginCard({
           connType,
           savedConnType,
           profileDiff,
+          savedLink: {
+            // An unset value already means the default to the server.
+            serialBaud: login?.serialBaud ?? defaultBaud,
+            netPort: login?.netPort ?? defaultNetPortFor(login?.systemFamily),
+          },
           dkCloudOverlay,
           currentJob: jobRef.current,
           onlyProfileChanged,
@@ -945,6 +980,11 @@ export function GateLoginCard({
           connType: requested,
           savedConnType,
           profileDiff,
+          savedLink: {
+            // An unset value already means the default to the server.
+            serialBaud: login?.serialBaud ?? defaultBaud,
+            netPort: login?.netPort ?? defaultNetPortFor(login?.systemFamily),
+          },
           dkCloudOverlay,
           currentJob: jobRef.current,
           jobObs,
@@ -1188,7 +1228,7 @@ export function GateLoginCard({
               <Choice
                 value={effectiveSerialBaud !== null ? String(effectiveSerialBaud) : ''}
                 ariaLabel="Baud rate"
-                disabled={disabled || offeredBauds.length === 0}
+                disabled={disabled || targetCapBlocked || offeredBauds.length === 0}
                 options={offeredBauds.map((baud) => String(baud))}
                 onChange={(next) => set('serialBaud', next)}
               />
@@ -1219,7 +1259,7 @@ export function GateLoginCard({
               <Choice
                 value={effectiveSerialBaud !== null ? String(effectiveSerialBaud) : ''}
                 ariaLabel="Baud rate"
-                disabled={disabled || offeredBauds.length === 0}
+                disabled={disabled || targetCapBlocked || offeredBauds.length === 0}
                 options={offeredBauds.map((baud) => [String(baud), `${baud} baud`] as const)}
                 onChange={(next) => set('serialBaud', next)}
               />
@@ -1461,9 +1501,7 @@ export function GateLoginCard({
       {targetCapNeedsCheck && targetCapError && (
         <Alert severity="error">
           <Inline gap={12} align="center" wrap>
-            <span>
-              Could not check whether this connection type supports DK Cloud: {targetCapError}
-            </span>
+            <span>Could not check what this connection supports: {targetCapError}</span>
             <Button
               size="s"
               variant="tonal"

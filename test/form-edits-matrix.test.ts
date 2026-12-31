@@ -202,7 +202,7 @@ test('form entry points: loginFormRequest (text, connType, shared link fields), 
   assert.equal(switchReq.netHost, 'gate.example.test');
   assert.equal(switchReq.netPort, 1234);
 
-  // 3. Switching rs232 -> local_serial omits untouched shared serialBaud.
+  // 3. Switching rs232 -> local_serial includes the shown serialBaud.
   const rs232Saved = { ...savedLogin, connType: 'rs232' as const, serialBaud: '19200' };
   let rsm = createEditModel<typeof rs232Saved & Record<string, unknown>>({ ...rs232Saved }, 'rev0');
   rsm = reduceEditModel(rsm, { type: 'edit', key: 'connType', value: 'local_serial' });
@@ -213,7 +213,7 @@ test('form entry points: loginFormRequest (text, connType, shared link fields), 
     rsm.saved.connType,
   );
   assert.equal(rsSwitchReq.connType, 'local_serial');
-  assert.equal('serialBaud' in rsSwitchReq, false);
+  assert.equal(rsSwitchReq.serialBaud, 19200);
 
   // 4. Reload after other admin changes dksUser -> confirmed dksPhone never leaks back.
   lm = createEditModel<typeof savedLogin & Record<string, unknown>>({ ...savedLogin }, 'rev0');

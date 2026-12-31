@@ -14,7 +14,7 @@
     "preview": "vite preview",
     "gen:icons": "node scripts/gen-icons.mjs",
     "check:icons": "node scripts/gen-icons.mjs --check",
-    "gen:api-types": "openapi-typescript ../api/docs/openapi.json -o src/generated/openapi.d.ts",
+    "gen:api-types": "openapi-typescript ../api/docs7/openapi.json -o src/generated/openapi.d.ts",
     "lint": "eslint . --max-warnings=0",
     "format": "prettier --write .",
     "format:check": "prettier --check .",

@@ -17,18 +17,18 @@ import type {
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const webUiRoot = path.resolve(testDir, '..');
 const generatedPath = path.join(webUiRoot, 'src', 'generated', 'openapi.d.ts');
-const openapiPath = path.resolve(webUiRoot, '..', 'api', 'docs', 'openapi.json');
+const openapiPath = path.resolve(webUiRoot, '..', 'api', 'docs7', 'openapi.json');
 const cliBin = path.join(webUiRoot, 'node_modules', '.bin', 'openapi-typescript');
 
-test('generated openapi.d.ts is fresh relative to ../api/docs/openapi.json', (t) => {
+test('generated openapi.d.ts is fresh relative to ../api/docs7/openapi.json', (t) => {
   assert.equal(existsSync(generatedPath), true, 'src/generated/openapi.d.ts must exist');
   if (!existsSync(openapiPath)) {
     if (process.env.CI) {
       assert.fail(
-        'Missing ../api/docs/openapi.json in CI; ensure CI sparse-checkouts rouing/doorking-api docs/openapi.json.',
+        'Missing ../api/docs7/openapi.json in CI; ensure CI sparse-checkouts rouing/doorking-api docs7/openapi.json.',
       );
     }
-    t.skip('Sibling ../api/docs/openapi.json is not present in standalone checkout.');
+    t.skip('Sibling ../api/docs7/openapi.json is not present in standalone checkout.');
     return;
   }
   const actual = readFileSync(generatedPath, 'utf8');

@@ -267,7 +267,7 @@ npm test
 npm run build
 ```
 
-`npm test` runs `node --test`, including `test/theme.test.ts` (CIE `L*` surface monotonicity, WCAG 2.1 AA contrast, and `tokens.css` parity against `src/ui/theme.ts` and `material`'s 53 baseline color tokens). After changing the icon manifest in `scripts/gen-icons.mjs`, regenerate `src/ui/icons.tsx` with `npm run gen:icons`. After updating `../api/docs/openapi.json`, regenerate `src/generated/openapi.d.ts` with `npm run gen:api-types` (`openapi-typescript`). Run `npm run format` to apply Prettier formatting.
+`npm test` runs `node --test`, including `test/theme.test.ts` (CIE `L*` surface monotonicity, WCAG 2.1 AA contrast, and `tokens.css` parity against `src/ui/theme.ts` and `material`'s 53 baseline color tokens). After changing the icon manifest in `scripts/gen-icons.mjs`, regenerate `src/ui/icons.tsx` with `npm run gen:icons`. After updating `../api/docs7/openapi.json`, regenerate `src/generated/openapi.d.ts` with `npm run gen:api-types` (`openapi-typescript`). Run `npm run format` to apply Prettier formatting.
 
 To skip the initial formatting commit in `git blame`:
 

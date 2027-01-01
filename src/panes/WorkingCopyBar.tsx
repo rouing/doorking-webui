@@ -244,6 +244,13 @@ export interface GateActions {
   canReset: boolean;
 }
 
+type SendDialogMode = 'send' | 'overwrite' | 'cloud-overwrite';
+
+interface SendDialogAsk {
+  preview: SendPreview;
+  mode: SendDialogMode;
+}
+
 /**
  * Send to gate and Reset to gate for the sidebar's gate connection and the phone's Gate sheet: the actions, and when
  * each is available (`canSend`, `canReset`).
@@ -273,7 +280,7 @@ export function useGateActions({
   systemFamily,
 }: GateActionsOptions): GateActions {
   const [dialog, confirm, dismiss] = useConfirm();
-  const [sendAsk, setSendAsk] = useState<SendPreview | null>(null);
+  const [sendAsk, setSendAsk] = useState<SendDialogAsk | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const sendResolveRef = useRef<((ok: boolean) => void) | null>(null);
   const closeSendDialog = useCallback((ok: boolean) => {
@@ -285,7 +292,7 @@ export function useGateActions({
   const dismissSendDialog = useCallback(() => closeSendDialog(false), [closeSendDialog]);
   useBackLayer(sendAsk !== null, dismissSendDialog);
 
-  const sendFenceIso = sendAsk?.accountFenceUntil;
+  const sendFenceIso = sendAsk?.preview.accountFenceUntil;
   useEffect(() => {
     if (!sendFenceIso) return;
     const fenceMs = Date.parse(sendFenceIso);
@@ -336,7 +343,7 @@ export function useGateActions({
     }
   }
 
-  async function send() {
+  async function runSend(mode: SendDialogMode) {
     const originJobKey = jobKeyRef.current;
     const originGateGen = gateEventGenRef.current;
     let preview: SendPreview;
@@ -365,7 +372,7 @@ export function useGateActions({
       if (sendResolveRef.current) sendResolveRef.current(false);
       sendResolveRef.current = res;
       setNowMs(Date.now());
-      setSendAsk(preview);
+      setSendAsk({ preview, mode });
     });
     if (!confirmed) return;
     if (
@@ -382,7 +389,9 @@ export function useGateActions({
       return;
     }
     try {
-      await gapi('POST', '/send', buildSendBody(preview), { timeoutMs: TRANSFER_TIMEOUT_MS });
+      const body =
+        mode === 'send' ? buildSendBody(preview) : buildSendBody(preview, { forceOverwrite: true });
+      await gapi('POST', '/send', body, { timeoutMs: TRANSFER_TIMEOUT_MS });
       onNotify('Sending to the gate; see the progress window.');
       onJobStarted();
     } catch (err) {
@@ -390,82 +399,19 @@ export function useGateActions({
     }
   }
 
-  async function overwrite(options?: { cloud?: boolean }) {
-    const cloud = Boolean(options?.cloud);
-    const originJobKey = jobKeyRef.current;
-    const originGateGen = gateEventGenRef.current;
-    let preview: SendPreview;
-    try {
-      preview = await gapi<SendPreview>('GET', '/send', undefined, {
-        timeoutMs: TRANSFER_TIMEOUT_MS,
-      });
-    } catch (err) {
-      onNotify(errorText(err));
-      return;
-    }
-    if (
-      isConfirmationStale({
-        originJobKey,
-        currentJobKey: jobKeyRef.current,
-        originGateGen,
-        currentGateGen: gateEventGenRef.current,
-      })
-    ) {
-      onNotify(
-        'The gate connection or job changed while loading the preview. Review the current state and try again.',
-      );
-      return;
-    }
-    if (
-      !(await confirm({
-        title: cloud ? 'Overwrite changes made in DK Cloud?' : 'Overwrite changes on the gate?',
-        action: 'Overwrite anyway',
-        color: 'red',
-        maxWidth: '680px',
-        actionDisabled: Boolean(preview.bridgeUnsafeSection || preview.sendBlockers.length > 0),
-        body: (
-          <Stack gap={12}>
-            {cloud ? (
-              <CloudOverwriteConfirmBody checkGateFirst={preview.checkGateFirst} />
-            ) : (
-              <OverwriteConfirmBody checkGateFirst={preview.checkGateFirst} />
-            )}
-            <SendSummary preview={preview} lines={sendLines} systemFamily={systemFamily} />
-          </Stack>
-        ),
-      }))
-    )
-      return;
-    if (
-      isConfirmationStale({
-        originJobKey,
-        currentJobKey: jobKeyRef.current,
-        originGateGen,
-        currentGateGen: gateEventGenRef.current,
-      })
-    ) {
-      onNotify(
-        'The gate connection or job changed while this dialog was open. Review the current state and try again.',
-      );
-      return;
-    }
-    try {
-      await gapi('POST', '/send', buildSendBody(preview, { forceOverwrite: true }), {
-        timeoutMs: TRANSFER_TIMEOUT_MS,
-      });
-      onNotify('Sending to the gate; see the progress window.');
-      onJobStarted();
-    } catch (err) {
-      onNotify(errorText(err));
-    }
-  }
-
-  const sendFence = sendAsk ? resolveSendDialogFence(sendAsk, nowMs) : null;
+  const sendFence = sendAsk ? resolveSendDialogFence(sendAsk.preview, nowMs) : null;
+  const isOverwriteDialog = sendAsk !== null && sendAsk.mode !== 'send';
+  const sendDialogHeadline =
+    sendAsk?.mode === 'cloud-overwrite'
+      ? 'Overwrite changes made in DK Cloud?'
+      : sendAsk?.mode === 'overwrite'
+        ? 'Overwrite changes on the gate?'
+        : 'Send the working copy to the gate?';
   const sendDialog = (
     <OverlayHost open={sendAsk !== null}>
       <Dialog
         open
-        headline="Send the working copy to the gate?"
+        headline={sendDialogHeadline}
         size="medium"
         className="dk-dialog-wide"
         style={{ '--dk-dialog-max-width': '680px' } as CSSProperties}
@@ -477,22 +423,31 @@ export function useGateActions({
             </Button>
             <Button
               variant="filled"
+              className={isOverwriteDialog ? 'dk-tone-error' : undefined}
               disabled={sendFence?.actionDisabled ?? false}
               onClick={() => closeSendDialog(true)}
             >
-              Send
+              {isOverwriteDialog ? 'Overwrite anyway' : 'Send'}
             </Button>
           </>
         }
       >
         {sendAsk && (
-          <SendSummary
-            preview={sendAsk}
-            lines={sendLines}
-            systemFamily={systemFamily}
-            fenceLabel={sendFence?.fenceLabel ?? null}
-            sendBlockers={sendFence?.sendBlockers}
-          />
+          <Stack gap={12}>
+            {sendAsk.mode === 'cloud-overwrite' && (
+              <CloudOverwriteConfirmBody checkGateFirst={sendAsk.preview.checkGateFirst} />
+            )}
+            {sendAsk.mode === 'overwrite' && (
+              <OverwriteConfirmBody checkGateFirst={sendAsk.preview.checkGateFirst} />
+            )}
+            <SendSummary
+              preview={sendAsk.preview}
+              lines={sendLines}
+              systemFamily={systemFamily}
+              fenceLabel={sendFence?.fenceLabel ?? null}
+              sendBlockers={sendFence?.sendBlockers}
+            />
+          </Stack>
         )}
       </Dialog>
     </OverlayHost>
@@ -507,8 +462,8 @@ export function useGateActions({
       </>
     ),
     reset,
-    send,
-    overwrite,
+    send: () => runSend('send'),
+    overwrite: (options) => runSend(options?.cloud ? 'cloud-overwrite' : 'overwrite'),
     canSend,
     canReset,
   };

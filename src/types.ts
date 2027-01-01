@@ -22,8 +22,9 @@ import type {
   GateRole,
   GateSettingKind,
   GateSettingOption,
-  Job as ProtocolJob,
+  Job,
   JobErrorCode,
+  JobSendResult,
   LiveRelaysReason,
   LogoMode,
   LogoSlot,
@@ -62,7 +63,9 @@ export type {
   GateRole,
   GateSettingKind,
   GateSettingOption,
+  Job,
   JobErrorCode,
+  JobSendResult,
   LiveRelaysReason,
   LogoMode,
   LogoSlot,
@@ -73,14 +76,6 @@ export type {
   SendDiffItem,
   SoapConnType,
   SystemFamily,
-};
-
-export type JobSendResult =
-  'sent' | 'earlierSendArrived' | 'earlierSendArrivedChangesLeft' | 'stoppedBeforeSend';
-
-export type Job = ProtocolJob & {
-  accountFenceUntil?: string;
-  sendResult?: JobSendResult;
 };
 
 export interface LoginAuditEntry {

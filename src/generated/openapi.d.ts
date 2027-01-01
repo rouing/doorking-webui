@@ -4800,10 +4800,15 @@ export interface components {
             log: string[];
             error?: string;
             /**
-             * @description Optional machine-readable failure code when the client offers its own recovery action (`BOARD_CHANGED_OUT_OF_BAND`: Pull, or send again with `forceOverwrite`; `LOCAL_RELAY_UNCONFIRMED`: local RS-232 relay outcome could not be confirmed after dispatch; `CLOUD_STATE_CONFLICT`, `CLOUD_PARTIAL_APPLY`, `CLOUD_TRANSMIT_UNKNOWN`: DK Cloud send failures paired with `recovery` and optional sanitized `conflicts`).
+             * @description Optional machine-readable failure code when the client offers its own recovery action (`BOARD_CHANGED_OUT_OF_BAND`: Pull, or send again with `forceOverwrite`; `LOCAL_RELAY_UNCONFIRMED`: local RS-232 relay outcome could not be confirmed after dispatch; `CLOUD_STATE_CONFLICT`, `CLOUD_PARTIAL_APPLY`, `CLOUD_TRANSMIT_UNKNOWN`: DK Cloud send failures paired with `recovery` and optional sanitized `conflicts`). When a read-first check finds the previous send arrived but newer changes remain unconfirmed, `state` is `failed`, `sendResult` is `earlierSendArrivedChangesLeft`, `errorCode` is `CLOUD_STATE_CONFLICT`, and no failure email, `send.failed` webhook, or sent History entry is recorded.
              * @enum {string}
              */
             errorCode?: "BOARD_CHANGED_OUT_OF_BAND" | "LOCAL_RELAY_UNCONFIRMED" | "CLOUD_STATE_CONFLICT" | "CLOUD_PARTIAL_APPLY" | "CLOUD_TRANSMIT_UNKNOWN";
+            /**
+             * @description Authoritative outcome for a DK Cloud send job (`what: "send"`). Omitted for non-cloud sends, ambiguous/lost outcomes, or failures after portal writes began. `sent`: portal write ran and the post-send check verified. `earlierSendArrived`: read-first check verified the previous send and nothing else remained. `earlierSendArrivedChangesLeft`: read-first check verified the previous send, newer changes remain unconfirmed (`state: "failed"`, `errorCode: "CLOUD_STATE_CONFLICT"`, no failure mail/`send.failed`/sent History; resident self-service sends the waiting-changes admin notice). `stoppedBeforeSend`: stopped before any portal write (History summary is `Send stopped before anything was sent`, reason stays in `error`, sent-block details omitted).
+             * @enum {string}
+             */
+            sendResult?: "sent" | "earlierSendArrived" | "earlierSendArrivedChangesLeft" | "stoppedBeforeSend";
             recovery?: components["schemas"]["CloudRecoveryAction"];
             /** @description Optional sanitized DK Cloud conflict entries (never includes portal IDs, values, or notes). */
             conflicts?: components["schemas"]["CloudConflictItem"][];
@@ -4817,6 +4822,11 @@ export interface components {
             percent: number | null;
             /** @description Human-readable progress phase label while running, or `null`. */
             phase: string | null;
+            /**
+             * Format: date-time
+             * @description ISO timestamp when the active DK Cloud account fence expires after an unclear send outcome (`recovery: "check_pull"`). Clients may offer Send again once this time has passed.
+             */
+            accountFenceUntil?: string;
         };
         /**
          * @description Recovery action offered by clients for a failed or conflicted DK Cloud send.
@@ -4884,13 +4894,20 @@ export interface components {
              * @enum {string|null}
              */
             bridgeUnsafeSection?: "header" | "names" | "phone" | "cards" | null;
-            /** @description Keyed HMAC-SHA-256 (64 lowercase hex chars, derived from the server store key) covering the complete prepared working and base file digests, layout/area-code modes, connection identity (`systemFamily`, `connType`, target, `dksUser`, `masterCode`), board profile, normalized SOAP session config (`siteName`, `memorySize`, `areaCodes`, `antiPassBack`, `interface1816`, `dialDelay`, `modelNumber`, `memPlus`), and (for DK Cloud gates) the bound entry system ID, pending repair operation, saved Tracker intent, last verified Tracker intent, and latest writer status. Independent of masked or capped display rows, stable across restarts with unchanged state, and resistant to offline guessing of DK Cloud entry system IDs. */
+            /** @description Keyed HMAC-SHA-256 (64 lowercase hex chars, derived from the server store key) covering the complete prepared working and base file digests, layout/area-code modes, connection identity (`systemFamily`, `connType`, target, `dksUser`, `masterCode`), board profile, normalized SOAP session config (`siteName`, `memorySize`, `areaCodes`, `antiPassBack`, `interface1816`, `dialDelay`, `modelNumber`, `memPlus`), and (for DK Cloud gates) the bound entry system ID, saved Tracker intent, last verified Tracker intent, `nonBinaryPending`, pending repair operation ID, repair writer status (with `transmit_unknown` and `verify_mismatch` of the same operation normalized to one unfinished state so settling unknown to mismatch inside the job does not invalidate an unchanged preview), and effective repair Tracker target. Independent of masked or capped display rows, stable across restarts with unchanged state, and resistant to offline guessing of DK Cloud entry system IDs. */
             diffHash?: string;
             /** @description True when the latest writer on the current DK Cloud binding has not verified and the next send will reconcile the portal. */
             portalReconcilePending?: boolean;
-            /** @description True when saved Tracker preferences differ from the last verified DK Cloud Tracker intent on this binding. */
+            /** @description True when saved Tracker preferences differ from the last verified DK Cloud Tracker intent on this binding, were explicitly edited without a verified send, or an unfinished partial apply or unproven operation needs reconciliation. */
             nonBinaryPending?: boolean;
-            /** @description True when the next DK Cloud send will run a full transfer that sets the board clock. */
+            /** @description True when the gate's last DK Cloud send is unfinished (`transmit_unknown` or `verify_mismatch`), so sending reads the gate fresh first before deciding whether to finish, continue, or stop. */
+            checkGateFirst?: boolean;
+            /**
+             * Format: date-time
+             * @description ISO timestamp when the active DK Cloud account fence expires, present when `checkGateFirst` is true and the fence has not ended yet.
+             */
+            accountFenceUntil?: string;
+            /** @description Always true for DK Cloud sends: every send transfers everything and sets the gate clock. */
             clockWarning?: boolean;
         };
         Resident: {
@@ -4977,7 +4994,7 @@ export interface components {
             edited?: boolean;
             /** @description True when the latest writer on the current DK Cloud binding has not verified and the next send will reconcile the portal. */
             portalReconcilePending?: boolean;
-            /** @description True when saved Tracker preferences differ from the last verified DK Cloud Tracker intent on this binding. */
+            /** @description True when saved Tracker preferences differ from the last verified DK Cloud Tracker intent on this binding, were explicitly edited without a verified send, or an unfinished partial apply or unproven operation needs reconciliation. */
             nonBinaryPending?: boolean;
             /** @description changes to decide before a send */
             conflicts?: components["schemas"]["Conflict"][];
@@ -6674,7 +6691,7 @@ export interface components {
                 floors?: boolean;
                 elevators?: boolean;
             };
-            /** @description Partial updates merge onto the saved switches. When `enabled` is omitted and `tracker1` or `tracker2` is provided, `enabled` is derived from the merged switches (true when either is true); an explicit `enabled` keeps its value (false turns both relay switches off). Turning a relay switch on makes the server remember the command relay's strike time from the working copy and set it to 0; turning it off puts the remembered time back if the strike time still reads 00; a time set meanwhile is kept. */
+            /** @description Partial updates merge onto the saved switches. Omitting `enabled` keeps the current master switch; an explicit `enabled` sets it (`false` leaves stored child switches intact while treating them as inactive). Turning an active relay switch on makes the server remember the command relay's strike time from the working copy and set it to 0; turning it off puts the remembered time back if the strike time still reads 00; a time set meanwhile is kept. Hidden child switches and remembered strike times on already-inactive relays are preserved. */
             tracker?: {
                 enabled?: boolean;
                 tracker1?: boolean;

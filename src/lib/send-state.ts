@@ -344,16 +344,139 @@ export interface JobRecoveryView {
   showRetry: boolean;
   showPortalLink: boolean;
   showPull: boolean;
+  pullDisabled?: boolean;
+  retryDisabled?: boolean;
   instruction: string;
   conflictLines: string[];
 }
 
-/** Maps a failed job's `recovery` action to the UI instruction and buttons offered. */
+/** Returns the fence expiry formatted as a local time string while active, or `null`. */
+export function activeAccountFenceLabel(
+  accountFenceUntil: string | undefined,
+  nowMs = Date.now(),
+): string | null {
+  if (!accountFenceUntil) return null;
+  const fenceMs = Date.parse(accountFenceUntil);
+  if (!Number.isFinite(fenceMs) || fenceMs <= nowMs) return null;
+  return new Date(fenceMs).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+}
+
+/** Plain-English notice shown while an active DK Cloud account fence blocks sending and pulling. */
+export function accountFenceMessage(localTime: string): string {
+  return `The last send may still be running. You can send again or pull residents at ${localTime}.`;
+}
+
+/** Formats the JobDock heading for a job based on its kind, status, and `sendResult`. */
+export function formatJobTitle(
+  what: string | undefined,
+  state: Job['state'],
+  sendResult?: Job['sendResult'],
+): string {
+  const w = (what || '').toLowerCase();
+  if (state === 'done') {
+    if (w === 'transactions') return 'Transactions pulled';
+    if (w === 'residents') return 'Residents pulled';
+    if (w === 'send') {
+      return sendResult === 'earlierSendArrived'
+        ? 'The last send had arrived. Nothing more to send.'
+        : 'Sent to gate';
+    }
+    return 'Gate job complete';
+  }
+  if (state === 'failed') {
+    if (sendResult === 'earlierSendArrivedChangesLeft') {
+      return 'The last send had arrived. Changes are still waiting.';
+    }
+    if (sendResult === 'stoppedBeforeSend') {
+      return 'Nothing was sent';
+    }
+  }
+  if (w === 'transactions') return 'Pulling transactions';
+  if (w === 'residents') return 'Pulling residents';
+  if (w === 'send') return 'Sending to gate';
+  return what ? `Gate job (${what})` : 'Gate connection';
+}
+
+/** Shared conditional wording for Send and Overwrite confirmation dialogs. */
+export function sendSummaryCopy(checkGateFirst = false): {
+  clockWarning: string;
+  physicalGate: string;
+  postSendCheck: string;
+  overrideHistory: string;
+  cloudOverwrite: string;
+} {
+  if (checkGateFirst) {
+    return {
+      clockWarning:
+        "If the changes are sent, this is a full transfer and will also set the gate's clock.",
+      physicalGate: 'If the changes are sent, this changes the physical gate.',
+      postSendCheck:
+        'If the changes are sent, a residents pull runs afterwards to verify the gate holds these changes.',
+      overrideHistory: 'If the changes are sent, this override is recorded in History.',
+      cloudOverwrite:
+        "If the changes are sent, overwriting replaces those changes with this app's copy.",
+    };
+  }
+  return {
+    clockWarning: "This send is a full transfer and will also set the gate's clock.",
+    physicalGate: 'This changes the physical gate.',
+    postSendCheck: 'A residents pull runs afterwards to verify the gate holds these changes.',
+    overrideHistory: 'This override is recorded in History.',
+    cloudOverwrite: "Overwriting replaces those changes with this app's copy.",
+  };
+}
+
+/**
+ * Evaluates a `SendPreview`'s timed DK Cloud account fence.
+ * When `accountFenceUntil` is a valid ISO timestamp, strips `CLOUD_OPERATION_FENCED` from
+ * `sendBlockers` so the timed notice drives disabling and auto-unlocks at expiry; all other
+ * blockers stay intact. Fails closed when `accountFenceUntil` is absent or invalid.
+ */
+export function resolveSendDialogFence(
+  preview: Pick<SendPreview, 'sendBlockers' | 'accountFenceUntil' | 'bridgeUnsafeSection'>,
+  nowMs = Date.now(),
+): {
+  fenceLabel: string | null;
+  sendBlockers: SendBlocker[];
+  actionDisabled: boolean;
+} {
+  const hasValidFence =
+    typeof preview.accountFenceUntil === 'string' &&
+    Number.isFinite(Date.parse(preview.accountFenceUntil));
+  const fenceLabel = activeAccountFenceLabel(preview.accountFenceUntil, nowMs);
+  const sendBlockers = hasValidFence
+    ? preview.sendBlockers.filter((b) => b.code !== 'CLOUD_OPERATION_FENCED')
+    : [...preview.sendBlockers];
+  return {
+    fenceLabel,
+    sendBlockers,
+    actionDisabled: Boolean(
+      preview.bridgeUnsafeSection || sendBlockers.length > 0 || fenceLabel !== null,
+    ),
+  };
+}
+
+/** Maps a failed job's `recovery` action or `sendResult` to the UI instruction and buttons offered. */
 export function resolveJobRecovery(
-  job: Pick<Job, 'state' | 'recovery' | 'conflicts'>,
+  job: Pick<
+    Job,
+    'state' | 'recovery' | 'errorCode' | 'conflicts' | 'accountFenceUntil' | 'sendResult'
+  >,
   isAdmin: boolean,
+  nowMs = Date.now(),
 ): JobRecoveryView | null {
-  if (job.state !== 'failed' || !job.recovery) return null;
+  if (job.state !== 'failed') return null;
+  if (job.sendResult === 'earlierSendArrivedChangesLeft') {
+    return {
+      showOverwrite: false,
+      showRetry: isAdmin,
+      showPortalLink: false,
+      showPull: false,
+      instruction: isAdmin ? '' : 'Ask a gate admin to check the remaining changes and send again.',
+      conflictLines: [],
+    };
+  }
+  if (!job.recovery) return null;
   const conflictLines = (job.conflicts ?? []).map(formatCloudConflict);
   switch (job.recovery) {
     case 'overwrite':
@@ -387,16 +510,44 @@ export function resolveJobRecovery(
         instruction: 'Fix this item in DK Cloud, then send again. There is no overwrite option.',
         conflictLines,
       };
-    case 'check_pull':
+    case 'check_pull': {
+      if (job.errorCode === 'CLOUD_PARTIAL_APPLY') {
+        return {
+          showOverwrite: false,
+          showRetry: false,
+          showPortalLink: false,
+          showPull: true,
+          instruction: 'Pull residents to check what the gate holds before sending.',
+          conflictLines,
+        };
+      }
+      const fenceLabel = activeAccountFenceLabel(job.accountFenceUntil, nowMs);
+      if (fenceLabel) {
+        return {
+          showOverwrite: false,
+          showRetry: isAdmin,
+          retryDisabled: true,
+          showPortalLink: false,
+          showPull: true,
+          pullDisabled: true,
+          instruction: accountFenceMessage(fenceLabel),
+          conflictLines,
+        };
+      }
+      const fenceMs = job.accountFenceUntil ? Date.parse(job.accountFenceUntil) : Number.NaN;
+      const fenceOver = Number.isFinite(fenceMs) && fenceMs <= nowMs;
       return {
         showOverwrite: false,
-        showRetry: false,
+        showRetry: isAdmin && fenceOver,
         showPortalLink: false,
         showPull: true,
         instruction:
-          'It is not known whether the gate received the change. Pull residents to check what the gate holds.',
+          isAdmin && fenceOver
+            ? 'It is not known whether the gate received the change. Send again reads the gate first, or pull residents to check what the gate holds.'
+            : 'It is not known whether the gate received the change. Pull residents to check what the gate holds.',
         conflictLines,
       };
+    }
   }
 }
 

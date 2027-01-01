@@ -1,6 +1,13 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Button } from 'material/react';
-import { Alert, Inline, Stack, Typography } from '../ui/index.ts';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from 'react';
+import { Button, Dialog } from 'material/react';
+import { Alert, Inline, OverlayHost, Stack, Typography } from '../ui/index.ts';
 import type {
   ConflictView,
   Job,
@@ -10,14 +17,18 @@ import type {
   SystemFamily,
 } from '../types.ts';
 import { errorText, TRANSFER_TIMEOUT_MS, useReadOnly, type GateApi } from '../api.ts';
+import { useBackLayer } from '../back.ts';
 import { useConfirm } from '../Confirm.tsx';
 import { ChangesDiffTable } from './ChangesDiffTable.tsx';
 import {
+  accountFenceMessage,
   buildSendBody,
   gateActionAvailability,
   isConfirmationStale,
   jobIdentity,
   resetCopy,
+  resolveSendDialogFence,
+  sendSummaryCopy,
   splitSendBlockers,
   workingCopyState,
   type WorkingCopyState,
@@ -169,7 +180,8 @@ export function ConflictList({ conflicts, gapi, onDecided }: ConflictListProps) 
 /**
  * Shared confirmation body warning about overriding out-of-band gate changes.
  */
-export function OverwriteConfirmBody() {
+export function OverwriteConfirmBody({ checkGateFirst = false }: { checkGateFirst?: boolean }) {
+  const copy = sendSummaryCopy(checkGateFirst);
   return (
     <Stack gap={8}>
       <Typography variant="bodyMedium">
@@ -178,7 +190,7 @@ export function OverwriteConfirmBody() {
       <Typography variant="bodyMedium">
         Overwriting sends this app&apos;s copy over what is on the board.
       </Typography>
-      <Typography variant="bodyMedium">This override is recorded in History.</Typography>
+      <Typography variant="bodyMedium">{copy.overrideHistory}</Typography>
       <Typography variant="bodyMedium" tone="muted">
         Use Pull instead if you want to keep the changes made from the other PC.
       </Typography>
@@ -189,17 +201,19 @@ export function OverwriteConfirmBody() {
 /**
  * Confirmation body for overwriting changes made directly in DK Cloud.
  */
-export function CloudOverwriteConfirmBody() {
+export function CloudOverwriteConfirmBody({
+  checkGateFirst = false,
+}: {
+  checkGateFirst?: boolean;
+}) {
+  const copy = sendSummaryCopy(checkGateFirst);
   return (
     <Stack gap={8}>
       <Typography variant="bodyMedium">
         Changes were made in DK Cloud since the last pull.
       </Typography>
-      <Typography variant="bodyMedium">
-        Overwriting replaces those changes with this app&apos;s copy. This is a full transfer and
-        will also set the gate clock.
-      </Typography>
-      <Typography variant="bodyMedium">This override is recorded in History.</Typography>
+      <Typography variant="bodyMedium">{copy.cloudOverwrite}</Typography>
+      <Typography variant="bodyMedium">{copy.overrideHistory}</Typography>
     </Stack>
   );
 }
@@ -259,6 +273,32 @@ export function useGateActions({
   systemFamily,
 }: GateActionsOptions): GateActions {
   const [dialog, confirm, dismiss] = useConfirm();
+  const [sendAsk, setSendAsk] = useState<SendPreview | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const sendResolveRef = useRef<((ok: boolean) => void) | null>(null);
+  const closeSendDialog = useCallback((ok: boolean) => {
+    const fn = sendResolveRef.current;
+    sendResolveRef.current = null;
+    setSendAsk(null);
+    fn?.(ok);
+  }, []);
+  const dismissSendDialog = useCallback(() => closeSendDialog(false), [closeSendDialog]);
+  useBackLayer(sendAsk !== null, dismissSendDialog);
+
+  const sendFenceIso = sendAsk?.accountFenceUntil;
+  useEffect(() => {
+    if (!sendFenceIso) return;
+    const fenceMs = Date.parse(sendFenceIso);
+    if (!Number.isFinite(fenceMs)) return;
+    const waitMs = fenceMs - Date.now();
+    if (waitMs <= 0) {
+      setNowMs(Date.now());
+      return;
+    }
+    const timer = setTimeout(() => setNowMs(Date.now()), Math.min(waitMs + 50, 2_147_483_647));
+    return () => clearTimeout(timer);
+  }, [sendFenceIso]);
+
   const jobKeyRef = useRef(jobIdentity(job));
   jobKeyRef.current = jobIdentity(job);
   const gateEventGenRef = useRef(gateEventGen);
@@ -269,7 +309,8 @@ export function useGateActions({
     if (lastGateEventGenRef.current === gateEventGen) return;
     lastGateEventGenRef.current = gateEventGen;
     dismiss();
-  }, [gateEventGen, dismiss]);
+    dismissSendDialog();
+  }, [gateEventGen, dismiss, dismissSendDialog]);
   const imageSyncNote =
     systemFamily === 'series1812' ? FULL_IMAGE_SYNC_1812_NOTE : FULL_IMAGE_SYNC_NOTE;
   const sendLines = fullImageSync ? [SEND_NOTE, imageSyncNote] : [SEND_NOTE];
@@ -320,16 +361,13 @@ export function useGateActions({
       );
       return;
     }
-    if (
-      !(await confirm({
-        title: 'Send the working copy to the gate?',
-        action: 'Send to gate',
-        maxWidth: '680px',
-        actionDisabled: Boolean(preview.bridgeUnsafeSection || preview.sendBlockers.length > 0),
-        body: <SendSummary preview={preview} lines={sendLines} systemFamily={systemFamily} />,
-      }))
-    )
-      return;
+    const confirmed = await new Promise<boolean>((res) => {
+      if (sendResolveRef.current) sendResolveRef.current(false);
+      sendResolveRef.current = res;
+      setNowMs(Date.now());
+      setSendAsk(preview);
+    });
+    if (!confirmed) return;
     if (
       isConfirmationStale({
         originJobKey,
@@ -387,7 +425,11 @@ export function useGateActions({
         actionDisabled: Boolean(preview.bridgeUnsafeSection || preview.sendBlockers.length > 0),
         body: (
           <Stack gap={12}>
-            {cloud ? <CloudOverwriteConfirmBody /> : <OverwriteConfirmBody />}
+            {cloud ? (
+              <CloudOverwriteConfirmBody checkGateFirst={preview.checkGateFirst} />
+            ) : (
+              <OverwriteConfirmBody checkGateFirst={preview.checkGateFirst} />
+            )}
             <SendSummary preview={preview} lines={sendLines} systemFamily={systemFamily} />
           </Stack>
         ),
@@ -418,9 +460,52 @@ export function useGateActions({
     }
   }
 
+  const sendFence = sendAsk ? resolveSendDialogFence(sendAsk, nowMs) : null;
+  const sendDialog = (
+    <OverlayHost open={sendAsk !== null}>
+      <Dialog
+        open
+        headline="Send the working copy to the gate?"
+        size="medium"
+        className="dk-dialog-wide"
+        style={{ '--dk-dialog-max-width': '680px' } as CSSProperties}
+        onClose={dismissSendDialog}
+        actions={
+          <>
+            <Button variant="text" onClick={dismissSendDialog}>
+              Cancel
+            </Button>
+            <Button
+              variant="filled"
+              disabled={sendFence?.actionDisabled ?? false}
+              onClick={() => closeSendDialog(true)}
+            >
+              Send
+            </Button>
+          </>
+        }
+      >
+        {sendAsk && (
+          <SendSummary
+            preview={sendAsk}
+            lines={sendLines}
+            systemFamily={systemFamily}
+            fenceLabel={sendFence?.fenceLabel ?? null}
+            sendBlockers={sendFence?.sendBlockers}
+          />
+        )}
+      </Dialog>
+    </OverlayHost>
+  );
+
   const { canSend, canReset } = gateActionAvailability({ workingCopy, hasWorkingCopy, running });
   return {
-    dialog,
+    dialog: (
+      <>
+        {dialog}
+        {sendDialog}
+      </>
+    ),
     reset,
     send,
     overwrite,
@@ -433,6 +518,8 @@ interface SendSummaryProps {
   preview: SendPreview;
   lines: string[];
   systemFamily: SystemFamily;
+  fenceLabel?: string | null;
+  sendBlockers?: readonly SendBlocker[];
 }
 
 /**
@@ -443,10 +530,17 @@ interface SendSummaryProps {
  * @param props.lines - Extra informational lines.
  * @returns Rendered React element.
  */
-function SendSummary({ preview, lines, systemFamily }: SendSummaryProps) {
+function SendSummary({
+  preview,
+  lines,
+  systemFamily,
+  fenceLabel = null,
+  sendBlockers = preview.sendBlockers,
+}: SendSummaryProps) {
   const blocks = Object.entries(preview.changedBlocks).filter(([, changed]) => changed.length);
   const changes = preview.changes || [];
   const is1812 = systemFamily === 'series1812';
+  const copy = sendSummaryCopy(preview.checkGateFirst);
   return (
     <Stack gap={12}>
       {preview.bridgeUnsafeSection && (
@@ -456,13 +550,16 @@ function SendSummary({ preview, lines, systemFamily }: SendSummaryProps) {
           bridge. Change the entry that contains it, or send on site over Web Serial.
         </Alert>
       )}
-      <SendBlockersAlert sendBlockers={preview.sendBlockers} />
-      {preview.clockWarning && (
-        <Alert severity="warning">
-          This send is a full transfer and will also set the gate&apos;s clock.
+      <SendBlockersAlert sendBlockers={sendBlockers} />
+      {fenceLabel && <Alert severity="warning">{accountFenceMessage(fenceLabel)}</Alert>}
+      {preview.checkGateFirst && (
+        <Alert severity="info">
+          The last send was not completed. The gate is read first; your changes are sent only if
+          they are still missing.
         </Alert>
       )}
-      <Typography variant="bodyLarge">This changes the physical gate.</Typography>
+      {preview.clockWarning && <Alert severity="warning">{copy.clockWarning}</Alert>}
+      <Typography variant="bodyLarge">{copy.physicalGate}</Typography>
       {lines.map((line) => (
         <Typography key={line} variant="bodyMedium" tone="muted">
           {line}
@@ -503,7 +600,7 @@ function SendSummary({ preview, lines, systemFamily }: SendSummaryProps) {
             : `Resident / vendor counts (from names.bin): ${preview.residentCounts.join(', ')}`}
         </Typography>
         <Typography variant="bodySmall" tone="muted">
-          A residents pull runs afterwards to verify the gate holds these changes.
+          {copy.postSendCheck}
         </Typography>
       </Stack>
     </Stack>

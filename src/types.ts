@@ -22,7 +22,7 @@ import type {
   GateRole,
   GateSettingKind,
   GateSettingOption,
-  Job,
+  Job as ProtocolJob,
   JobErrorCode,
   LiveRelaysReason,
   LogoMode,
@@ -62,7 +62,6 @@ export type {
   GateRole,
   GateSettingKind,
   GateSettingOption,
-  Job,
   JobErrorCode,
   LiveRelaysReason,
   LogoMode,
@@ -74,6 +73,14 @@ export type {
   SendDiffItem,
   SoapConnType,
   SystemFamily,
+};
+
+export type JobSendResult =
+  'sent' | 'earlierSendArrived' | 'earlierSendArrivedChangesLeft' | 'stoppedBeforeSend';
+
+export type Job = ProtocolJob & {
+  accountFenceUntil?: string;
+  sendResult?: JobSendResult;
 };
 
 export interface LoginAuditEntry {
@@ -549,6 +556,10 @@ export interface SendPreview {
   bridgeUnsafeSection?: 'header' | 'names' | 'phone' | 'cards' | null;
   portalReconcilePending?: boolean;
   nonBinaryPending?: boolean;
+  /** DK Cloud: the last send ended without a clear result, so sending reads the gate first. */
+  checkGateFirst?: boolean;
+  /** ISO timestamp when the active DK Cloud account fence expires, if still running. */
+  accountFenceUntil?: string;
   /** DK Cloud: the next send is a full transfer, which also sets the board clock. */
   clockWarning?: boolean;
 }

@@ -8,18 +8,23 @@ import {
   shownValues,
 } from '../src/lib/form-edits.ts';
 import {
+  accountFenceMessage,
+  activeAccountFenceLabel,
   advanceCheckJobWatch,
   type CheckJobWatch,
   buildSendBody,
   canLocalSerialSend,
   formatCloudConflict,
+  formatJobTitle,
   gateActionAvailability,
   INITIAL_SERIAL_TRANSFER_STATE,
   isConfirmationStale,
   jobIdentity,
   resetCopy,
   resolveJobRecovery,
+  resolveSendDialogFence,
   resolveSerialPreviewAction,
+  sendSummaryCopy,
   serialProgressLabel,
   serialTransferReducer,
   splitSendBlockers,
@@ -223,7 +228,209 @@ test('resolveJobRecovery maps each recovery action and hides Overwrite from non-
   const pull = resolveJobRecovery({ state: 'failed', recovery: 'check_pull' }, false);
   assert.ok(pull);
   assert.equal(pull.showPull, true);
+  assert.equal(pull.showRetry, false);
   assert.equal(pull.showOverwrite, false);
+
+  const nowMs = Date.parse('2027-01-01T15:00:00.000Z');
+  const fenceIso = '2027-01-01T15:10:00.000Z';
+  const expectedFenceLabel = activeAccountFenceLabel(fenceIso, nowMs);
+  assert.ok(expectedFenceLabel);
+  assert.equal(activeAccountFenceLabel('2027-01-01T14:59:00.000Z', nowMs), null);
+  assert.equal(activeAccountFenceLabel(undefined, nowMs), null);
+  assert.equal(
+    accountFenceMessage(expectedFenceLabel),
+    `The last send may still be running. You can send again or pull residents at ${expectedFenceLabel}.`,
+  );
+
+  const pullFenced = resolveJobRecovery(
+    {
+      state: 'failed',
+      recovery: 'check_pull',
+      accountFenceUntil: fenceIso,
+    },
+    true,
+    nowMs,
+  );
+  assert.ok(pullFenced);
+  assert.equal(pullFenced.showPull, true);
+  assert.equal(pullFenced.pullDisabled, true);
+  assert.equal(pullFenced.showRetry, true);
+  assert.equal(pullFenced.retryDisabled, true);
+  assert.equal(pullFenced.instruction, accountFenceMessage(expectedFenceLabel));
+  assert.doesNotMatch(pullFenced.instruction, /CLOUD_/);
+
+  const pullFencedUser = resolveJobRecovery(
+    {
+      state: 'failed',
+      recovery: 'check_pull',
+      accountFenceUntil: fenceIso,
+    },
+    false,
+    nowMs,
+  );
+  assert.ok(pullFencedUser);
+  assert.equal(pullFencedUser.showPull, true);
+  assert.equal(pullFencedUser.pullDisabled, true);
+  assert.equal(pullFencedUser.showRetry, false);
+  assert.equal(pullFencedUser.instruction, accountFenceMessage(expectedFenceLabel));
+
+  const pullReadyAdmin = resolveJobRecovery(
+    {
+      state: 'failed',
+      recovery: 'check_pull',
+      accountFenceUntil: '2027-01-01T14:59:00.000Z',
+    },
+    true,
+    nowMs,
+  );
+  assert.ok(pullReadyAdmin);
+  assert.equal(pullReadyAdmin.showPull, true);
+  assert.equal(pullReadyAdmin.showRetry, true);
+  assert.match(pullReadyAdmin.instruction, /Send again/i);
+  assert.match(pullReadyAdmin.instruction, /Pull residents/i);
+
+  const pullReadyUser = resolveJobRecovery(
+    {
+      state: 'failed',
+      recovery: 'check_pull',
+      accountFenceUntil: '2027-01-01T14:59:00.000Z',
+    },
+    false,
+    nowMs,
+  );
+  assert.ok(pullReadyUser);
+  assert.equal(pullReadyUser.showPull, true);
+  assert.equal(pullReadyUser.showRetry, false);
+
+  const partialCheckPull = resolveJobRecovery(
+    {
+      state: 'failed',
+      errorCode: 'CLOUD_PARTIAL_APPLY',
+      recovery: 'check_pull',
+      accountFenceUntil: '2027-01-01T14:59:00.000Z',
+      conflicts: [{ kind: 'resident', directoryCode: '0007', fields: ['name'] }],
+    },
+    true,
+    nowMs,
+  );
+  assert.ok(partialCheckPull);
+  assert.equal(partialCheckPull.showPull, true);
+  assert.equal(partialCheckPull.showRetry, false);
+  assert.equal(partialCheckPull.showOverwrite, false);
+  assert.deepEqual(partialCheckPull.conflictLines, ['resident 0007: name']);
+  assert.equal(
+    partialCheckPull.instruction,
+    'Pull residents to check what the gate holds before sending.',
+  );
+
+  // earlierSendArrivedChangesLeft decides confirmation prompt regardless of errorCode/recovery.
+  const confirmAdmin = resolveJobRecovery(
+    { state: 'failed', sendResult: 'earlierSendArrivedChangesLeft' },
+    true,
+    nowMs,
+  );
+  assert.ok(confirmAdmin);
+  assert.equal(confirmAdmin.showRetry, true);
+  assert.equal(confirmAdmin.showOverwrite, false);
+  assert.equal(confirmAdmin.showPull, false);
+  assert.equal(confirmAdmin.showPortalLink, false);
+  assert.equal(confirmAdmin.instruction, '');
+
+  const confirmUser = resolveJobRecovery(
+    { state: 'failed', sendResult: 'earlierSendArrivedChangesLeft' },
+    false,
+    nowMs,
+  );
+  assert.ok(confirmUser);
+  assert.equal(confirmUser.showRetry, false);
+  assert.equal(confirmUser.showOverwrite, false);
+  assert.equal(confirmUser.showPull, false);
+  assert.doesNotMatch(confirmUser.instruction, /overwrite|conflict|sent/i);
+
+  // Without sendResult, failed CLOUD_STATE_CONFLICT with no recovery returns null (as before).
+  assert.equal(
+    resolveJobRecovery({ state: 'failed', errorCode: 'CLOUD_STATE_CONFLICT' }, true, nowMs),
+    null,
+  );
+});
+
+test('formatJobTitle maps sendResult headings and preserves default send headings', () => {
+  assert.equal(formatJobTitle('send', 'done'), 'Sent to gate');
+  assert.equal(
+    formatJobTitle('send', 'done', 'earlierSendArrived'),
+    'The last send had arrived. Nothing more to send.',
+  );
+  assert.equal(
+    formatJobTitle('send', 'failed', 'earlierSendArrivedChangesLeft'),
+    'The last send had arrived. Changes are still waiting.',
+  );
+  assert.equal(formatJobTitle('send', 'failed', 'stoppedBeforeSend'), 'Nothing was sent');
+  assert.equal(formatJobTitle('send', 'failed'), 'Sending to gate');
+});
+
+test('sendSummaryCopy makes clock, override, and post-send check conditional under checkGateFirst', () => {
+  const normal = sendSummaryCopy(false);
+  assert.doesNotMatch(normal.clockWarning, /^If the changes are sent/);
+  assert.doesNotMatch(normal.overrideHistory, /^If the changes are sent/);
+  assert.doesNotMatch(normal.cloudOverwrite, /^If the changes are sent/);
+  assert.doesNotMatch(normal.postSendCheck, /^If the changes are sent/);
+
+  const checkFirst = sendSummaryCopy(true);
+  assert.match(checkFirst.clockWarning, /^If the changes are sent,/);
+  assert.match(checkFirst.physicalGate, /^If the changes are sent,/);
+  assert.match(checkFirst.postSendCheck, /^If the changes are sent,/);
+  assert.match(checkFirst.overrideHistory, /^If the changes are sent,/);
+  assert.match(checkFirst.cloudOverwrite, /^If the changes are sent,/);
+  assert.doesNotMatch(checkFirst.cloudOverwrite, /clock|full transfer/i);
+  assert.doesNotMatch(normal.cloudOverwrite, /clock|full transfer/i);
+});
+
+test('resolveSendDialogFence auto-unlocks CLOUD_OPERATION_FENCED at expiry and keeps other blockers', () => {
+  const fenceIso = '2027-01-01T15:10:00.000Z';
+  const beforeMs = Date.parse('2027-01-01T15:09:59.000Z');
+  const atMs = Date.parse(fenceIso);
+  const fencedBlocker: SendBlocker = {
+    source: 'dk_cloud',
+    code: 'CLOUD_OPERATION_FENCED',
+    message: 'A DK Cloud operation is currently active.',
+  };
+  const otherBlocker: SendBlocker = {
+    source: 'board_profile',
+    code: 'PROFILE_LIMIT',
+    message: 'Blocked by board profile',
+  };
+
+  // Real combined API preview: CLOUD_OPERATION_FENCED + accountFenceUntil.
+  const before = resolveSendDialogFence(
+    { sendBlockers: [fencedBlocker], accountFenceUntil: fenceIso },
+    beforeMs,
+  );
+  assert.ok(before.fenceLabel);
+  assert.deepEqual(before.sendBlockers, []);
+  assert.equal(before.actionDisabled, true);
+
+  const atExpiry = resolveSendDialogFence(
+    { sendBlockers: [fencedBlocker], accountFenceUntil: fenceIso },
+    atMs,
+  );
+  assert.equal(atExpiry.fenceLabel, null);
+  assert.deepEqual(atExpiry.sendBlockers, []);
+  assert.equal(atExpiry.actionDisabled, false);
+
+  // Other blockers remain rendered and keep Send disabled even after expiry.
+  const withOther = resolveSendDialogFence(
+    { sendBlockers: [fencedBlocker, otherBlocker], accountFenceUntil: fenceIso },
+    atMs,
+  );
+  assert.equal(withOther.fenceLabel, null);
+  assert.deepEqual(withOther.sendBlockers, [otherBlocker]);
+  assert.equal(withOther.actionDisabled, true);
+
+  // Missing or invalid accountFenceUntil fails closed (keeps CLOUD_OPERATION_FENCED).
+  const missingFence = resolveSendDialogFence({ sendBlockers: [fencedBlocker] }, atMs);
+  assert.equal(missingFence.fenceLabel, null);
+  assert.deepEqual(missingFence.sendBlockers, [fencedBlocker]);
+  assert.equal(missingFence.actionDisabled, true);
 });
 
 test('formatCloudConflict omits empty directoryCode and fields', () => {

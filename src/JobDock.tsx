@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button, IconButton, Progress } from 'material/react';
 import type { Job } from './types.ts';
-import { resolveJobRecovery } from './lib/send-state.ts';
+import { formatJobTitle, resolveJobRecovery } from './lib/send-state.ts';
 import {
   Alert,
   ICON_SVG,
@@ -32,20 +32,6 @@ const JOB_PHASE_FALLBACK: Record<JobStatus, string> = {
   failed: 'Job failed',
 };
 
-function formatJobTitle(what: string | undefined, complete: boolean): string {
-  const w = (what || '').toLowerCase();
-  if (complete) {
-    if (w === 'transactions') return 'Transactions pulled';
-    if (w === 'residents') return 'Residents pulled';
-    if (w === 'send') return 'Sent to gate';
-    return 'Gate job complete';
-  }
-  if (w === 'transactions') return 'Pulling transactions';
-  if (w === 'residents') return 'Pulling residents';
-  if (w === 'send') return 'Sending to gate';
-  return what ? `Gate job (${what})` : 'Gate connection';
-}
-
 const DK_CLOUD_PORTAL_URL = 'https://access.doorking.com';
 
 interface JobDockProps {
@@ -70,18 +56,36 @@ export function JobDock({
 }: JobDockProps) {
   const log = useRef<HTMLPreElement>(null);
   const [showRawLog, setShowRawLog] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const fenceIso = job?.recovery === 'check_pull' ? job.accountFenceUntil : undefined;
   useEffect(() => {
     if (showRawLog && log.current) log.current.scrollTop = log.current.scrollHeight;
   }, [job, state, showRawLog]);
+  useEffect(() => {
+    if (!fenceIso) return;
+    const fenceMs = Date.parse(fenceIso);
+    if (!Number.isFinite(fenceMs)) return;
+    const waitMs = fenceMs - Date.now();
+    if (waitMs <= 0) {
+      setNowMs(Date.now());
+      return;
+    }
+    const timer = setTimeout(() => setNowMs(Date.now()), Math.min(waitMs + 50, 2_147_483_647));
+    return () => clearTimeout(timer);
+  }, [fenceIso]);
   if (state === 'closed' || !job) return null;
   const isLinkOffline = job.state === 'idle' && Boolean(job.linkOffline);
-  const recovery = resolveJobRecovery(job, isAdmin);
+  const recovery = resolveJobRecovery(job, isAdmin, nowMs);
   const isOobFailure =
     job.state === 'failed' && !recovery && job.errorCode === 'BOARD_CHANGED_OUT_OF_BAND';
+  const isStoppedBeforeSend =
+    job.state === 'failed' && !recovery && !isOobFailure && job.sendResult === 'stoppedBeforeSend';
   const { phase } = job;
   const complete = job.state === 'done';
   const percent = complete ? 100 : job.percent;
-  const title = isLinkOffline ? 'Gate offline' : formatJobTitle(job.what, complete);
+  const title = isLinkOffline
+    ? 'Gate offline'
+    : formatJobTitle(job.what, job.state, job.sendResult);
   const statusLabel = phase ?? JOB_PHASE_FALLBACK[job.state];
   return (
     <Surface
@@ -171,17 +175,34 @@ export function JobDock({
                 ))}
               </Stack>
             )}
-            <Typography variant="bodySmall" tone="muted">
-              {recovery.instruction}
-            </Typography>
+            {recovery.instruction && (
+              <Typography variant="bodySmall" tone="muted">
+                {recovery.instruction}
+              </Typography>
+            )}
             <Inline gap={8} wrap align="center">
+              {recovery.showPull && onPull && (
+                <Button
+                  size="xs"
+                  variant="tonal"
+                  disabled={Boolean(recovery.pullDisabled)}
+                  onClick={onPull}
+                >
+                  Pull residents
+                </Button>
+              )}
               {recovery.showOverwrite && onOverwrite && (
                 <Button size="xs" variant="filled" className="dk-tone-error" onClick={onOverwrite}>
                   Overwrite
                 </Button>
               )}
               {recovery.showRetry && onRetry && (
-                <Button size="xs" variant="filled" onClick={onRetry}>
+                <Button
+                  size="xs"
+                  variant="filled"
+                  disabled={Boolean(recovery.retryDisabled)}
+                  onClick={onRetry}
+                >
                   Send again
                 </Button>
               )}
@@ -198,13 +219,13 @@ export function JobDock({
                   Open DK Cloud
                 </a>
               )}
-              {recovery.showPull && onPull && (
-                <Button size="xs" variant="tonal" onClick={onPull}>
-                  Pull
-                </Button>
-              )}
             </Inline>
           </Stack>
+        </Alert>
+      )}
+      {isStoppedBeforeSend && job.error && (
+        <Alert severity="error" role="alert" style={{ marginTop: 8 }}>
+          <Typography variant="bodySmall">{job.error}</Typography>
         </Alert>
       )}
       {isOobFailure && (

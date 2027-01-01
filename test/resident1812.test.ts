@@ -324,3 +324,72 @@ test('exportCsv1812 neutralizes CSV formula injection prefixes', () => {
   assert.ok(line2.includes("'-1+1"));
   assert.ok(line2.includes("'\t=1"));
 });
+
+test('exportCsv1812 -> parseImportCsv1812 round-trips formula-prefixed names and notes', () => {
+  const fifteenCharName = '+TeamAlpha12345';
+  assert.equal(fifteenCharName.length, 15);
+  const csv = exportCsv1812([
+    {
+      directoryCode: '24',
+      name: '+Team',
+      type: 'Resident',
+      hidden: false,
+      areaCode: '',
+      areaCodeIndex: null,
+      phone: '',
+      entryCode: '',
+      securityLevel: '',
+      elevatorRef: '',
+      floor: '',
+      cards: [],
+      entryOffset: 0,
+      recordOffset: 0,
+      slotIndex: 23,
+      note: '=Lobby note',
+    },
+    {
+      directoryCode: '25',
+      name: '-Unit',
+      type: 'Resident',
+      hidden: false,
+      areaCode: '',
+      areaCodeIndex: null,
+      phone: '',
+      entryCode: '',
+      securityLevel: '',
+      elevatorRef: '',
+      floor: '',
+      cards: [],
+      entryOffset: 0,
+      recordOffset: 0,
+      slotIndex: 24,
+      note: '@west gate',
+    },
+    {
+      directoryCode: '26',
+      name: fifteenCharName,
+      type: 'Resident',
+      hidden: false,
+      areaCode: '',
+      areaCodeIndex: null,
+      phone: '',
+      entryCode: '',
+      securityLevel: '',
+      elevatorRef: '',
+      floor: '',
+      cards: [],
+      entryOffset: 0,
+      recordOffset: 0,
+      slotIndex: 25,
+      note: '-ring twice',
+    },
+  ]);
+  const parsed = parseImportCsv1812(csv);
+  assert.equal(parsed.length, 3);
+  assert.equal(must(parsed[0]).name, '+Team');
+  assert.equal(must(parsed[0]).note, '=Lobby note');
+  assert.equal(must(parsed[1]).name, '-Unit');
+  assert.equal(must(parsed[1]).note, '@west gate');
+  assert.equal(must(parsed[2]).name, fifteenCharName);
+  assert.equal(must(parsed[2]).note, '-ring twice');
+});

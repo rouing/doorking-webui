@@ -596,6 +596,92 @@ test('sidecarUnavailable clears hidden enable/rebind selections while preserving
   assert.equal(enabledGate.enabled, false);
 });
 
+test('toggle(off -> on) and inputsChanged(A -> B -> A) preserve discovery, and reconcile suppresses cleared-selection notice when hidden', () => {
+  const keyA = dkCloudDiscoveryKey({
+    connType: 'dks_cellular',
+    dksUser: 'user-a',
+    dksPassword: 'pw1',
+    masterCode: '',
+  });
+  const keyB = dkCloudDiscoveryKey({
+    connType: 'dks_cellular',
+    dksUser: 'user-b',
+    dksPassword: 'pw1',
+    masterCode: '',
+  });
+
+  // Start with an active selection under keyA.
+  let base = initialDkCloudSetupState(true, keyA);
+  base = reduceDkCloudSetupState(base, {
+    type: 'discoverStart',
+    seq: 1,
+    key: keyA,
+    revision: 'r1',
+  });
+  base = reduceDkCloudSetupState(base, {
+    type: 'discoverSuccess',
+    seq: 1,
+    key: keyA,
+    systems: [sampleSystem({ id: 'sys-a', matched: true })],
+  });
+  assert.equal(activeDkCloudDiscovery(base.discovery, keyA)?.selectedId, 'sys-a');
+
+  // toggle off -> on preserves discovery.
+  let toggled = reduceDkCloudSetupState(base, { type: 'toggle', enabled: false });
+  assert.equal(toggled.enabled, false);
+  assert.equal(toggled.discovery?.selectedId, 'sys-a');
+  toggled = reduceDkCloudSetupState(toggled, { type: 'toggle', enabled: true });
+  assert.equal(toggled.enabled, true);
+  assert.equal(activeDkCloudDiscovery(toggled.discovery, keyA)?.selectedId, 'sys-a');
+
+  // inputsChanged A -> B -> A hides under B and restores under A.
+  let changed = reduceDkCloudSetupState(base, { type: 'inputsChanged', currentKey: keyB });
+  assert.equal(activeDkCloudDiscovery(changed.discovery, changed.currentKey), null);
+  changed = reduceDkCloudSetupState(changed, { type: 'inputsChanged', currentKey: keyA });
+  assert.equal(activeDkCloudDiscovery(changed.discovery, changed.currentKey)?.selectedId, 'sys-a');
+
+  // Reconcile revision change while switched off suppresses the cleared-selection notice.
+  const offState = reduceDkCloudSetupState(base, { type: 'toggle', enabled: false });
+  const offReconciled = reduceDkCloudSetupState(offState, {
+    type: 'reconcile',
+    currentKey: keyA,
+    prevSavedEnabled: false,
+    nextSavedEnabled: false,
+    prevRevision: 'r1',
+    nextRevision: 'r2',
+  });
+  assert.equal(offReconciled.discovery, null);
+  assert.equal(offReconciled.notice, '');
+
+  // Reconcile revision change after inputs changed (hidden discovery) suppresses the notice.
+  const movedState = reduceDkCloudSetupState(base, { type: 'inputsChanged', currentKey: keyB });
+  const movedReconciled = reduceDkCloudSetupState(movedState, {
+    type: 'reconcile',
+    currentKey: keyB,
+    prevSavedEnabled: false,
+    nextSavedEnabled: false,
+    prevRevision: 'r1',
+    nextRevision: 'r2',
+  });
+  assert.equal(movedReconciled.discovery, null);
+  assert.equal(movedReconciled.notice, '');
+
+  // Reconcile revision change while enabled with active selection DOES emit the notice.
+  const activeReconciled = reduceDkCloudSetupState(base, {
+    type: 'reconcile',
+    currentKey: keyA,
+    prevSavedEnabled: false,
+    nextSavedEnabled: false,
+    prevRevision: 'r1',
+    nextRevision: 'r2',
+  });
+  assert.equal(activeReconciled.discovery, null);
+  assert.equal(
+    activeReconciled.notice,
+    'The gate connection changed. Your DK Cloud entry system selection was cleared.',
+  );
+});
+
 test('trackerSyncNote reflects whether DK Cloud sends Tracker switches', () => {
   assert.equal(trackerSyncNote(true), 'These switches are sent with the next DK Cloud send.');
   assert.equal(trackerSyncNote(false), 'Saved for this page only, not sent to the gate.');

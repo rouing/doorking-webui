@@ -401,19 +401,16 @@ export function loginFormRequest(
   const prevType = savedConnType ?? DEFAULT_CONN_TYPE;
   const masterCode = (edits.masterCode ?? '').trim();
   const connTypeChanged = connType !== prevType;
-  const hasProfileChange = profile !== undefined && Object.keys(profile).length > 0;
   const isSerial = connType === 'rs232' || connType === 'local_serial';
   const rawLink = gateLinkFields(shown, connType);
   const shared = connTypeChanged ? sharedLinkKeys(prevType, connType) : null;
   const link = Object.fromEntries(
     Object.entries(rawLink).filter(([key, value]) => {
       if (Object.prototype.hasOwnProperty.call(edits, key)) return true;
-      // Include the shown serial baud whenever type/profile changes or it differs from stored.
+      // Include the shown serial baud only when switching into serial with no stored baud.
       if (key === 'serialBaud' && isSerial) {
         return (
-          connTypeChanged ||
-          hasProfileChange ||
-          (savedLink?.serialBaud !== undefined && value !== savedLink.serialBaud)
+          connTypeChanged && (savedLink?.serialBaud === undefined || savedLink?.serialBaud === null)
         );
       }
       // Include the shown TCP port whenever it differs from the stored one.
@@ -624,7 +621,9 @@ export function reduceDkCloudSetupState(
       } else if (
         invalidateDiscovery &&
         (bindingChanged || revisionChanged) &&
-        (state.discovery?.selectedId || state.discovering)
+        (state.discovering ||
+          (state.enabled &&
+            Boolean(activeDkCloudDiscovery(state.discovery, state.currentKey)?.selectedId)))
       ) {
         nextNotice =
           'The gate connection changed. Your DK Cloud entry system selection was cleared.';
@@ -673,8 +672,6 @@ export function reduceDkCloudSetupState(
         error: '',
         notice: '',
         pendingDisableBinding: event.savedBinding ?? null,
-        discoveryRevision: null,
-        discovery: null,
       };
     case 'sidecarUnavailable': {
       const nextEnabled = event.savedEnabled ? state.enabled : false;
@@ -705,8 +702,6 @@ export function reduceDkCloudSetupState(
         discovering: false,
         error: '',
         notice: '',
-        discoveryRevision: null,
-        discovery: null,
       };
     case 'discoverStart':
       return {

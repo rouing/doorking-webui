@@ -404,14 +404,7 @@ export function EditGateUserDialog({
                     value={role}
                     ariaLabel={`Role for ${user.username}`}
                     disabled={disabled}
-                    onChange={(next) => {
-                      const nextRole = next as GateRole;
-                      setRole(nextRole);
-                      if (nextRole === 'resident') {
-                        setSsoMode('off');
-                        setSsoProviderId('');
-                      }
-                    }}
+                    onChange={(next) => setRole(next as GateRole)}
                     options={roleOptions}
                   />
                   {hasPortalUnits && (
@@ -477,12 +470,8 @@ export function EditGateUserDialog({
                         onChange={(next) => {
                           const nextMode = next as SsoMode;
                           setSsoMode(nextMode);
-                          if (nextMode === 'off') {
-                            setSsoProviderId('');
-                            return;
-                          }
                           const firstProvider = enabledSsoProviders[0];
-                          if (!ssoProviderId && firstProvider) {
+                          if (nextMode !== 'off' && !ssoProviderId && firstProvider) {
                             setSsoProviderId(firstProvider.id);
                           }
                         }}

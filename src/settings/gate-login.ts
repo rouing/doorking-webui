@@ -9,12 +9,9 @@ import {
 import { advanceCheckJobWatch, type CheckJobWatch } from '../lib/send-state.ts';
 import {
   DEFAULT_CONN_TYPE,
-  DEFAULT_SERIAL_BAUD,
   defaultNetPortFor,
   EMPTY_GATE_LINK_FORM,
   loginFormRequest,
-  selectSerialBaud,
-  serialBaudChoices,
   type DkCloudOverlayChoice,
 } from '../lib/shared.ts';
 import type { VersionedResource, VersionedResourceState } from '../lib/versioned-resource.ts';
@@ -58,12 +55,6 @@ export const EMPTY_LOGIN_MODEL: LoginModelShape = {
 
 /** Builds the editable baseline from a server `/login` snapshot; secrets are always blanked. */
 export function buildSavedLoginModel(reply: GateLogin): LoginModelShape {
-  const { bauds, defaultBaud } = serialBaudChoices(reply.capabilities);
-  const nextBaud = selectSerialBaud(
-    Number(reply.serialBaud ?? DEFAULT_SERIAL_BAUD),
-    bauds,
-    defaultBaud,
-  );
   return {
     ...EMPTY_GATE_LINK_FORM,
     masterCode: '',
@@ -73,11 +64,12 @@ export function buildSavedLoginModel(reply: GateLogin): LoginModelShape {
     netHost: reply.netHost ?? '',
     netPort: String(reply.netPort ?? defaultNetPortFor(reply.systemFamily)),
     serialDevice: reply.serialDevice ?? '',
-    serialBaud: nextBaud !== null ? String(nextBaud) : '',
+    serialBaud:
+      reply.serialBaud !== null && reply.serialBaud !== undefined ? String(reply.serialBaud) : '',
     bridgeDevice: reply.bridge?.id ?? '',
     connType: reply.connType ?? DEFAULT_CONN_TYPE,
     boardModel: reply.boardModel ?? null,
-    boardRevision: reply.boardModel ? (reply.boardRevision ?? null) : null,
+    boardRevision: reply.boardRevision ?? null,
     memPlus: reply.capabilities.supportsMemPlus ? (reply.memPlus ?? null) : null,
     dkCloudEnabled: reply.dkCloudEnabled === true,
     dkCloudEntrySystemId: reply.dkCloudEntrySystemId ?? null,
@@ -129,8 +121,8 @@ function visibleLinkKeysFor(connType: ConnType): Partial<Record<keyof LoginModel
 
 /**
  * Derives locked login model keys from the resulting form values: `boardRevision` is locked
- * when no `boardModel` is set, and link fields not shown for `connType` are locked so hidden
- * edits (such as a typed DKS password after switching to Local RS-232) are retired immediately.
+ * when no `boardModel` is set, and link fields not shown for `connType` are locked so drafts
+ * survive local toggles and are dropped once locked in saved state or newly locked on reload.
  */
 export function loginModelLockedKeys(values: LoginModelShape): (keyof LoginModelShape)[] {
   const locked: (keyof LoginModelShape)[] = [];
@@ -144,7 +136,8 @@ export function loginModelLockedKeys(values: LoginModelShape): (keyof LoginModel
 
 /**
  * The board revision the form stands for: none without a board model, even while a revision is stored.
- * Used for display, the capability request and the save alike.
+ * Used for display and capability requests; save passes raw `boardRevision` to `profileDiffPayload`,
+ * which preserves a dormant revision unless a saved `boardModel` is cleared.
  */
 export function effectiveBoardRevision(
   values: Pick<LoginModelShape, 'boardModel' | 'boardRevision'>,
@@ -152,7 +145,7 @@ export function effectiveBoardRevision(
   return values.boardModel ? values.boardRevision : null;
 }
 
-/** Login edit-model reducer enforcing `loginModelLockedKeys` on every transition. */
+/** Login edit-model reducer applying `loginModelLockedKeys` on `reloaded`, `settle`, and `saveOk`. */
 export const reduceLoginModel = createEditModelReducer<LoginModelShape>(loginModelLockedKeys);
 
 export interface LoginReloadOptions {
@@ -445,6 +438,33 @@ export interface LoginSaveResult {
   reloadSession?: boolean;
 }
 
+/** Builds the filtered `PUT /login` body and the subset of dirty model keys actually sent. */
+export function buildLoginSaveRequest(opts: {
+  model: EditModelState<LoginModelShape>;
+  saveForm: LoginModelShape;
+  connType: ConnType;
+  savedConnType: ConnType;
+  profileDiff: Record<string, unknown>;
+  dkCloudOverlay?: DkCloudOverlayChoice;
+  savedLink?: { serialBaud?: number | null; netPort?: number | null };
+}): { body: Record<string, unknown>; submitted: Partial<LoginModelShape> } {
+  const rawSubmitted = requestBody(opts.model);
+  const body = loginFormRequest(
+    opts.saveForm,
+    rawSubmitted,
+    opts.connType,
+    opts.savedConnType,
+    opts.profileDiff,
+    opts.dkCloudOverlay,
+    undefined,
+    opts.savedLink,
+  );
+  const submitted = Object.fromEntries(
+    Object.entries(rawSubmitted).filter(([key]) => key in body),
+  ) as Partial<LoginModelShape>;
+  return { body, submitted };
+}
+
 /**
  * Executes a `PUT /login` form save through the shared `/login` owner, handling
  * 200 synchronous saves, 202 checking jobs tracked by `jobId`, and 409 conflicts.
@@ -452,12 +472,8 @@ export interface LoginSaveResult {
 export async function executeLoginSave(opts: {
   loginResource: VersionedResource<GateLoginWithHolds, Record<string, unknown>, GateLoginSaveReply>;
   model: EditModelState<LoginModelShape>;
-  saveForm: LoginModelShape;
-  connType: ConnType;
-  savedConnType: ConnType;
-  profileDiff: Record<string, unknown>;
-  savedLink?: { serialBaud?: number | null; netPort?: number | null };
-  dkCloudOverlay?: DkCloudOverlayChoice;
+  request: { body: Record<string, unknown>; submitted: Partial<LoginModelShape> };
+  hasProfileChange?: boolean;
   currentJob?: Job | null;
   jobObs?: number;
   /** Reads the live job snapshot after awaiting the save reply. */
@@ -471,17 +487,7 @@ export async function executeLoginSave(opts: {
   flowChanged?: boolean;
   submissionId?: string;
 }): Promise<LoginSaveResult> {
-  const submitted = requestBody(opts.model);
-  const body = loginFormRequest(
-    opts.saveForm,
-    submitted,
-    opts.connType,
-    opts.savedConnType,
-    opts.profileDiff,
-    opts.dkCloudOverlay,
-    undefined,
-    opts.savedLink,
-  );
+  const { body, submitted } = opts.request;
   try {
     if (opts.model.revision === null) {
       throw new Error('Could not save before the current values loaded. Retry loading first.');
@@ -554,13 +560,12 @@ export async function executeLoginSave(opts: {
         : 'Nothing changed.';
     return { status: 'done', message, checkWatch: null, submitted, reply };
   } catch (err) {
-    const hasProfileChange = Object.keys(opts.profileDiff).length > 0;
     return {
       status: 'failed',
       message: `Not saved: ${errorText(err)}`,
       checkWatch: null,
       submitted,
-      reloadSession: shouldReloadLoginAfterError(err, 'save') && hasProfileChange,
+      reloadSession: shouldReloadLoginAfterError(err, 'save') && Boolean(opts.hasProfileChange),
     };
   }
 }
@@ -667,10 +672,16 @@ export function profileDiffPayload(
   const storedModel = stored.boardModel ?? null;
   const storedRevision = stored.boardRevision ?? null;
   const storedMemPlus = stored.memPlus ?? null;
-  const nextRevision = effectiveBoardRevision(form);
+  const modelChangedToNull = storedModel !== null && form.boardModel === null;
+  const nextRevision = modelChangedToNull ? null : form.boardRevision;
   const diff: Record<string, unknown> = {};
   if (form.boardModel !== storedModel) diff.boardModel = form.boardModel;
-  if (nextRevision !== storedRevision) diff.boardRevision = nextRevision;
+  if (
+    (modelChangedToNull && storedRevision !== null) ||
+    (form.boardModel !== null && nextRevision !== storedRevision)
+  ) {
+    diff.boardRevision = nextRevision;
+  }
   if (supportsMemPlus && form.memPlus !== storedMemPlus) diff.memPlus = form.memPlus;
   return diff;
 }

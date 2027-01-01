@@ -1,5 +1,5 @@
 import Papa from 'papaparse';
-import { sanitizeCsvCell } from '../csv.ts';
+import { sanitizeCsvCell, unsanitizeCsvCell } from '../csv.ts';
 import type { ResidentRow } from '../types.ts';
 
 export type DevType1812 = 'card' | 'transmitter' | 'access_code' | 'other';
@@ -233,7 +233,9 @@ function normalizeDevTypeCell(raw: string): DevType1812 | '' | null {
 // Parses CSV text into 1812 import rows, preserving raw invalid values so preview surfaces exact errors.
 export function parseImportCsv1812(text: string): ImportRow1812[] {
   const parsed = Papa.parse<string[]>(text, { skipEmptyLines: 'greedy' });
-  const rows = (parsed.data || []).map((row) => row.map((cell) => String(cell ?? '').trim()));
+  const rows = (parsed.data || []).map((row) =>
+    row.map((cell) => unsanitizeCsvCell(String(cell ?? '')).trim()),
+  );
   const headerRow = rows[0];
   if (rows.length < 2 || !headerRow) return [];
   const headers = headerRow.map((h) => h.toLowerCase().replace(/[^a-z0-9]/g, ''));

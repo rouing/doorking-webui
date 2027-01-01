@@ -384,9 +384,10 @@ export function GateEmailCard({ gapi, gate, siteName, onChanged }: GateEmailCard
         : '';
 
   const handlePortChange = (nextPort: number) => {
+    const nextDefault: GateSmtpSecurity | null =
+      nextPort === 465 ? 'smtps' : nextPort === 587 || nextPort === 2525 ? 'starttls' : null;
     setPort(nextPort);
-    if (nextPort === 465) setSecurity('smtps');
-    if (nextPort === 587 || nextPort === 2525) setSecurity('starttls');
+    if (security !== 'auto' && nextDefault) setSecurity(nextDefault);
   };
 
   const handleSave = async (event: FormEvent) => {

@@ -79,6 +79,7 @@ export function Schedules({
   const [info, setInfo] = useState('Loading…');
   const [error, setError] = useState('');
   const [editing, setEditing] = useState<string | null>(null); // id in the form, or null when adding
+  const [storedActions, setStoredActions] = useState<ScheduleAction[]>([]);
   const [days, setDays] = useState<number[]>([0, 1, 2, 3, 4, 5, 6]);
   const [time, setTime] = useState('02:00');
   const [actions, setActions] = useState<ScheduleAction[]>(defaultActions);
@@ -87,7 +88,7 @@ export function Schedules({
   const [actionBusy, setActionBusy] = useState(false);
   const [formInfo, setFormInfo] = useState('');
   const [formError, setFormError] = useState('');
-  const [dialog, confirm] = useConfirm();
+  const [dialog, confirm, dismissConfirm] = useConfirm();
 
   const load = useCallback(async () => {
     setError('');
@@ -104,12 +105,34 @@ export function Schedules({
     void load();
   }, [load]);
 
+  const isActionAvailable = (action: ScheduleAction) =>
+    (serverInitiated || action === 'snapshots') && (writesEnabled || action !== 'send');
+  const shouldKeepAction = (action: ScheduleAction) =>
+    isActionAvailable(action) || (editing !== null && storedActions.includes(action));
+
+  useEffect(() => {
+    dismissConfirm();
+  }, [dismissConfirm, serverInitiated, writesEnabled]);
+
+  useEffect(() => {
+    setActions((prev) => {
+      const next = prev.filter(
+        (action) =>
+          ((serverInitiated || action === 'snapshots') && (writesEnabled || action !== 'send')) ||
+          (editing !== null && storedActions.includes(action)),
+      );
+      if (next.length === prev.length) return prev;
+      if (editing !== null) return next;
+      return next.length > 0 ? next : !serverInitiated ? ['snapshots'] : [];
+    });
+  }, [editing, storedActions, serverInitiated, writesEnabled]);
+
   const fill = (schedule: Schedule | null) => {
     setEditing(schedule ? schedule.id : null);
+    setStoredActions(schedule ? schedule.actions : []);
     setDays(schedule ? schedule.days : [0, 1, 2, 3, 4, 5, 6]);
     setTime(schedule ? schedule.time : '02:00');
-    const nextActions = schedule ? schedule.actions : defaultActions;
-    setActions(serverInitiated ? nextActions : nextActions.filter((a) => a === 'snapshots'));
+    setActions(schedule ? schedule.actions : defaultActions);
     setEnabled(schedule ? schedule.enabled : true);
     setFormInfo('');
     setFormError('');
@@ -119,26 +142,19 @@ export function Schedules({
       ? [...items.filter((other) => other !== item), item]
       : items.filter((other) => other !== item);
 
-  useEffect(() => {
-    if (!serverInitiated) {
-      setActions((cur) => {
-        const filtered = cur.filter((a) => a === 'snapshots');
-        return filtered.length ? filtered : ['snapshots'];
-      });
-    }
-  }, [serverInitiated]);
+  const pausedActions =
+    editing !== null
+      ? actions.filter((action) => !isActionAvailable(action) && storedActions.includes(action))
+      : [];
 
   async function save() {
     if (saving || pageDisabled) return;
-    const allowed = serverInitiated
-      ? writesEnabled
-        ? actions
-        : actions.filter((a) => a !== 'send')
-      : actions.filter((a) => a === 'snapshots');
     const body = {
       days: [...days].sort((a, b) => a - b),
       time,
-      actions: SCHEDULE_ACTIONS.filter((action) => allowed.includes(action)),
+      actions: SCHEDULE_ACTIONS.filter(
+        (action) => actions.includes(action) && shouldKeepAction(action),
+      ),
       enabled,
     };
     if (
@@ -263,10 +279,7 @@ export function Schedules({
               Transfers:
             </Typography>
             {SCHEDULE_ACTIONS.map((action) => {
-              const disabled =
-                pageDisabled ||
-                (!serverInitiated && action !== 'snapshots') ||
-                (action === 'send' && !writesEnabled);
+              const disabled = pageDisabled || !isActionAvailable(action);
               return (
                 <FieldRow
                   key={action}
@@ -274,7 +287,7 @@ export function Schedules({
                   control={
                     <Switch
                       disabled={disabled}
-                      checked={!disabled && actions.includes(action)}
+                      checked={actions.includes(action)}
                       onChange={(event) =>
                         setActions(toggle(actions, action, event.detail.checked))
                       }
@@ -296,6 +309,12 @@ export function Schedules({
               label="Enabled"
             />
           </Inline>
+          {editing !== null && pausedActions.length > 0 && (
+            <Typography variant="bodySmall" tone="muted">
+              Stored on this schedule but paused right now:{' '}
+              {pausedActions.map((action) => NAMES[action]).join(', ')}. Saving preserves them.
+            </Typography>
+          )}
           {formError && <Alert severity="error">{formError}</Alert>}
           <Inline gap={12} align="center" wrap>
             <Button variant="filled" disabled={saving || pageDisabled} onClick={save}>

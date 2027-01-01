@@ -600,8 +600,10 @@ export async function runWebSerialAddGate(
     gateConfig: opts.gateConfig,
     initialImageB64: bytesToBase64(image),
   };
-  if (opts.boardModel) body.boardModel = opts.boardModel;
-  if (opts.boardRevision) body.boardRevision = opts.boardRevision;
+  if (opts.boardModel) {
+    body.boardModel = opts.boardModel;
+    if (opts.boardRevision) body.boardRevision = opts.boardRevision;
+  }
   if (opts.memPlus) body.memPlus = opts.memPlus;
   if (boardInfo) body.boardInfo = boardInfo;
   const reply = await api<{ ok: true; phoneNumber: string; added: true }>(

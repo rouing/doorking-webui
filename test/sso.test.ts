@@ -218,7 +218,7 @@ test('roleMapToRows and rowsToRoleMap round-trip claim and group mappings', () =
     { claim: 'groups', map: { 'Gate-Admins': 'admin', 'Gate-Staff': 'editor' } },
   );
 
-  assert.deepEqual(roleMapToRows(null), { claim: 'groups', rows: [] });
+  assert.deepEqual(roleMapToRows(null), { claim: '', rows: [] });
   assert.deepEqual(rowsToRoleMap('  roles  ', [{ group: ' Ops ', role: 'readonly' }]), {
     claim: 'roles',
     map: { Ops: 'readonly' },

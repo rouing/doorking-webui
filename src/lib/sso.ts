@@ -235,7 +235,7 @@ export function roleMapToRows(roleMap?: GateSsoRoleMap | null): {
   claim: string;
   rows: RoleMapRow[];
 } {
-  const claim = roleMap?.claim?.trim() || 'groups';
+  const claim = roleMap?.claim?.trim() ?? '';
   const entries = Object.entries(roleMap?.map ?? {});
   const rows: RoleMapRow[] = entries.map(([group, role], index) => ({
     id: `row-${index}`,

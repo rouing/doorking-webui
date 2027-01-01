@@ -345,7 +345,7 @@ function RelayTable({
           const setting = byKey.get(`relay${relay}${suffix}`);
           if (setting) used.add(setting.key);
           if (setting && lockedRelays[relay]) {
-            const text = suffix === 'Time' ? '00' : settings.current(setting) || '—';
+            const text = settings.current(setting) || '—';
             return (
               <TableCell key={suffix} label={label}>
                 <LockedCell text={text} note={lockedRelays[relay]} />

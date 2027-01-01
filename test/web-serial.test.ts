@@ -1892,6 +1892,38 @@ test('runWebSerialAddGate posts systemFamily and board profile fields at top lev
   }
 });
 
+test('runWebSerialAddGate omits boardRevision when boardModel is not set', async () => {
+  const image = new Uint8Array(S30_IMAGE_SIZE).fill(0x33);
+  const { mock } = attachMockSeries30Board({ firmware: 0x1e, image });
+  let postedBody: Record<string, unknown> = {};
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+    assert.equal(requestUrl(input), '/api/gates/local-serial');
+    postedBody = parseRequestBody(init);
+    return Promise.resolve(jsonResponse({ ok: true, phoneNumber: '5550001112', added: true }));
+  };
+
+  try {
+    await runWebSerialAddGate({
+      port: mock.port,
+      baudRate: 19200,
+      flowControl: 'hardware',
+      timing: FAST_TIMING,
+      phoneNumber: '5550001112',
+      masterCode: '1234',
+      systemFamily: 'series30',
+      boardModel: null,
+      boardRevision: 'M',
+      firmwareRange: [0x15, 0x1e],
+      gateConfig: { siteName: 'Synthetic Test Gate' },
+    });
+    assert.equal('boardModel' in postedBody, false);
+    assert.equal('boardRevision' in postedBody, false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test('runWebSerialSend tags only complete 409 as verification mismatch (never begin 409)', async () => {
   const image = new Uint8Array(S30_IMAGE_SIZE).fill(0x55);
   const originalFetch = globalThis.fetch;

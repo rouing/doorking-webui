@@ -5,10 +5,11 @@
  */
 import { useState, type ChangeEvent, type CSSProperties } from 'react';
 import { Button, Dialog } from 'material/react';
-import type { SendChange } from '../types.ts';
-import { parseImportCsv } from '../csv.ts';
+import type { ResidentsReply, SendChange } from '../types.ts';
+import { applyDefaultVendorToImportRows, parseImportCsv } from '../csv.ts';
 import { errorText, TRANSFER_TIMEOUT_MS, type GateApi } from '../api.ts';
 import { useBackLayer } from '../back.ts';
+import { isEmptySlot } from '../format.ts';
 import { ChangesDiffTable } from './ChangesDiffTable.tsx';
 import { parseImportCsv1812, toApiImportRow1812, validateImportRow1812 } from './resident1812.ts';
 import { Alert, Inline, OverlayHost, Stack, TextArea, Typography } from '../ui/index.ts';
@@ -25,6 +26,7 @@ interface ImportCsvDialogProps {
   onOpenChange: (open: boolean) => void;
   vendor: boolean;
   is1812?: boolean;
+  list?: ResidentsReply | null;
   gapi: GateApi;
   onImported: () => Promise<void>;
 }
@@ -47,6 +49,7 @@ export function ImportCsvDialog({
   onOpenChange,
   vendor,
   is1812 = false,
+  list,
   gapi,
   onImported,
 }: ImportCsvDialogProps) {
@@ -130,7 +133,15 @@ export function ImportCsvDialog({
       setBusy(false);
       return;
     }
-    const rows = parseImportCsv(csvText, vendor);
+    const parsedRows = parseImportCsv(csvText);
+    const rows =
+      vendor && list
+        ? applyDefaultVendorToImportRows(
+            parsedRows,
+            list.rows.filter((r) => !isEmptySlot(r)).map((r) => r.directoryCode),
+            list.dirDigits,
+          )
+        : parsedRows;
     if (!rows.length) {
       setError('Paste or upload a CSV with a header row and at least one entry.');
       return;

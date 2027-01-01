@@ -3,7 +3,13 @@ import test from 'node:test';
 import { must } from './helpers.ts';
 import type { FirebasePerformance, PerformanceTrace } from 'firebase/performance';
 import { createBackController, type BackHistory } from '../src/back.ts';
-import { doorKingCsv, parseImportCsv, sanitizeCsvCell } from '../src/csv.ts';
+import {
+  applyDefaultVendorToImportRows,
+  doorKingCsv,
+  parseImportCsv,
+  sanitizeCsvCell,
+  unsanitizeCsvCell,
+} from '../src/csv.ts';
 import {
   createWebTraceManager,
   DIAGNOSTICS_OPT_OUT_KEY,
@@ -156,12 +162,11 @@ test('parseImportCsv handles simple CSV with comma-separated cards and DoorKing 
     'directoryCode,name,phone,entryCode,securityLevel,cards,note',
     '101,"Smith, J",(214) 555-0101,4821,2,"10234, 10235; 10236 10237",Front unit',
   ].join('\n');
-  const parsedSimple = parseImportCsv(simple, false);
+  const parsedSimple = parseImportCsv(simple);
   assert.equal(parsedSimple.length, 1);
   assert.deepEqual(parsedSimple[0], {
     directoryCode: '101',
     name: 'Smith, J',
-    vendor: false,
     areaCode: '214',
     phone: '5550101',
     entryCode: '4821',
@@ -190,7 +195,7 @@ test('parseImportCsv handles simple CSV with comma-separated cards and DoorKing 
       note: '',
     }),
   ]);
-  const roundTripped = parseImportCsv(exported, false);
+  const roundTripped = parseImportCsv(exported);
   assert.equal(roundTripped.length, 2);
   assert.deepEqual(roundTripped[0], {
     directoryCode: '101',
@@ -206,6 +211,14 @@ test('parseImportCsv handles simple CSV with comma-separated cards and DoorKing 
     cards: ['00042', '19910'],
     note: 'Main floor',
   });
+
+  // Tri-state vendor parsing: 1/0/blank/missing.
+  const triState = parseImportCsv(
+    ['directoryCode,name,vendor', '101,One,1', '102,Zero,0', '103,Blank,'].join('\n'),
+  );
+  assert.equal(triState[0]?.vendor, true);
+  assert.equal(triState[1]?.vendor, false);
+  assert.equal('vendor' in (triState[2] ?? {}), false);
   assert.deepEqual(roundTripped[1], {
     directoryCode: '102',
     name: 'Hidden User',
@@ -1725,7 +1738,6 @@ test('loginFormRequest sends only edited link fields when connType is unchanged,
       memPlus: 'Y',
     }),
     {
-      serialBaud: 19200,
       boardModel: '1803PC',
       boardRevision: null,
       memPlus: 'Y',
@@ -1800,6 +1812,11 @@ test('sanitizeCsvCell and doorKingCsv neutralize CSV formula injection prefixes'
   assert.equal(sanitizeCsvCell(' =CMD(1)'), "' =CMD(1)");
   assert.equal(sanitizeCsvCell('\n=SUM(A1)'), "'\n=SUM(A1)");
   assert.equal(sanitizeCsvCell('"=SUM(A1)'), '"=SUM(A1)');
+  assert.equal(unsanitizeCsvCell(sanitizeCsvCell(' =CMD(1)')), ' =CMD(1)');
+  assert.equal(unsanitizeCsvCell(sanitizeCsvCell('\n=SUM(A1)')), '\n=SUM(A1)');
+  assert.equal(sanitizeCsvCell("'+Team"), "''+Team");
+  assert.equal(unsanitizeCsvCell(sanitizeCsvCell("'+Team")), "'+Team");
+  assert.equal(unsanitizeCsvCell("'O'Brien"), "'O'Brien");
 
   const csv = doorKingCsv('=ACCT', [
     sampleResident({ directoryCode: '101', name: '=SUM(A1)', note: '+cmd' }),
@@ -1824,6 +1841,27 @@ test('sanitizeCsvCell and doorKingCsv neutralize CSV formula injection prefixes'
   assert.ok(must(lines[4]).endsWith('"\'\n=SUM(A1)"'));
   assert.ok(must(lines[5]).includes('"Plain",N,214,\' =SUM(A1),105'));
   assert.ok(must(lines[5]).endsWith('"""=SUM(A1)"'));
+});
+
+test('applyDefaultVendorToImportRows tracks canonical padded codes as it iterates', () => {
+  const result = applyDefaultVendorToImportRows(
+    [
+      { directoryCode: '42', vendor: false },
+      { directoryCode: '042', vendor: undefined },
+      { directoryCode: '99', vendor: undefined },
+      { directoryCode: '99', vendor: undefined },
+      { directoryCode: '10', vendor: undefined },
+    ],
+    ['010'],
+    3,
+  );
+  assert.deepEqual(result, [
+    { directoryCode: '42', vendor: false },
+    { directoryCode: '042', vendor: undefined },
+    { directoryCode: '99', vendor: true },
+    { directoryCode: '99', vendor: undefined },
+    { directoryCode: '10', vendor: undefined },
+  ]);
 });
 
 test('Wave 2 capability helpers: normalizeCapabilities, serialBaudChoices, connTypeOptions, liveRelaysUnavailableNote', () => {

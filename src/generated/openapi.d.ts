@@ -797,7 +797,7 @@ export interface paths {
         put?: never;
         /**
          * Add a scheduled transfer
-         * @description Runs on the server at the given days and time (server local time), with the gate's DKS login. Schedules containing the `send` action are refused with `409 Conflict` when `capabilities.writesEnabled` is `false`.
+         * @description Runs on the server at the given days and time (server local time), with the gate's DKS login. Schedules containing the `send` action are refused with `409 Conflict` when `capabilities.writesEnabled` is `false`, and schedules with non-`snapshots` actions are refused with `400 Bad Request` when `capabilities.serverInitiated` is `false` (`local_serial`).
          *
          *     **Admin key only** (403 for a read-only key).
          */
@@ -818,7 +818,7 @@ export interface paths {
         get?: never;
         /**
          * Replace a scheduled transfer
-         * @description Schedules containing the `send` action are refused with `409 Conflict` when `capabilities.writesEnabled` is `false`.
+         * @description Replaces an existing schedule. Actions already saved on that schedule remain permitted when paused by the gate's current capabilities (for example `send` while `capabilities.writesEnabled` is `false`, or gate transfers on `local_serial`), while adding a newly disallowed action is refused (`409 Conflict` for `send` when `capabilities.writesEnabled` is `false`; `400 Bad Request` for non-`snapshots` actions when `capabilities.serverInitiated` is `false`).
          *
          *     **Admin key only** (403 for a read-only key).
          */
@@ -4915,7 +4915,7 @@ export interface components {
             name?: string;
             /** @enum {string} */
             type?: "Resident" | "Vendor" | "Device";
-            /** @description Not in the entry-panel directory. Set on every add and edit: residents with a name and a phone number are shown; others, and vendors, are hidden. A hidden value sent in an add or edit is ignored. */
+            /** @description Not in the entry-panel directory (Series 30/4E). On create, omitting `hidden` lists a resident when both `name` and `phone` are present. On update, omitting `hidden` keeps the existing state (adding a phone does not auto-list a hidden resident). Vendors and entries missing a name or phone are always hidden. */
             hidden?: boolean;
             areaCode?: string;
             areaCodeIndex?: number | null;
@@ -4955,6 +4955,8 @@ export interface components {
         ResidentFields: {
             name?: string;
             vendor?: boolean;
+            /** @description Hide this resident from the entry-panel directory (Series 30/4E). On create, omitted lists the entry when both name and phone are present. On update, omitted leaves the existing state unchanged. Vendors and entries missing a name or phone are always hidden. */
+            hidden?: boolean;
             /** @description 3 digits, or 4 as 1 + area code for long distance */
             areaCode?: string;
             /** @description 7 digits (or 10 with area code) on Series 30; raw up to 20 characters matching [0-9*#,\-()] on Series 1812 (directory codes 24..50 only). */

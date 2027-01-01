@@ -163,7 +163,6 @@ function Resync({ settings, all, list }: ResyncProps) {
           onChange={(event) => {
             const on = event.detail.checked;
             settings.edit(all, on ? 'Yes' : 'No');
-            if (!on && cur) settings.edit(list, '');
           }}
         />
       </Inline>

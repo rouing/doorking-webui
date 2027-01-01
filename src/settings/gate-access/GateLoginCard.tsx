@@ -9,6 +9,7 @@ import type {
   BoardModel,
   BoardRevision,
   BridgeDeviceInfo,
+  ConnType,
   DkCloudDiscoverSystem,
   GateCapabilities,
   Job,
@@ -39,7 +40,6 @@ import {
   LOCAL_SERIAL_UNSUPPORTED_NOTE,
   reduceDkCloudSetupState,
   resolveDkCloudSaveOverlay,
-  selectSerialBaud,
   serialBaudChoices,
 } from '../../lib/shared.ts';
 import {
@@ -58,6 +58,7 @@ import { BoardProfileFields } from '../BoardProfileFields.tsx';
 import {
   advanceLoginCheckWatch,
   buildLoginReloadEvent,
+  buildLoginSaveRequest,
   buildSavedLoginModel,
   effectiveBoardRevision,
   EMPTY_LOGIN_MODEL,
@@ -140,6 +141,7 @@ export function GateLoginCard({
   const shownLogin = shownValues(loginModel);
   const form = shownLogin;
   const { connType, boardModel, memPlus } = shownLogin;
+  const rawBoardRevision = shownLogin.boardRevision ?? null;
   const boardRevision = effectiveBoardRevision(shownLogin);
   const reconcileError = loginModel.reloadError;
   const [checkWatch, setCheckWatch] = useState<LoginCheckWatch | null>(null);
@@ -385,7 +387,7 @@ export function GateLoginCard({
   const profileChanged = Boolean(
     login &&
     (boardModel !== (login.boardModel ?? null) ||
-      boardRevision !== (login.boardRevision ?? null) ||
+      boardRevision !== (login.boardModel ? (login.boardRevision ?? null) : null) ||
       memPlus !== (login.memPlus ?? null)),
   );
   const targetCapKey = `${connType}|${boardModel ?? ''}|${boardRevision ?? ''}|${memPlus ?? ''}`;
@@ -431,7 +433,7 @@ export function GateLoginCard({
   const activeDiscovery = activeDkCloudDiscovery(dkCloud.discovery, currentDkCloudKey);
   const editedDkCloudEnabled = dkCloud.enabled;
   // Provisional selection lives only in the keyed discovery state; saved binding is separate.
-  // Changing inputs, starting a new Find, failing, or toggling off clears the provisional ID immediately.
+  // Changing inputs or toggling off hides it until restored; starting a new Find or failing clears it.
   const dkCloudSelectedId = dkCloudSelectedIdForSave({
     discovery: dkCloud.discovery,
     currentKey: currentDkCloudKey,
@@ -570,9 +572,27 @@ export function GateLoginCard({
   const { bauds: offeredBauds, defaultBaud } = serialBaudChoices(
     matchedTargetCap?.capabilities ?? login?.capabilities,
   );
-  const effectiveSerialBaud = selectSerialBaud(Number(form.serialBaud), offeredBauds, defaultBaud);
+  const rawFormBaud = form.serialBaud.trim() ? Number(form.serialBaud) : null;
+  const hasRawFormBaud = rawFormBaud !== null && Number.isFinite(rawFormBaud);
+  const effectiveSerialBaud = hasRawFormBaud ? rawFormBaud : defaultBaud;
+  const offeredBaud = offeredBauds.find((b) => b === effectiveSerialBaud) ?? null;
+  const baudUnsupported = hasRawFormBaud && offeredBaud === null;
+  const baudOptions: readonly (readonly [string, string])[] = baudUnsupported
+    ? [
+        [
+          String(rawFormBaud),
+          `${rawFormBaud} baud (${rawFormBaud === login?.serialBaud ? 'stored, unsupported' : 'unsupported'})`,
+        ] as const,
+        ...offeredBauds.map((baud) => [String(baud), `${baud} baud`] as const),
+      ]
+    : offeredBauds.map((baud) => [String(baud), `${baud} baud`] as const);
+  const baudSelectValue = effectiveSerialBaud !== null ? String(effectiveSerialBaud) : '';
   const needsBaud = client || connType === 'rs232';
-  const baudUnavailable = Boolean(login && needsBaud && effectiveSerialBaud === null);
+  const baudUnavailable = Boolean(login && needsBaud && offeredBaud === null);
+  const baudUnavailableMessage =
+    offeredBauds.length === 0 || effectiveSerialBaud === null
+      ? 'No serial baud rate is available for this gate.'
+      : `Serial baud rate ${effectiveSerialBaud} is not supported for this connection. Choose an offered rate.`;
   const mismatchNotice = login
     ? formatProfileMismatchNotice(login.systemFamily, login.profileCheck)
     : null;
@@ -681,8 +701,8 @@ export function GateLoginCard({
       return;
     }
     setError('');
-    if (needsBaud && effectiveSerialBaud === null) {
-      setError('No serial baud rate is available for this gate.');
+    if (needsBaud && offeredBaud === null) {
+      setError(baudUnavailableMessage);
       return;
     }
     if (targetCapBlocked) {
@@ -693,7 +713,7 @@ export function GateLoginCard({
       );
       return;
     }
-    const profileForm = { boardModel, boardRevision, memPlus };
+    const profileForm = { boardModel, boardRevision: rawBoardRevision, memPlus };
     const profileDiff = login ? profileDiffPayload(login, profileForm, supportsMemPlus) : {};
     const hasProfileChange = Object.keys(profileDiff).length > 0;
     const dkCloudOverlay = login
@@ -732,13 +752,26 @@ export function GateLoginCard({
     const onlyOverlayChanged =
       dkCloudOverlay !== undefined && !hasLinkOrTargetChange && !hasProfileChange;
     const saveForm =
-      effectiveSerialBaud === null || String(effectiveSerialBaud) === form.serialBaud
+      form.serialBaud.trim() || effectiveSerialBaud === null
         ? form
         : { ...form, serialBaud: String(effectiveSerialBaud) };
+    const prepareSaveRequest = (targetConnType: ConnType) =>
+      buildLoginSaveRequest({
+        model: loginModelRef.current,
+        saveForm,
+        connType: targetConnType,
+        savedConnType,
+        profileDiff,
+        savedLink: {
+          serialBaud: login?.serialBaud ?? null,
+          netPort: login?.netPort ?? defaultNetPortFor(login?.systemFamily),
+        },
+        dkCloudOverlay,
+      });
 
     if (client) {
-      if (effectiveSerialBaud === null) return;
-      const baudRate = effectiveSerialBaud;
+      if (offeredBaud === null) return;
+      const baudRate = offeredBaud;
       const prevPrefs = loadWebSerialPrefs(phone, login?.serialBaud, login?.systemFamily);
       const flowChanged = prevPrefs.flowControl !== flowControl;
       const newMasterCode = form.masterCode.trim();
@@ -889,20 +922,16 @@ export function GateLoginCard({
         if (!loginResource) throw new Error('Gate connection owner is unavailable.');
         const submissionId = `login-${++submissionSeqRef.current}`;
         activeSubmissionIdRef.current = submissionId;
-        dispatchLogin({ type: 'submit' });
+        const request = prepareSaveRequest(connType);
+        dispatchLogin({
+          type: 'submit',
+          keys: Object.keys(request.submitted),
+        });
         const result = await executeLoginSave({
           loginResource,
           model: loginModelRef.current,
-          saveForm,
-          connType,
-          savedConnType,
-          profileDiff,
-          savedLink: {
-            // An unset value already means the default to the server.
-            serialBaud: login?.serialBaud ?? defaultBaud,
-            netPort: login?.netPort ?? defaultNetPortFor(login?.systemFamily),
-          },
-          dkCloudOverlay,
+          request,
+          hasProfileChange,
           currentJob: jobRef.current,
           onlyProfileChanged,
           onlyOverlayChanged,
@@ -968,24 +997,20 @@ export function GateLoginCard({
       activeSubmissionIdRef.current = submissionId;
       const typedSecretKeys = LOGIN_SECRET_KEYS.filter((k) => form[k].trim() !== '');
       setDeferredDroppedKeys([]);
+      const request = prepareSaveRequest(requested);
       awaitingSaveReplyRef.current = true;
       inFlightReloadRevRef.current = null;
-      dispatchLogin({ type: 'submit' });
+      dispatchLogin({
+        type: 'submit',
+        keys: Object.keys(request.submitted),
+      });
       let result: Awaited<ReturnType<typeof executeLoginSave>>;
       try {
         result = await executeLoginSave({
           loginResource,
           model: loginModelRef.current,
-          saveForm,
-          connType: requested,
-          savedConnType,
-          profileDiff,
-          savedLink: {
-            // An unset value already means the default to the server.
-            serialBaud: login?.serialBaud ?? defaultBaud,
-            netPort: login?.netPort ?? defaultNetPortFor(login?.systemFamily),
-          },
-          dkCloudOverlay,
+          request,
+          hasProfileChange,
           currentJob: jobRef.current,
           jobObs,
           getCurrentJob: () => jobRef.current,
@@ -1027,6 +1052,7 @@ export function GateLoginCard({
         if (result.reply?.capabilities && normalized202) {
           dispatchLogin({
             type: 'saveOk',
+            partial: true,
             submitted: profileDiff,
             answer: buildSavedLoginModel(normalized202),
             secretKeys: LOGIN_SECRET_KEYS,
@@ -1158,11 +1184,16 @@ export function GateLoginCard({
           <BoardProfileFields
             systemFamily={login.systemFamily}
             boardModel={boardModel}
-            boardRevision={boardRevision}
+            boardRevision={rawBoardRevision}
             memPlus={memPlus}
             boardModels={boardModels}
             boardRevisions={boardRevisions}
             supportsMemPlus={supportsMemPlus}
+            storedRevisionNote={
+              login.boardModel === null && login.boardRevision
+                ? `Stored revision ${login.boardRevision === 'Z' ? 'Z or higher' : login.boardRevision} is not used until a board model is selected.`
+                : undefined
+            }
             disabled={disabled}
             onChange={(next) => {
               dispatchLogin({
@@ -1226,10 +1257,10 @@ export function GateLoginCard({
             </Field>
             <Field label="Baud rate">
               <Choice
-                value={effectiveSerialBaud !== null ? String(effectiveSerialBaud) : ''}
+                value={baudSelectValue}
                 ariaLabel="Baud rate"
-                disabled={disabled || targetCapBlocked || offeredBauds.length === 0}
-                options={offeredBauds.map((baud) => String(baud))}
+                disabled={disabled || targetCapBlocked || baudOptions.length === 0}
+                options={baudOptions}
                 onChange={(next) => set('serialBaud', next)}
               />
             </Field>
@@ -1257,10 +1288,10 @@ export function GateLoginCard({
           <>
             <Field label="Baud rate">
               <Choice
-                value={effectiveSerialBaud !== null ? String(effectiveSerialBaud) : ''}
+                value={baudSelectValue}
                 ariaLabel="Baud rate"
-                disabled={disabled || targetCapBlocked || offeredBauds.length === 0}
-                options={offeredBauds.map((baud) => [String(baud), `${baud} baud`] as const)}
+                disabled={disabled || targetCapBlocked || baudOptions.length === 0}
+                options={baudOptions}
                 onChange={(next) => set('serialBaud', next)}
               />
             </Field>
@@ -1495,9 +1526,7 @@ export function GateLoginCard({
           {LOCAL_SERIAL_UNSUPPORTED_NOTE}
         </Alert>
       )}
-      {baudUnavailable && (
-        <Alert severity="warning">No serial baud rate is available for this gate.</Alert>
-      )}
+      {baudUnavailable && <Alert severity="warning">{baudUnavailableMessage}</Alert>}
       {targetCapNeedsCheck && targetCapError && (
         <Alert severity="error">
           <Inline gap={12} align="center" wrap>

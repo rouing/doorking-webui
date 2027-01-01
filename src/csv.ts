@@ -14,12 +14,43 @@ export function downloadText(name: string, text: string, type = 'text/csv') {
   triggerBlobDownload(new Blob([text], { type }), name);
 }
 
-const CSV_FORMULA_PREFIX_RE = /^(?:[\t\r\n]|[\t\r\n ]*[=+\-@])/;
+const CSV_FORMULA_PREFIX_RE = /^'*(?:[\t\r\n]|[\t\r\n ]*[=+\-@])/;
 
 /** Prefixes cells that spreadsheet apps could interpret as formulas with a single quote. */
 export function sanitizeCsvCell(value: string | number | boolean | null | undefined): string {
   const text = value === null || value === undefined ? '' : String(value);
   return CSV_FORMULA_PREFIX_RE.test(text) ? `'${text}` : text;
+}
+
+/** Inverse of {@link sanitizeCsvCell}: strips one leading `'` only when the rest triggers formula sanitization. */
+export function unsanitizeCsvCell(value: string): string {
+  return value.startsWith("'") && CSV_FORMULA_PREFIX_RE.test(value.slice(1))
+    ? value.slice(1)
+    : value;
+}
+
+/** Marks blank-vendor rows as `vendor: true` on Vendors import when the code is not yet occupied. */
+export function applyDefaultVendorToImportRows<
+  T extends { directoryCode: string; vendor?: boolean },
+>(rows: T[], occupiedCodes: Iterable<string>, dirDigits?: number): T[] {
+  const known = new Set(occupiedCodes);
+  return rows.map((row) => {
+    const code =
+      dirDigits && row.directoryCode
+        ? row.directoryCode.padStart(dirDigits, '0')
+        : row.directoryCode;
+    const exists = known.has(code);
+    if (code) known.add(code);
+    if (row.vendor !== undefined || exists) return row;
+    return { ...row, vendor: true };
+  });
+}
+
+function parseCsvFlag(value: string): boolean | undefined {
+  const lower = value.toLowerCase();
+  if (lower === 'y' || lower === 'yes' || lower === 'true' || lower === '1') return true;
+  if (lower === 'n' || lower === 'no' || lower === 'false' || lower === '0') return false;
+  return undefined;
 }
 
 /** Downloads rows as an RFC 4180 CSV file via `papaparse`. */
@@ -143,9 +174,11 @@ export interface ImportRow {
  * Parses RFC 4180 CSV text (supporting multiline quoted notes via `papaparse`, in either simple
  * `directoryCode,name,phone,entryCode,securityLevel,cards,note` or DoorKing export format) into import rows.
  */
-export function parseImportCsv(text: string, defaultVendor: boolean): ImportRow[] {
+export function parseImportCsv(text: string): ImportRow[] {
   const parsedCsv = Papa.parse<string[]>(text, { skipEmptyLines: 'greedy' });
-  const rows = (parsedCsv.data || []).map((row) => row.map((cell) => String(cell ?? '').trim()));
+  const rows = (parsedCsv.data || []).map((row) =>
+    row.map((cell) => unsanitizeCsvCell(String(cell ?? '')).trim()),
+  );
   const headerRow = rows[0];
   if (rows.length < 2 || !headerRow) return [];
   const headers = headerRow.map((h) => h.toLowerCase().replace(/[^a-z0-9]/g, ''));
@@ -190,21 +223,12 @@ export function parseImportCsv(text: string, defaultVendor: boolean): ImportRow[
     const secText = securityCol >= 0 ? cells[securityCol] || '' : '';
     const floorText = floorCol >= 0 ? cells[floorCol] || '' : '';
     const elevText = elevatorCol >= 0 ? cells[elevatorCol] || '' : '';
-    const vendorText = vendorCol >= 0 ? (cells[vendorCol] || '').toLowerCase() : '';
-    const hiddenText = hiddenCol >= 0 ? (cells[hiddenCol] || '').toLowerCase() : '';
-    const hidden =
-      hiddenText === 'y' || hiddenText === 'yes' || hiddenText === 'true' || hiddenText === '1'
-        ? true
-        : hiddenText === 'n' || hiddenText === 'no' || hiddenText === 'false' || hiddenText === '0'
-          ? false
-          : undefined;
+    const vendor = vendorCol >= 0 ? parseCsvFlag(cells[vendorCol] || '') : undefined;
+    const hidden = hiddenCol >= 0 ? parseCsvFlag(cells[hiddenCol] || '') : undefined;
     out.push({
       directoryCode,
       name,
-      vendor:
-        vendorCol >= 0
-          ? vendorText === 'y' || vendorText === 'yes' || vendorText === 'true'
-          : defaultVendor,
+      ...(vendor !== undefined && { vendor }),
       ...(hidden !== undefined && { hidden }),
       ...(areaCode && { areaCode }),
       ...(phone && { phone }),

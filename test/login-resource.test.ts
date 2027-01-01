@@ -25,11 +25,13 @@ import {
   effectiveBoardRevision,
   advanceLoginCheckWatch,
   buildLoginReloadEvent,
+  buildLoginSaveRequest,
   buildSavedLoginModel,
   EMPTY_LOGIN_MODEL,
   executeBridgeAssign,
   executeLoginSave,
   executeWebSerialLoginVerify,
+  LOGIN_SECRET_KEYS,
   loginModelLockedKeys,
   reconcileBridgeAssignChoice,
   reduceLoginModel,
@@ -326,10 +328,13 @@ test('login form reconciliation handles another field changed by B, same field c
   const failedSave = await executeLoginSave({
     loginResource: srv.resource,
     model: failedModel,
-    saveForm: failedModel.saved,
-    connType: 'dks_cellular',
-    savedConnType: 'dks_cellular',
-    profileDiff: {},
+    request: buildLoginSaveRequest({
+      model: failedModel,
+      saveForm: failedModel.saved,
+      connType: 'dks_cellular',
+      savedConnType: 'dks_cellular',
+      profileDiff: {},
+    }),
     onlyProfileChanged: false,
     onlyOverlayChanged: false,
     checkedLabel: '',
@@ -391,10 +396,13 @@ test('login form reconciliation handles another field changed by B, same field c
   const saveResult = await executeLoginSave({
     loginResource: srv.resource,
     model,
-    saveForm: { ...model.saved, dksUser: 'saved-user' },
-    connType: 'dks_cellular',
-    savedConnType: 'dks_cellular',
-    profileDiff: {},
+    request: buildLoginSaveRequest({
+      model,
+      saveForm: { ...model.saved, dksUser: 'saved-user' },
+      connType: 'dks_cellular',
+      savedConnType: 'dks_cellular',
+      profileDiff: {},
+    }),
     onlyProfileChanged: false,
     onlyOverlayChanged: false,
     checkedLabel: '',
@@ -482,10 +490,13 @@ test('202 checking jobs settle via advanceCheckJobWatch for done, failed, other 
   const endedBeforeAnswer = await executeLoginSave({
     loginResource: srv.resource,
     model,
-    saveForm: model.saved,
-    connType: 'dks_voip',
-    savedConnType: 'dks_cellular',
-    profileDiff: {},
+    request: buildLoginSaveRequest({
+      model,
+      saveForm: model.saved,
+      connType: 'dks_voip',
+      savedConnType: 'dks_cellular',
+      profileDiff: {},
+    }),
     currentJob: makeJob({ id: 'j-fast', state: 'done' }),
     onlyProfileChanged: false,
     onlyOverlayChanged: false,
@@ -896,10 +907,13 @@ test('executeLoginSave reads live job after await to settle a 202 that finished 
   const result = await executeLoginSave({
     loginResource: srv.resource,
     model,
-    saveForm: model.saved,
-    connType: 'dks_voip',
-    savedConnType: 'dks_cellular',
-    profileDiff: {},
+    request: buildLoginSaveRequest({
+      model,
+      saveForm: model.saved,
+      connType: 'dks_voip',
+      savedConnType: 'dks_cellular',
+      profileDiff: {},
+    }),
     currentJob: liveJob,
     getCurrentJob: () => liveJob,
     onlyProfileChanged: false,
@@ -1086,25 +1100,86 @@ test('settleInFlightSecretHold settles 200, 202, failed, and already-done replie
   assert.deepEqual(failedMatching202.droppedKeys, []);
 });
 
-test('reduceLoginModel retires hidden link edits such as DKS password when switching to Local RS-232', () => {
+test('reduceLoginModel preserves hidden link drafts across local connType toggles and prunes on settle/reloaded', () => {
   let model = createEditModel<LoginModelShape>(
     { ...EMPTY_LOGIN_MODEL, connType: 'dks_cellular', boardModel: '1835', boardRevision: null },
     'rev-1',
   );
   model = reduceLoginModel(model, { type: 'edit', key: 'dksPassword', value: 'secret-pass' });
   model = reduceLoginModel(model, { type: 'edit', key: 'dksUser', value: 'typed-user' });
+
+  // Local switch A -> B keeps drafts for A; settle/reloaded prunes locked keys.
+  model = reduceLoginModel(model, { type: 'edit', key: 'connType', value: 'local_serial' });
   assert.equal(model.entries.dksPassword?.value, 'secret-pass');
   assert.equal(model.entries.dksUser?.value, 'typed-user');
-
-  // Switching to local_serial locks DKS link fields and retires both hidden edits immediately.
-  model = reduceLoginModel(model, { type: 'edit', key: 'connType', value: 'local_serial' });
-  assert.equal(model.entries.dksPassword, undefined);
-  assert.equal(model.entries.dksUser, undefined);
-  assert.equal(loginModelLockedKeys(model.saved).includes('dksPassword'), false);
   assert.equal(
     loginModelLockedKeys({ ...model.saved, connType: 'local_serial' }).includes('dksPassword'),
     true,
   );
+
+  model = reduceLoginModel(model, { type: 'edit', key: 'connType', value: 'dks_cellular' });
+  assert.equal(model.entries.dksPassword?.value, 'secret-pass');
+  assert.equal(model.entries.dksUser?.value, 'typed-user');
+
+  // Purely local switch while saved connType is still dks_cellular: settle keeps drafts.
+  model = reduceLoginModel(model, { type: 'edit', key: 'connType', value: 'local_serial' });
+  model = reduceLoginModel(model, { type: 'settle' });
+  assert.equal(model.entries.dksPassword?.value, 'secret-pass');
+  assert.equal(model.entries.dksUser?.value, 'typed-user');
+  assert.deepEqual(model.lockedByReload, []);
+
+  // Routine reload on the same saved connType keeps already-locked local drafts with no notice.
+  model = reduceLoginModel(model, {
+    type: 'reloaded',
+    values: model.saved,
+    revision: 'rev-2',
+    secretKeys: LOGIN_SECRET_KEYS,
+    keepSecretsOnRevisionChange: true,
+  });
+  assert.equal(model.entries.dksPassword?.value, 'secret-pass');
+  assert.equal(model.entries.dksUser?.value, 'typed-user');
+  assert.deepEqual(model.lockedByReload, []);
+
+  // Saving parent off silently drops hidden child drafts; a follow-up reload shows no notice.
+  model = reduceLoginModel(model, {
+    type: 'saveOk',
+    submitted: { connType: 'local_serial' },
+    answer: { ...model.saved, connType: 'local_serial' },
+    revision: 'rev-3',
+    secretKeys: LOGIN_SECRET_KEYS,
+  });
+  assert.equal(model.entries.dksPassword, undefined);
+  assert.equal(model.entries.dksUser, undefined);
+  assert.deepEqual(model.lockedByReload, []);
+
+  model = reduceLoginModel(model, {
+    type: 'reloaded',
+    values: model.saved,
+    revision: 'rev-3',
+    secretKeys: LOGIN_SECRET_KEYS,
+  });
+  assert.deepEqual(model.lockedByReload, []);
+
+  // Switching parent back on mid-save keeps child drafts even when saveOk commits parent off.
+  let midSave = createEditModel(
+    buildSavedLoginModel(sampleLogin({ connType: 'dks_cellular', dksUser: 'user-a' })),
+    'rev-1',
+  );
+  midSave = reduceLoginModel(midSave, { type: 'edit', key: 'dksUser', value: 'draft-user' });
+  midSave = reduceLoginModel(midSave, { type: 'edit', key: 'connType', value: 'local_serial' });
+  midSave = reduceLoginModel(midSave, { type: 'submit', keys: ['connType'] });
+  midSave = reduceLoginModel(midSave, { type: 'edit', key: 'connType', value: 'dks_cellular' });
+  midSave = reduceLoginModel(midSave, {
+    type: 'saveOk',
+    submitted: { connType: 'local_serial' },
+    answer: { ...midSave.saved, connType: 'local_serial' },
+    revision: 'rev-2',
+    secretKeys: LOGIN_SECRET_KEYS,
+  });
+  assert.equal(midSave.saved.connType, 'local_serial');
+  assert.equal(midSave.entries.connType?.value, 'dks_cellular');
+  assert.equal(midSave.entries.dksUser?.value, 'draft-user');
+  assert.deepEqual(midSave.lockedByReload, []);
 });
 
 test('buildLoginReloadEvent shares one secret-retention rule across awaiting reply, own save, and own check', () => {
@@ -1239,9 +1314,9 @@ test('DK Cloud pending off/on ends silently when fulfilled by a newer revision a
   assert.match(foreignState.notice, /cleared/i);
 });
 
-test('loginFormRequest includes shown serialBaud when stored rate differs or type/profile changes, and omits when allowed and unchanged', () => {
-  // 1. Stored 19200, allowed [9600], nothing edited -> sends shown serialBaud 9600.
-  const corrected = loginFormRequest(
+test('loginFormRequest sends serialBaud only when edited or switching into serial with no stored baud', () => {
+  // 1. Untouched non-offered stored baud is never silently overwritten.
+  const untouched = loginFormRequest(
     { ...EMPTY_LOGIN_MODEL, serialBaud: '9600' },
     {},
     'rs232',
@@ -1251,10 +1326,23 @@ test('loginFormRequest includes shown serialBaud when stored rate differs or typ
     undefined,
     { serialBaud: 19200 },
   );
-  assert.equal(corrected.serialBaud, 9600);
+  assert.equal('serialBaud' in untouched, false);
 
-  // 2. TCP rev L -> RS-232 rev M: shown rate from target caps is sent.
-  const switched = loginFormRequest(
+  // 2. Explicit edit sends serialBaud.
+  const edited = loginFormRequest(
+    { ...EMPTY_LOGIN_MODEL, serialBaud: '9600' },
+    { serialBaud: '9600' },
+    'rs232',
+    'rs232',
+    {},
+    undefined,
+    undefined,
+    { serialBaud: 19200 },
+  );
+  assert.equal(edited.serialBaud, 9600);
+
+  // 3. TCP -> RS-232 with no stored baud sends shown baud.
+  const switchedNoStored = loginFormRequest(
     { ...EMPTY_LOGIN_MODEL, serialBaud: '9600' },
     {},
     'rs232',
@@ -1264,23 +1352,21 @@ test('loginFormRequest includes shown serialBaud when stored rate differs or typ
     undefined,
     { serialBaud: null, netPort: 10001 },
   );
-  assert.equal(switched.connType, 'rs232');
-  assert.equal(switched.serialBaud, 9600);
+  assert.equal(switchedNoStored.connType, 'rs232');
+  assert.equal(switchedNoStored.serialBaud, 9600);
 
-  // 3. Stored rate 9600 allowed and unchanged -> serialBaud is not sent.
-  const unchanged = loginFormRequest(
+  // 4. TCP -> RS-232 with stored baud already present omits untouched serialBaud.
+  const switchedWithStored = loginFormRequest(
     { ...EMPTY_LOGIN_MODEL, serialBaud: '9600' },
     {},
     'rs232',
-    'rs232',
+    'network_tcp',
     {},
     undefined,
     undefined,
-    { serialBaud: 9600 },
+    { serialBaud: 19200, netPort: 10001 },
   );
-  assert.equal('serialBaud' in unchanged, false);
-
-  // 4. TCP with stored netPort null and default shown -> sends shown netPort.
+  assert.equal('serialBaud' in switchedWithStored, false);
 });
 
 test('clearing a stored board model also clears the revision for display, capability request and save', () => {
@@ -1302,4 +1388,122 @@ test('clearing a stored board model also clears the revision for display, capabi
     boardRevision: null,
   });
   assert.equal(effectiveBoardRevision(saved), 'M');
+
+  // Orphan stored boardRevision with boardModel null is preserved on untouched save.
+  const orphan = { ...EMPTY_LOGIN_MODEL, boardModel: null, boardRevision: 'M' as const };
+  assert.deepEqual(profileDiffPayload(orphan, orphan, false), {});
+
+  // buildSavedLoginModel preserves raw non-offered serialBaud and orphan boardRevision.
+  const built = buildSavedLoginModel(
+    sampleLogin({ serialBaud: 38400, boardModel: null, boardRevision: 'M' }),
+  );
+  assert.equal(built.serialBaud, '38400');
+  assert.equal(built.boardRevision, 'M');
+});
+
+test('buildLoginSaveRequest excludes unsent hidden drafts so a 202 saveOk never adopts them into saved', async () => {
+  const saved: LoginModelShape = {
+    ...EMPTY_LOGIN_MODEL,
+    connType: 'network_tcp',
+    netHost: '192.0.2.1',
+    netPort: '10001',
+    serialBaud: '9600',
+  };
+  let model = reduceLoginModel(createEditModel<LoginModelShape>(EMPTY_LOGIN_MODEL, null), {
+    type: 'reloaded',
+    values: saved,
+    revision: 'r1',
+  });
+  // User edits a hidden RS-232 field, then edits the active TCP host.
+  model = reduceLoginModel(model, { type: 'edit', key: 'serialBaud', value: '19200' });
+  model = reduceLoginModel(model, { type: 'edit', key: 'netHost', value: '192.0.2.2' });
+
+  const request = buildLoginSaveRequest({
+    model,
+    saveForm: shownValues(model),
+    connType: 'network_tcp',
+    savedConnType: 'network_tcp',
+    profileDiff: {},
+    savedLink: { serialBaud: 9600, netPort: 10001 },
+  });
+  assert.equal('netHost' in request.submitted, true);
+  assert.equal('serialBaud' in request.submitted, false);
+
+  const submittedModel = reduceLoginModel(model, {
+    type: 'submit',
+    keys: Object.keys(request.submitted),
+  });
+  assert.deepEqual(Object.keys(submittedModel.submitted ?? {}), ['netHost']);
+
+  // Simulate 202 checking reply completing later with no explicit submitted override.
+  const loginResource = createVersionedResource<
+    GateLoginWithHolds,
+    Record<string, unknown>,
+    GateLoginSaveReply
+  >({
+    load: () =>
+      Promise.resolve({
+        data: sampleLogin({
+          connType: 'network_tcp',
+          netHost: '192.0.2.1',
+          netPort: 10001,
+          serialBaud: 9600,
+        }),
+        revision: 'r1',
+      }),
+    save: () =>
+      Promise.resolve({
+        ...sampleLogin({
+          connType: 'network_tcp',
+          netHost: '192.0.2.1',
+          netPort: 10001,
+          serialBaud: 9600,
+        }),
+        checking: true,
+        jobId: 'job-202',
+        revision: 'r2',
+      }),
+  });
+  await loginResource.load();
+  const saveResult = await executeLoginSave({
+    loginResource,
+    model: submittedModel,
+    request,
+    onlyProfileChanged: false,
+    onlyOverlayChanged: false,
+    checkedLabel: 'TCP host',
+  });
+  assert.equal(saveResult.status, 'checking');
+
+  // Intermediate partial profile saveOk while TCP is still saved and shown must NOT prune hidden serialBaud draft.
+  const normalized202 = loginResource.getState().data;
+  assert.ok(normalized202);
+  const partialAckModel = reduceLoginModel(submittedModel, {
+    type: 'saveOk',
+    partial: true,
+    submitted: {},
+    answer: buildSavedLoginModel(normalized202),
+    secretKeys: LOGIN_SECRET_KEYS,
+    revision: saveResult.reply?.revision ?? submittedModel.revision,
+  });
+  assert.equal(partialAckModel.entries.serialBaud?.value, '19200');
+  assert.equal(partialAckModel.entries.serialBaud?.base, '9600');
+  assert.deepEqual(Object.keys(partialAckModel.submitted ?? {}), ['netHost']);
+
+  // User switches back to rs232 (restoring the hidden draft) before the 202 completes.
+  const restoredModel = reduceLoginModel(partialAckModel, {
+    type: 'edit',
+    key: 'connType',
+    value: 'rs232',
+  });
+
+  // When the 202 completes, saved adopts netHost only; serialBaud stays dirty at 19200 with saved/base 9600.
+  const completed = reduceLoginModel(restoredModel, {
+    type: 'saveOk',
+    revision: 'r2',
+  });
+  assert.equal(completed.saved.netHost, '192.0.2.2');
+  assert.equal(completed.saved.serialBaud, '9600');
+  assert.equal(completed.entries.serialBaud?.value, '19200');
+  assert.equal(completed.entries.serialBaud?.base, '9600');
 });

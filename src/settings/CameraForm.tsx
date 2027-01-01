@@ -76,6 +76,14 @@ const formFromSettings = (saved: CameraSettings | null): CameraFormValues => ({
   enabled: saved ? saved.enabled !== false : true,
 });
 
+const channelsFromSettings = (saved: CameraSettings | null, nextId?: () => number) =>
+  (saved?.channels || []).map((channel, i) => ({
+    id: nextId ? nextId() : i + 1,
+    channel: String(channel.channel),
+    name: channel.name || '',
+    relays: normalizeRelays(channel.relays),
+  }));
+
 const CAMERA_INT_KEYS = [
   'clockOffset',
   'frames',
@@ -126,22 +134,8 @@ export function CameraForm({
   const pageDisabled = usePageDisabled();
   const openableRelays = serverOpenableRelays ?? [];
   const nextRowId = useRef((settings?.channels?.length || 0) + 1);
-  const mapChannels = (saved: CameraSettings | null) =>
-    (saved?.channels || []).map((channel) => ({
-      id: nextRowId.current++,
-      channel: String(channel.channel),
-      name: channel.name || '',
-      relays: normalizeRelays(channel.relays),
-    }));
   const [form, setForm] = useState(() => formFromSettings(settings));
-  const [channels, setChannels] = useState(() =>
-    (settings?.channels || []).map((channel, i) => ({
-      id: i + 1,
-      channel: String(channel.channel),
-      name: channel.name || '',
-      relays: normalizeRelays(channel.relays),
-    })),
-  );
+  const [channels, setChannels] = useState(() => channelsFromSettings(settings));
   const [info, setInfo] = useState('');
   const [error, setError] = useState('');
   const [live, setLive] = useState<{ frames: LiveFrame[]; stamp: number } | null>(null);
@@ -158,13 +152,7 @@ export function CameraForm({
     prevSettingsJson.current = settingsJson;
     const prevForm = formFromSettings(prevSettings.current);
     const nextForm = formFromSettings(settings);
-    const prevChannelsSig = channelsSignature(
-      (prevSettings.current?.channels || []).map((c) => ({
-        channel: String(c.channel),
-        name: c.name || '',
-        relays: normalizeRelays(c.relays),
-      })),
-    );
+    const prevChannelsSig = channelsSignature(channelsFromSettings(prevSettings.current));
     prevSettings.current = settings;
     setForm((cur) => {
       const merged = { ...cur };
@@ -177,13 +165,27 @@ export function CameraForm({
       return merged;
     });
     setChannels((cur) =>
-      channelsSignature(cur) === prevChannelsSig ? mapChannels(settings) : cur,
+      channelsSignature(cur) === prevChannelsSig
+        ? channelsFromSettings(settings, () => nextRowId.current++)
+        : cur,
     );
   }, [settingsJson, settings]);
 
   const set = (key: keyof typeof form, value: string | boolean) =>
     setForm((prev) => ({ ...prev, [key]: value }));
   const video = form.mode === 'video';
+  const isDirty =
+    form.password !== '' ||
+    JSON.stringify(buildCameraSettingsPayload(form, channels)) !==
+      JSON.stringify(
+        buildCameraSettingsPayload(formFromSettings(settings), channelsFromSettings(settings)),
+      );
+  const frameChoices = (presets: number[], current: string): string[] => {
+    const out = new Set(presets.map(String));
+    const trimmed = current.trim();
+    if (trimmed !== '') out.add(trimmed);
+    return [...out].sort((a, b) => Number(a) - Number(b));
+  };
 
   const addChannel = () => {
     setChannels((prev) => {
@@ -396,7 +398,7 @@ export function CameraForm({
             value={form.frames}
             ariaLabel="Frames per transaction"
             onChange={(value) => set('frames', value)}
-            options={nums([1, 2, 3, 4, 6])}
+            options={frameChoices([1, 2, 3, 4, 5, 6], form.frames)}
             disabled={video}
           />
         </Field>
@@ -405,7 +407,7 @@ export function CameraForm({
             value={form.framesAfter}
             ariaLabel="Frames after the minute"
             onChange={(value) => set('framesAfter', value)}
-            options={nums([0, 1, 2, 3, 4, 6])}
+            options={frameChoices([0, 1, 2, 3, 4, 5, 6], form.framesAfter)}
             disabled={video}
           />
         </Field>
@@ -541,32 +543,49 @@ export function CameraForm({
                       onClick={() => removeChannel(i)}
                     />
                   </Inline>
-                  {active && openableRelays.length > 0 && (
-                    <Inline gap={6} align="center" wrap>
-                      <Typography
-                        as="span"
-                        variant="labelSmall"
-                        tone="muted"
-                        style={{ fontWeight: 500, marginRight: 2 }}
-                      >
-                        Relays
-                      </Typography>
-                      <MobileFilterChip
-                        label="All relays"
-                        selected={channel.relays.length === 0}
-                        onClick={() => clearChannelRelays(i)}
-                      />
-                      {openableRelays.map((relay) => (
-                        <MobileFilterChip
-                          key={relay}
-                          label={relayLabel(prefs?.relayLabels, relay)}
-                          selected={channel.relays.includes(relay)}
-                          showCheck
-                          onClick={() => toggleChannelRelay(i, relay)}
-                        />
-                      ))}
-                    </Inline>
-                  )}
+                  {active &&
+                    (() => {
+                      const excludedRelays = channel.relays.filter(
+                        (relay) => !openableRelays.includes(relay),
+                      );
+                      if (openableRelays.length === 0 && excludedRelays.length === 0) return null;
+                      return (
+                        <Inline gap={6} align="center" wrap>
+                          <Typography
+                            as="span"
+                            variant="labelSmall"
+                            tone="muted"
+                            style={{ fontWeight: 500, marginRight: 2 }}
+                          >
+                            Relays
+                          </Typography>
+                          {openableRelays.length > 0 && (
+                            <MobileFilterChip
+                              label="All relays"
+                              selected={channel.relays.length === 0}
+                              onClick={() => clearChannelRelays(i)}
+                            />
+                          )}
+                          {openableRelays.map((relay) => (
+                            <MobileFilterChip
+                              key={relay}
+                              label={relayLabel(prefs?.relayLabels, relay)}
+                              selected={channel.relays.includes(relay)}
+                              showCheck
+                              onClick={() => toggleChannelRelay(i, relay)}
+                            />
+                          ))}
+                          {excludedRelays.map((relay) => (
+                            <StatusChip
+                              key={relay}
+                              size="sm"
+                              tone="neutral"
+                              label={`${relayLabel(prefs?.relayLabels, relay)} (stored, can't be opened)`}
+                            />
+                          ))}
+                        </Inline>
+                      );
+                    })()}
                 </Stack>
               </Surface>
             );
@@ -603,7 +622,7 @@ export function CameraForm({
       <Inline gap={12} wrap align="center">
         <Button
           variant="filled"
-          disabled={pageDisabled || busy}
+          disabled={pageDisabled || busy || !isDirty}
           onClick={() => {
             void save();
           }}

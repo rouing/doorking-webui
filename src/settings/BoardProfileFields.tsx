@@ -1,5 +1,6 @@
 import type { BoardModel, BoardRevision, MemPlus, SystemFamily } from '../types.ts';
 import { Choice, Field } from '../panes/fields.tsx';
+import { Typography } from '../ui/index.ts';
 
 export interface BoardProfileValue {
   boardModel: BoardModel | null;
@@ -12,6 +13,7 @@ interface BoardProfileFieldsProps extends BoardProfileValue {
   boardModels?: { model: BoardModel; systemFamily: SystemFamily }[];
   boardRevisions?: BoardRevision[];
   supportsMemPlus: boolean;
+  storedRevisionNote?: string;
   disabled?: boolean;
   onChange: (next: BoardProfileValue) => void;
 }
@@ -34,6 +36,7 @@ export function BoardProfileFields({
   boardModels,
   boardRevisions,
   supportsMemPlus,
+  storedRevisionNote,
   disabled,
   onChange,
 }: BoardProfileFieldsProps) {
@@ -64,7 +67,7 @@ export function BoardProfileFields({
                 const nextModel = value ? (value as BoardModel) : null;
                 onChange({
                   boardModel: nextModel,
-                  boardRevision: nextModel === null ? null : boardRevision,
+                  boardRevision,
                   memPlus,
                 });
               }}
@@ -84,6 +87,11 @@ export function BoardProfileFields({
                 });
               }}
             />
+            {boardModel === null && storedRevisionNote && (
+              <Typography variant="labelSmall" tone="muted">
+                {storedRevisionNote}
+              </Typography>
+            )}
           </Field>
         </>
       )}

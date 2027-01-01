@@ -431,6 +431,7 @@ export function Directory({
         onOpenChange={setImporting}
         vendor={vendor}
         is1812={is1812}
+        list={list}
         gapi={gapi}
         onImported={onReload}
       />

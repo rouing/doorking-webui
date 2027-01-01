@@ -398,6 +398,10 @@ function ProviderEditorDialog({
   });
 
   const validation = validateProviderDraft(draft);
+  const isDirty =
+    !isEdit ||
+    JSON.stringify(buildProviderPayload(draft, 'edit')) !==
+      JSON.stringify(buildProviderPayload(providerToDraft(activeProvider), 'edit'));
   const parsedDomains = parseDomainList(draft.allowedDomainsText);
   const activePresetInfo = selectedPreset
     ? SSO_PRESETS.find((p) => p.key === selectedPreset)
@@ -510,7 +514,7 @@ function ProviderEditorDialog({
             <Button
               variant="filled"
               loading={busy}
-              disabled={pageDisabled || testing || !validation.valid}
+              disabled={pageDisabled || testing || !validation.valid || !isDirty}
               onClick={() => {
                 void save();
               }}

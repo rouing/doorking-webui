@@ -448,12 +448,7 @@ export function GateConfig({
     setTrackerError('');
     setTrackerInfo('Saving…');
     try {
-      const reply = await prefsReload.savePrefs(
-        {
-          tracker: on ? { enabled: true } : { enabled: false, tracker1: false, tracker2: false },
-        },
-        basedOn,
-      );
+      const reply = await prefsReload.savePrefs({ tracker: { enabled: on } }, basedOn);
       dispatchTracker({
         type: 'saveOk',
         submitted: { enabled: on },
@@ -588,6 +583,18 @@ export function GateConfig({
             }
             description={`Shows the "Additional relays" choices on the Relays page. ${trackerSyncNote(gate.dkCloudEnabled)}`}
           />
+          {!tracker && (prefs.tracker?.tracker1 || prefs.tracker?.tracker2) && (
+            <Typography variant="bodySmall" tone="muted">
+              Stored while Tracker is off:{' '}
+              {[
+                prefs.tracker?.tracker2 ? 'Tracker 2 (relays 3–10)' : '',
+                prefs.tracker?.tracker1 ? 'Tracker 1 (relays 11–18)' : '',
+              ]
+                .filter(Boolean)
+                .join(' and ')}
+              .
+            </Typography>
+          )}
           {trackerError && <Alert severity="error">{trackerError}</Alert>}
         </Stack>
       )}

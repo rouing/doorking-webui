@@ -43,6 +43,8 @@ export type EditModelEvent<T extends Record<string, unknown>> =
       submitted?: Partial<T>;
       revision: string | null;
       secretKeys?: readonly (keyof T)[];
+      /** True when acknowledging a subset of fields rather than settling the whole form. */
+      partial?: boolean;
     }
   | { type: 'saveFailed'; keys?: readonly (keyof T)[] }
   | {
@@ -98,44 +100,56 @@ function applySingleEdit<T extends Record<string, unknown>>(
 }
 
 /**
- * Wraps {@link reduceEditModel} so dependent fields are locked against the resulting
- * effective values (saved baseline plus surviving edits) after every transition.
- * Only foreign reloads add newly locked keys to `lockedByReload`.
+ * Wraps {@link reduceEditModel} so locked child drafts are preserved across local parent
+ * toggles (`A -> B -> A`) and dropped only when newly locked on `reloaded`, or locked in
+ * both shown and saved values on `settle` (reported) or `saveOk` (silent).
  */
 export function createEditModelReducer<T extends Record<string, unknown>>(
   deriveLockedKeys: (values: T) => readonly (keyof T)[],
 ): (state: EditModelState<T>, event: EditModelEvent<T>) => EditModelState<T> {
   return (state, event) => {
     const next = reduceEditModel(state, event);
-    const locked = deriveLockedKeys(shownValues(next));
-    if (locked.length === 0) return next;
-    const lockedSet = new Set(locked);
+    if (
+      event.type !== 'reloaded' &&
+      event.type !== 'settle' &&
+      (event.type !== 'saveOk' || event.partial)
+    ) {
+      return next;
+    }
+    const shownLocked = deriveLockedKeys(shownValues(next));
+    if (shownLocked.length === 0) return next;
+    const referenceLocked = new Set(
+      event.type === 'reloaded'
+        ? deriveLockedKeys(shownValues(state))
+        : deriveLockedKeys(next.saved),
+    );
+    const toDrop = new Set(
+      event.type === 'reloaded'
+        ? shownLocked.filter((key) => !referenceLocked.has(key))
+        : shownLocked.filter((key) => referenceLocked.has(key)),
+    );
+    if (toDrop.size === 0) return next;
     const nextEntries: Partial<{ [K in keyof T]: EditEntry<T[K]> }> = {};
-    const newlyLocked: (keyof T)[] = [];
-    let changed = false;
-    const reportLocked = event.type === 'reloaded' || event.type === 'settle';
+    const dropped: (keyof T)[] = [];
     for (const key of Object.keys(next.entries) as (keyof T)[]) {
       const entry = next.entries[key];
       if (!entry) continue;
-      if (lockedSet.has(key)) {
-        changed = true;
-        if (reportLocked) newlyLocked.push(key);
+      if (toDrop.has(key)) {
+        dropped.push(key);
         continue;
       }
       nextEntries[key] = entry;
     }
-    if (!changed) return next;
+    if (dropped.length === 0) return next;
     const nextSubmitted = next.submitted ? { ...next.submitted } : null;
     if (nextSubmitted) {
-      for (const key of locked) delete nextSubmitted[key];
+      for (const key of toDrop) delete nextSubmitted[key];
     }
     return {
       ...next,
       entries: nextEntries,
       submitted: nextSubmitted && Object.keys(nextSubmitted).length > 0 ? nextSubmitted : null,
-      ...(reportLocked && newlyLocked.length > 0
-        ? { lockedByReload: [...next.lockedByReload, ...newlyLocked] }
-        : {}),
+      ...(event.type !== 'saveOk' ? { lockedByReload: [...next.lockedByReload, ...dropped] } : {}),
     };
   };
 }

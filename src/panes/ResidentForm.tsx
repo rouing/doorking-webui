@@ -251,11 +251,7 @@ function PortalEmailSection({
               ariaLabel="Resident email"
               style={{ width: '100%' }}
               value={form.email}
-              onInput={(event) => {
-                const val = event.detail.value;
-                form.setEmail(val);
-                if (!val.trim()) form.setPortalEnabled(false);
-              }}
+              onInput={(event) => form.setEmail(event.detail.value)}
             />
           </Field>
           <FieldRow
@@ -348,7 +344,8 @@ function ResidentForm1812({
   const [timeZones, setTimeZones] = useState<number[]>(
     resident?.timeZones ? [...resident.timeZones] : [],
   );
-  const [relayMode, setRelayMode] = useState<RelayMode1812>(resident?.relayMode || 'momentary');
+  const initialRelayMode: RelayMode1812 = resident?.relayMode || 'momentary';
+  const [relayMode, setRelayMode] = useState<RelayMode1812>(initialRelayMode);
   const form = useResidentFormState({ resident, gapi, onDone });
   const {
     note,
@@ -423,10 +420,45 @@ function ResidentForm1812({
       return;
     }
 
+    const initialDevType = resident?.devType || '';
+    const initialDeviceNumber = resident?.deviceNumber || '';
+    const rawEdited = devType !== initialDevType || deviceNumber !== initialDeviceNumber;
     const formattedDevice =
       devType && deviceNumber.trim()
         ? formatDeviceNumber1812(devType, deviceNumber, entryCodeDigits)
         : '';
+    const nextDevType = formattedDevice ? devType : '';
+    const devEdited =
+      rawEdited && (nextDevType !== initialDevType || formattedDevice !== initialDeviceNumber);
+    const initialTimeZones = resident?.timeZones ?? [];
+    const tzChanged =
+      timeZones.length !== initialTimeZones.length ||
+      timeZones.some((tz, idx) => tz !== initialTimeZones[idx]);
+
+    if (resident) {
+      const patch: Record<string, unknown> = { directoryCode: resident.directoryCode };
+      if (name !== resident.name) patch.name = name;
+      if (phoneAllowed && effectivePhone !== (resident.phone || '')) patch.phone = effectivePhone;
+      if (devEdited) {
+        patch.devType = nextDevType;
+        patch.deviceNumber = formattedDevice;
+      }
+      if (tzChanged) patch.timeZones = timeZones;
+      if (relayMode !== initialRelayMode) patch.relayMode = relayMode;
+      if (!deviceOnly) {
+        if (nextEmail !== (resident.email || '')) patch.email = nextEmail;
+        if (Boolean(nextEmail && portalEnabled) !== Boolean(resident.portalEnabled)) {
+          patch.portalEnabled = Boolean(nextEmail && portalEnabled);
+        }
+      }
+      void run('Saving…', async () => {
+        if (Object.keys(patch).length > 1) {
+          await gapi('PUT', `/residents/${encodeURIComponent(resident.directoryCode)}`, patch);
+        }
+        await saveNote(resident.directoryCode);
+      });
+      return;
+    }
     const body: Record<string, unknown> = {
       name,
       phone: effectivePhone,
@@ -439,17 +471,6 @@ function ResidentForm1812({
         portalEnabled: Boolean(nextEmail && portalEnabled),
       }),
     };
-
-    if (resident) {
-      void run('Saving…', async () => {
-        await gapi('PUT', `/residents/${encodeURIComponent(resident.directoryCode)}`, {
-          ...body,
-          directoryCode: resident.directoryCode,
-        });
-        await saveNote(resident.directoryCode);
-      });
-      return;
-    }
     void run('Creating…', async () => {
       await gapi('POST', '/residents', { ...body, directoryCode: slotKey, deviceOnly });
       try {
@@ -494,10 +515,7 @@ function ResidentForm1812({
           <Field label="Slot (01..50 directory, dev-51..dev-100 device-only)">
             <Choice
               value={slotKey}
-              onChange={(next) => {
-                setSlotKey(next);
-                if (!phoneAllowedForSlot1812(next)) setPhone('');
-              }}
+              onChange={(next) => setSlotKey(next)}
               ariaLabel="Slot"
               options={emptyCodes.map(
                 (key) =>
@@ -535,15 +553,16 @@ function ResidentForm1812({
             value={phoneAllowed ? phone : ''}
             onInput={(event) => setPhone(event.detail.value)}
           />
+          {!phoneAllowed && Boolean(resident?.phone) && (
+            <Typography variant="bodySmall" tone="muted">
+              Stored phone on this slot (not used here): {resident?.phone}
+            </Typography>
+          )}
         </Field>
         <Field label="Device type">
           <Choice
             value={devType}
-            onChange={(next) => {
-              const nextType = next as DevType1812 | '';
-              setDevType(nextType);
-              if (!nextType) setDeviceNumber('');
-            }}
+            onChange={(next) => setDevType(next as DevType1812 | '')}
             ariaLabel="Device type"
             options={[
               ['', 'None'] as const,
@@ -741,14 +760,18 @@ function ResidentFormSeries30({
   const [phone, setPhone] = useState(resident ? phoneFull(resident) : '');
   const [hidden, setHidden] = useState(Boolean(resident?.hidden));
   const [entryCode, setEntryCode] = useState(resident ? resident.entryCode : '');
-  const [securityLevel, setSecurity] = useState(
-    resident && resident.securityLevel !== '' ? String(resident.securityLevel) : '1',
-  );
-  const [floor, setFloor] = useState(resident ? String(resident.floor) : '');
-  const [elevatorRef, setElevator] = useState(String((resident && resident.elevatorRef) || 1));
-  const [cards, setCards] = useState(
-    (resident ? resident.cards : []).map((card) => String(Number(card))),
-  );
+  const initialSecurity = resident ? String(resident.securityLevel) : '1';
+  const initialFloor = resident ? String(resident.floor) : '';
+  const initialElevatorRef = resident
+    ? resident.elevatorRef
+      ? String(resident.elevatorRef)
+      : ''
+    : '1';
+  const initialCards = useMemo(() => (resident ? [...resident.cards] : []), [resident]);
+  const [securityLevel, setSecurity] = useState(initialSecurity);
+  const [floor, setFloor] = useState(initialFloor);
+  const [elevatorRef, setElevator] = useState(initialElevatorRef);
+  const [cards, setCards] = useState(initialCards);
   const form = useResidentFormState({ resident, gapi, onDone });
   const {
     note,
@@ -786,12 +809,15 @@ function ResidentFormSeries30({
    * @returns `Record<string, unknown> | null` result.
    */
   function payload(): Record<string, unknown> | null {
-    const out: Record<string, unknown> = {
-      name,
-      entryCode,
-      cards,
-      securityLevel: Number(securityLevel || 0),
-    };
+    const cardsChanged =
+      cards.length !== initialCards.length || cards.some((card, idx) => card !== initialCards[idx]);
+    const out: Record<string, unknown> = {};
+    if (!resident || name !== resident.name) out.name = name;
+    if (!resident || entryCode !== resident.entryCode) out.entryCode = entryCode;
+    if (!resident || cardsChanged) out.cards = cards;
+    if (!resident || securityLevel !== initialSecurity) {
+      out.securityLevel = Number(securityLevel);
+    }
     if (vendor) return stripUnsupportedResidentFields(out, caps);
     const full = phone.replace(/\D/g, '');
     if (
@@ -807,16 +833,23 @@ function ResidentFormSeries30({
       return null;
     }
     const canShow = Boolean(name.trim() && full);
+    const nextHidden = canShow ? hidden : true;
+    const phoneChanged = !resident || phone !== phoneFull(resident);
+    const hiddenChanged = !resident || hidden !== Boolean(resident.hidden);
+    const floorChanged = !resident || floor !== initialFloor;
+    const sendElevator = resident ? elevatorRef !== initialElevatorRef : features.elevators;
+    const emailChanged = !resident || nextEmail !== (resident.email || '');
+    const portalChanged =
+      !resident || Boolean(nextEmail && portalEnabled) !== Boolean(resident.portalEnabled);
     return stripUnsupportedResidentFields(
       {
         ...out,
-        hidden: canShow ? hidden : true,
-        areaCode: full.slice(0, -7),
-        phone: full.slice(-7),
-        floor: residentFloorPayload(floor),
-        elevatorRef: Number(elevatorRef),
-        email: nextEmail,
-        portalEnabled: Boolean(nextEmail && portalEnabled),
+        ...(hiddenChanged ? { hidden: nextHidden } : {}),
+        ...(phoneChanged ? { areaCode: full.slice(0, -7), phone: full.slice(-7) } : {}),
+        ...(floorChanged ? { floor: residentFloorPayload(floor) } : {}),
+        ...(sendElevator ? { elevatorRef: Number(elevatorRef) } : {}),
+        ...(emailChanged ? { email: nextEmail } : {}),
+        ...(portalChanged ? { portalEnabled: Boolean(nextEmail && portalEnabled) } : {}),
       },
       caps,
     );
@@ -832,10 +865,12 @@ function ResidentFormSeries30({
     }
     if (resident) {
       void run('Saving…', async () => {
-        await gapi('PUT', `/residents/${encodeURIComponent(resident.directoryCode)}`, {
-          ...body,
-          directoryCode: resident.directoryCode,
-        });
+        if (Object.keys(body).length > 0) {
+          await gapi('PUT', `/residents/${encodeURIComponent(resident.directoryCode)}`, {
+            ...body,
+            directoryCode: resident.directoryCode,
+          });
+        }
         await saveNote(resident.directoryCode);
       });
       return;

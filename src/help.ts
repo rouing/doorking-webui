@@ -93,7 +93,7 @@ export const HELP: Record<string, string> = {
   elevatorRef:
     "Picks a row (1–8) on the Elevator Reference page: which elevators this resident's visitors may use, and for how long.",
   hidden:
-    "Set automatically when saved: a resident with a phone number is shown in the directory list on the entry panel's screen; without one they are hidden, as the panel has nothing to dial.",
+    'Hiding a resident keeps their name off the entry-panel screen even with a phone number. Adding a phone to a hidden resident keeps them hidden until you switch this off, while clearing a listed resident’s name or phone hides them. New entries without a name and phone (and all vendors) are hidden; an entry already shown on the gate without a phone stays shown unless you hide it, clear its name, or mark it as a vendor.',
   cards:
     "Card or remote numbers (00000–65405) that open the gate for this person, up to 25. Two entries can't share one.",
   notes:

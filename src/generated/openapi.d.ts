@@ -2977,7 +2977,7 @@ export interface paths {
         put?: never;
         /**
          * Toggle resident unit visibility in the gate entry-panel directory
-         * @description Toggles `hidden` on the resident's directory listing in the working copy. Refused with `409 Conflict` when no working copy is loaded or on Series 1812 gates (`supportsHiddenDirectory: false`).
+         * @description Toggles `hidden` on the resident's directory listing in the working copy. Refused with `409 Conflict` when no working copy is loaded, on Series 1812 gates (`supportsHiddenDirectory: false`), or when requesting `hidden: false` on a hidden unit that is a vendor or lacks a name or phone number.
          */
         post: operations["postPortalGatesByPhoneVisibility"];
         delete?: never;
@@ -4915,7 +4915,7 @@ export interface components {
             name?: string;
             /** @enum {string} */
             type?: "Resident" | "Vendor" | "Device";
-            /** @description Not in the entry-panel directory (Series 30/4E). On create, omitting `hidden` lists a resident when both `name` and `phone` are present. On update, omitting `hidden` keeps the existing state (adding a phone does not auto-list a hidden resident). Vendors and entries missing a name or phone are always hidden. */
+            /** @description Not in the entry-panel directory (Series 30/4E). On create, omitting `hidden` lists a resident when both `name` and `phone` are present. On update, omitting `hidden` keeps the existing state — including gate-shown entries without a phone — unless this edit sets `hidden`, clears `name` or `phone`, or marks the entry as a vendor (adding a phone does not auto-list a hidden resident). */
             hidden?: boolean;
             areaCode?: string;
             areaCodeIndex?: number | null;
@@ -4955,7 +4955,7 @@ export interface components {
         ResidentFields: {
             name?: string;
             vendor?: boolean;
-            /** @description Hide this resident from the entry-panel directory (Series 30/4E). On create, omitted lists the entry when both name and phone are present. On update, omitted leaves the existing state unchanged. Vendors and entries missing a name or phone are always hidden. */
+            /** @description Hide this resident from the entry-panel directory (Series 30/4E). On create, omitted lists the entry when both name and phone are present. On update, omitted leaves the existing state unchanged (including gate-shown entries without a phone) unless this edit clears `name` or `phone` or marks the entry as a vendor; setting `hidden: false` requires both a name and a phone on non-vendors. */
             hidden?: boolean;
             /** @description 3 digits, or 4 as 1 + area code for long distance */
             areaCode?: string;

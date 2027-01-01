@@ -44,7 +44,10 @@ import { resolveUpdateUserOutcome } from '../src/settings/gate-access/user-updat
 import { createRelayVisibilityQueue } from '../src/account/relay-visibility.ts';
 import { canSubmitPortalRequest, portalRequestsDraftKey } from '../src/portal/usePortalData.ts';
 import { CARD_RANGE_ERROR, validateCardNumber } from '../src/panes/card-validation.ts';
-import { stripUnsupportedResidentFields } from '../src/panes/resident-payload.ts';
+import {
+  residentHiddenState,
+  stripUnsupportedResidentFields,
+} from '../src/panes/resident-payload.ts';
 import {
   areaCodeOptionsFor,
   normalizeAreaCodeValue,
@@ -2534,4 +2537,158 @@ test('createRelayVisibilityQueue serializes writes and rolls back only the lates
   await p5;
   assert.deepEqual(rollbacks, [{ '5551112222': [1, 2, 3] }, { '5551112222': [1, 2, 3] }]);
   assert.equal(savedCount, 1);
+});
+
+test('residentHiddenState models shown-without-phone preservation, clearing phone/name, and new entries', () => {
+  // Existing shown-without-phone: enabled, unchecked, reversible before save, omits hidden when untouched.
+  assert.deepEqual(
+    residentHiddenState({
+      isExisting: true,
+      initialHidden: false,
+      initialHadPhone: false,
+      hasName: true,
+      hasPhone: false,
+      hidden: false,
+    }),
+    {
+      canToggleHidden: true,
+      checked: false,
+      label: 'Hide from entry-panel directory',
+      patch: {},
+    },
+  );
+  assert.deepEqual(
+    residentHiddenState({
+      isExisting: true,
+      initialHidden: false,
+      initialHadPhone: false,
+      hasName: true,
+      hasPhone: false,
+      hidden: true,
+    }),
+    {
+      canToggleHidden: true,
+      checked: true,
+      label: 'Hide from entry-panel directory',
+      patch: { hidden: true },
+    },
+  );
+
+  // Clearing name on a shown-without-phone entry, or clearing phone on a shown-with-phone entry, displays hidden.
+  assert.deepEqual(
+    residentHiddenState({
+      isExisting: true,
+      initialHidden: false,
+      initialHadPhone: false,
+      hasName: false,
+      hasPhone: false,
+      hidden: false,
+    }),
+    {
+      canToggleHidden: false,
+      checked: true,
+      label: 'Hidden (needs name & phone)',
+      patch: {},
+    },
+  );
+  assert.deepEqual(
+    residentHiddenState({
+      isExisting: true,
+      initialHidden: false,
+      initialHadPhone: true,
+      hasName: true,
+      hasPhone: false,
+      hidden: false,
+    }),
+    {
+      canToggleHidden: false,
+      checked: true,
+      label: 'Hidden (needs name & phone)',
+      patch: {},
+    },
+  );
+
+  // Existing hidden-without-phone stays disabled; adding a phone enables the toggle without auto-unhiding.
+  assert.deepEqual(
+    residentHiddenState({
+      isExisting: true,
+      initialHidden: true,
+      initialHadPhone: false,
+      hasName: true,
+      hasPhone: false,
+      hidden: true,
+    }),
+    {
+      canToggleHidden: false,
+      checked: true,
+      label: 'Hidden (needs name & phone)',
+      patch: {},
+    },
+  );
+  assert.deepEqual(
+    residentHiddenState({
+      isExisting: true,
+      initialHidden: true,
+      initialHadPhone: false,
+      hasName: true,
+      hasPhone: true,
+      hidden: true,
+    }),
+    {
+      canToggleHidden: true,
+      checked: true,
+      label: 'Hide from entry-panel directory',
+      patch: {},
+    },
+  );
+  assert.deepEqual(
+    residentHiddenState({
+      isExisting: true,
+      initialHidden: true,
+      initialHadPhone: false,
+      hasName: true,
+      hasPhone: true,
+      hidden: false,
+    }),
+    {
+      canToggleHidden: true,
+      checked: false,
+      label: 'Hide from entry-panel directory',
+      patch: { hidden: false },
+    },
+  );
+
+  // New resident without phone is disabled and sends hidden: true; with name+phone sends chosen hidden.
+  assert.deepEqual(
+    residentHiddenState({
+      isExisting: false,
+      initialHidden: false,
+      initialHadPhone: false,
+      hasName: true,
+      hasPhone: false,
+      hidden: false,
+    }),
+    {
+      canToggleHidden: false,
+      checked: true,
+      label: 'Hidden (needs name & phone)',
+      patch: { hidden: true },
+    },
+  );
+  assert.deepEqual(
+    residentHiddenState({
+      isExisting: false,
+      initialHidden: false,
+      initialHadPhone: false,
+      hasName: true,
+      hasPhone: true,
+      hidden: false,
+    }),
+    {
+      canToggleHidden: true,
+      checked: false,
+      label: 'Hide from entry-panel directory',
+      patch: { hidden: false },
+    },
+  );
 });

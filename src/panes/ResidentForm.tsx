@@ -10,7 +10,11 @@ import { HelpTip } from '../HelpTip.tsx';
 import { MobileFilterChip } from './MobilePrimitives.tsx';
 import { NOTE_MAX } from '../lib/shared.ts';
 import { WelcomeInstructionsDialog } from './WelcomeInstructionsDialog.tsx';
-import { residentFloorPayload, stripUnsupportedResidentFields } from './resident-payload.ts';
+import {
+  residentFloorPayload,
+  residentHiddenState,
+  stripUnsupportedResidentFields,
+} from './resident-payload.ts';
 import {
   DEFAULT_ENTRY_CODE_DIGITS_1812,
   DEV_TYPE_LABELS_1812,
@@ -832,10 +836,7 @@ function ResidentFormSeries30({
       );
       return null;
     }
-    const canShow = Boolean(name.trim() && full);
-    const nextHidden = canShow ? hidden : true;
     const phoneChanged = !resident || phone !== phoneFull(resident);
-    const hiddenChanged = !resident || hidden !== Boolean(resident.hidden);
     const floorChanged = !resident || floor !== initialFloor;
     const sendElevator = resident ? elevatorRef !== initialElevatorRef : features.elevators;
     const emailChanged = !resident || nextEmail !== (resident.email || '');
@@ -844,7 +845,7 @@ function ResidentFormSeries30({
     return stripUnsupportedResidentFields(
       {
         ...out,
-        ...(hiddenChanged ? { hidden: nextHidden } : {}),
+        ...hiddenToggle.patch,
         ...(phoneChanged ? { areaCode: full.slice(0, -7), phone: full.slice(-7) } : {}),
         ...(floorChanged ? { floor: residentFloorPayload(floor) } : {}),
         ...(sendElevator ? { elevatorRef: Number(elevatorRef) } : {}),
@@ -930,7 +931,14 @@ function ResidentFormSeries30({
     );
   }
 
-  const canShow = Boolean(name.trim() && phone.replace(/\D/g, ''));
+  const hiddenToggle = residentHiddenState({
+    isExisting: Boolean(resident),
+    initialHidden: Boolean(resident?.hidden),
+    initialHadPhone: Boolean(resident && phoneFull(resident).replace(/\D/g, '')),
+    hasName: name.slice(0, 15).trim() !== '',
+    hasPhone: Boolean(phone.replace(/\D/g, '')),
+    hidden,
+  });
 
   return (
     <Stack gap={16} onClick={(event) => event.stopPropagation()}>
@@ -1040,16 +1048,16 @@ function ResidentFormSeries30({
               }}
             >
               <FieldRow
-                disabled={!canShow}
+                disabled={!hiddenToggle.canToggleHidden}
                 control={
                   <Switch
-                    checked={canShow ? hidden : true}
-                    disabled={!canShow}
+                    checked={hiddenToggle.checked}
+                    disabled={!hiddenToggle.canToggleHidden}
                     aria-label="Hide from entry-panel directory"
                     onChange={(event) => setHidden(event.detail.checked)}
                   />
                 }
-                label={canShow ? 'Hide from entry-panel directory' : 'Hidden (needs name & phone)'}
+                label={hiddenToggle.label}
                 help={<HelpTip of="hidden" />}
               />
             </Inline>
@@ -1106,7 +1114,7 @@ function ResidentFormSeries30({
             name: name.trim(),
             directoryCode: (resident ? resident.directoryCode : code).trim(),
             entryCode: entryCode.trim(),
-            hidden: !canShow || hidden,
+            hidden: hiddenToggle.checked,
             cards: cards.map((card) => card.trim()).filter(Boolean),
           }}
           defaultAdminPhone={adminPhone}

@@ -162,7 +162,7 @@ export interface paths {
         put?: never;
         /**
          * Add a resident or vendor
-         * @description Fills a vacant code or inserts a new one in the working copy (sent with `POST /send`) and returns the resolved `directoryCode` across all families. On Series 30 and Series 4E gates, both `directoryCode` and `name` are required. Writing `cards`, `securityLevel`, `floor`, or `elevatorRef` when unsupported by the active board profile returns `409 Conflict`. On Series 1812 gates, accepts `slotIndex`, `deviceOnly` (`true` allocates from device-only slots `50..99` when `slotIndex`/`directoryCode` are omitted; otherwise allocates from `0..49`), `devType`, `deviceNumber`, `timeZones` (`T0..T6`), and `relayMode`; device-only slots allow an empty `name` when a device number is supplied, and submitting Resident Portal fields (`email` or `portalEnabled: true`) for a device-only slot returns `400 Bad Request`.
+         * @description Fills a vacant code or inserts a new one in the working copy (sent with `POST /send`) and returns the resolved `directoryCode` across all families. On Series 30 and Series 4E gates, both `directoryCode` and `name` are required. Invalid phone digits return `409 PHONE_INVALID`. Writing `cards`, `securityLevel`, `floor`, or `elevatorRef` when unsupported by the active board profile returns `409 Conflict`. On Series 1812 gates, accepts `slotIndex`, `deviceOnly` (`true` allocates from device-only slots `50..99` when `slotIndex`/`directoryCode` are omitted; otherwise allocates from `0..49`), `devType`, `deviceNumber`, `timeZones` (`T0..T6`), and `relayMode`; device-only slots allow an empty `name` when a device number is supplied, and submitting Resident Portal fields (`email` or `portalEnabled: true`) for a device-only slot returns `400 Bad Request`.
          *
          *     **Editor or admin key.**
          */
@@ -229,7 +229,7 @@ export interface paths {
         get: operations["getGatesByPhoneResidentsByCode"];
         /**
          * Change a resident or vendor
-         * @description Only the fields given change (working copy). An entry code, card, or 1812 device held by another slot is refused (`409`), and writing `cards`, `securityLevel`, `floor`, or `elevatorRef` when unsupported by the active board profile returns `409 Conflict`. On Series 1812 gates, `:code` is authoritative (`slotIndex` and `directoryCode` in the body are ignored), device-only slots (`50..99` / `dev-51..dev-100`) allow clearing `name` when a device number is set, and linking Resident Portal fields (`email`, `portalEnabled`) to a device-only slot returns `400 Bad Request`.
+         * @description Only the fields given change (working copy). Invalid phone digits return `409 PHONE_INVALID`. An entry code, card, or 1812 device held by another slot is refused (`409`), and writing `cards`, `securityLevel`, `floor`, or `elevatorRef` when unsupported by the active board profile returns `409 Conflict`. On Series 1812 gates, `:code` is authoritative (`slotIndex` and `directoryCode` in the body are ignored), device-only slots (`50..99` / `dev-51..dev-100`) allow clearing `name` when a device number is set, and linking Resident Portal fields (`email`, `portalEnabled`) to a device-only slot returns `400 Bad Request`.
          *
          *     **Editor or admin key.**
          */
@@ -344,14 +344,14 @@ export interface paths {
         };
         /**
          * Gate settings
-         * @description Every decoded setting: working-copy value and the gate's value. Secret values are masked.
+         * @description Every decoded setting: working-copy value and the gate's value. Secret values are masked. While Tracker 1 or Tracker 2 is active, `relay1Time` / `relay2Time` report derived `value: "0"` with `editable: false` and `dormant.storedValue` carrying the saved intended time when it is not `'0'`.
          *
          *     **Read-only or admin key.**
          */
         get: operations["getGatesByPhoneSettings"];
         /**
          * Change gate settings
-         * @description Updates gate settings in the working copy. Secret fields are masked in `GET /settings`, and all-bullet (`•`) values submitted in `PUT /settings` are ignored. Validation returns `400 Bad Request` when an edited relay 0–2 entry-code range is incomplete (must set both `From` and `To` or clear both), has `From > To`, or overlaps another relay's valid range, or when a relay strike time is outside `0..99`. Assigning a duplicate relay tone-open digit on active relays returns `409 Conflict` across all board families, and editing fields gated off by the active board profile (including `outsideLineDigit`, Relay 0, security levels, Anti-Pass Back, and elevator settings) returns `409 Conflict`.
+         * @description Updates gate settings in the working copy. Secret fields are masked in `GET /settings`, and all-bullet (`•`) values submitted in `PUT /settings` are ignored. Comparisons run against derived values: when Tracker 1 or Tracker 2 locks `relay1Time` / `relay2Time`, echoing `'0'` is a no-op and any other value returns `409 Conflict`; when unlocked, explicitly submitting `'0'` over a remembered time counts as a change. Validation returns `400 Bad Request` when an edited relay 0–2 entry-code range is incomplete (must set both `From` and `To` or clear both), has `From > To`, or overlaps another relay's valid range, or when a relay strike time is outside `0..99`. Assigning a duplicate relay tone-open digit on active relays returns `409 Conflict` across all board families, and editing fields gated off by the active board profile (including `outsideLineDigit`, Relay 0, security levels, Anti-Pass Back, and elevator settings) returns `409 Conflict`.
          *
          *     **Editor or admin key.**
          */
@@ -429,7 +429,7 @@ export interface paths {
         get: operations["getGatesByPhonePrefs"];
         /**
          * Change preferences
-         * @description Any of the keys; `relayLabels` changes only the relays given. Changing `gateConfig.areaCodes` converts the working copy (409 when it can't). Refused with `409 Conflict`: changing `gateConfig.areaCodes` on a Series 1812 gate or to a mode outside `capabilities.areaCodeModes`, turning `gateConfig.antiPassBack` on while `capabilities.supportsApb` is `false`, and a `tracker` change that leaves it enabled while `capabilities.supportsTracker` is `false`. Turning a relay switch on makes the server remember the command relay's strike time from the working copy and set it to 0; turning it off puts the remembered time back if the strike time still reads 00; a time set meanwhile is kept. Any prevTime1/prevTime2 in a request is ignored.
+         * @description Any of the keys; `relayLabels` changes only the relays given. Changing `gateConfig.areaCodes` converts the working copy (409 when it can't). Refused with `409 Conflict`: stale `expectedRevision` (`SETTINGS_CHANGED`, nothing saved), changing `gateConfig.areaCodes` on a Series 1812 gate or to a mode outside `capabilities.areaCodeModes`, turning `gateConfig.antiPassBack` on while `capabilities.supportsApb` is `false`, and a `tracker` change that leaves it enabled while `capabilities.supportsTracker` is `false`. While Tracker 1 or Tracker 2 is active (with `enabled: true`), the command relay's strike time (`relay1Time` / `relay2Time`) reads `'0'` (read-only) and the saved intended time returns on switch-off. Hidden child switches (`tracker1`, `tracker2`) are kept when master `enabled` is off. Server-only `prevTime1`/`prevTime2` and `zeroSent1`/`zeroSent2` are never returned in `Prefs` replies and are excluded from `revision`; a marker-only stored `tracker` object omits `tracker` from replies. `expectedRevision` is required only for delegated (`mcpBearer`) sessions and is optional for session cookie, native session, and gate API key callers. Delegated `doorking:stage` callers may send only `{ tracker, features, gateConfig, relayLabels }` plus `expectedRevision`: any other top-level key returns `403 Forbidden` and saves nothing; providing no allowed field or a missing/malformed `expectedRevision` returns `400 Bad Request`; a stale `expectedRevision` returns `409 SETTINGS_CHANGED`.
          *
          *     **Admin key only** (403 for a read-only key).
          *
@@ -4708,12 +4708,15 @@ export interface components {
             mode: "default" | "smtp";
             fromName: string;
             replyTo: string;
+            /** @description Stored custom SMTP metadata is preserved and returned even when `mode` is `"default"`, until explicit `DELETE /api/gates/{phone}/email` reset. */
             smtp: components["schemas"]["GateSmtpPublicInfo"] | null;
             testedAt: string | null;
             updatedBy: string;
             updatedAt: string | null;
             platformEmailEnabled: boolean;
             platformFromAddress: string;
+            /** @description Dormancy notes for inactive stored email settings (for example, stored custom SMTP metadata kept while `mode` is `"default"`). */
+            notes?: components["schemas"]["DormantNote"][];
         };
         GateEmailSettingsInput: {
             /** @enum {string} */
@@ -4909,6 +4912,8 @@ export interface components {
             accountFenceUntil?: string;
             /** @description Always true for DK Cloud sends: every send transfers everything and sets the gate clock. */
             clockWarning?: boolean;
+            /** @description Dormancy notes covering board settings and preferences only (no portal/network calls; excluded from `diffHash`). */
+            notes?: components["schemas"]["DormantNote"][];
         };
         Resident: {
             directoryCode?: string;
@@ -5038,6 +5043,44 @@ export interface components {
             /** @description Assigned directory code / slot key (returned on POST /residents for Series 1812 gates). */
             directoryCode?: string;
         };
+        /**
+         * @description Domain surface where a stored value is currently dormant.
+         * @enum {string}
+         */
+        DormantScope: "setting" | "resident" | "gateConfig" | "tracker" | "portal" | "email" | "domain" | "login" | "camera" | "schedule" | "bridge";
+        /**
+         * @description Stable machine-readable reason why a stored value is dormant.
+         * @enum {string}
+         */
+        DormantReasonCode: "PARENT_DISABLED" | "MODE_INACTIVE" | "CAPABILITY_UNSUPPORTED" | "TRACKER_OFF" | "TRACKER_LOCKED" | "RELAY_NOT_OPENABLE" | "PORTAL_CAPABILITY_OFF" | "RAW_UNRECOGNIZED" | "SLOT_INAPPLICABLE";
+        SettingDormancy: {
+            code: components["schemas"]["DormantReasonCode"];
+            /**
+             * @description Whether the entire field value is dormant (`whole`) or only a subset of unavailable relays (`partial`).
+             * @enum {string}
+             */
+            extent: "whole" | "partial";
+            /** @description Parent setting, capability, or preference key governing activation. */
+            controlledBy: string;
+            /** @description Concise operator-facing explanation. Never contains secret or entry-code range values. */
+            reason: string;
+            /** @description Underlying intended value; allowed ONLY on `relay1Time` and `relay2Time`. Never set for secrets or entry-code ranges. */
+            storedValue?: string;
+            /** @description 0-based dormant relay indices stored in the field when `extent` is `partial` (or unavailable-relay `whole`). */
+            dormantRelays?: number[];
+        };
+        DormantNote: {
+            scope: components["schemas"]["DormantScope"];
+            code: components["schemas"]["DormantReasonCode"];
+            /** @description Setting key, group id, or pref key. */
+            key: string;
+            /** @description Short human label. */
+            label: string;
+            /** @description Human-readable explanation suitable for direct rendering. Never contains secrets or entry-code ranges. */
+            message: string;
+            /** @description Optional list of affected child keys or relay indices for detail expansion. */
+            keys?: string[];
+        };
         SettingField: {
             key?: string;
             group?: string;
@@ -5048,7 +5091,7 @@ export interface components {
             value?: string;
             /** @description as last pulled */
             gate?: string;
-            /** @description false = read-only: the master code and the settings decoded but not yet confirmed for writing (dialType, multipleSystems, systemMemory, memoryChips, downloadStamp1, downloadStamp2) */
+            /** @description false = read-only: the master code, settings decoded but not yet confirmed for writing (dialType, multipleSystems, systemMemory, memoryChips, downloadStamp1, downloadStamp2), and `relay1Time`/`relay2Time` while locked by Tracker 1/2. */
             editable?: boolean;
             /** @description value masked */
             secret?: boolean;
@@ -5063,6 +5106,7 @@ export interface components {
             help?: string;
             /** @description Optional name of a `GateCapabilities` member required for this setting; clients hide the setting when `capabilities[requires] === false`. */
             requires?: string;
+            dormant?: components["schemas"]["SettingDormancy"];
         };
         SettingsReply: {
             fields?: components["schemas"]["SettingField"][];
@@ -5073,8 +5117,10 @@ export interface components {
             cache?: Record<string, never>;
             systemFamily?: components["schemas"]["SystemFamily"];
             boardInfo?: components["schemas"]["BoardInfo"] | null;
-            /** @description Opaque keyed HMAC-SHA-256 revision over the decoded settings `{ key, value }` pairs (including unmasked secrets and Tracker strike times). Unrelated resident, card, code, schedule, holiday, or board-info edits do not change it. */
+            /** @description Opaque keyed HMAC-SHA-256 revision over the decoded settings `{ key, value }` pairs, covering derived values, lock state, intended Tracker strike time, and unmasked secrets. Unrelated resident, card, code, schedule, holiday, or board-info edits do not change it. */
             revision?: string;
+            /** @description Deduplicated dormancy notes for inactive stored board settings. */
+            notes?: components["schemas"]["DormantNote"][];
         };
         Transaction: {
             /** @description milliseconds since 1970 */
@@ -5134,7 +5180,7 @@ export interface components {
                 floors?: boolean;
                 elevators?: boolean;
             };
-            /** @description Turning a relay switch on makes the server remember the command relay's strike time from the working copy and set it to 0; turning it off puts the remembered time back if the strike time still reads 00; a time set meanwhile is kept. Any prevTime1/prevTime2 in a request is ignored. */
+            /** @description While Tracker 1 or Tracker 2 is active (with `enabled: true`), the command relay's strike time (`relay1Time` / `relay2Time`) reads `'0'` (read-only) and the saved intended time returns on switch-off. Hidden child switches (`tracker1`, `tracker2`) are kept when master `enabled` is off. Server-only `prevTime1`/`prevTime2` and `zeroSent1`/`zeroSent2` are never returned in `Prefs` replies and are excluded from `revision`; a marker-only stored `tracker` object omits `tracker` from replies. */
             tracker?: {
                 enabled?: boolean;
                 tracker1?: boolean;
@@ -5144,8 +5190,10 @@ export interface components {
             alerts?: components["schemas"]["GateAlertSettings"];
             /** @description Require strong authentication (passkey, biometric, or strong SSO) for admin actions on this gate. */
             requireStrongAdmin?: boolean;
-            /** @description Opaque keyed HMAC-SHA-256 revision over the stored preferences row. */
+            /** @description Opaque keyed HMAC-SHA-256 revision over the stored preferences row, excluding server-only Tracker fields (`prevTime1`/`prevTime2`, `zeroSent1`/`zeroSent2`). */
             revision?: string;
+            /** @description Dormancy notes for inactive stored preferences. */
+            notes?: components["schemas"]["DormantNote"][];
         };
         ResidentPortalPrefs: {
             enabled?: boolean;
@@ -5191,6 +5239,8 @@ export interface components {
                 /** Format: date-time */
                 time?: string;
             } | null;
+            /** @description Dormancy notes persisted by send outcome (including checked earlier sends recorded as `pull`, failed sends, and Web Serial success/failure). Tracker `details` never expose server-only `prevTime1`/`prevTime2` or `zeroSent1`/`zeroSent2` (legacy stored keys are stripped at read time). */
+            notes?: components["schemas"]["DormantNote"][];
         };
         GateUser: {
             username?: string;
@@ -6693,7 +6743,7 @@ export interface components {
                 floors?: boolean;
                 elevators?: boolean;
             };
-            /** @description Partial updates merge onto the saved switches. Omitting `enabled` keeps the current master switch; an explicit `enabled` sets it (`false` leaves stored child switches intact while treating them as inactive). Turning an active relay switch on makes the server remember the command relay's strike time from the working copy and set it to 0; turning it off puts the remembered time back if the strike time still reads 00; a time set meanwhile is kept. Hidden child switches and remembered strike times on already-inactive relays are preserved. */
+            /** @description Partial updates merge onto the saved switches. Omitting `enabled` keeps the current master switch; an explicit `enabled` sets it (`false` leaves hidden child switches `tracker1`/`tracker2` intact while treating them as inactive). While Tracker 1 or Tracker 2 is active, the command relay's strike time (`relay1Time` / `relay2Time`) reads `'0'` (read-only) and the saved intended time returns on switch-off. Server-only `prevTime1`/`prevTime2` and `zeroSent1`/`zeroSent2` are never returned in `Prefs` replies and are excluded from `revision`; a marker-only stored `tracker` object omits `tracker` from replies. */
             tracker?: {
                 enabled?: boolean;
                 tracker1?: boolean;
@@ -6703,7 +6753,7 @@ export interface components {
             alerts?: components["schemas"]["GateAlertSettingsInput"];
             /** @description Require strong authentication (passkey, biometric, or strong SSO) for admin actions on this gate (gate-admin only). */
             requireStrongAdmin?: boolean;
-            /** @description Optional `revision` from `GET /api/gates/{phone}/prefs`. Checked under the locked prefs row; a mismatch answers `409 SETTINGS_CHANGED`. */
+            /** @description Revision from `GET /api/gates/{phone}/prefs`. Required only for delegated (`mcpBearer`) sessions; optional for session cookie, native session, and gate API key callers. Checked under the locked prefs row; a mismatch answers `409 SETTINGS_CHANGED`. */
             expectedRevision?: string;
         };
         CameraChannelInput: {
@@ -7594,7 +7644,15 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
-            409: components["responses"]["Conflict"];
+            /** @description Conflict: invalid phone digits (`PHONE_INVALID`), duplicate entry code/card/device, or field unsupported by the active board profile. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     getGatesByPhoneResidentsSuggestCode: {
@@ -7754,7 +7812,15 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
-            409: components["responses"]["Conflict"];
+            /** @description Conflict: invalid phone digits (`PHONE_INVALID`), duplicate entry code/card/device, or field unsupported by the active board profile. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     deleteGatesByPhoneResidentsByCode: {
@@ -12837,7 +12903,7 @@ export interface operations {
                     /** @description rs232 only: serial device of the server. */
                     serialDevice?: string;
                     /**
-                     * @description rs232 and local_serial only: baud rate. Must be in the `serialBauds` the gate has after the request; a rate removed by the board profile answers `409`. When omitted, keeps the stored rate.
+                     * @description rs232 and local_serial only: baud rate. When omitted and `connType` is unchanged, the already-stored `serialBaud` (including `null` or a non-offered rate) is preserved. Validated against `serialBauds` when explicitly edited, switching into a serial `connType`, or when a board profile change newly drops a previously offered rate (answers `409`).
                      * @enum {integer}
                      */
                     serialBaud?: 9600 | 19200;

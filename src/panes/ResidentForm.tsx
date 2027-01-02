@@ -9,6 +9,7 @@ import { CardsEditor, Choice, Field, PhoneField } from './fields.tsx';
 import { HelpTip } from '../HelpTip.tsx';
 import { MobileFilterChip } from './MobilePrimitives.tsx';
 import { NOTE_MAX } from '../lib/shared.ts';
+import { DormantValuesNote } from '../settings/DormantValuesNote.tsx';
 import { WelcomeInstructionsDialog } from './WelcomeInstructionsDialog.tsx';
 import {
   residentFloorPayload,
@@ -558,9 +559,9 @@ function ResidentForm1812({
             onInput={(event) => setPhone(event.detail.value)}
           />
           {!phoneAllowed && Boolean(resident?.phone) && (
-            <Typography variant="bodySmall" tone="muted">
-              Stored phone on this slot (not used here): {resident?.phone}
-            </Typography>
+            <DormantValuesNote
+              message={`Stored phone on this slot (not used here): ${resident?.phone}`}
+            />
           )}
         </Field>
         <Field label="Device type">

@@ -65,6 +65,7 @@ import {
   executeLoginSave,
   executeWebSerialLoginVerify,
   formatProfileMismatchNotice,
+  isPreservedUnsupportedSerialBaud,
   LOGIN_SECRET_KEYS,
   profileDiffPayload,
   reduceLoginModel,
@@ -79,6 +80,7 @@ import {
 } from '../gate-login.ts';
 import { useConfirm } from '../../Confirm.tsx';
 import { usePhone } from '../../phone.ts';
+import { DormantValuesNote } from '../DormantValuesNote.tsx';
 import { DroppedEditsNotice } from '../settings-primitives.tsx';
 import { DkCloudSection } from './DkCloudSection.tsx';
 import {
@@ -568,7 +570,9 @@ export function GateLoginCard({
     activeBridge?.wifiRssi !== undefined;
   const canIdentifyLed = Boolean(activeBridge?.features?.includes('identify_led'));
   const liveRelays = liveRelaysSupported(login);
-  const supportsMemPlus = Boolean(login?.capabilities.supportsMemPlus);
+  const supportsMemPlus = Boolean(
+    (matchedTargetCap?.capabilities ?? login?.capabilities)?.supportsMemPlus,
+  );
   const { bauds: offeredBauds, defaultBaud } = serialBaudChoices(
     matchedTargetCap?.capabilities ?? login?.capabilities,
   );
@@ -577,6 +581,21 @@ export function GateLoginCard({
   const effectiveSerialBaud = hasRawFormBaud ? rawFormBaud : defaultBaud;
   const offeredBaud = offeredBauds.find((b) => b === effectiveSerialBaud) ?? null;
   const baudUnsupported = hasRawFormBaud && offeredBaud === null;
+  const storedSerialBaudStr =
+    login?.serialBaud !== null && login?.serialBaud !== undefined ? String(login.serialBaud) : '';
+  const serialBaudEdited = form.serialBaud.trim() !== storedSerialBaudStr;
+  const preservedUnsupportedSerialBaud = Boolean(
+    login &&
+    isPreservedUnsupportedSerialBaud({
+      connType,
+      connTypeChanged,
+      serialBaudEdited,
+      savedSerialBaud: login.serialBaud ?? null,
+      savedCapabilities: login.capabilities,
+      offeredBaud,
+      verifyingMasterCode: Boolean(form.masterCode.trim()),
+    }),
+  );
   const baudOptions: readonly (readonly [string, string])[] = baudUnsupported
     ? [
         [
@@ -588,7 +607,9 @@ export function GateLoginCard({
     : offeredBauds.map((baud) => [String(baud), `${baud} baud`] as const);
   const baudSelectValue = effectiveSerialBaud !== null ? String(effectiveSerialBaud) : '';
   const needsBaud = client || connType === 'rs232';
-  const baudUnavailable = Boolean(login && needsBaud && offeredBaud === null);
+  const baudUnavailable = Boolean(
+    login && needsBaud && offeredBaud === null && !preservedUnsupportedSerialBaud,
+  );
   const baudUnavailableMessage =
     offeredBauds.length === 0 || effectiveSerialBaud === null
       ? 'No serial baud rate is available for this gate.'
@@ -701,7 +722,7 @@ export function GateLoginCard({
       return;
     }
     setError('');
-    if (needsBaud && offeredBaud === null) {
+    if (needsBaud && offeredBaud === null && !preservedUnsupportedSerialBaud) {
       setError(baudUnavailableMessage);
       return;
     }
@@ -770,12 +791,12 @@ export function GateLoginCard({
       });
 
     if (client) {
-      if (offeredBaud === null) return;
-      const baudRate = offeredBaud;
       const prevPrefs = loadWebSerialPrefs(phone, login?.serialBaud, login?.systemFamily);
       const flowChanged = prevPrefs.flowControl !== flowControl;
       const newMasterCode = form.masterCode.trim();
       if (newMasterCode) {
+        if (offeredBaud === null) return;
+        const baudRate = offeredBaud;
         if (!webSerialSupported) {
           setError(
             `Verifying a new master code over Local RS-232 requires desktop Chrome/Edge/Opera. ${LOCAL_SERIAL_UNSUPPORTED_NOTE}`,
@@ -948,7 +969,7 @@ export function GateLoginCard({
           if (result.reloadSession) void refreshLoginOnly();
           return;
         }
-        saveWebSerialPrefs(phone, { baudRate, flowControl });
+        saveWebSerialPrefs(phone, { baudRate: offeredBaud ?? prevPrefs.baudRate, flowControl });
         const normalized = loginResource.getState().data;
         if (normalized) {
           dispatchLogin({
@@ -1148,6 +1169,16 @@ export function GateLoginCard({
         </Alert>
       )}
       {mismatchNotice && <Alert severity="warning">{mismatchNotice}</Alert>}
+      {login && !supportsMemPlus && (login.memPlus === 'Y' || login.memPlus === 'N') && (
+        <DormantValuesNote
+          message={`Stored Memory Plus (${login.memPlus === 'Y' ? 'Yes' : 'No'}) is preserved and not used by this board model.`}
+        />
+      )}
+      {preservedUnsupportedSerialBaud && baudUnsupported && (
+        <DormantValuesNote
+          message={`Stored baud rate ${rawFormBaud} is not offered for this connection and will be preserved unchanged unless you choose a different rate.`}
+        />
+      )}
       <div
         style={{
           display: 'grid',

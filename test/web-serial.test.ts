@@ -1761,6 +1761,8 @@ test('sendResidentsImage skips expectedStamps check on retry after first D wrote
 
 test('runWebSerialSend passes expectedStamps/firmwareRange, sends errorCode on OOB abort, and posts forceOverwrite', async () => {
   const image = new Uint8Array(S30_IMAGE_SIZE).fill(0x42);
+  // Firmware 0x1e only stores 3 header chunks (0x000..0xBFF); [0xC00, 0xF80) must be 0xFF (L-2).
+  image.fill(0xff, 0xc00, 0xf80);
   const beginBodies: Record<string, unknown>[] = [];
   const deleteBodies: Record<string, unknown>[] = [];
   const originalFetch = globalThis.fetch;
@@ -1926,6 +1928,8 @@ test('runWebSerialAddGate omits boardRevision when boardModel is not set', async
 
 test('runWebSerialSend tags only complete 409 as verification mismatch (never begin 409)', async () => {
   const image = new Uint8Array(S30_IMAGE_SIZE).fill(0x55);
+  // Firmware 0x1e only stores 3 header chunks (0x000..0xBFF); [0xC00, 0xF80) must be 0xFF (L-2).
+  image.fill(0xff, 0xc00, 0xf80);
   const originalFetch = globalThis.fetch;
   let deleteCalls = 0;
 

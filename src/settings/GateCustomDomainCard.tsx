@@ -7,7 +7,7 @@
  */
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Button, Divider, TextField } from 'material/react';
-import type { GateDomainReply, GateDomainVerifyReply } from '../types.ts';
+import type { GateDomainRecord, GateDomainReply, GateDomainVerifyReply } from '../types.ts';
 import { errorText, useIsAdmin, type GateApi } from '../api.ts';
 import { useConfirm } from '../Confirm.tsx';
 import { fmtTime } from '../format.ts';
@@ -25,6 +25,18 @@ import {
   Typography,
   usePageDisabled,
 } from '../ui/index.ts';
+import { DormantValuesNote } from './DormantValuesNote.tsx';
+
+/** Formats the preserved hostname notice shown when custom domains are disabled on the server. */
+export function formatDormantDomainMessage(
+  domain: Pick<GateDomainRecord, 'domain' | 'status'>,
+): string {
+  const statusText =
+    domain.status === 'verified'
+      ? 'verified, HTTPS inactive while custom domains are disabled on this server'
+      : 'pending DNS verification';
+  return `Stored custom domain ${domain.domain} (${statusText}) is preserved while custom domains are disabled on this server.`;
+}
 
 function isNumericDottedHost(value: string): boolean {
   const parts = value.split('.');
@@ -469,10 +481,15 @@ export function GateCustomDomainCard({
       )}
 
       {domainReply && !domainReply.enabled && (
-        <Typography variant="bodyMedium" tone="muted">
-          Custom domains are not enabled on this server. Ask your server operator to configure
-          custom domain support if you want to bind a dedicated hostname to this gate.
-        </Typography>
+        <Stack gap={10}>
+          <Typography variant="bodyMedium" tone="muted">
+            Custom domains are not enabled on this server. Ask your server operator to configure
+            custom domain support if you want to bind a dedicated hostname to this gate.
+          </Typography>
+          {domainReply.domain && (
+            <DormantValuesNote message={formatDormantDomainMessage(domainReply.domain)} />
+          )}
+        </Stack>
       )}
 
       {domainReply?.enabled && expected && (

@@ -22,6 +22,7 @@ import { useConfirm } from '../Confirm.tsx';
 import { fmtTime } from '../format.ts';
 import { usePhone } from '../phone.ts';
 import { LoginAuditCard } from '../settings/PortalAdminCards.tsx';
+import { DormantValuesNote } from '../settings/DormantValuesNote.tsx';
 import {
   Accordion,
   Alert,
@@ -309,6 +310,7 @@ function HistoryEventCard({
   onRevert,
 }: HistoryEventCardProps) {
   const details = entry.details || [];
+  const notes = entry.notes || [];
   const failed = entry.result === 'failed';
   const showRevert = !entry.revertedBy && entry.revertible && !readOnly;
   const rowStyle: CSSProperties = {
@@ -389,6 +391,11 @@ function HistoryEventCard({
           </div>
         )}
       </Inline>
+      {notes.length > 0 && (
+        <div style={{ padding: '0 16px 16px' }}>
+          <DormantValuesNote notes={notes} />
+        </div>
+      )}
       {expanded && (
         <>
           <Divider />

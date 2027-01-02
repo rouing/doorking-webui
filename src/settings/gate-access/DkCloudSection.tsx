@@ -8,6 +8,21 @@ import type { DkCloudDiscoverSystem } from '../../types.ts';
 import { dkCloudSwitchDisabled } from '../../lib/shared.ts';
 import { Choice, Field } from '../../panes/fields.tsx';
 import { Alert, Inline, Stack, StatusChip, Surface, Typography } from '../../ui/index.ts';
+import { DormantValuesNote } from '../DormantValuesNote.tsx';
+
+/** Formats the DK Cloud entry system notice matching whether saving preserves or removes it. */
+export function formatDormantDkCloudMessage(
+  savedEntrySystemId: string,
+  state: { leavingSupportedConnType?: boolean; serverDisabled?: boolean },
+): string {
+  if (state.leavingSupportedConnType) {
+    return `This connection type does not support DK Cloud. Saving turns DK Cloud off and removes the DK Cloud binding for entry system ${savedEntrySystemId}.`;
+  }
+  if (state.serverDisabled) {
+    return `Stored DK Cloud entry system ${savedEntrySystemId} is preserved and not in use while DK Cloud is turned off on this server.`;
+  }
+  return `Saving removes the DK Cloud binding for entry system ${savedEntrySystemId}.`;
+}
 
 export interface DkCloudSectionProps {
   /** Whether the user currently wants DK Cloud on (may differ from saved state). */
@@ -122,7 +137,11 @@ export function DkCloudSection({
         {notice && <Alert severity="info">{notice}</Alert>}
         {leavingSupportedConnType && (
           <Alert severity="warning">
-            This connection type does not support DK Cloud. Saving turns DK Cloud off for this gate.
+            {savedEntrySystemId
+              ? formatDormantDkCloudMessage(savedEntrySystemId, {
+                  leavingSupportedConnType: true,
+                })
+              : 'This connection type does not support DK Cloud. Saving turns DK Cloud off for this gate.'}
           </Alert>
         )}
         {serverDisabled && savedEnabled && !leavingSupportedConnType && (
@@ -131,7 +150,7 @@ export function DkCloudSection({
             enabled until the server turns it back on.
           </Alert>
         )}
-        {enabled && savedEntrySystemId && !leavingSupportedConnType && (
+        {enabled && savedEntrySystemId && !leavingSupportedConnType && !serverDisabled && (
           <Stack gap={2}>
             <Typography variant="bodySmall" tone="muted">
               Bound entry system: <strong>{savedEntrySystemId}</strong>
@@ -142,6 +161,13 @@ export function DkCloudSection({
               </Typography>
             )}
           </Stack>
+        )}
+        {savedEntrySystemId && !leavingSupportedConnType && (!enabled || serverDisabled) && (
+          <DormantValuesNote
+            message={formatDormantDkCloudMessage(savedEntrySystemId, {
+              serverDisabled: enabled && serverDisabled,
+            })}
+          />
         )}
         {showFinder && (
           <Stack gap={10}>

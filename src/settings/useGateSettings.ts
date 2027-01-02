@@ -25,6 +25,30 @@ export function filterSettingsByCapabilities(
   return fields.filter((row) => !(row.requires && !capabilities?.[row.requires]));
 }
 
+/** True when a pending edit targets a whole dormant setting (excluding Tracker-locked resets). */
+export function isWholeDormantPending(setting: GateSettingRow): boolean {
+  return (
+    setting.value !== setting.gate &&
+    setting.dormant?.extent === 'whole' &&
+    setting.dormant.code !== 'TRACKER_LOCKED'
+  );
+}
+
+/** Splits settings into all pending edits and the subset that are wholly dormant. */
+export function classifyPendingSettings(fields: readonly GateSettingRow[]): {
+  pending: GateSettingRow[];
+  dormantPending: GateSettingRow[];
+} {
+  const pending: GateSettingRow[] = [];
+  const dormantPending: GateSettingRow[] = [];
+  for (const setting of fields) {
+    if (setting.value === setting.gate) continue;
+    pending.push(setting);
+    if (isWholeDormantPending(setting)) dormantPending.push(setting);
+  }
+  return { pending, dormantPending };
+}
+
 export type GateSettings = ReturnType<typeof useGateSettings>;
 
 /**
@@ -164,7 +188,7 @@ export function useGateSettings(gapi: GateApi, lockedRelays: readonly number[] =
   const edit = (setting: GateSettingRow, value: string) =>
     dispatchModel({ type: 'edit', key: setting.key, value });
   const field = (key: string) => allFields.find((setting) => setting.key === key);
-  const pending = allFields.filter((setting) => setting.value !== setting.gate);
+  const { pending, dormantPending } = classifyPendingSettings(allFields);
   const boardFile = reply
     ? reply.cache.files.find((file) => file.name === 'data1812.bin' || file.name === 'names.bin')
     : undefined;
@@ -250,6 +274,7 @@ export function useGateSettings(gapi: GateApi, lockedRelays: readonly number[] =
     discard,
     load,
     pending,
+    dormantPending,
     blocks: (boardFile && boardFile.changedBlocks) || [],
     conflicts: reply ? reply.cache.conflicts : [],
   };

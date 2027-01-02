@@ -22,6 +22,7 @@ import type {
   GateEmailSettingsInfo,
   GateEmailTestResult,
   GateInfo,
+  GateSmtpPublicInfo,
   GateSmtpSecurity,
 } from '../types.ts';
 import { HiddenFormSubmit } from '../account/passwords.tsx';
@@ -42,6 +43,44 @@ import {
   Typography,
   usePageDisabled,
 } from '../ui/index.ts';
+import { DormantValuesNote } from './DormantValuesNote.tsx';
+
+/** True when any custom email field or preserved SMTP config exists on the server. */
+export function hasSavedCustomEmailSettings(
+  saved: Pick<GateEmailSettingsInfo, 'mode' | 'fromName' | 'replyTo' | 'smtp'> | null,
+): boolean {
+  return Boolean(
+    saved &&
+    (saved.mode === 'smtp' ||
+      saved.smtp !== null ||
+      Boolean(saved.fromName) ||
+      Boolean(saved.replyTo)),
+  );
+}
+
+/** Formats a secret-free endpoint summary (`host:port`, optional `fromAddress`) for stored SMTP. */
+export function formatDormantSmtpDetails(
+  smtp: Pick<GateSmtpPublicInfo, 'host' | 'port' | 'fromAddress'>,
+): string {
+  const fromPart = smtp.fromAddress ? `, from ${smtp.fromAddress}` : '';
+  return `${smtp.host}:${smtp.port}${fromPart}`;
+}
+
+/** Builds props for `DormantValuesNote` so SMTP address details always show alongside API notes. */
+export function buildDormantSmtpNoteProps(
+  saved: Pick<GateEmailSettingsInfo, 'smtp' | 'notes'>,
+): { title: string; notes?: GateEmailSettingsInfo['notes']; message?: string } | null {
+  if (!saved.smtp) return null;
+  const title = `Custom SMTP (${formatDormantSmtpDetails(saved.smtp)})`;
+  if (saved.notes && saved.notes.length > 0) {
+    return { title, notes: saved.notes };
+  }
+  return {
+    title,
+    message:
+      'Stored custom SMTP settings are preserved and not in use while Platform default mode is active.',
+  };
+}
 
 const STANDARD_SMTP_PORTS = [587, 465, 2525, 25] as const;
 const DEFAULT_SMTP_PORT = 587;
@@ -326,9 +365,7 @@ export function GateEmailCard({ gapi, gate, siteName, onChanged }: GateEmailCard
     return false;
   })();
 
-  const hasSavedCustomSettings = Boolean(
-    saved && (saved.mode === 'smtp' || Boolean(saved.fromName) || Boolean(saved.replyTo)),
-  );
+  const hasSavedCustomSettings = hasSavedCustomEmailSettings(saved);
 
   const savedSmtp = saved?.smtp ?? null;
   const savedHost = (savedSmtp?.host ?? '').trim().toLowerCase();
@@ -504,6 +541,9 @@ export function GateEmailCard({ gapi, gate, siteName, onChanged }: GateEmailCard
     }
   };
 
+  const dormantSmtpNote =
+    mode === 'default' && saved?.smtp ? buildDormantSmtpNoteProps(saved) : null;
+
   return (
     <Stack gap={20}>
       {dialog}
@@ -654,6 +694,8 @@ export function GateEmailCard({ gapi, gate, siteName, onChanged }: GateEmailCard
                     from your own mail server.
                   </Alert>
                 ))}
+
+              {dormantSmtpNote && <DormantValuesNote {...dormantSmtpNote} />}
             </Stack>
 
             {/* Shared sender fields */}

@@ -17,6 +17,7 @@ import type {
   CloudRecoveryAction,
   ConnType,
   DirectConnType,
+  DormantNote,
   GateCapabilities,
   GateInfo as ProtocolGateInfo,
   GateRole,
@@ -33,6 +34,7 @@ import type {
   SendChange,
   SendDiffField,
   SendDiffItem,
+  SettingDormancy,
   SoapConnType,
   SystemFamily,
 } from '@rouing/doorking-protocol/contracts';
@@ -59,6 +61,7 @@ export type {
   CloudRecoveryAction,
   ConnType,
   DirectConnType,
+  DormantNote,
   GateCapabilities,
   GateRole,
   GateSettingKind,
@@ -74,6 +77,7 @@ export type {
   SendChange,
   SendDiffField,
   SendDiffItem,
+  SettingDormancy,
   SoapConnType,
   SystemFamily,
 };
@@ -292,6 +296,7 @@ export interface GateEmailSettingsInfo {
   updatedAt: string | null;
   platformEmailEnabled: boolean;
   platformFromAddress: string;
+  notes?: DormantNote[];
 }
 
 export interface GateEmailTestResult {
@@ -415,6 +420,7 @@ export interface GatePrefs {
   requireStrongAdmin?: boolean;
   residentPortal?: Partial<ResidentPortalPrefs>;
   alerts?: GateAlertSettings;
+  notes?: DormantNote[];
 }
 
 export interface ResidentRow {
@@ -530,6 +536,7 @@ export interface GateSettingRow {
   minFwRev?: number;
   maxFwRev?: number;
   help?: string;
+  dormant?: SettingDormancy;
 }
 
 export interface SettingsReply {
@@ -538,6 +545,7 @@ export interface SettingsReply {
   cache: { conflicts: ConflictView[]; files: { name: string; changedBlocks?: number[] }[] };
   fields: GateSettingRow[];
   boardInfo?: BoardInfo | null;
+  notes?: DormantNote[];
 }
 
 export interface SendPreview {
@@ -557,6 +565,8 @@ export interface SendPreview {
   accountFenceUntil?: string;
   /** DK Cloud: the next send is a full transfer, which also sets the board clock. */
   clockWarning?: boolean;
+  /** Stored values currently inactive/dormant on the board or prefs (never part of `diffHash`). */
+  notes?: DormantNote[];
 }
 
 /** One retained DK Cloud portal snapshot, taken before a send changed the portal. */
@@ -1163,6 +1173,7 @@ export interface HistoryEvent {
     change: string;
     fields: { field: string; from: string; to: string }[];
   }[];
+  notes?: DormantNote[];
   revertOf?: string;
   revertible: boolean;
   revertedBy: { id: string; user: string; time: string } | null;

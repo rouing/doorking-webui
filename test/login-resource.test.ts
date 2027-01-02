@@ -31,6 +31,7 @@ import {
   executeBridgeAssign,
   executeLoginSave,
   executeWebSerialLoginVerify,
+  isPreservedUnsupportedSerialBaud,
   LOGIN_SECRET_KEYS,
   loginModelLockedKeys,
   reconcileBridgeAssignChoice,
@@ -1506,4 +1507,175 @@ test('buildLoginSaveRequest excludes unsent hidden drafts so a 202 saveOk never 
   assert.equal(completed.saved.serialBaud, '9600');
   assert.equal(completed.entries.serialBaud?.value, '19200');
   assert.equal(completed.entries.serialBaud?.base, '9600');
+});
+
+test('buildSavedLoginModel preserves raw memPlus when unsupported and profileDiffPayload omits it', () => {
+  const login = sampleLogin({
+    boardModel: '1835',
+    memPlus: 'Y',
+    capabilities: normalizeGateCapabilities({
+      systemFamily: 'series30',
+      allowedConnTypes: ['dks_cellular', 'serial_bridge', 'local_serial'],
+      supportsDkCloud: true,
+      supportsMemPlus: false,
+      supportsLocalSerialSend: true,
+      writesEnabled: true,
+    }),
+  });
+
+  const savedModel = buildSavedLoginModel(login);
+  assert.equal(savedModel.memPlus, 'Y');
+
+  // Even if the form tries to clear or change memPlus while unsupported, diff omits memPlus.
+  assert.deepEqual(
+    profileDiffPayload(login, { boardModel: '1835', boardRevision: null, memPlus: 'N' }, false),
+    {},
+  );
+  // Once a board model supports memPlus, the change is included in the diff.
+  assert.deepEqual(
+    profileDiffPayload(login, { boardModel: '1835', boardRevision: null, memPlus: 'N' }, true),
+    { memPlus: 'N' },
+  );
+});
+
+test('buildLoginSaveRequest omits non-offered stored serialBaud on unrelated rs232 edits', () => {
+  const login = sampleLogin({
+    connType: 'rs232',
+    serialDevice: '/dev/ttyUSB0',
+    serialBaud: 4800,
+  });
+  let model = applyLoginReload(createEditModel<LoginModelShape>(EMPTY_LOGIN_MODEL, null), null, {
+    data: login,
+    revision: 'rev-1',
+    origin: { kind: 'load' },
+    loaded: true,
+    loading: false,
+    saving: false,
+    error: '',
+  });
+  model = reduceLoginModel(model, { type: 'edit', key: 'serialDevice', value: '/dev/ttyUSB1' });
+  const request = buildLoginSaveRequest({
+    model,
+    saveForm: shownValues(model),
+    connType: 'rs232',
+    savedConnType: 'rs232',
+    profileDiff: {},
+    savedLink: { serialBaud: 4800 },
+  });
+  assert.deepEqual(request.body, { serialDevice: '/dev/ttyUSB1' });
+  assert.equal('serialBaud' in request.body, false);
+  assert.equal('serialBaud' in request.submitted, false);
+});
+
+test('isPreservedUnsupportedSerialBaud follows server preservation policy for rs232 and local_serial', () => {
+  const caps9600Only = normalizeGateCapabilities({
+    systemFamily: 'series30',
+    allowedConnTypes: ['rs232', 'local_serial'],
+    supportsDkCloud: false,
+    supportsMemPlus: false,
+    supportsLocalSerialSend: true,
+    writesEnabled: true,
+    serialBauds: [9600],
+  });
+
+  const capsWith19200 = normalizeGateCapabilities({
+    systemFamily: 'series30',
+    allowedConnTypes: ['rs232', 'local_serial'],
+    supportsDkCloud: false,
+    supportsMemPlus: false,
+    supportsLocalSerialSend: true,
+    writesEnabled: true,
+    serialBauds: [9600, 19200],
+  });
+
+  // rs232 already-unsupported stored baud is preserved.
+  assert.equal(
+    isPreservedUnsupportedSerialBaud({
+      connType: 'rs232',
+      connTypeChanged: false,
+      serialBaudEdited: false,
+      savedSerialBaud: 4800,
+      savedCapabilities: caps9600Only,
+      offeredBaud: null,
+    }),
+    true,
+  );
+
+  // local_serial already-unsupported stored baud with no master-code change is preserved.
+  assert.equal(
+    isPreservedUnsupportedSerialBaud({
+      connType: 'local_serial',
+      connTypeChanged: false,
+      serialBaudEdited: false,
+      savedSerialBaud: 4800,
+      savedCapabilities: caps9600Only,
+      offeredBaud: null,
+      verifyingMasterCode: false,
+    }),
+    true,
+  );
+
+  // local_serial with master-code verification requires a real offered baud rate.
+  assert.equal(
+    isPreservedUnsupportedSerialBaud({
+      connType: 'local_serial',
+      connTypeChanged: false,
+      serialBaudEdited: false,
+      savedSerialBaud: 4800,
+      savedCapabilities: caps9600Only,
+      offeredBaud: null,
+      verifyingMasterCode: true,
+    }),
+    false,
+  );
+
+  // Board-profile downgrade that newly drops a previously offered baud must block.
+  assert.equal(
+    isPreservedUnsupportedSerialBaud({
+      connType: 'rs232',
+      connTypeChanged: false,
+      serialBaudEdited: false,
+      savedSerialBaud: 19200,
+      savedCapabilities: capsWith19200,
+      offeredBaud: null,
+    }),
+    false,
+  );
+
+  // Null stored serialBaud is never preserved.
+  assert.equal(
+    isPreservedUnsupportedSerialBaud({
+      connType: 'rs232',
+      connTypeChanged: false,
+      serialBaudEdited: false,
+      savedSerialBaud: null,
+      savedCapabilities: caps9600Only,
+      offeredBaud: null,
+    }),
+    false,
+  );
+
+  // Changing connection type or editing serialBaud disables preservation.
+  assert.equal(
+    isPreservedUnsupportedSerialBaud({
+      connType: 'rs232',
+      connTypeChanged: true,
+      serialBaudEdited: false,
+      savedSerialBaud: 4800,
+      savedCapabilities: caps9600Only,
+      offeredBaud: null,
+    }),
+    false,
+  );
+  assert.equal(
+    isPreservedUnsupportedSerialBaud({
+      connType: 'rs232',
+      connTypeChanged: false,
+      serialBaudEdited: true,
+      savedSerialBaud: 4800,
+      savedCapabilities: caps9600Only,
+      offeredBaud: null,
+    }),
+    false,
+  );
 });

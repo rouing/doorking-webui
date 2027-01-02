@@ -12,6 +12,7 @@ import {
   defaultNetPortFor,
   EMPTY_GATE_LINK_FORM,
   loginFormRequest,
+  serialBaudChoices,
   type DkCloudOverlayChoice,
 } from '../lib/shared.ts';
 import type { VersionedResource, VersionedResourceState } from '../lib/versioned-resource.ts';
@@ -20,6 +21,7 @@ import type {
   BoardRevision,
   BridgeDeviceInfo,
   ConnType,
+  GateCapabilities,
   GateLogin,
   Job,
   MemPlus,
@@ -70,7 +72,7 @@ export function buildSavedLoginModel(reply: GateLogin): LoginModelShape {
     connType: reply.connType ?? DEFAULT_CONN_TYPE,
     boardModel: reply.boardModel ?? null,
     boardRevision: reply.boardRevision ?? null,
-    memPlus: reply.capabilities.supportsMemPlus ? (reply.memPlus ?? null) : null,
+    memPlus: reply.memPlus ?? null,
     dkCloudEnabled: reply.dkCloudEnabled === true,
     dkCloudEntrySystemId: reply.dkCloudEntrySystemId ?? null,
   };
@@ -823,4 +825,26 @@ export function formatProfileMismatchNotice(
     return 'The last pull reports a different board model than the profile saved here. This notice is advisory only and does not block pulls or sends.';
   }
   return 'The last pull reports a different board profile than the one saved here. This notice is advisory only and does not block pulls or sends.';
+}
+
+/**
+ * True when an unedited stored `serialBaud` is already outside saved capabilities and remains
+ * outside target capabilities, matching the server rule that preserves it on unrelated saves.
+ * Returns false when `local_serial` master-code verification will open Web Serial.
+ */
+export function isPreservedUnsupportedSerialBaud(opts: {
+  connType: ConnType;
+  connTypeChanged: boolean;
+  serialBaudEdited: boolean;
+  savedSerialBaud: number | null;
+  savedCapabilities: GateCapabilities | null | undefined;
+  offeredBaud: number | null;
+  verifyingMasterCode?: boolean;
+}): boolean {
+  if (opts.connType !== 'rs232' && opts.connType !== 'local_serial') return false;
+  if (opts.connTypeChanged || opts.serialBaudEdited) return false;
+  if (opts.savedSerialBaud === null) return false;
+  if (opts.offeredBaud !== null) return false;
+  if (opts.connType === 'local_serial' && opts.verifyingMasterCode) return false;
+  return !serialBaudChoices(opts.savedCapabilities).bauds.some((b) => b === opts.savedSerialBaud);
 }

@@ -760,21 +760,29 @@ export function GateApp({
     ),
     display: () => <DisplayPage gapi={gapi} onReload={loadData} capabilities={caps} />,
     holdOpen: () => (
-      <HoldOpenPage gapi={gapi} relays={relays} relayLabels={prefs.relayLabels || {}} />
+      <HoldOpenPage
+        gapi={gapi}
+        relays={relays}
+        relayLabels={prefs.relayLabels || {}}
+        prefs={prefs}
+      />
     ),
-    holidays: () => <HolidaysPage gapi={gapi} />,
+    holidays: () => <HolidaysPage gapi={gapi} prefs={prefs} />,
     security: () => (
       <SecurityPage
         gapi={gapi}
         floors={features.floors}
         relays={relays}
         relayLabels={prefs.relayLabels || {}}
+        prefs={prefs}
       />
     ),
     facility: () => <FacilityPage gapi={gapi} />,
     elevator: () => <ElevatorPage gapi={gapi} />,
     relayElevator: () => <RelayElevatorPage gapi={gapi} prefs={prefs} />,
-    apb: () => <ApbPage gapi={gapi} relayLabels={prefs.relayLabels || {}} relays={relays} />,
+    apb: () => (
+      <ApbPage gapi={gapi} relayLabels={prefs.relayLabels || {}} relays={relays} prefs={prefs} />
+    ),
     deviceAssociation: () => <DeviceAssociation prefs={prefs} gapi={gapi} onSaved={loadData} />,
     gateSettings: () => <GateSettingsPage gapi={gapi} onReload={loadData} capabilities={caps} />,
   };

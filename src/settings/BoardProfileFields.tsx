@@ -1,6 +1,6 @@
 import type { BoardModel, BoardRevision, MemPlus, SystemFamily } from '../types.ts';
 import { Choice, Field } from '../panes/fields.tsx';
-import { Typography } from '../ui/index.ts';
+import { DormantValuesNote } from './DormantValuesNote.tsx';
 
 export interface BoardProfileValue {
   boardModel: BoardModel | null;
@@ -88,9 +88,7 @@ export function BoardProfileFields({
               }}
             />
             {boardModel === null && storedRevisionNote && (
-              <Typography variant="labelSmall" tone="muted">
-                {storedRevisionNote}
-              </Typography>
+              <DormantValuesNote message={storedRevisionNote} />
             )}
           </Field>
         </>

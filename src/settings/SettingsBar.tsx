@@ -111,7 +111,11 @@ export function SettingsBar({ settings, gapi, onReload, blocked }: SettingsBarPr
             ? `${unsaved} unsaved change(s)`
             : 'No unsaved changes',
         settings.pending.length
-          ? `${settings.pending.length} setting(s) saved, not sent (block(s) ${settings.blocks.join(', ')})`
+          ? `${settings.pending.length} setting(s) saved, not sent${
+              settings.dormantPending.length
+                ? ` (${settings.dormantPending.length} currently dormant)`
+                : ''
+            } (block(s) ${settings.blocks.join(', ')})`
           : '',
         `gate pulled ${new Date(reply.pulled).toLocaleString()}`,
         settings.pending.length

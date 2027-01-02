@@ -20,6 +20,7 @@ import type {
   ConnType,
   GateCapabilities,
   GatePrefs,
+  GateTracker,
   Relay,
   RelayTimer,
   SystemFamily,
@@ -29,7 +30,7 @@ import { useBackLayer } from '../back.ts';
 import { DroppedEditsNotice } from './settings-primitives.tsx';
 import { detectWebSurface, startWebTrace } from '../firebase.ts';
 import { useConfirm } from '../Confirm.tsx';
-import { trackerOf, trackerToggleBody } from '../format.ts';
+import { trackerOf, trackerRelays, trackerToggleBody } from '../format.ts';
 import {
   isClientConnType,
   isSeries1812,
@@ -526,13 +527,15 @@ function LiveRelays({
 
 /**
  * DoorKing32's note for a Tracker command relay (relay 1 commands Tracker 1, relays 11-18; relay 2 commands
- * Tracker 2, relays 3-10), plus the manual's (3.1.3): tones, postal switch and rotary dial 9 go on relay 0.
+ * Tracker 2, relays 3-10), plus the manual's (3.1.3): tones, entry code range, postal switch and rotary dial 9 are
+ * locked on the command relay (and set on relay 0 on boards that have relay 0).
  *
- * @param range - `string` value.
- * @returns Computed result.
+ * @param range - Relay range controlled by this Tracker board.
+ * @param supportsRelay0 - Whether the board has a physical Relay 0.
+ * @returns Guidance sentence for the locked command relay.
  */
-const TRACKER_NOTE = (range: string) =>
-  `When Additional Relays Feature is selected, the relay time is 00 and cannot be changed. Times for Relays ${range} are set at the hardware. This relay is now a Tracker command relay, so its tone open numbers and entry code range are locked too; set them, and the postal switch and rotary dial 9, on relay 0.`;
+const TRACKER_NOTE = (range: string, supportsRelay0: boolean) =>
+  `Times for Relays ${range} are set at the hardware. This relay is now a Tracker command relay, so its tone open numbers, entry code range, postal switch and rotary dial 9 are locked too.${supportsRelay0 ? ' Set them on relay 0.' : ''}`;
 const TRACKERS = [
   {
     key: 'tracker2',
@@ -724,6 +727,37 @@ interface RelaysPageProps extends Common {
 }
 
 /**
+ * Builds the relay rows and labels for the settings editor. Series 30/4E uses `trackerRelays`
+ * so locked Tracker command relays (1 & 2) remain visible as read-only rows/cards instead of
+ * falling through into `FieldGrid`; live relay controls keep `openableRelays`.
+ */
+export function buildRelaySettingsRelays(
+  caps: GateCapabilities,
+  tracker: GateTracker,
+  openableRelays: number[] | undefined,
+  relayLabels: GatePrefs['relayLabels'],
+): {
+  relays: number[];
+  labels: Record<string, string | undefined>;
+  lockedRelays: Record<number, string>;
+} {
+  const relays =
+    caps.systemFamily === 'series1812' ? (openableRelays ?? []) : trackerRelays(tracker, caps);
+  const labels = Object.fromEntries(
+    relays.map((i) => [i, (relayLabels && relayLabels[String(i)]) || `Relay ${i}`]),
+  );
+  const lockedRelays: Record<number, string> = !caps.supportsTracker
+    ? {}
+    : Object.fromEntries(
+        TRACKERS.filter((option) => tracker[option.key]).map((option) => [
+          option.relay,
+          TRACKER_NOTE(option.range, caps.supportsRelay0),
+        ]),
+      );
+  return { relays, labels, lockedRelays };
+}
+
+/**
  * RelaysPage React component.
  *
  * @param props - Component props.
@@ -752,18 +786,15 @@ export function RelaysPage({
   const effectiveFamily = caps.systemFamily;
   const is1812 = effectiveFamily === 'series1812';
   const tracker = trackerOf(prefs);
-  const relays = openableRelays ?? [];
-  const labels = Object.fromEntries(
-    relays.map((i) => [i, (prefs.relayLabels && prefs.relayLabels[String(i)]) || `Relay ${i}`]),
+  const liveRelayList = openableRelays ?? [];
+  const liveLabels = Object.fromEntries(
+    liveRelayList.map((i) => [
+      i,
+      (prefs.relayLabels && prefs.relayLabels[String(i)]) || `Relay ${i}`,
+    ]),
   );
-  const lockedRelays = !caps.supportsTracker
-    ? {}
-    : Object.fromEntries(
-        TRACKERS.filter((option) => tracker[option.key]).map((option) => [
-          option.relay,
-          TRACKER_NOTE(option.range),
-        ]),
-      );
+  const editorRelays = buildRelaySettingsRelays(caps, tracker, openableRelays, prefs.relayLabels);
+  const { lockedRelays } = editorRelays;
   const settings = useGateSettings(common.gapi, Object.keys(lockedRelays).map(Number));
   return (
     <Stack gap={24}>
@@ -773,8 +804,8 @@ export function RelaysPage({
       {liveRelays ? (
         <LiveRelays
           gapi={common.gapi}
-          labels={labels}
-          relays={relays}
+          labels={liveLabels}
+          relays={liveRelayList}
           commandRelays={Object.keys(lockedRelays).map(Number)}
           maxRelays={capabilities.maxRelays}
           systemFamily={effectiveFamily}
@@ -827,9 +858,9 @@ export function RelaysPage({
             <GateSettingsEditor
               settings={settings}
               view="relays"
-              relayLabels={labels}
+              relayLabels={editorRelays.labels}
               lockedRelays={lockedRelays}
-              relays={relays}
+              relays={editorRelays.relays}
               capabilities={caps}
               nameCell={
                 is1812
@@ -868,18 +899,8 @@ export function RelaySettingsPage({
   const effectiveFamily = caps.systemFamily;
   const is1812 = effectiveFamily === 'series1812';
   const tracker = trackerOf(prefs);
-  const relays = openableRelays ?? [];
-  const labels = Object.fromEntries(
-    relays.map((i) => [i, (prefs.relayLabels && prefs.relayLabels[String(i)]) || `Relay ${i}`]),
-  );
-  const lockedRelays = !caps.supportsTracker
-    ? {}
-    : Object.fromEntries(
-        TRACKERS.filter((option) => tracker[option.key]).map((option) => [
-          option.relay,
-          TRACKER_NOTE(option.range),
-        ]),
-      );
+  const editorRelays = buildRelaySettingsRelays(caps, tracker, openableRelays, prefs.relayLabels);
+  const { lockedRelays } = editorRelays;
   const settings = useGateSettings(common.gapi, Object.keys(lockedRelays).map(Number));
   return (
     <Stack gap={phone ? 10 : 24}>
@@ -907,9 +928,9 @@ export function RelaySettingsPage({
       <GateSettingsEditor
         settings={settings}
         view="relays"
-        relayLabels={labels}
+        relayLabels={editorRelays.labels}
         lockedRelays={lockedRelays}
-        relays={relays}
+        relays={editorRelays.relays}
         capabilities={caps}
         nameCell={
           is1812

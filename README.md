@@ -40,7 +40,7 @@
 - **Local RS-232 (Web Serial):** `WebSerialModal.tsx` handles `local_serial` pulls (`FULLHTTP.BIN`, `rcv_out.bin`), `diffHash`-bound sends with `sendBlockers`, and live relays in Chromium browsers.
 - **DK Cloud Web:** Opt-in full `Send All Data` path for Series 30 SOAP gates using existing DKS credentials; pulls and relays stay on SOAP, and unsupported edits return `sendBlockers` before transfer. Send and Overwrite dialogs unlock automatically when a valid DK Cloud wait expires, while other blockers stay enforced.
 - **Serial Bridge:** Manage `p4-eth`, `p4-wifi6`, and `p4-nano` bridges with LAN handoff, USB-C Web Serial, PoE claim, Web Bluetooth, QR labels, and `/approve` device-code flow.
-- **Safe saves & zero telemetry:** Settings use `expectedRevision` (`409 SETTINGS_CHANGED`); SSE drives `JobDock`. Firebase stays unloaded unless `VITE_FIREBASE_*` is set.
+- **Safe saves & zero telemetry:** Settings use `expectedRevision` (`409 SETTINGS_CHANGED`); SSE drives `JobDock`. Dormant-value notes surface stored-but-inactive values across board settings, Send/Web Serial previews, History, Email, Custom Domain, and Login, while scoped `Clear` preserves hidden or unavailable stored values. Firebase stays unloaded unless `VITE_FIREBASE_*` is set.
 
 ## Requirements
 
@@ -100,4 +100,4 @@ DoorKing Gate Manager is an independent open-source project and is not affiliate
 
 Licensed under the [MIT License](LICENSE).
 
-_Last reviewed: 2027-01-01_
+_Last reviewed: 2027-01-02_

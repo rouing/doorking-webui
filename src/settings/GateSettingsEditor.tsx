@@ -30,6 +30,7 @@ import {
   TogglePill,
   UNSAVED_BG,
 } from './GroupPage.tsx';
+import { DormantValuesNote } from './DormantValuesNote.tsx';
 import { SchemaSettingField } from './SchemaSettingField.tsx';
 import { SettingsBar, settingTitle, settingTone } from './SettingsBar.tsx';
 import { FieldGrid as SharedFieldGrid } from './settings-primitives.tsx';
@@ -62,6 +63,16 @@ const TABLE_CONTAINER_STYLE: CSSProperties = {
   width: 'fit-content',
   maxWidth: '100%',
 };
+
+function lockedSettingText(setting: GateSettingRow, current: string): string {
+  const stored = setting.dormant?.storedValue;
+  return stored ? `${current || '0'} (stored: ${stored})` : current || '—';
+}
+
+function lockedRelayNote(reason: string | undefined, note: string | undefined): string {
+  if (reason && note && reason !== note) return `${reason} ${note}`;
+  return reason || note || '';
+}
 
 interface LockedCellProps {
   text: string;
@@ -281,8 +292,29 @@ interface RelayTableProps {
 }
 
 /**
- * lockedRelays: relay -> note, for Tracker command relays. Their whole row is read-only: strike time fixed at 00, and
- * the tones, entry code range, postal switch and rotary dial 9 belong on relay 0 instead (DoorKing manual 3.1.3).
+ * Returns a plain-English note when the unselected LCD layout tab holds stored non-empty values
+ * (evaluated against live draft values via `current(row)`), or `null` when empty.
+ */
+export function unselectedDisplayTabNote(
+  fields: readonly GateSettingRow[],
+  current: (row: GateSettingRow) => string,
+  displayMode: 'single' | '8line',
+): string | null {
+  const hiddenGroup = displayMode === 'single' ? 'Display (8 line)' : 'Display (single line)';
+  const nonEmpty = fields.filter(
+    (row) => row.group === hiddenGroup && !row.secret && current(row).trim() !== '',
+  );
+  if (nonEmpty.length === 0) return null;
+  const hiddenLabel = displayMode === 'single' ? '8-Line' : '2-Line';
+  const noun = nonEmpty.length === 1 ? 'setting' : 'settings';
+  const names = nonEmpty.map((row) => row.name).join(', ');
+  return `${nonEmpty.length} stored ${hiddenLabel} display ${noun} (${names}) ${nonEmpty.length === 1 ? 'is' : 'are'} kept on the unselected layout tab.`;
+}
+
+/**
+ * lockedRelays: relay -> note, for Tracker command relays. Their whole row is read-only: strike time is locked to
+ * `'0'` while locked by Tracker (the actual stored value is preserved on the server), and the tones, entry code range,
+ * postal switch and rotary dial 9 belong on relay 0 instead (DoorKing manual 3.1.3).
  * relays: the rows (0-2, plus the Tracker relays, which have only a name); nameCell: the name box of a relay.
  * clash: tone-open settings that share a digit (red).
  *
@@ -335,7 +367,9 @@ function RelayTable({
         <TableCell header scope="row">
           Relay {relay}
         </TableCell>
-        <TableCell label="Name">{nameCell ? nameCell(relay) : customLabel}</TableCell>
+        <TableCell label="Name">
+          {nameCell && !lockedRelays[relay] ? nameCell(relay) : customLabel}
+        </TableCell>
         {RELAY_COLS.map(([suffix, heading]) => {
           const label = suffix.startsWith('Tone')
             ? `Tone to open · ${heading}`
@@ -345,10 +379,14 @@ function RelayTable({
           const setting = byKey.get(`relay${relay}${suffix}`);
           if (setting) used.add(setting.key);
           if (setting && lockedRelays[relay]) {
-            const text = settings.current(setting) || '—';
+            const text = lockedSettingText(setting, settings.current(setting));
+            const note = lockedRelayNote(
+              byKey.get(`relay${relay}Time`)?.dormant?.reason,
+              lockedRelays[relay],
+            );
             return (
               <TableCell key={suffix} label={label}>
-                <LockedCell text={text} note={lockedRelays[relay]} />
+                <LockedCell text={text} note={note} />
               </TableCell>
             );
           }
@@ -393,9 +431,13 @@ function RelayTable({
           used.add(setting.key);
           const on = settings.current(setting)[relay] === '1';
           if (lockedRelays[relay]) {
+            const note = lockedRelayNote(
+              byKey.get(`relay${relay}Time`)?.dormant?.reason,
+              lockedRelays[relay],
+            );
             return (
               <TableCell key={key} label={label}>
-                <LockedCell text={on ? 'On' : 'Off'} note={lockedRelays[relay]} />
+                <LockedCell text={on ? 'On' : 'Off'} note={note} />
               </TableCell>
             );
           }
@@ -477,11 +519,17 @@ function RelayTable({
           <TableBody>{rows}</TableBody>
         </DataTable>
       </TableContainer>
-      {Object.entries(lockedRelays).map(([relay, note]) => (
-        <Typography key={relay} variant="labelMedium" tone="muted">
-          Relay {relay}: {note}
-        </Typography>
-      ))}
+      {Object.keys(lockedRelays).length > 0 && (
+        <DormantValuesNote
+          notes={Object.entries(lockedRelays).map(([relay, note]) => ({
+            scope: 'setting',
+            code: 'TRACKER_LOCKED',
+            key: `relay${relay}Time`,
+            label: `Relay ${relay}`,
+            message: lockedRelayNote(byKey.get(`relay${relay}Time`)?.dormant?.reason, note),
+          }))}
+        />
+      )}
       {rest.length > 0 && <FieldGrid settings={settings} fields={rest} maxRelays={maxRelays} />}
     </Stack>
   );
@@ -589,7 +637,7 @@ function RelayCards({
                 ) : null}
               </Inline>
 
-              {nameCell ? nameCell(relay) : null}
+              {nameCell && !isLocked ? nameCell(relay) : null}
 
               {relay > 2 ? (
                 <Typography variant="bodyMedium" tone="muted">
@@ -598,9 +646,113 @@ function RelayCards({
                     : 'Tracker 1 relay (commanded by Relay 1): times are set at the Tracker hardware.'}
                 </Typography>
               ) : isLocked ? (
-                <Typography variant="bodyMedium" tone="muted">
-                  {lockedNote}
-                </Typography>
+                <Stack gap={10}>
+                  <DormantValuesNote
+                    message={lockedRelayNote(timeField?.dormant?.reason, lockedNote)}
+                  />
+                  {timeField && (
+                    <Inline gap={8} align="center" justify="space-between">
+                      <Typography variant="labelMedium" tone="muted" style={{ fontWeight: 600 }}>
+                        Strike time (seconds)
+                      </Typography>
+                      <Typography variant="bodyMedium" tone="muted">
+                        {lockedSettingText(timeField, settings.current(timeField))}
+                      </Typography>
+                    </Inline>
+                  )}
+                  {toneFields.some((t) => t.setting) && (
+                    <Stack gap={4}>
+                      <Typography variant="labelMedium" tone="muted" style={{ fontWeight: 600 }}>
+                        Tone to open
+                      </Typography>
+                      <div
+                        style={{
+                          display: 'grid',
+                          gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+                          gap: 6,
+                        }}
+                      >
+                        {toneFields.map(({ suffix, label, setting }) =>
+                          setting ? (
+                            <Inline key={suffix} gap={6} align="center" justify="space-between">
+                              <Typography variant="labelMedium" tone="muted">
+                                {label}
+                              </Typography>
+                              <Typography variant="bodyMedium" tone="muted">
+                                {lockedSettingText(setting, settings.current(setting))}
+                              </Typography>
+                            </Inline>
+                          ) : null,
+                        )}
+                      </div>
+                    </Stack>
+                  )}
+                  {(rangeFromField || rangeToField) && (
+                    <Stack gap={4}>
+                      <Typography variant="labelMedium" tone="muted" style={{ fontWeight: 600 }}>
+                        Entry code range
+                      </Typography>
+                      <div
+                        style={{
+                          display: 'grid',
+                          gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+                          gap: 6,
+                        }}
+                      >
+                        {rangeFromField && (
+                          <Inline gap={6} align="center" justify="space-between">
+                            <Typography variant="labelMedium" tone="muted">
+                              From
+                            </Typography>
+                            <Typography variant="bodyMedium" tone="muted">
+                              {lockedSettingText(rangeFromField, settings.current(rangeFromField))}
+                            </Typography>
+                          </Inline>
+                        )}
+                        {rangeToField && (
+                          <Inline gap={6} align="center" justify="space-between">
+                            <Typography variant="labelMedium" tone="muted">
+                              To
+                            </Typography>
+                            <Typography variant="bodyMedium" tone="muted">
+                              {lockedSettingText(rangeToField, settings.current(rangeToField))}
+                            </Typography>
+                          </Inline>
+                        )}
+                      </div>
+                    </Stack>
+                  )}
+                  {(postalField || rotaryField) && (
+                    <Stack gap={4}>
+                      <Typography variant="labelMedium" tone="muted" style={{ fontWeight: 600 }}>
+                        Activated by
+                      </Typography>
+                      <div
+                        style={{
+                          display: 'grid',
+                          gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+                          gap: 6,
+                        }}
+                      >
+                        {RELAY_BITS.map(([key, bitLabel]) => {
+                          const setting = byKey.get(key);
+                          if (!setting) return null;
+                          const on = settings.current(setting)[relay] === '1';
+                          return (
+                            <Inline key={key} gap={6} align="center" justify="space-between">
+                              <Typography variant="labelMedium" tone="muted">
+                                {bitLabel}
+                              </Typography>
+                              <Typography variant="bodyMedium" tone="muted">
+                                {on ? 'On' : 'Off'}
+                              </Typography>
+                            </Inline>
+                          );
+                        })}
+                      </div>
+                    </Stack>
+                  )}
+                </Stack>
               ) : (
                 <>
                   {timeField && (
@@ -799,6 +951,8 @@ export function GateSettingsEditor({
       ]
     : presentGroups;
   const hiddenDisplay = displayMode === 'single' ? 'Display (8 line)' : 'Display (single line)';
+  const hiddenDisplayNote =
+    view === 'display' ? unselectedDisplayTabNote(shown, settings.current, displayMode) : null;
   const wanted =
     is1812 && view === 'prefs'
       ? orderedGroups
@@ -845,6 +999,9 @@ export function GateSettingsEditor({
         </Alert>
       ))}
       <SettingsBar settings={settings} gapi={gapi} onReload={onReload} blocked={blocked} />
+      {view === 'display' && (
+        <DormantValuesNote title="Unselected LCD layout" message={hiddenDisplayNote} />
+      )}
       {view === 'display'
         ? wanted.map((group) => (
             <Stack key={group} gap={12}>

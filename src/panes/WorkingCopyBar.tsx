@@ -20,6 +20,7 @@ import { errorText, TRANSFER_TIMEOUT_MS, useReadOnly, type GateApi } from '../ap
 import { useBackLayer } from '../back.ts';
 import { useConfirm } from '../Confirm.tsx';
 import { ChangesDiffTable } from './ChangesDiffTable.tsx';
+import { DormantValuesNote } from '../settings/DormantValuesNote.tsx';
 import {
   accountFenceMessage,
   buildSendBody,
@@ -506,6 +507,7 @@ function SendSummary({
         </Alert>
       )}
       <SendBlockersAlert sendBlockers={sendBlockers} />
+      <DormantValuesNote notes={preview.notes} title="Stored values not currently active" />
       {fenceLabel && <Alert severity="warning">{accountFenceMessage(fenceLabel)}</Alert>}
       {preview.checkGateFirst && (
         <Alert severity="info">

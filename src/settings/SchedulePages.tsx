@@ -3,6 +3,7 @@ import { Select, SelectOption, TextField } from 'material/react';
 import type { GatePrefs, GateSettingRow } from '../types.ts';
 import { useGateCapabilities, type GateApi } from '../api.ts';
 import { relayLabel, trackerOf, trackerRelays } from '../format.ts';
+import { clearScopedRelaySetting, collectPageDormancyNotes } from '../lib/dormancy-draft.ts';
 import { setWeekday } from '../lib/prefs-forms.ts';
 import { MobileFilterChip } from '../panes/MobilePrimitives.tsx';
 import { usePhone } from '../phone.ts';
@@ -18,6 +19,7 @@ import {
   Typography,
   usePageDisabled,
 } from '../ui/index.ts';
+import { DormantValuesNote } from './DormantValuesNote.tsx';
 import {
   Box,
   cardTintStyle,
@@ -56,22 +58,70 @@ const relayRanges = (relays: number[]) =>
     .join(', ');
 
 /**
- * Hold Open unset: no times, no days, and the shown relays off for every row (hidden relays stay as they are).
- *
- * @param shown - `number[]` value.
- * @returns Rendered React element.
+ * Codec-accurate scoped Clear for Hold Open (`R-12`): clears schedule begin/end/days and only
+ * available `holdOpenRelay*` keys, leaving unavailable expansion relays untouched.
  */
-const holdOpenClear = (shown: number[]) => (setting: GateSettingRow) => {
+export function holdOpenClearValue(
+  setting: GateSettingRow,
+  currentValue: string,
+  availableRelays: ReadonlySet<number>,
+): string | undefined {
+  if (!setting.editable) return undefined;
   if (setting.key.endsWith('Begin') || setting.key.endsWith('End')) return '';
   if (setting.key.endsWith('Days')) return '';
-  const relay = /^holdOpenRelay(\d+)$/.exec(setting.key);
-  return relay && shown.includes(Number(relay[1])) ? '00000000' : undefined;
-};
+  return clearScopedRelaySetting(setting.key, currentValue, availableRelays);
+}
+
+/**
+ * Codec-accurate scoped Clear for Security Levels (`R-12`):
+ * - Scoped strictly to the rendered time zones (`tz1..4`) of the selected `level`.
+ * - Uses `clearScopedRelaySetting` on `sec*tz*Relays` position masks so dormant relay bits stay intact.
+ * - Leaves `sec*tz*Floors` untouched whenever `showFloors === false` (even if edited).
+ */
+export function securityClearValue(
+  setting: GateSettingRow,
+  currentValue: string,
+  opts: {
+    level: number | undefined;
+    showFloors: boolean;
+    availableRelays: ReadonlySet<number>;
+  },
+): string | undefined {
+  if (!setting.editable || opts.level === undefined) return undefined;
+  const match = /^sec(\d+)tz([1-4])(Begin|End|Days|Relays|Floors)$/.exec(setting.key);
+  if (!match || Number(match[1]) !== opts.level) return undefined;
+  const field = match[3];
+  if (field === 'Begin' || field === 'End' || field === 'Days') return '';
+  if (field === 'Relays') {
+    return clearScopedRelaySetting(setting.key, currentValue, opts.availableRelays);
+  }
+  if (field === 'Floors') return opts.showFloors ? '' : undefined;
+  return undefined;
+}
+
+/**
+ * Plain-English `"hidden on this page"` hint for stored `sec*tz*Floors` values when `Floors`
+ * is turned off in Gate configuration (page-only visibility, not board dormancy).
+ */
+export function hiddenSecurityFloorsHint(
+  fields: readonly GateSettingRow[],
+  current: (row: GateSettingRow) => string,
+  showFloors: boolean,
+): string | null {
+  if (showFloors) return null;
+  const count = fields.filter(
+    (row) => /^sec\d+tz\d+Floors$/.test(row.key) && !row.secret && current(row).trim() !== '',
+  ).length;
+  if (count === 0) return null;
+  const noun = count === 1 ? 'floor assignment is' : 'floor assignments are';
+  return `${count} stored ${noun} hidden on this page because Floors is turned off in Gate configuration. Stored values are kept.`;
+}
 
 interface HoldOpenPageProps {
   gapi: GateApi;
   relays: number[];
   relayLabels?: Record<string, string | undefined>;
+  prefs?: GatePrefs;
 }
 
 /**
@@ -82,11 +132,19 @@ interface HoldOpenPageProps {
  * @param props.gapi - Gate-scoped API fetch helper.
  * @param props.relays - Relays.
  * @param [props.relayLabels] - Configured relay labels.
+ * @param [props.prefs] - Gate preferences (used for Tracker relay availability).
  * @returns Rendered React element.
  */
-export function HoldOpenPage({ gapi, relays: shown, relayLabels }: HoldOpenPageProps) {
+export function HoldOpenPage({ gapi, relays: shown, relayLabels, prefs }: HoldOpenPageProps) {
+  const capabilities = useGateCapabilities();
   const settings = useGateSettings(gapi);
   const relays = shown.map((relay) => settings.field(`holdOpenRelay${relay}`));
+  const shownRelays = new Set(shown);
+  const boardFields = settings.reply?.fields ?? settings.fields;
+  const holdOpenKeys = boardFields
+    .filter((setting) => setting.group === 'Hold Open' || /^holdOpenRelay\d+$/.test(setting.key))
+    .map((setting) => setting.key);
+  const holdOpenNotes = collectPageDormancyNotes(settings, capabilities, prefs, holdOpenKeys);
   return (
     <GroupPage
       settings={settings}
@@ -94,7 +152,8 @@ export function HoldOpenPage({ gapi, relays: shown, relayLabels }: HoldOpenPageP
       title="Hold Open"
       help="holdOpen"
       bare
-      clearValue={holdOpenClear(shown)}
+      notice={<DormantValuesNote notes={holdOpenNotes} />}
+      clearValue={(setting, cur) => holdOpenClearValue(setting, cur, shownRelays)}
       intro={`Set begin/end times and days for each schedule row (7 rows + the Holiday row), and which relays (${relayRanges(shown)}) it holds open. Leave a row's times blank to disable it. ${CLEAR_NOTE} ${EDITS_NOTE}`}
     >
       <Stack gap={10} style={{ width: '100%', maxWidth: 680 }}>
@@ -300,17 +359,27 @@ export function RelayElevatorPage({ gapi, prefs }: RelayElevatorPageProps) {
   const capabilities = useGateCapabilities();
   const settings = useGateSettings(gapi);
   const relays = trackerRelays(trackerOf(prefs), capabilities);
+  const shownRelays = new Set(relays);
+  const boardFields = settings.reply?.fields ?? settings.fields;
+  const relayElevKeys = boardFields
+    .filter(
+      (setting) => setting.group === 'Relay Elevator' || /^relay\d+Elevators$/.test(setting.key),
+    )
+    .map((setting) => setting.key);
+  const relayElevNotes = collectPageDormancyNotes(settings, capabilities, prefs, relayElevKeys);
   return (
     <GroupPage
       settings={settings}
       group="Relay Elevator"
       title="Relay / Elevator"
       help="relayElevator"
-      clearValue={(setting) =>
-        relays.includes(Number(/^relay(\d+)Elevators$/.exec(setting.key)?.[1]))
+      notice={<DormantValuesNote notes={relayElevNotes} />}
+      clearValue={(setting) => {
+        const match = /^relay(\d+)Elevators$/.exec(setting.key);
+        return match && setting.editable && shownRelays.has(Number(match[1]))
           ? '00000000'
-          : undefined
-      }
+          : undefined;
+      }}
       intro={`Check which elevators (1–8) each relay controls. Relays 3–18 show when their Tracker box is ticked on the Relays page. ${CLEAR_NOTE} ${EDITS_NOTE}`}
     >
       <Head
@@ -360,6 +429,7 @@ interface SecurityPageProps {
   floors: boolean;
   relays: number[];
   relayLabels?: Record<string, string | undefined>;
+  prefs?: GatePrefs;
 }
 
 /**
@@ -372,6 +442,7 @@ interface SecurityPageProps {
  * @param props.floors - Floors.
  * @param props.relays - Relays.
  * @param [props.relayLabels] - Configured relay labels.
+ * @param [props.prefs] - Gate preferences (used for Tracker relay availability).
  * @returns Rendered React element.
  */
 export function SecurityPage({
@@ -379,11 +450,28 @@ export function SecurityPage({
   floors: showFloors,
   relays: shown,
   relayLabels,
+  prefs,
 }: SecurityPageProps) {
   const phone = usePhone();
   const pageDisabled = usePageDisabled();
+  const capabilities = useGateCapabilities();
   const settings = useGateSettings(gapi);
-  const hol = settings.field(HOL_FOR_SL)?.value === 'Yes';
+  const holForSlRow = settings.field(HOL_FOR_SL);
+  const hol = holForSlRow ? settings.current(holForSlRow) === 'Yes' : false;
+  const shownRelays = new Set(shown);
+  const boardFields = settings.reply?.fields ?? settings.fields;
+  const securityKeys = boardFields
+    .filter((setting) => setting.group === 'Security' || /^sec\d+tz\d+/.test(setting.key))
+    .map((setting) => setting.key);
+  const securityNotes = collectPageDormancyNotes(settings, capabilities, prefs, securityKeys);
+  const floorsHint = hiddenSecurityFloorsHint(boardFields, settings.current, showFloors);
+  const notice =
+    securityNotes.length > 0 || floorsHint ? (
+      <Stack gap={8}>
+        <DormantValuesNote notes={securityNotes} />
+        <DormantValuesNote title="Hidden on this page" message={floorsHint} />
+      </Stack>
+    ) : null;
   const levels = [
     ...new Set(
       settings.fields
@@ -427,6 +515,18 @@ export function SecurityPage({
       title="Security Levels"
       help="security"
       bare
+      notice={notice}
+      clearValue={(setting, cur) =>
+        securityClearValue(setting, cur, { level, showFloors, availableRelays: shownRelays })
+      }
+      clearConfirm={
+        level !== undefined
+          ? {
+              title: `Clear Level ${String(level).padStart(2, '0')} settings?`,
+              body: `Clear resets Level ${String(level).padStart(2, '0')}'s shown settings back to unset while keeping other levels, unavailable relays, and hidden floors unchanged.`,
+            }
+          : undefined
+      }
       buttons={picker}
       intro={`Pick a level (02–30) and edit each of its 4 time zones: begin/end times, days, ${
         showFloors

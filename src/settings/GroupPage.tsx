@@ -26,7 +26,8 @@ import type { GateSettings } from './useGateSettings.ts';
 
 export const DAY_LETTERS: readonly string[] = DAY_MASK_LETTERS;
 export const DAY_NAMES: readonly string[] = DAY_MASK_NAMES;
-export const CLEAR_NOTE = 'Clear sets every setting on this page back to unset.'; // the gate stores relays 0-18; values for the others are kept unchanged
+export const CLEAR_NOTE =
+  'Clear resets settings shown on this page back to unset while keeping values that are not shown unchanged.';
 
 export const UNSAVED_BG = 'color-mix(in srgb, var(--mtrl-sys-color-primary) 14%, transparent)';
 export const PENDING_BG = 'color-mix(in srgb, var(--mtrl-sys-color-success) 14%, transparent)';
@@ -288,6 +289,30 @@ export const setBit = (bits: string, i: number, on: boolean) => {
   return flags.join('');
 };
 
+export interface ClearPlanEntry {
+  setting: GateSettingRow;
+  value: string;
+}
+
+/**
+ * Pure single source of truth for `GroupPage` Clear eligibility: includes only editable rows whose
+ * scoped `clearValue(setting, currentValue)` returns a value that differs from the current draft.
+ */
+export function clearPlan(
+  fields: readonly GateSettingRow[],
+  current: (setting: GateSettingRow) => string,
+  clearValue: (setting: GateSettingRow, currentValue: string) => string | undefined,
+): ClearPlanEntry[] {
+  const entries: ClearPlanEntry[] = [];
+  for (const setting of fields) {
+    if (!setting.editable) continue;
+    const cur = current(setting);
+    const next = clearValue(setting, cur);
+    if (next !== undefined && next !== cur) entries.push({ setting, value: next });
+  }
+  return entries;
+}
+
 interface GroupPageProps {
   title: string;
   intro: ReactNode;
@@ -296,7 +321,11 @@ interface GroupPageProps {
   buttons?: ReactNode;
   /** Optional control placed to the left of the red Clear button in the title row (e.g. Facility Codes switch). */
   headerRight?: ReactNode;
-  clearValue?: (setting: GateSettingRow) => string | undefined;
+  /** Optional notice (e.g. `<DormantValuesNote>`) rendered above the table/cards. */
+  notice?: ReactNode;
+  clearValue?: (setting: GateSettingRow, currentValue: string) => string | undefined;
+  /** Optional custom confirmation title and body for the Clear dialog. */
+  clearConfirm?: { title?: string; body?: string };
   help?: string;
   /** When true, renders `children` directly instead of wrapping in a `<TableContainer><DataTable>`. */
   bare?: boolean;
@@ -310,7 +339,9 @@ export function GroupPage({
   group,
   buttons,
   headerRight,
+  notice,
   clearValue,
+  clearConfirm,
   help,
   bare = false,
   children,
@@ -348,13 +379,8 @@ export function GroupPage({
     save,
     discard,
   });
-  const canClear = Boolean(
-    clearValue &&
-    fields.some((setting) => {
-      const v = clearValue(setting);
-      return v !== undefined && settings.current(setting) !== v;
-    }),
-  );
+  const plannedClear = clearValue ? clearPlan(fields, settings.current, clearValue) : [];
+  const canClear = plannedClear.length > 0;
   const info = !settings.reply
     ? ''
     : settings.saving
@@ -403,16 +429,15 @@ export function GroupPage({
               onClick={async () => {
                 if (
                   !(await confirm({
-                    title: `Clear all ${title} settings?`,
-                    body: CLEAR_NOTE,
+                    title: clearConfirm?.title ?? `Clear all ${title} settings?`,
+                    body: clearConfirm?.body ?? CLEAR_NOTE,
                     action: 'Clear',
                     color: 'red',
                   }))
                 )
                   return;
-                for (const setting of fields) {
-                  const v = clearValue(setting);
-                  if (v !== undefined) settings.edit(setting, v);
+                for (const { setting, value } of plannedClear) {
+                  settings.edit(setting, value);
                 }
                 setSaved('');
                 setSaveError('');
@@ -460,6 +485,7 @@ export function GroupPage({
         lockedFields={settings.lockedByReload}
       />
       {saveError && <Alert severity="error">{saveError}</Alert>}
+      {settings.reply && notice}
       {settings.reply &&
         fields.length > 0 &&
         (bare ? (

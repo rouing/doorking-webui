@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react';
 import { Button, Select, SelectOption, Switch, TextField } from 'material/react';
 import { usHolidaysForYear } from '../lib/shared.ts';
-import type { GateSettingRow } from '../types.ts';
-import type { GateApi } from '../api.ts';
+import type { GatePrefs, GateSettingRow } from '../types.ts';
+import { useGateCapabilities, type GateApi } from '../api.ts';
 import { useConfirm } from '../Confirm.tsx';
 import { HelpTip } from '../HelpTip.tsx';
+import { collectPageDormancyNotes } from '../lib/dormancy-draft.ts';
 import { usePhone } from '../phone.ts';
 import {
   Inline,
@@ -15,6 +16,7 @@ import {
   Typography,
   usePageDisabled,
 } from '../ui/index.ts';
+import { DormantValuesNote } from './DormantValuesNote.tsx';
 import { cardTintStyle, CLEAR_NOTE, GroupPage, rowState, settingStatusPill } from './GroupPage.tsx';
 import { useGateSettings, type GateSettings } from './useGateSettings.ts';
 
@@ -206,6 +208,7 @@ function HolidaysForSecurity({ settings }: HolidaysForSecurityProps) {
 
 interface HolidaysPageProps {
   gapi: GateApi;
+  prefs?: GatePrefs;
 }
 
 /**
@@ -215,9 +218,10 @@ interface HolidaysPageProps {
  * @param props - Component props.
  * @returns Rendered React element.
  */
-export function HolidaysPage({ gapi }: HolidaysPageProps) {
+export function HolidaysPage({ gapi, prefs }: HolidaysPageProps) {
   const phone = usePhone();
   const pageDisabled = usePageDisabled();
+  const capabilities = useGateCapabilities();
   const settings = useGateSettings(gapi);
   const thisYear = new Date().getFullYear();
   const [year, setYear] = useState(thisYear);
@@ -225,6 +229,11 @@ export function HolidaysPage({ gapi }: HolidaysPageProps) {
   const holidayFields = settings.fields.filter(
     (setting) => setting.group === 'Holidays' && setting.key !== HOL_FOR_SL,
   );
+  const holForSlRow = settings.field(HOL_FOR_SL);
+  const holidayNotes = collectPageDormancyNotes(settings, capabilities, prefs, [
+    ...(holForSlRow ? [HOL_FOR_SL] : []),
+    ...holidayFields.map((setting) => setting.key),
+  ]);
   const fillYear = () => {
     holidayFields.forEach((setting, index) => {
       const holiday = yearHolidays[index];
@@ -238,7 +247,8 @@ export function HolidaysPage({ gapi }: HolidaysPageProps) {
       title="Holidays"
       help="holidays"
       bare
-      clearValue={(setting) => (setting.key === HOL_FOR_SL ? undefined : '')}
+      notice={<DormantValuesNote notes={holidayNotes} />}
+      clearValue={(setting) => (!setting.editable || setting.key === HOL_FOR_SL ? undefined : '')}
       buttons={
         <Inline gap={8} align="center" wrap>
           <Select
@@ -284,6 +294,16 @@ export function HolidaysPage({ gapi }: HolidaysPageProps) {
   );
 }
 
+/**
+ * Scoped Clear for Facility Codes (`R-12`): when the enable switch is off (`enabled === false`),
+ * stored `facilityCode1..10` values are left untouched even if an edited code stays visible.
+ */
+export function facilityClearValue(setting: GateSettingRow, enabled: boolean): string | undefined {
+  if (!setting.editable) return undefined;
+  if (setting.key === 'facilityEnabled') return 'No';
+  return enabled ? '' : undefined;
+}
+
 interface FacilityPageProps {
   gapi: GateApi;
 }
@@ -297,6 +317,7 @@ interface FacilityPageProps {
  */
 export function FacilityPage({ gapi }: FacilityPageProps) {
   const pageDisabled = usePageDisabled();
+  const capabilities = useGateCapabilities();
   const settings = useGateSettings(gapi);
   const fields = settings.fields.filter((setting) => setting.group === 'Facility Codes');
   const toggleField = fields.find((f) => f.key === 'facilityEnabled');
@@ -304,6 +325,12 @@ export function FacilityPage({ gapi }: FacilityPageProps) {
   const codeFields = fields.filter((f) => f.key !== 'facilityEnabled');
   // Codes with an unsaved change stay visible, so Save never sends a value the page does not show.
   const showCodes = enabled || codeFields.some((f) => f.key in settings.edits);
+  const facilityNotes = collectPageDormancyNotes(
+    settings,
+    capabilities,
+    undefined,
+    codeFields.map((setting) => setting.key),
+  );
 
   return (
     <GroupPage
@@ -312,6 +339,7 @@ export function FacilityPage({ gapi }: FacilityPageProps) {
       title="Facility Codes"
       help="facility"
       bare
+      notice={<DormantValuesNote notes={facilityNotes} />}
       headerRight={
         toggleField && (
           <Switch
@@ -322,7 +350,11 @@ export function FacilityPage({ gapi }: FacilityPageProps) {
           />
         )
       }
-      clearValue={(setting) => (setting.key === 'facilityEnabled' ? 'No' : '')}
+      clearValue={(setting) => facilityClearValue(setting, enabled)}
+      clearConfirm={{
+        title: 'Clear Facility Codes settings?',
+        body: 'Clear resets settings shown under the active Facility Codes switch back to unset while keeping stored codes unchanged when the switch is off.',
+      }}
       intro={`Enable facility codes and set up to 10 values (000–255; blank = unused). For MicroPLUS transmitters, leave off the leading 0 of the 4-digit facility code (0124 → 124). ${CLEAR_NOTE} Edits go to the working copy.`}
     >
       {showCodes && (

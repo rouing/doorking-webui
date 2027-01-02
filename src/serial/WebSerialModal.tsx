@@ -52,6 +52,7 @@ import {
   webSerialSendAllowed,
 } from '../lib/send-state.ts';
 import { OverwriteConfirmBody, SendBlockersAlert } from '../panes/WorkingCopyBar.tsx';
+import { DormantValuesNote } from '../settings/DormantValuesNote.tsx';
 
 import {
   isSendVerificationMismatch,
@@ -861,6 +862,10 @@ export function WebSerialModal({
                     <SendBlockersAlert
                       sendBlockers={sendPreview.sendBlockers}
                       tableMaxHeight={180}
+                    />
+                    <DormantValuesNote
+                      notes={sendPreview.notes}
+                      title="Stored values not currently active"
                     />
                     {sendPreview.changes && sendPreview.changes.length > 0 && (
                       <ChangesDiffTable

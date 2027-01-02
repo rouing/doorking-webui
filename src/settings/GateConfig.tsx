@@ -3,6 +3,7 @@ import { PrefsReloadContext } from '../gate-data.ts';
 import { createEditModel, reduceEditModel, requestBody, shownValues } from '../lib/form-edits.ts';
 import { Button, Select, SelectOption, Switch, TextField } from 'material/react';
 import type {
+  DormantNote,
   GateCapabilities,
   GateConfig as Config,
   GateFeatures,
@@ -23,6 +24,7 @@ import {
 } from '../lib/shared.ts';
 import { usePhone } from '../phone.ts';
 import { Alert, FieldRow, Inline, Stack, Typography, usePageDisabled } from '../ui/index.ts';
+import { DormantValuesNote } from './DormantValuesNote.tsx';
 import { areaCodeOptionsFor, sanitizeGateConfigForCapabilities } from './gate-config-helpers.ts';
 import { DroppedEditsNotice, FieldGrid, SettingCard, ToggleRow } from './settings-primitives.tsx';
 
@@ -39,6 +41,60 @@ export const CONFIG_LABELS: Partial<Record<keyof Config, string>> = {
   antiPassBack: 'Anti-passback',
   interface1816: 'Interface 1816/1820',
 };
+
+/**
+ * Merges server-provided `prefs.notes` (excluding Tracker when shown inline) with the client-side
+ * check for hidden non-default `areaCodes` settings.
+ */
+export function gateConfigDormancyNotes(input: {
+  serverNotes?: readonly DormantNote[] | null;
+  areaCodesHidden: boolean;
+  savedAreaCodes: string;
+  defaultAreaCodes: string;
+  is1812: boolean;
+  includeTracker: boolean;
+}): DormantNote[] {
+  const out: DormantNote[] = [];
+  for (const note of input.serverNotes ?? []) {
+    if (!input.includeTracker && note.scope === 'tracker') continue;
+    out.push(note);
+  }
+  if (
+    !input.is1812 &&
+    input.areaCodesHidden &&
+    input.savedAreaCodes &&
+    input.savedAreaCodes !== input.defaultAreaCodes
+  ) {
+    out.push({
+      scope: 'gateConfig',
+      code: 'CAPABILITY_UNSUPPORTED',
+      key: 'areaCodes',
+      label: 'Area Codes',
+      message: `Area codes is saved as "${input.savedAreaCodes}", which is hidden for this gate profile.`,
+    });
+  }
+  return out;
+}
+
+/**
+ * Separate plain-English `"hidden on this page"` hint for `prefs.features` (`floors` / `elevators`).
+ * Page visibility toggles do NOT indicate board dormancy.
+ */
+export function hiddenFeaturesHint(
+  features: GateFeatures,
+  supportsElevators: boolean,
+): string | null {
+  if (!supportsElevators) return null;
+  const hidden: string[] = [];
+  if (!features.floors) {
+    hidden.push('Floors (Residents Floor column and Security Levels Floors column)');
+  }
+  if (!features.elevators) {
+    hidden.push('Elevators (Residents Elevator column, Elevator Reference, and Relay / Elevator)');
+  }
+  if (hidden.length === 0) return null;
+  return `${hidden.join(' and ')} ${hidden.length === 1 ? 'is' : 'are'} hidden on this page; nothing on the gate changes and stored values are kept.`;
+}
 
 interface ConfigFieldsProps {
   config: Record<string, string>;
@@ -528,6 +584,16 @@ export function GateConfig({
           {mismatch} They must match, or pulls and sends fail.
         </Alert>
       ))}
+      <DormantValuesNote
+        notes={gateConfigDormancyNotes({
+          serverNotes: prefs.notes,
+          areaCodesHidden: !is1812 && areaCodeOptionsFor(caps, savedCfg.areaCodes).hidden,
+          savedAreaCodes: saved('areaCodes'),
+          defaultAreaCodes: defaults.areaCodes || '',
+          is1812,
+          includeTracker: is1812 || hideTracker,
+        })}
+      />
       {prefsReload.failed && (
         <Alert severity="error" role="alert">
           <Inline gap={8} align="center" wrap>
@@ -584,16 +650,14 @@ export function GateConfig({
             description={`Shows the "Additional relays" choices on the Relays page. ${trackerSyncNote(gate.dkCloudEnabled)}`}
           />
           {!tracker && (prefs.tracker?.tracker1 || prefs.tracker?.tracker2) && (
-            <Typography variant="bodySmall" tone="muted">
-              Stored while Tracker is off:{' '}
-              {[
+            <DormantValuesNote
+              message={`Stored while Tracker is off: ${[
                 prefs.tracker?.tracker2 ? 'Tracker 2 (relays 3–10)' : '',
                 prefs.tracker?.tracker1 ? 'Tracker 1 (relays 11–18)' : '',
               ]
                 .filter(Boolean)
-                .join(' and ')}
-              .
-            </Typography>
+                .join(' and ')}.`}
+            />
           )}
           {trackerError && <Alert severity="error">{trackerError}</Alert>}
         </Stack>
@@ -643,6 +707,10 @@ export function GateConfig({
             )}
           </Inline>
           {featuresError && <Alert severity="error">{featuresError}</Alert>}
+          <DormantValuesNote
+            title="Hidden on this page"
+            message={hiddenFeaturesHint(features, caps?.supportsElevators === true)}
+          />
         </Stack>
       )}
 

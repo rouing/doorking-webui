@@ -12,6 +12,7 @@ import { errorText, type GateApi } from '../api.ts';
 import { useConfirm } from '../Confirm.tsx';
 import { fmtTime } from '../format.ts';
 import { isSeries1812, SCHEDULE_ACTIONS } from '../lib/shared.ts';
+import { DormantValuesNote } from '../settings/DormantValuesNote.tsx';
 import { SERIES1812_SCHEDULE_TCP_NOTE } from '../settings/relay-names-1812.ts';
 import {
   Alert,
@@ -310,10 +311,9 @@ export function Schedules({
             />
           </Inline>
           {editing !== null && pausedActions.length > 0 && (
-            <Typography variant="bodySmall" tone="muted">
-              Stored on this schedule but paused right now:{' '}
-              {pausedActions.map((action) => NAMES[action]).join(', ')}. Saving preserves them.
-            </Typography>
+            <DormantValuesNote
+              message={`Stored on this schedule but paused right now: ${pausedActions.map((action) => NAMES[action]).join(', ')}. Saving preserves them.`}
+            />
           )}
           {formError && <Alert severity="error">{formError}</Alert>}
           <Inline gap={12} align="center" wrap>

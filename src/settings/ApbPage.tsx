@@ -1,9 +1,10 @@
 import type { ReactNode } from 'react';
 import { Switch } from 'material/react';
 import { Choice } from '../panes/fields.tsx';
-import type { GateSettingRow } from '../types.ts';
-import type { GateApi } from '../api.ts';
+import type { GatePrefs, GateSettingRow } from '../types.ts';
+import { useGateCapabilities, type GateApi } from '../api.ts';
 import { relayLabel } from '../format.ts';
+import { clearScopedRelaySetting, collectPageDormancyNotes } from '../lib/dormancy-draft.ts';
 import { setWeekday } from '../lib/prefs-forms.ts';
 import { HelpTip } from '../HelpTip.tsx';
 import { usePhone } from '../phone.ts';
@@ -19,6 +20,7 @@ import {
   Typography,
   usePageDisabled,
 } from '../ui/index.ts';
+import { DormantValuesNote } from './DormantValuesNote.tsx';
 import {
   cardTintStyle,
   GroupPage,
@@ -31,7 +33,7 @@ import {
 import { useGateSettings, type GateSettings } from './useGateSettings.ts';
 
 const MAX_RELAYS = 10;
-/** Values Clear sets (every setting on the page back to unset). */
+/** Values Clear resets shown, active APB fields back to unset. */
 const CLEAR: Record<string, string> = {
   apbMode: 'Off',
   apbRelaysIn: '',
@@ -44,6 +46,63 @@ const CLEAR: Record<string, string> = {
   apbScheduleDays: '0000000',
   apbScheduleTime: '',
 };
+const APB_KEYS = Object.keys(CLEAR);
+
+/** Returns true only when `apbMode` is actively enabled (treats `''`, `'Off'`, and raw zero `'? (0x0)'` as off). */
+export function isApbModeOn(value: string): boolean {
+  return value !== '' && value !== 'Off' && value !== '? (0x0)';
+}
+
+/** Explains non-zero unrecognized raw `apbMode` bytes without claiming they are treated as off. */
+export function apbRawModeNote(modeValue: string): string | null {
+  if (!modeValue.startsWith('? (') || modeValue === '? (0x0)') return null;
+  return `Anti-Pass Back mode holds unrecognized raw value ${modeValue}; it is kept as stored until you choose a standard mode.`;
+}
+
+/**
+ * Re-Sync List is a sibling child of `apbMode` (never gated by `apbResyncAll`).
+ * Shown whenever APB is on, or when a stored/edited list value is present.
+ */
+export function shouldShowApbResyncList(
+  apbOn: boolean,
+  listValue: string,
+  hasListEdit: boolean,
+): boolean {
+  return apbOn || listValue.trim() !== '' || hasListEdit;
+}
+
+/**
+ * Codec-accurate scoped Clear for Anti-Pass Back (`R-12`):
+ * - Bases eligibility strictly on parent activation switches (`apbOn`, `counterOn`, `schedOn`), never draft visibility.
+ * - Uses `clearScopedRelaySetting` on `apbRelaysIn`/`apbRelaysOut` so hidden/unavailable relays and raw `'? ('` bytes stay intact.
+ * - Leaves unrecognized raw `apbMode` bytes (`? (...)`) untouched.
+ */
+export function apbClearValue(
+  setting: GateSettingRow,
+  currentValue: string,
+  opts: {
+    apbOn: boolean;
+    counterOn: boolean;
+    schedOn: boolean;
+    availableRelays: ReadonlySet<number>;
+  },
+): string | undefined {
+  if (!setting.editable) return undefined;
+  if (setting.key === 'apbMode') {
+    return opts.apbOn && !currentValue.startsWith('? (') ? CLEAR.apbMode : undefined;
+  }
+  if (!opts.apbOn) return undefined;
+  if (setting.key === 'apbRelaysIn' || setting.key === 'apbRelaysOut') {
+    return clearScopedRelaySetting(setting.key, currentValue, opts.availableRelays);
+  }
+  if (setting.key === 'apbCounterReset') {
+    return opts.counterOn ? CLEAR.apbCounterReset : undefined;
+  }
+  if (setting.key === 'apbScheduleDays' || setting.key === 'apbScheduleTime') {
+    return opts.schedOn ? CLEAR[setting.key] : undefined;
+  }
+  return CLEAR[setting.key];
+}
 /** "?" tip of each row (a key in HELP). */
 const ROW_HELP: Record<string, string> = {
   'True Anti Passback': 'apbMode',
@@ -131,30 +190,30 @@ interface ResyncProps {
   settings: GateSettings;
   all: GateSettingRow;
   list: GateSettingRow;
+  apbOn: boolean;
 }
 
 /**
- * Re-Sync: none, all devices, or a list of up to 5 device numbers.
+ * Re-Sync: sibling controls under Anti-Pass Back mode — Re-Sync All and a list of up to 5 device numbers.
  *
  * @param props - Component props.
  * @param props.settings - Settings map or configuration.
  * @param props.all - All.
  * @param props.list - List of input items.
+ * @param props.apbOn - Whether Anti-Pass Back mode is active.
  * @returns Rendered React element.
  */
-function Resync({ settings, all, list }: ResyncProps) {
+function Resync({ settings, all, list, apbOn }: ResyncProps) {
   const pageDisabled = usePageDisabled();
   const enabled = settings.current(all) === 'Yes';
   const cur = settings.current(list);
-  // Device IDs with an unsaved change stay visible, so Save never sends a value the page does not show.
-  const showList = enabled || (cur !== '' && list.key in settings.edits);
+  const showList = shouldShowApbResyncList(apbOn, cur, list.key in settings.edits);
   const slots = (cur || ',,,,').split(',');
   return (
     <Stack gap={10}>
       <Inline gap={8} align="center" justify="space-between">
         <Typography variant="bodyMedium" tone="muted">
-          Clear in/out state on all devices (optional: restrict to up to 5 specific device IDs
-          below)
+          Clear in/out state on all devices
         </Typography>
         <Switch
           checked={enabled}
@@ -169,7 +228,7 @@ function Resync({ settings, all, list }: ResyncProps) {
       {showList && (
         <Stack gap={6}>
           <Typography variant="labelMedium" tone="muted" style={{ fontWeight: 500 }}>
-            Re-Sync List (optional device IDs)
+            Re-Sync List (up to 5 device IDs)
           </Typography>
           <Inline gap={8} wrap>
             {Array.from({ length: 5 }, (_, i) => (
@@ -214,6 +273,7 @@ interface ApbPageProps {
   gapi: GateApi;
   relayLabels: Record<string, string | undefined>;
   relays: number[];
+  prefs?: GatePrefs;
 }
 
 /**
@@ -224,19 +284,36 @@ interface ApbPageProps {
  * @param props.gapi - Gate-scoped API fetch helper.
  * @param props.relayLabels - Relay labels.
  * @param props.relays - Relays.
+ * @param [props.prefs] - Gate preferences (used for Tracker relay availability).
  * @returns Rendered React element.
  */
-export function ApbPage({ gapi, relayLabels, relays: shown }: ApbPageProps) {
+export function ApbPage({ gapi, relayLabels, relays: shown, prefs }: ApbPageProps) {
   const settings = useGateSettings(gapi);
+  const capabilities = useGateCapabilities();
   const phone = usePhone();
   const pageDisabled = usePageDisabled();
   const name = (relay: number) => relayLabel(relayLabels, relay);
   const modeField = settings.field('apbMode');
-  const apbOn = Boolean(modeField && settings.current(modeField) !== 'Off');
+  const modeValue = modeField ? settings.current(modeField) : '';
+  const apbOn = isApbModeOn(modeValue);
+  const counterEveryField = settings.field('apbCounterEvery');
+  const counterEveryValue = counterEveryField ? settings.current(counterEveryField) : 'Off';
+  const counterOn = counterEveryValue !== '' && counterEveryValue !== 'Off';
   const schedEnabledField = settings.field('apbScheduleEnabled');
   const schedTimeField = settings.field('apbScheduleTime');
   const schedDaysField = settings.field('apbScheduleDays');
   const schedOn = Boolean(schedEnabledField && settings.current(schedEnabledField) === 'Yes');
+  const shownRelays = new Set(shown);
+  const clearValue = (setting: GateSettingRow, currentValue: string) =>
+    apbClearValue(setting, currentValue, {
+      apbOn,
+      counterOn,
+      schedOn,
+      availableRelays: shownRelays,
+    });
+  const apbNotes = collectPageDormancyNotes(settings, capabilities, prefs, APB_KEYS);
+  const rawModeNote = apbRawModeNote(modeValue);
+  const notice = <DormantValuesNote notes={apbNotes} message={rawModeNote} />;
 
   const allRows: ApbRowConfig[] = [
     {
@@ -313,7 +390,7 @@ export function ApbPage({ gapi, relayLabels, relays: shown }: ApbPageProps) {
       label: 'Re-Sync',
       fields: [settings.field('apbResyncAll'), settings.field('apbResyncList')],
       render: ([a, setting]) =>
-        a && setting ? <Resync settings={settings} all={a} list={setting} /> : null,
+        a && setting ? <Resync settings={settings} all={a} list={setting} apbOn={apbOn} /> : null,
       inline: false,
       visible: apbOn,
     },
@@ -360,8 +437,12 @@ export function ApbPage({ gapi, relayLabels, relays: shown }: ApbPageProps) {
   const rows = allRows.filter(
     (entry) => entry.visible || entry.fields.some((field) => field && field.key in settings.edits),
   );
+  const clearConfirm = {
+    title: 'Clear active Anti-Pass Back settings?',
+    body: 'Clear resets settings shown under active switches back to unset while keeping hidden values, unavailable relays, and settings under switched-off options unchanged.',
+  };
   const intro =
-    'Set the anti-pass back mode, In/Out relays (up to 10 each), facility counter, one-time re-sync functions and the scheduled Re-Sync All. Anti-pass back applies only to cards in security levels 02–27; levels 01, 28, 29 and 30 are never limited by it. Clear sets every setting on this page back to unset. Edits go to the working copy (blue = unsaved, green = saved but not sent to the gate).';
+    'Set the anti-pass back mode, In/Out relays (up to 10 each), facility counter, one-time re-sync functions and the scheduled Re-Sync All. Anti-pass back applies only to cards in security levels 02–27; levels 01, 28, 29 and 30 are never limited by it. Clear resets settings shown under active switches back to unset while keeping hidden values and settings under switched-off options unchanged. Edits go to the working copy (blue = unsaved, green = saved but not sent to the gate).';
   if (phone) {
     return (
       <GroupPage
@@ -370,7 +451,9 @@ export function ApbPage({ gapi, relayLabels, relays: shown }: ApbPageProps) {
         title="Anti-Pass Back"
         help="apb"
         bare
-        clearValue={(setting) => CLEAR[setting.key]}
+        notice={notice}
+        clearValue={clearValue}
+        clearConfirm={clearConfirm}
         intro={intro}
       >
         <Stack gap={10} style={{ width: '100%' }}>
@@ -448,7 +531,9 @@ export function ApbPage({ gapi, relayLabels, relays: shown }: ApbPageProps) {
       group="Anti-Pass Back"
       title="Anti-Pass Back"
       help="apb"
-      clearValue={(setting) => CLEAR[setting.key]}
+      notice={notice}
+      clearValue={clearValue}
+      clearConfirm={clearConfirm}
       intro={intro}
     >
       <Head cols={['Setting', 'Value', 'Status']} />

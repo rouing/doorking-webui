@@ -1,4 +1,4 @@
-import { useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Button, IconButton } from 'material/react';
 import type { GateSettingRow } from '../types.ts';
 import { errorText, useDraftActions } from '../api.ts';
@@ -28,6 +28,8 @@ export const DAY_LETTERS: readonly string[] = DAY_MASK_LETTERS;
 export const DAY_NAMES: readonly string[] = DAY_MASK_NAMES;
 export const CLEAR_NOTE =
   'Clear resets settings shown on this page back to unset while keeping values that are not shown unchanged.';
+const CLEAR_STALE_MESSAGE =
+  'Settings changed while the Clear confirmation was open. Review the updated values and try Clear again.';
 
 export const UNSAVED_BG = 'color-mix(in srgb, var(--mtrl-sys-color-primary) 14%, transparent)';
 export const PENDING_BG = 'color-mix(in srgb, var(--mtrl-sys-color-success) 14%, transparent)';
@@ -313,6 +315,41 @@ export function clearPlan(
   return entries;
 }
 
+export interface ClearSnapshot {
+  reply: GateSettings['reply'];
+  key: string;
+}
+
+/** Captures the live settings snapshot and planned Clear targets so a mid-dialog reload or scope change invalidates Clear. */
+export function buildClearSnapshot(
+  reply: GateSettings['reply'],
+  fields: readonly GateSettingRow[],
+  current: (setting: GateSettingRow) => string,
+  plan: readonly ClearPlanEntry[],
+): ClearSnapshot {
+  const fieldKey = fields.map((f) => `${f.key}=${current(f)}`).join('\0');
+  const planKey = plan.map((e) => `${e.setting.key}=${e.value}`).join('\0');
+  return { reply, key: `${fieldKey}\x1f${planKey}` };
+}
+
+/** True when the settings snapshot or planned Clear targets changed since the confirmation dialog opened. */
+export function isClearSnapshotStale(origin: ClearSnapshot, latest: ClearSnapshot): boolean {
+  return origin.reply !== latest.reply || origin.key !== latest.key;
+}
+
+/** Applies `latestPlan` only when the settings snapshot and clear scope are unchanged since confirmation opened. */
+export function applyConfirmedClear(
+  origin: ClearSnapshot,
+  latest: { snapshot: ClearSnapshot; plan: readonly ClearPlanEntry[] },
+  edit: (setting: GateSettingRow, value: string) => void,
+): boolean {
+  if (isClearSnapshotStale(origin, latest.snapshot)) return false;
+  for (const { setting, value } of latest.plan) {
+    edit(setting, value);
+  }
+  return true;
+}
+
 interface GroupPageProps {
   title: string;
   intro: ReactNode;
@@ -348,7 +385,7 @@ export function GroupPage({
 }: GroupPageProps) {
   const isPhone = usePhone();
   const pageDisabled = usePageDisabled();
-  const [dialog, confirm] = useConfirm();
+  const [dialog, confirm, dismiss] = useConfirm();
   const [saved, setSaved] = useState('');
   const [saveError, setSaveError] = useState('');
   const fields = settings.fields.filter((setting) => setting.group === group);
@@ -381,6 +418,22 @@ export function GroupPage({
   });
   const plannedClear = clearValue ? clearPlan(fields, settings.current, clearValue) : [];
   const canClear = plannedClear.length > 0;
+  const clearSnapshot = buildClearSnapshot(settings.reply, fields, settings.current, plannedClear);
+  const latestClearRef = useRef({ snapshot: clearSnapshot, plan: plannedClear });
+  latestClearRef.current = { snapshot: clearSnapshot, plan: plannedClear };
+  const openClearOriginRef = useRef<ClearSnapshot | null>(null);
+
+  const clearSnapshotKey = clearSnapshot.key;
+  useEffect(() => {
+    const origin = openClearOriginRef.current;
+    if (!origin) return;
+    if (isClearSnapshotStale(origin, { reply: settings.reply, key: clearSnapshotKey })) {
+      openClearOriginRef.current = null;
+      dismiss();
+      setSaved('');
+      setSaveError(CLEAR_STALE_MESSAGE);
+    }
+  }, [settings.reply, clearSnapshotKey, dismiss]);
   const info = !settings.reply
     ? ''
     : settings.saving
@@ -427,20 +480,28 @@ export function GroupPage({
               className="dk-tone-error"
               disabled={!canClear || settings.saving || pageDisabled}
               onClick={async () => {
-                if (
-                  !(await confirm({
+                const origin: ClearSnapshot = { ...latestClearRef.current.snapshot };
+                openClearOriginRef.current = origin;
+                try {
+                  const confirmed = await confirm({
                     title: clearConfirm?.title ?? `Clear all ${title} settings?`,
                     body: clearConfirm?.body ?? CLEAR_NOTE,
                     action: 'Clear',
                     color: 'red',
-                  }))
-                )
-                  return;
-                for (const { setting, value } of plannedClear) {
-                  settings.edit(setting, value);
+                  });
+                  if (!confirmed) return;
+                  if (!applyConfirmedClear(origin, latestClearRef.current, settings.edit)) {
+                    setSaved('');
+                    setSaveError(CLEAR_STALE_MESSAGE);
+                    return;
+                  }
+                  setSaved('');
+                  setSaveError('');
+                } finally {
+                  if (openClearOriginRef.current === origin) {
+                    openClearOriginRef.current = null;
+                  }
                 }
-                setSaved('');
-                setSaveError('');
               }}
             >
               Clear

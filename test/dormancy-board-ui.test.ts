@@ -44,9 +44,10 @@ function setTestPhone(phone: boolean): void {
 
 const fakeGapi: GateApi = () => Promise.reject(new Error('unexpected api call'));
 
-const { clearPlan } = await ssr.runner.import<typeof import('../src/settings/GroupPage.tsx')>(
-  '/src/settings/GroupPage.tsx',
-);
+const { applyConfirmedClear, buildClearSnapshot, clearPlan, isClearSnapshotStale } =
+  await ssr.runner.import<typeof import('../src/settings/GroupPage.tsx')>(
+    '/src/settings/GroupPage.tsx',
+  );
 const { apbClearValue, apbRawModeNote, isApbModeOn, shouldShowApbResyncList } =
   await ssr.runner.import<typeof import('../src/settings/ApbPage.tsx')>(
     '/src/settings/ApbPage.tsx',
@@ -855,5 +856,123 @@ describe('DormantValuesNote rendering (A-8)', () => {
   it('returns empty markup when there are no notes or messages', () => {
     const html = renderToStaticMarkup(createElement(DormantValuesNote, { notes: [] }));
     assert.equal(html, '');
+  });
+});
+
+describe('GroupPage stale Clear confirmation guard (R-12)', () => {
+  it('refuses stale Clear when a reload adds hidden relay 11 during confirmation', () => {
+    const shownRelays = new Set([0, 1, 2]); // Tracker 1 off; relay 11 hidden
+    const beforeFields = [
+      row('apbMode', 'Active', { group: 'Anti-Pass Back' }),
+      row('apbRelaysIn', '1', { group: 'Anti-Pass Back' }),
+    ];
+    const beforeReply = {
+      pulled: '2027-01-02T00:00:00Z',
+      saved: '2027-01-02T00:00:00Z',
+      cache: { conflicts: [], files: [] },
+      fields: beforeFields,
+    };
+    const clearFn = (s: GateSettingRow, cur: string) =>
+      apbClearValue(s, cur, {
+        apbOn: true,
+        counterOn: false,
+        schedOn: false,
+        availableRelays: shownRelays,
+      });
+
+    const beforePlan = clearPlan(beforeFields, (s) => s.value, clearFn);
+    assert.deepEqual(
+      beforePlan.map((e) => [e.setting.key, e.value]),
+      [
+        ['apbMode', 'Off'],
+        ['apbRelaysIn', ''],
+      ],
+    );
+    const origin = buildClearSnapshot(beforeReply, beforeFields, (s) => s.value, beforePlan);
+
+    // Background reload arrives while confirm dialog is open: apbRelaysIn becomes '1,11'.
+    const reloadedFields = [
+      row('apbMode', 'Active', { group: 'Anti-Pass Back' }),
+      row('apbRelaysIn', '1,11', { group: 'Anti-Pass Back' }),
+    ];
+    const reloadedReply = { ...beforeReply, fields: reloadedFields };
+    const reloadedPlan = clearPlan(reloadedFields, (s) => s.value, clearFn);
+    const latestSnapshot = buildClearSnapshot(
+      reloadedReply,
+      reloadedFields,
+      (s) => s.value,
+      reloadedPlan,
+    );
+
+    assert.equal(isClearSnapshotStale(origin, latestSnapshot), true);
+    const applied: Array<[string, string]> = [];
+    const ok = applyConfirmedClear(
+      origin,
+      { snapshot: latestSnapshot, plan: reloadedPlan },
+      (s, v) => {
+        applied.push([s.key, v]);
+      },
+    );
+    assert.equal(ok, false);
+    assert.deepEqual(applied, []);
+  });
+
+  it('refuses stale Clear when clearable relay scope changes during confirmation, and applies when unchanged', () => {
+    const fields = [
+      row('apbMode', 'Active', { group: 'Anti-Pass Back' }),
+      row('apbRelaysIn', '1,11', { group: 'Anti-Pass Back' }),
+    ];
+    const reply = {
+      pulled: '2027-01-02T00:00:00Z',
+      saved: '2027-01-02T00:00:00Z',
+      cache: { conflicts: [], files: [] },
+      fields,
+    };
+    const planWithout11 = clearPlan(
+      fields,
+      (s) => s.value,
+      (s, cur) =>
+        apbClearValue(s, cur, {
+          apbOn: true,
+          counterOn: false,
+          schedOn: false,
+          availableRelays: new Set([0, 1, 2]),
+        }),
+    );
+    const planWith11 = clearPlan(
+      fields,
+      (s) => s.value,
+      (s, cur) =>
+        apbClearValue(s, cur, {
+          apbOn: true,
+          counterOn: false,
+          schedOn: false,
+          availableRelays: new Set([0, 2, 11]),
+        }),
+    );
+    const origin = buildClearSnapshot(reply, fields, (s) => s.value, planWithout11);
+    const scopeChanged = buildClearSnapshot(reply, fields, (s) => s.value, planWith11);
+
+    assert.equal(isClearSnapshotStale(origin, scopeChanged), true);
+    const rejected: Array<[string, string]> = [];
+    assert.equal(
+      applyConfirmedClear(origin, { snapshot: scopeChanged, plan: planWith11 }, (s, v) => {
+        rejected.push([s.key, v]);
+      }),
+      false,
+    );
+    assert.deepEqual(rejected, []);
+
+    const applied: Array<[string, string]> = [];
+    assert.equal(
+      applyConfirmedClear(origin, { snapshot: origin, plan: planWithout11 }, (s, v) => {
+        applied.push([s.key, v]);
+      }),
+      true,
+    );
+    assert.deepEqual(applied, [
+      ['apbMode', 'Off'],
+      ['apbRelaysIn', '11'],
+    ]);
   });
 });

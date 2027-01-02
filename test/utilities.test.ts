@@ -34,7 +34,6 @@ import {
   jobLabel,
   phoneFull,
   residentFinder,
-  trackerRelays,
   trackerToggleBody,
 } from '../src/format.ts';
 import { normalizeGateCapabilities } from '@rouing/doorking-protocol/contracts';
@@ -1996,36 +1995,13 @@ test('Wave 2 capability helpers: normalizeCapabilities, serialBaudChoices, connT
   );
 });
 
-test('Wave 2 relay, settings, and page helpers: trackerToggleBody, trackerRelays, openableRelaysOf, filterSettingsByCapabilities, pageShown', () => {
+test('Wave 2 relay, settings, and page helpers: trackerToggleBody, openableRelaysOf, filterSettingsByCapabilities, pageShown', () => {
   const toggled1 = trackerToggleBody('tracker1', true);
   assert.deepEqual(toggled1, { tracker1: true });
   const toggled2 = trackerToggleBody('tracker2', false);
   assert.deepEqual(toggled2, { tracker2: false });
   const toggledOff = trackerToggleBody('tracker1', false);
   assert.deepEqual(toggledOff, { tracker1: false });
-
-  assert.deepEqual(trackerRelays({ enabled: true, tracker1: false, tracker2: true }), []);
-  assert.deepEqual(
-    trackerRelays(
-      { enabled: true, tracker1: false, tracker2: true },
-      normalizeGateCapabilities({ supportsRelay0: false, maxRelays: 19 }),
-    ),
-    [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
-  );
-  assert.deepEqual(
-    trackerRelays(
-      { enabled: true, tracker1: false, tracker2: true },
-      normalizeGateCapabilities({ supportsRelay0: true, maxRelays: 4 }),
-    ),
-    [0, 1, 2, 3],
-  );
-  assert.deepEqual(
-    trackerRelays(
-      { enabled: true, tracker1: true, tracker2: false },
-      normalizeGateCapabilities({ supportsRelay0: false, maxRelays: 3 }),
-    ),
-    [1, 2],
-  );
 
   const row = (key: string, requires?: GateSettingRow['requires']): GateSettingRow => ({
     key,

@@ -57,6 +57,8 @@ export type EditModelEvent<T extends Record<string, unknown>> =
     }
   | { type: 'reloadFailed'; error: string }
   | { type: 'lockFields'; keys: readonly (keyof T)[] }
+  /** Replaces drafts that no longer fully apply and reports each one; never brings back a draft a reload dropped. */
+  | { type: 'correctEdits'; patch: Partial<T> }
   | { type: 'settle' }
   | { type: 'discard'; keys?: readonly (keyof T)[] };
 
@@ -346,6 +348,21 @@ export function reduceEditModel<T extends Record<string, unknown>>(
       return { ...state, reloadStatus: 'failed', reloadError: event.error };
     case 'settle':
       return state;
+    case 'correctEdits': {
+      let entries = state.entries;
+      const corrected = (Object.keys(event.patch) as (keyof T)[]).filter((key) =>
+        hasOwn(state.entries, key),
+      );
+      if (corrected.length === 0) return state;
+      for (const key of corrected) {
+        entries = applySingleEdit(state, entries, key, event.patch[key] as T[keyof T]);
+      }
+      return {
+        ...state,
+        entries,
+        lockedByReload: [...new Set([...state.lockedByReload, ...corrected])],
+      };
+    }
     case 'lockFields': {
       if (event.keys.length === 0) return state;
       const nextEntries = { ...state.entries };
@@ -450,7 +467,9 @@ export function formatDroppedEditsNotice(
   }
   if (lockedFields && lockedFields.length > 0) {
     const lockedLabels = lockedFields.map(String).join(', ');
-    lines.push(`Settings changed elsewhere. Can no longer be edited: ${lockedLabels}.`);
+    lines.push(
+      `Settings changed elsewhere. Unsaved edits that no longer apply were cleared: ${lockedLabels}.`,
+    );
   }
   return lines;
 }

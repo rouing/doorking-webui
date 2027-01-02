@@ -3,6 +3,7 @@ import { Select, SelectOption, Tooltip } from 'material/react';
 import type { BoardInfo, GateCapabilities, GateSettingRow } from '../types.ts';
 import type { GateApi } from '../api.ts';
 import { HelpTip } from '../HelpTip.tsx';
+import { collectPageDormancyNotes } from '../lib/dormancy-draft.ts';
 import { usePhone } from '../phone.ts';
 import {
   Alert,
@@ -984,6 +985,8 @@ export function GateSettingsEditor({
         ? schemaErrors[0]
         : undefined;
   const fwBanners = is1812 ? firmwareBanners1812(boardInfo) : [];
+  const notes1812 =
+    is1812 && view === 'prefs' ? collectPageDormancyNotes(settings, capabilities) : [];
 
   return (
     <Stack gap={isPhone ? 12 : 24}>
@@ -999,6 +1002,7 @@ export function GateSettingsEditor({
         </Alert>
       ))}
       <SettingsBar settings={settings} gapi={gapi} onReload={onReload} blocked={blocked} />
+      <DormantValuesNote notes={notes1812} />
       {view === 'display' && (
         <DormantValuesNote title="Unselected LCD layout" message={hiddenDisplayNote} />
       )}

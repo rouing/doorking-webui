@@ -5117,8 +5117,10 @@ export interface components {
             cache?: Record<string, never>;
             systemFamily?: components["schemas"]["SystemFamily"];
             boardInfo?: components["schemas"]["BoardInfo"] | null;
-            /** @description Opaque keyed HMAC-SHA-256 revision over the decoded settings `{ key, value }` pairs, covering derived values, lock state, intended Tracker strike time, and unmasked secrets. Unrelated resident, card, code, schedule, holiday, or board-info edits do not change it. */
+            /** @description Opaque keyed HMAC-SHA-256 revision over the decoded settings `{ key, value }` pairs and `openableRelays`, covering derived values, lock state, intended Tracker strike time, and unmasked secrets. Unrelated resident, card, code, schedule, or holiday edits do not change it. */
             revision?: string;
+            /** @description Relay indices this gate offers to open, read together with `revision`. Same value as `GateInfo.openableRelays`. A change to this list changes `revision`, so a save that sends the older `expectedRevision` returns `409 SETTINGS_CHANGED`. */
+            openableRelays?: number[];
             /** @description Deduplicated dormancy notes for inactive stored board settings. */
             notes?: components["schemas"]["DormantNote"][];
         };

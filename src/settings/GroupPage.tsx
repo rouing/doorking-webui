@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Button, IconButton } from 'material/react';
 import type { GateSettingRow } from '../types.ts';
 import { errorText, useDraftActions } from '../api.ts';
 import { useConfirm } from '../Confirm.tsx';
 import { HelpTip } from '../HelpTip.tsx';
+import { isWeekdayMask } from '../lib/prefs-forms.ts';
 import { usePhone } from '../phone.ts';
 import {
   Alert,
@@ -212,26 +213,36 @@ export function WeekdayRow({
 }) {
   const pageDisabled = usePageDisabled();
   const isDisabled = disabled || pageDisabled;
+  const unreadable = bits !== '' && !isWeekdayMask(bits);
+  const noteId = useId();
   return (
-    <div className="dk-weekday-grid">
-      {DAY_LETTERS.map((letter, day) => {
-        const active = bits[day] === '1';
-        return (
-          <button
-            key={day}
-            type="button"
-            className={active ? 'dk-weekday-btn dk-weekday-btn-active' : 'dk-weekday-btn'}
-            disabled={isDisabled}
-            role="checkbox"
-            aria-checked={active}
-            aria-label={`${labelPrefix} ${DAY_NAMES[day]}`}
-            onClick={() => onToggle(day, !active)}
-          >
-            {letter}
-          </button>
-        );
-      })}
-    </div>
+    <>
+      <div
+        className="dk-weekday-grid"
+        role="group"
+        aria-label={`${labelPrefix} days`}
+        aria-describedby={unreadable ? noteId : undefined}
+      >
+        {DAY_LETTERS.map((letter, day) => {
+          const active = !unreadable && bits[day] === '1';
+          return (
+            <button
+              key={day}
+              type="button"
+              className={active ? 'dk-weekday-btn dk-weekday-btn-active' : 'dk-weekday-btn'}
+              disabled={isDisabled}
+              role="checkbox"
+              aria-checked={active}
+              aria-label={`${labelPrefix} ${DAY_NAMES[day]}`}
+              onClick={() => onToggle(day, !active)}
+            >
+              {letter}
+            </button>
+          );
+        })}
+      </div>
+      {unreadable && <UnreadableValueNote id={noteId} value={bits} />}
+    </>
   );
 }
 
@@ -274,6 +285,18 @@ export function TimeBox({ label, value, onChange, ariaLabel, fullWidth = false }
         ) : undefined
       }
     />
+  );
+}
+
+/**
+ * Shows a stored value the page can't read, next to controls that all show as off or blank. Those controls' group
+ * points to `id` with `aria-describedby`.
+ */
+export function UnreadableValueNote({ id, value }: { id: string; value: string }) {
+  return (
+    <Typography id={id} variant="bodySmall" tone="muted">
+      Stored value {value} can&apos;t be read. It is kept until you change it here.
+    </Typography>
   );
 }
 

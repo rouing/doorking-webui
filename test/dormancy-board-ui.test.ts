@@ -98,6 +98,7 @@ function fakeSettings(fields: GateSettingRow[], edits: Record<string, string> = 
   const byKey = new Map(fields.map((f) => [f.key, f]));
   return {
     reply: null,
+    openableRelays: [],
     error: '',
     reloadFailed: false,
     droppedByReload: [],
@@ -363,35 +364,31 @@ describe('RelaysDisplay + GateSettingsEditor locked command relays (A-2)', () =>
       supportsTracker: true,
       maxRelays: 19,
     });
-    const tracker2Editor = buildRelaySettingsRelays(
-      caps30,
-      { enabled: true, tracker1: false, tracker2: true },
-      [1, 3, 4, 5, 6, 7, 8, 9, 10],
-      { '2': 'Tracker 2 Cmd' },
-    );
+    const tracker2Editor = buildRelaySettingsRelays(caps30, [1, 3, 4, 5, 6, 7, 8, 9, 10], {
+      '2': 'Tracker 2 Cmd',
+    });
     assert.ok(tracker2Editor.relays.includes(2));
     assert.equal(tracker2Editor.labels['2'], 'Tracker 2 Cmd');
 
-    const tracker1Editor = buildRelaySettingsRelays(
-      caps30,
-      { enabled: true, tracker1: true, tracker2: false },
-      [2, 11, 12, 13, 14, 15, 16, 17, 18],
-      { '1': 'Tracker 1 Cmd' },
-    );
+    const tracker1Editor = buildRelaySettingsRelays(caps30, [2, 11, 12, 13, 14, 15, 16, 17, 18], {
+      '1': 'Tracker 1 Cmd',
+    });
     assert.ok(tracker1Editor.relays.includes(1));
     assert.equal(tracker1Editor.labels['1'], 'Tracker 1 Cmd');
+    assert.deepEqual(Object.keys(tracker1Editor.lockedRelays), ['1']);
+    // Nothing is shown or locked before the settings reply arrives.
+    assert.deepEqual(buildRelaySettingsRelays(caps30, [], {}), {
+      relays: [],
+      labels: {},
+      lockedRelays: {},
+    });
 
     const caps1812 = normalizeGateCapabilities({
       systemFamily: 'series1812',
       supportsTracker: false,
       maxRelays: 2,
     });
-    const editor1812 = buildRelaySettingsRelays(
-      caps1812,
-      { enabled: false, tracker1: false, tracker2: false },
-      [0, 1],
-      {},
-    );
+    const editor1812 = buildRelaySettingsRelays(caps1812, [0, 1], {});
     assert.deepEqual(editor1812.relays, [0, 1]);
   });
 
@@ -402,13 +399,9 @@ describe('RelaysDisplay + GateSettingsEditor locked command relays (A-2)', () =>
       supportsTracker: true,
       maxRelays: 19,
     });
-    const tracker = { enabled: true, tracker1: false, tracker2: true };
-    const editorRelays = buildRelaySettingsRelays(
-      caps30,
-      tracker,
-      [0, 1, 3, 4, 5, 6, 7, 8, 9, 10],
-      { '2': 'Tracker 2 Cmd' },
-    );
+    const editorRelays = buildRelaySettingsRelays(caps30, [0, 1, 3, 4, 5, 6, 7, 8, 9, 10], {
+      '2': 'Tracker 2 Cmd',
+    });
     assert.deepEqual(editorRelays.relays, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
 
     const reason = 'Locked by Tracker 2; stored value is preserved on the server.';
@@ -513,8 +506,7 @@ describe('RelaysDisplay + GateSettingsEditor locked command relays (A-2)', () =>
       supportsTracker: true,
       maxRelays: 19,
     });
-    const tracker = { enabled: true, tracker1: false, tracker2: true };
-    const editorRelays = buildRelaySettingsRelays(caps4e, tracker, [1, 3, 4, 5, 6, 7, 8, 9, 10], {
+    const editorRelays = buildRelaySettingsRelays(caps4e, [1, 3, 4, 5, 6, 7, 8, 9, 10], {
       '2': 'Tracker 2 Cmd',
     });
     assert.deepEqual(editorRelays.relays, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
@@ -859,6 +851,33 @@ describe('DormantValuesNote rendering (A-8)', () => {
   });
 });
 
+describe('1812 settings dormant notice', () => {
+  const caps1812 = normalizeGateCapabilities({ systemFamily: 'series1812' });
+  const render = (emailDisabled: string, edits: Record<string, string> = {}) =>
+    renderToStaticMarkup(
+      createElement(GateSettingsEditor, {
+        settings: fakeSettings(
+          [
+            row('emailDisabled', emailDisabled, { group: 'Board Email' }),
+            row('emailAddress', 'board@example.com', { group: 'Board Email' }),
+          ],
+          edits,
+        ),
+        view: 'prefs' as const,
+        gapi: fakeGapi,
+        onReload: () => {},
+        capabilities: caps1812,
+      }),
+    );
+
+  it('shows the Board Email notice for a disabled or erased byte, following the draft', () => {
+    assert.match(render('1'), /Board email is disabled/);
+    assert.match(render('? (0xff)'), /Board email is disabled/);
+    assert.doesNotMatch(render('0'), /Board email is disabled/);
+    assert.doesNotMatch(render('? (0xff)', { emailDisabled: '0' }), /Board email is disabled/);
+  });
+});
+
 describe('GroupPage stale Clear confirmation guard (R-12)', () => {
   it('refuses stale Clear when a reload adds hidden relay 11 during confirmation', () => {
     const shownRelays = new Set([0, 1, 2]); // Tracker 1 off; relay 11 hidden
@@ -870,6 +889,7 @@ describe('GroupPage stale Clear confirmation guard (R-12)', () => {
       pulled: '2027-01-02T00:00:00Z',
       saved: '2027-01-02T00:00:00Z',
       cache: { conflicts: [], files: [] },
+      openableRelays: [0, 1, 2],
       fields: beforeFields,
     };
     const clearFn = (s: GateSettingRow, cur: string) =>
@@ -926,6 +946,7 @@ describe('GroupPage stale Clear confirmation guard (R-12)', () => {
       pulled: '2027-01-02T00:00:00Z',
       saved: '2027-01-02T00:00:00Z',
       cache: { conflicts: [], files: [] },
+      openableRelays: [0, 1, 2],
       fields,
     };
     const planWithout11 = clearPlan(

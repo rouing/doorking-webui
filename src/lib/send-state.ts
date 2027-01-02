@@ -507,7 +507,8 @@ export function resolveJobRecovery(
         showRetry: false,
         showPortalLink: true,
         showPull: false,
-        instruction: 'Fix this item in DK Cloud, then send again. There is no overwrite option.',
+        // The server's message, shown above this, says whether to fix it in this app or in DK Cloud.
+        instruction: 'Fix the problem above, then send again. There is no overwrite option.',
         conflictLines,
       };
     case 'check_pull': {

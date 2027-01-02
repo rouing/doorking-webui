@@ -154,6 +154,7 @@ function makeFakeGateServer() {
     ],
     pulled: '2026-12-31T00:00:00Z',
     saved: '2026-12-31T00:00:00Z',
+    openableRelays: [0, 1, 2],
     cache: {
       files: [],
       conflicts: [],
@@ -765,7 +766,7 @@ test('formatDroppedEditsNotice distinguishes secrets from fields changed by anot
 
   // Locked fields get their own plain-English sentence.
   assert.deepEqual(formatDroppedEditsNotice([], [], ['displayLine1']), [
-    'Settings changed elsewhere. Can no longer be edited: displayLine1.',
+    'Settings changed elsewhere. Unsaved edits that no longer apply were cleared: displayLine1.',
   ]);
 });
 

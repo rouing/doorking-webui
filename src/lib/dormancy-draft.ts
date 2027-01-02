@@ -12,6 +12,7 @@ import {
   type SystemFamily,
 } from '@rouing/doorking-protocol/contracts';
 import type { GatePrefs, GateSettingRow } from '../types.ts';
+import { reconcileLockedBitfield } from './prefs-forms.ts';
 
 export interface DraftDormancyOptions {
   systemFamily: SystemFamily;
@@ -21,16 +22,20 @@ export interface DraftDormancyOptions {
 
 export interface PageDormancySettings {
   reply?: { fields: GateSettingRow[] } | null;
+  /** Relays from the settings reply; empty until it loads. */
+  openableRelays: readonly number[];
   fields: GateSettingRow[];
   current: (row: GateSettingRow) => string;
 }
 
 const SECURITY_RELAYS_RE = /^sec([2-9]|[12]\d|30)tz([1-4])Relays$/;
 const HOLD_OPEN_RELAY_RE = /^holdOpenRelay([0-9]|1[0-8])$/;
+const SINGLE_RELAY_RE = /^(?:holdOpenRelay(\d+)|relay(\d+)Elevators)$/;
 
 /**
  * Builds a non-secret `key -> current value` map from setting rows using `current(row)`.
  * Secret rows (`row.secret === true`) are strictly omitted so secret values never enter dormancy evaluation.
+ * An erased 1812 `emailDisabled` byte counts as disabled, matching the server's dormancy projection.
  */
 export function buildDraftSettingsMap(
   fields: readonly GateSettingRow[],
@@ -39,7 +44,8 @@ export function buildDraftSettingsMap(
   const settings: Record<string, string> = {};
   for (const row of fields) {
     if (row.secret) continue;
-    settings[row.key] = current(row);
+    const value = current(row);
+    settings[row.key] = row.key === 'emailDisabled' && value === '? (0xff)' ? '1' : value;
   }
   return settings;
 }
@@ -80,16 +86,123 @@ export function collectPageDormancyNotes(
 ): DormantNote[] {
   if (!capabilities) return [];
   const boardFields = settings.reply?.fields ?? settings.fields;
+  const relays = settings.openableRelays;
+  // Tracker state from the settings reply matches the relays the page shows; `prefs` can be older.
+  const tracker1 = relays.some((relay) => relay >= 11);
+  const tracker2 = relays.some((relay) => relay >= 3 && relay <= 10);
+  const notePrefs =
+    capabilities.supportsTracker && relays.length > 0
+      ? { ...prefs, tracker: { enabled: tracker1 || tracker2, tracker1, tracker2 } }
+      : prefs;
   return collectDraftDormancyNotes(
     boardFields,
     settings.current,
     {
       systemFamily: capabilities.systemFamily,
       capabilities,
-      ...(prefs ? { prefs } : {}),
+      ...(notePrefs ? { prefs: notePrefs } : {}),
     },
     keys ? { keys } : undefined,
   );
+}
+
+/** The most relays the board stores in one APB relay list. */
+export const MAX_APB_RELAYS = 10;
+
+/** Ascending relay numbers (0-18) in an APB relay list; an unreadable stored value (`? (...)`) selects none. */
+export function parseApbRelays(value: string): number[] {
+  const relays = value
+    .split(',')
+    .map((part) => part.trim())
+    .filter((part) => /^\d{1,2}$/.test(part))
+    .map(Number)
+    .filter((relay) => relay <= 18);
+  return [...new Set(relays)].sort((a, b) => a - b);
+}
+
+/**
+ * Ascending openable relays plus relays 1 and 2, which stay listed on the Relays and Relay/Elevator pages while they
+ * command a Tracker. Empty until the openable relays are loaded.
+ */
+export function withCommandRelays(openableRelays: readonly number[]): number[] {
+  if (openableRelays.length === 0) return [];
+  return [...new Set([...openableRelays, 1, 2])].sort((a, b) => a - b);
+}
+
+/** Relays 1 and 2 that command a Tracker: on a Tracker board they are missing from the openable relays. */
+export function commandRelaysOf(
+  openableRelays: readonly number[],
+  capabilities: Pick<GateCapabilities, 'supportsTracker' | 'maxRelays'> | null,
+): number[] {
+  if (!capabilities?.supportsTracker) return [];
+  return withCommandRelays(openableRelays).filter(
+    (relay) => relay < capabilities.maxRelays && !openableRelays.includes(relay),
+  );
+}
+
+/** True for a command relay's own settings, which a Tracker locks. Its elevators stay editable. */
+export function isCommandRelayKey(key: string, commandRelays: readonly number[]): boolean {
+  const relay = /^relay([12])(?!\d|Elevators$)/.exec(key)?.[1];
+  return relay !== undefined && commandRelays.includes(Number(relay));
+}
+
+/**
+ * A relay draft as it may be saved with the given openable relays: settings a Tracker locks and relays the page no
+ * longer shows go back to `saved`. Returns `draft` itself when nothing has to change.
+ */
+export function reconcileRelayDraft(
+  key: string,
+  draft: string,
+  saved: string,
+  openableRelays: readonly number[],
+  commandRelays: readonly number[],
+): string {
+  if (isCommandRelayKey(key, commandRelays)) return saved;
+  if (key === 'relayPostalSwitch' || key === 'relayRotaryDial9') {
+    return reconcileLockedBitfield(draft, saved, commandRelays);
+  }
+  return restoreHiddenRelays(key, draft, saved, openableRelays);
+}
+
+/**
+ * Puts the saved selection back for relays the page no longer shows, so a draft made before Tracker was
+ * turned off elsewhere can't write them. Returns `draft` itself when no hidden relay differs from `saved`.
+ * - `holdOpenRelayN` / `relayNElevators`: the whole value belongs to one relay, so it is kept or restored
+ *   (`relayNElevators` follows `withCommandRelays`).
+ * - `sec*tz*Relays` and `apbRelaysIn` / `apbRelaysOut`: only the hidden relays are restored.
+ * Returns `saved` when nothing the user picked is left to keep over an unreadable saved value, or when an APB
+ * list would exceed `MAX_APB_RELAYS`, which the server refuses.
+ */
+export function restoreHiddenRelays(
+  key: string,
+  draft: string,
+  saved: string,
+  openableRelays: readonly number[],
+): string {
+  const single = SINGLE_RELAY_RE.exec(key);
+  if (single) {
+    const shown = single[2] ? withCommandRelays(openableRelays) : openableRelays;
+    return shown.includes(Number(single[1] ?? single[2])) ? draft : saved;
+  }
+  if (draft.startsWith('? (')) return draft;
+  if (SECURITY_RELAYS_RE.test(key)) {
+    const readable = /^[01]+$/.test(saved);
+    const restored = Array.from(draft, (bit, relay) =>
+      openableRelays.includes(relay) ? bit : readable ? (saved[relay] ?? '0') : '0',
+    ).join('');
+    return !readable && restored !== draft && !restored.includes('1') ? saved : restored;
+  }
+  if (key === 'apbRelaysIn' || key === 'apbRelaysOut') {
+    const isHidden = (relay: number) => !openableRelays.includes(relay);
+    const picked = parseApbRelays(draft);
+    const hiddenSaved = parseApbRelays(saved).filter(isHidden);
+    if (picked.filter(isHidden).join() === hiddenSaved.join()) return draft;
+    const restored = [...picked.filter((relay) => !isHidden(relay)), ...hiddenSaved];
+    if (restored.length > MAX_APB_RELAYS) return saved;
+    if (restored.length === 0 && saved.startsWith('? (')) return saved;
+    return restored.sort((a, b) => a - b).join(',');
+  }
+  return draft;
 }
 
 /**
@@ -102,17 +215,9 @@ export function clearAvailableCsvRelays(
   clearableRelays: ReadonlySet<number>,
 ): string | undefined {
   if (value.startsWith('? (')) return undefined;
-  if (!value.trim()) return '';
-  const kept = new Set<number>();
-  for (const part of value.split(',')) {
-    const trimmed = part.trim();
-    if (!/^\d{1,2}$/.test(trimmed)) continue;
-    const relay = Number(trimmed);
-    if (relay >= 0 && relay <= 18 && !clearableRelays.has(relay)) {
-      kept.add(relay);
-    }
-  }
-  return [...kept].sort((a, b) => a - b).join(',');
+  return parseApbRelays(value)
+    .filter((relay) => !clearableRelays.has(relay))
+    .join(',');
 }
 
 /**

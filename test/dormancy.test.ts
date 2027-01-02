@@ -17,6 +17,11 @@ import {
   clearAvailableMaskRelays,
   clearScopedRelaySetting,
   collectDraftDormancyNotes,
+  parseApbRelays,
+  commandRelaysOf,
+  reconcileRelayDraft,
+  restoreHiddenRelays,
+  withCommandRelays,
 } from '../src/lib/dormancy-draft.ts';
 
 interface DormancyVector {
@@ -132,6 +137,79 @@ describe('web-ui draft dormancy helpers vs @rouing/doorking-protocol/vectors/dor
       assert.equal(note.message.includes('super-secret'), false);
       assert.equal(note.message.includes('9999'), false);
     }
+  });
+});
+
+describe('restoreHiddenRelays (Tracker turned off while a draft is open)', () => {
+  const shown = [0, 1, 2];
+  const mask = (...relays: number[]) =>
+    Array.from({ length: 19 }, (_, relay) => (relays.includes(relay) ? '1' : '0')).join('');
+
+  it('drops whole-relay drafts only for hidden relays', () => {
+    assert.equal(restoreHiddenRelays('holdOpenRelay11', '10000000', '00000000', shown), '00000000');
+    assert.equal(restoreHiddenRelays('holdOpenRelay1', '10000000', '00000000', shown), '10000000');
+    assert.equal(restoreHiddenRelays('relay3Elevators', '11000000', '00000001', shown), '00000001');
+    // Relay 1 commands Tracker 1: hidden on Hold Open, still shown on Relay/Elevator.
+    const tracker1 = [0, 2, 11, 12, 13, 14, 15, 16, 17, 18];
+    assert.deepEqual(withCommandRelays(tracker1), [0, 1, 2, 11, 12, 13, 14, 15, 16, 17, 18]);
+    assert.equal(
+      restoreHiddenRelays('relay1Elevators', '11000000', '00000001', tracker1),
+      '11000000',
+    );
+    assert.equal(
+      restoreHiddenRelays('holdOpenRelay1', '11000000', '00000001', tracker1),
+      '00000001',
+    );
+  });
+
+  it('restores only hidden bits in security masks and keeps shown edits', () => {
+    const key = 'sec2tz1Relays';
+    assert.equal(restoreHiddenRelays(key, mask(1, 11), mask(12), shown), mask(1, 12));
+    assert.equal(restoreHiddenRelays(key, mask(11), mask(), shown), mask());
+    assert.equal(restoreHiddenRelays(key, mask(1, 11), '? (010001)', shown), mask(1));
+  });
+
+  it('keeps an unreadable saved value when only hidden relays were edited', () => {
+    assert.equal(restoreHiddenRelays('sec2tz1Relays', mask(11), '? (010001)', shown), '? (010001)');
+    assert.equal(restoreHiddenRelays('apbRelaysIn', '11', '? (feff)', shown), '? (feff)');
+    // Picking and unpicking a shown relay is a real edit: nothing hidden was restored.
+    assert.equal(restoreHiddenRelays('sec2tz1Relays', mask(), '? (010001)', shown), mask());
+  });
+
+  it('locks a command relay’s own settings but not its elevators', () => {
+    const openable = [0, 2, 11, 12, 13, 14, 15, 16, 17, 18];
+    const command = commandRelaysOf(openable, { supportsTracker: true, maxRelays: 19 });
+    assert.deepEqual(command, [1]);
+    assert.deepEqual(commandRelaysOf(openable, { supportsTracker: false, maxRelays: 19 }), []);
+    assert.deepEqual(commandRelaysOf([], { supportsTracker: true, maxRelays: 19 }), []);
+    const reconcile = (key: string, draft: string, saved: string) =>
+      reconcileRelayDraft(key, draft, saved, openable, command);
+    assert.equal(reconcile('relay1Tone', '5', '3'), '3');
+    assert.equal(reconcile('relay2Tone', '5', '3'), '5');
+    assert.equal(reconcile('relay11Elevators', '11000000', '00000000'), '11000000');
+    assert.equal(reconcile('relay1Elevators', '11000000', '00000000'), '11000000');
+    assert.equal(reconcile('relayPostalSwitch', '01100000', '00000000'), '00100000');
+  });
+
+  it('falls back to the saved APB list when restoring would exceed 10 relays', () => {
+    const tracker1 = [0, 2, 11, 12, 13, 14, 15, 16, 17, 18];
+    const savedList = '3,4,5,6,7,8,9,10,11';
+    assert.equal(
+      restoreHiddenRelays('apbRelaysIn', '0,6,7,8,9,10,11,12,13,14', savedList, tracker1),
+      savedList,
+    );
+  });
+
+  it('restores only hidden relays in APB lists and leaves matching drafts untouched', () => {
+    assert.equal(restoreHiddenRelays('apbRelaysIn', '1,2,11', '1,12', shown), '1,2,12');
+    assert.equal(restoreHiddenRelays('apbRelaysIn', '2,12', '1,12', shown), '2,12');
+    assert.equal(restoreHiddenRelays('apbRelaysIn', '1,11', '? (0xfe)', shown), '1');
+    assert.deepEqual(parseApbRelays('? (0xfe)'), []);
+    assert.deepEqual(parseApbRelays('11, 2,2,x,40'), [2, 11]);
+  });
+
+  it('leaves other settings alone', () => {
+    assert.equal(restoreHiddenRelays('apbMode', 'Active', 'Off', shown), 'Active');
   });
 });
 

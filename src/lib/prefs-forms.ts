@@ -313,8 +313,28 @@ export function reconcileLockedBitfield(
  * nobody can name (shown as "? (...)") starts over with no day set: the server accepts only seven flags.
  */
 export function setWeekday(days: string, day: number, on: boolean): string {
-  const flags = [...(/^[01]{7}$/.test(days) ? days : '0000000')];
+  const flags = [...(isWeekdayMask(days) ? days : '0000000')];
   flags[day] = on ? '1' : '0';
+  return flags.join('');
+}
+
+/** True when a day mask holds all seven flags, not blank or bytes nobody can name (shown as "? (...)"). */
+export function isWeekdayMask(days: string): boolean {
+  return /^[01]{7}$/.test(days);
+}
+
+/** True when a security relay mask holds all 19 flags, not bytes nobody can name (shown as "? (...)"). */
+export function isSecurityRelayMask(mask: string): boolean {
+  return /^[01]{19}$/.test(mask);
+}
+
+/**
+ * Sets one relay (0-18) in a security relay mask. An unreadable stored mask starts over with no relay
+ * set, as in `setWeekday`: the server accepts only 19 flags.
+ */
+export function setSecurityRelay(mask: string, relay: number, on: boolean): string {
+  const flags = [...(isSecurityRelayMask(mask) ? mask : '0'.repeat(19))];
+  flags[relay] = on ? '1' : '0';
   return flags.join('');
 }
 

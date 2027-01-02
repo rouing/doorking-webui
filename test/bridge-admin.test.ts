@@ -31,6 +31,7 @@ import type {
   BridgeConfigTrialStatus,
   BridgeDeviceInfo,
 } from '../src/types.ts';
+import { installFakeDom } from './fake-dom.ts';
 
 function makeBridge(overrides: Partial<BridgeDeviceInfo> = {}): BridgeDeviceInfo {
   return {
@@ -652,112 +653,8 @@ test('runWhileCurrent stops when invalidated mid-sequence and fresh sequence com
   assert.deepEqual(ran, ['first-1', 'second-1', 'second-2']);
 });
 
-interface FakeNode {
-  nodeType: number;
-  tagName?: string;
-  ownerDocument?: FakeDocument;
-  childNodes: FakeNode[];
-  parentNode: FakeNode | null;
-  style: Record<string, string>;
-  namespaceURI: string;
-  appendChild(child: FakeNode): FakeNode;
-  removeChild(child: FakeNode): FakeNode;
-  insertBefore(child: FakeNode, before: FakeNode | null): FakeNode;
-  setAttribute(): void;
-  removeAttribute(): void;
-  addEventListener(): void;
-  removeEventListener(): void;
-}
-
-interface FakeDocument {
-  nodeType: number;
-  defaultView: Record<string, unknown>;
-  createElement(tag: string): FakeNode;
-  createElementNS(ns: string, tag: string): FakeNode;
-  createTextNode(): FakeNode;
-  createComment(): FakeNode;
-  addEventListener(): void;
-  removeEventListener(): void;
-}
-
-function makeFakeDom(): { doc: FakeDocument; container: FakeNode } {
-  const makeNode = (nodeType: number, tagName?: string): FakeNode => ({
-    nodeType,
-    tagName,
-    childNodes: [],
-    parentNode: null,
-    style: {},
-    namespaceURI: 'http://www.w3.org/1999/xhtml',
-    appendChild(child: FakeNode) {
-      child.parentNode = this;
-      this.childNodes.push(child);
-      return child;
-    },
-    removeChild(child: FakeNode) {
-      this.childNodes = this.childNodes.filter((n) => n !== child);
-      child.parentNode = null;
-      return child;
-    },
-    insertBefore(child: FakeNode, before: FakeNode | null) {
-      child.parentNode = this;
-      const idx = before ? this.childNodes.indexOf(before) : -1;
-      if (idx === -1) this.childNodes.push(child);
-      else this.childNodes.splice(idx, 0, child);
-      return child;
-    },
-    setAttribute() {},
-    removeAttribute() {},
-    addEventListener() {},
-    removeEventListener() {},
-  });
-  const doc: FakeDocument = {
-    nodeType: 9,
-    defaultView: {
-      event: undefined,
-      navigator: { userAgent: 'node' },
-      document: undefined,
-      HTMLIFrameElement: class {},
-      ShadowRoot: class {},
-    },
-    createElement: (tag: string) => {
-      const node = makeNode(1, tag.toUpperCase());
-      node.ownerDocument = doc;
-      return node;
-    },
-    createElementNS: (_ns: string, tag: string) => {
-      const node = makeNode(1, tag.toUpperCase());
-      node.ownerDocument = doc;
-      return node;
-    },
-    createTextNode: () => {
-      const node = makeNode(3);
-      node.ownerDocument = doc;
-      return node;
-    },
-    createComment: () => {
-      const node = makeNode(8);
-      node.ownerDocument = doc;
-      return node;
-    },
-    addEventListener() {},
-    removeEventListener() {},
-  };
-  doc.defaultView['document'] = doc;
-  const container = doc.createElement('div');
-  return { doc, container };
-}
-
 test('useBridgeAdminOta: resetOta does not abort GitHub check, unmount does abort', async (context) => {
-  const { doc, container } = makeFakeDom();
-  const prevWindow = Reflect.get(globalThis, 'window') as unknown;
-  const prevDocument = Reflect.get(globalThis, 'document') as unknown;
-  const prevActEnv = Reflect.get(globalThis, 'IS_REACT_ACT_ENVIRONMENT') as unknown;
-  Object.defineProperty(globalThis, 'window', { value: doc.defaultView, configurable: true });
-  Object.defineProperty(globalThis, 'document', { value: doc, configurable: true });
-  Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', {
-    value: true,
-    configurable: true,
-  });
+  const { container, restore } = installFakeDom();
 
   // Loaded dynamically so globalThis.window/document exist before react-dom evaluates.
   const { createRoot } = await import('react-dom/client');
@@ -812,7 +709,7 @@ test('useBridgeAdminOta: resetOta does not abort GitHub check, unmount does abor
     return null;
   }
 
-  const root = createRoot(container as unknown as Element);
+  const root = createRoot(container);
   try {
     await act(async () => {
       root.render(createElement(Harness));
@@ -849,11 +746,6 @@ test('useBridgeAdminOta: resetOta does not abort GitHub check, unmount does abor
     });
     assert.equal(signals[1]?.aborted, true, 'unmount must abort in-flight GitHub check');
   } finally {
-    Object.defineProperty(globalThis, 'window', { value: prevWindow, configurable: true });
-    Object.defineProperty(globalThis, 'document', { value: prevDocument, configurable: true });
-    Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', {
-      value: prevActEnv,
-      configurable: true,
-    });
+    restore();
   }
 });

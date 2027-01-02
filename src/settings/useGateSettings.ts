@@ -4,15 +4,21 @@
  * Gate settings from the working copy of names.bin, with unsaved edits kept on the page (keyed by setting).
  * Save writes them into the working copy; settings saved but not yet on the gate are "pending".
  */
-import { useCallback, useContext, useEffect, useReducer, useRef } from 'react';
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useReducer,
+  useRef,
+} from 'react';
 import { GateEventGenContext, GateResourcesContext, useResourceState } from '../gate-data.ts';
+import { commandRelaysOf, isCommandRelayKey, reconcileRelayDraft } from '../lib/dormancy-draft.ts';
 import { createEditModel, reduceEditModel, requestBody, shownValues } from '../lib/form-edits.ts';
 import type { GateCapabilities, GateSettingRow } from '../types.ts';
 import { useGateCapabilities, WorkingCopySavedContext, type GateApi } from '../api.ts';
-import { reconcileLockedBitfield } from '../lib/prefs-forms.ts';
 import { stripMaskedSecretEdits } from './setting-value-1812.ts';
-
-const SHARED_RELAY_BITFIELD_KEYS = ['relayPostalSwitch', 'relayRotaryDial9'] as const;
 
 /** Formats a gate setting value for tooltips/diffs, rendering empty strings explicitly. */
 export const formatSettingDisplay = (value: string) => (value === '' ? '(empty)' : `"${value}"`);
@@ -57,12 +63,7 @@ export type GateSettings = ReturnType<typeof useGateSettings>;
  * @param gapi - Gate-scoped API fetch helper.
  * @returns Operation result.
  */
-const isRelayKeyLocked = (key: string, lockedRelays: readonly number[]): boolean =>
-  lockedRelays.some(
-    (relay) => key.startsWith(`relay${relay}`) && !/^\d/.test(key.slice(`relay${relay}`.length)),
-  );
-
-export function useGateSettings(gapi: GateApi, lockedRelays: readonly number[] = []) {
+export function useGateSettings(gapi: GateApi) {
   const saved = useContext(WorkingCopySavedContext);
   const resources = useContext(GateResourcesContext);
   const settingsResource = resources?.settings ?? null;
@@ -70,10 +71,13 @@ export function useGateSettings(gapi: GateApi, lockedRelays: readonly number[] =
   const capabilities = useGateCapabilities();
   const gateEventGen = useContext(GateEventGenContext);
   const lastGateEventGenRef = useRef(gateEventGen);
-  const lockedRelaysKey = lockedRelays.join(',');
-  const lockedRelaysRef = useRef(lockedRelays);
-  lockedRelaysRef.current = lockedRelays;
   const reply = settingsState.data;
+  // From the same reply as the revision, so a save can't pair a new revision with an outdated relay list.
+  const openableRelays = reply?.openableRelays;
+  const commandRelays = useMemo(
+    () => commandRelaysOf(openableRelays ?? [], capabilities),
+    [openableRelays, capabilities],
+  );
   const error = settingsState.error;
   const [model, dispatchModel] = useReducer(
     reduceEditModel<Record<string, string>>,
@@ -128,10 +132,7 @@ export function useGateSettings(gapi: GateApi, lockedRelays: readonly number[] =
         .map((row) => row.key),
     );
     const lockedKeys = next.fields
-      .filter(
-        (row) =>
-          !editableVisible.has(row.key) || isRelayKeyLocked(row.key, lockedRelaysRef.current),
-      )
+      .filter((row) => !editableVisible.has(row.key) || isCommandRelayKey(row.key, commandRelays))
       .map((row) => row.key);
     const secretKeys = next.fields.filter((row) => row.secret).map((row) => row.key);
     dispatchModel({
@@ -148,7 +149,7 @@ export function useGateSettings(gapi: GateApi, lockedRelays: readonly number[] =
     settingsState.error,
     settingsState.loading,
     capabilities,
-    lockedRelaysKey,
+    commandRelays,
   ]);
 
   useEffect(() => {
@@ -163,24 +164,35 @@ export function useGateSettings(gapi: GateApi, lockedRelays: readonly number[] =
     void load();
   }, [gateEventGen, load]);
 
-  useEffect(() => {
-    const locked = lockedRelaysRef.current;
-    if (locked.length === 0) return;
-    const keys = Object.keys(model.entries).filter((k) => isRelayKeyLocked(k, locked));
-    if (keys.length > 0) dispatchModel({ type: 'lockFields', keys });
-    for (const bitKey of SHARED_RELAY_BITFIELD_KEYS) {
-      const entry = model.entries[bitKey];
-      const savedVal = model.saved[bitKey];
+  // A layout effect, so a click right after the new relays show can't be overwritten by this correction.
+  useLayoutEffect(() => {
+    // Edits being saved are settled by saveOk or saveFailed first (the store stops saving before that).
+    if (model.submitted || !openableRelays) return;
+    // Wait until the model took over this reply, so drafts are compared with saved values of the same revision.
+    if (model.revision !== settingsState.revision) return;
+    const patch: Record<string, string> = {};
+    for (const [key, entry] of Object.entries(model.entries)) {
+      const savedVal = model.saved[key];
       if (!entry || savedVal === undefined) continue;
-      const reconciled = reconcileLockedBitfield(entry.value, savedVal, locked);
-      if (reconciled === entry.value) continue;
-      if (reconciled === savedVal) {
-        dispatchModel({ type: 'discard', keys: [bitKey] });
-      } else {
-        dispatchModel({ type: 'edit', key: bitKey, value: reconciled });
-      }
+      const restored = reconcileRelayDraft(
+        key,
+        entry.value,
+        savedVal,
+        openableRelays,
+        commandRelays,
+      );
+      if (restored !== entry.value) patch[key] = restored;
     }
-  }, [lockedRelaysKey, model.entries, model.saved]);
+    if (Object.keys(patch).length > 0) dispatchModel({ type: 'correctEdits', patch });
+  }, [
+    openableRelays,
+    commandRelays,
+    settingsState.revision,
+    model.revision,
+    model.entries,
+    model.saved,
+    model.submitted,
+  ]);
 
   const allFields = reply ? reply.fields : [];
   const fields = filterSettingsByCapabilities(allFields, capabilities);
@@ -208,15 +220,14 @@ export function useGateSettings(gapi: GateApi, lockedRelays: readonly number[] =
     for (const [k, v] of Object.entries(rawAll)) {
       if (v === undefined) continue;
       if (keys && !keys.includes(k)) continue;
-      if (!editableKeys.has(k) || isRelayKeyLocked(k, lockedRelaysRef.current)) continue;
-      if (
-        (SHARED_RELAY_BITFIELD_KEYS as readonly string[]).includes(k) &&
-        lockedRelaysRef.current.length > 0
-      ) {
-        const savedVal = model.saved[k] ?? '';
-        const reconciled = reconcileLockedBitfield(v, savedVal, lockedRelaysRef.current);
-        if (reconciled === savedVal) continue;
-        rawBody[k] = reconciled;
+      if (!editableKeys.has(k)) continue;
+      const savedVal = model.saved[k];
+      if (openableRelays && savedVal !== undefined) {
+        const restored = reconcileRelayDraft(k, v, savedVal, openableRelays, commandRelays);
+        if (restored === savedVal) continue;
+        // Keep the draft equal to what is sent, so a successful save clears it.
+        if (restored !== v) dispatchModel({ type: 'correctEdits', patch: { [k]: restored } });
+        rawBody[k] = restored;
         continue;
       }
       rawBody[k] = v;
@@ -259,6 +270,7 @@ export function useGateSettings(gapi: GateApi, lockedRelays: readonly number[] =
 
   return {
     reply,
+    openableRelays: openableRelays ?? [],
     error,
     reloadFailed,
     droppedByReload: model.droppedByReload,

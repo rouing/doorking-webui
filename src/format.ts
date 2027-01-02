@@ -4,7 +4,6 @@
  * Display helpers shared by the tables.
  */
 import type {
-  GateCapabilities,
   GateFeatures,
   GatePrefs,
   GateRole,
@@ -143,32 +142,6 @@ export const trackerOf = (prefs: GatePrefs): GateTracker => {
     tracker1: enabled && prefs.tracker?.tracker1 === true,
     tracker2: enabled && prefs.tracker?.tracker2 === true,
   };
-};
-
-/**
- * Relays 0-2, plus 3-10 with Tracker 2 and 11-18 with Tracker 1, filtered by gate capabilities when supplied.
- *
- * @param tracker - `GateTracker` value.
- * @param [capabilities] - Optional gate capabilities (`supportsRelay0`, `maxRelays`).
- * @returns `number[]` result.
- */
-export const trackerRelays = (
-  tracker: GateTracker,
-  capabilities?: GateCapabilities | null,
-): number[] => {
-  if (!capabilities) return [];
-  const relays = [
-    0,
-    1,
-    2,
-    ...(tracker.tracker2 ? Array.from({ length: 8 }, (_, i) => 3 + i) : []),
-    ...(tracker.tracker1 ? Array.from({ length: 8 }, (_, i) => 11 + i) : []),
-  ];
-  return relays.filter((relay) => {
-    if (relay === 0 && !capabilities.supportsRelay0) return false;
-    if (relay >= capabilities.maxRelays) return false;
-    return true;
-  });
 };
 
 /** Builds a single-switch GateTracker update; the server derives `enabled` from its current values. */

@@ -2,9 +2,13 @@ import { useState } from 'react';
 import { Select, SelectOption, TextField } from 'material/react';
 import type { GatePrefs, GateSettingRow } from '../types.ts';
 import { useGateCapabilities, type GateApi } from '../api.ts';
-import { relayLabel, trackerOf, trackerRelays } from '../format.ts';
-import { clearScopedRelaySetting, collectPageDormancyNotes } from '../lib/dormancy-draft.ts';
-import { setWeekday } from '../lib/prefs-forms.ts';
+import { relayLabel } from '../format.ts';
+import {
+  clearScopedRelaySetting,
+  collectPageDormancyNotes,
+  withCommandRelays,
+} from '../lib/dormancy-draft.ts';
+import { isSecurityRelayMask, setSecurityRelay, setWeekday } from '../lib/prefs-forms.ts';
 import { MobileFilterChip } from '../panes/MobilePrimitives.tsx';
 import { usePhone } from '../phone.ts';
 import {
@@ -30,6 +34,7 @@ import {
   setBit,
   settingStatusPill,
   TimeBox,
+  UnreadableValueNote,
   WeekdayRow,
 } from './GroupPage.tsx';
 import { useGateSettings } from './useGateSettings.ts';
@@ -43,8 +48,8 @@ const EDITS_NOTE = 'Edits go to the working copy (use Gate → Save to working c
  * @param relays - `number[]` value.
  * @returns Computed result.
  */
-const relayRanges = (relays: number[]) =>
-  relays
+const relayRanges = (relays: number[]) => {
+  const text = relays
     .reduce<number[][]>((ranges, relay) => {
       const last = ranges[ranges.length - 1];
       if (last && last[1] !== undefined && relay === last[1] + 1) {
@@ -56,6 +61,8 @@ const relayRanges = (relays: number[]) =>
     }, [])
     .map(([a, b]) => (a === b ? String(a) : `${a}–${b}`))
     .join(', ');
+  return text && ` (${text})`;
+};
 
 /**
  * Codec-accurate scoped Clear for Hold Open (`R-12`): clears schedule begin/end/days and only
@@ -119,25 +126,24 @@ export function hiddenSecurityFloorsHint(
 
 interface HoldOpenPageProps {
   gapi: GateApi;
-  relays: number[];
   relayLabels?: Record<string, string | undefined>;
   prefs?: GatePrefs;
 }
 
 /**
  * Hold Open: begin/end times and days per row (7 rows + Holiday), and which relays each row holds open. The relay
- * columns are stored per relay as one flag per row. shown: relays 0-2 plus the Tracker relays.
+ * columns are stored per relay as one flag per row.
  *
  * @param props - Component props.
  * @param props.gapi - Gate-scoped API fetch helper.
- * @param props.relays - Relays.
  * @param [props.relayLabels] - Configured relay labels.
  * @param [props.prefs] - Gate preferences (used for Tracker relay availability).
  * @returns Rendered React element.
  */
-export function HoldOpenPage({ gapi, relays: shown, relayLabels, prefs }: HoldOpenPageProps) {
+export function HoldOpenPage({ gapi, relayLabels, prefs }: HoldOpenPageProps) {
   const capabilities = useGateCapabilities();
   const settings = useGateSettings(gapi);
+  const shown = settings.openableRelays;
   const relays = shown.map((relay) => settings.field(`holdOpenRelay${relay}`));
   const shownRelays = new Set(shown);
   const boardFields = settings.reply?.fields ?? settings.fields;
@@ -154,7 +160,7 @@ export function HoldOpenPage({ gapi, relays: shown, relayLabels, prefs }: HoldOp
       bare
       notice={<DormantValuesNote notes={holdOpenNotes} />}
       clearValue={(setting, cur) => holdOpenClearValue(setting, cur, shownRelays)}
-      intro={`Set begin/end times and days for each schedule row (7 rows + the Holiday row), and which relays (${relayRanges(shown)}) it holds open. Leave a row's times blank to disable it. ${CLEAR_NOTE} ${EDITS_NOTE}`}
+      intro={`Set begin/end times and days for each schedule row (7 rows + the Holiday row), and which relays${relayRanges(shown)} it holds open. Leave a row's times blank to disable it. ${CLEAR_NOTE} ${EDITS_NOTE}`}
     >
       <Stack gap={10} style={{ width: '100%', maxWidth: 680 }}>
         {['1', '2', '3', '4', '5', '6', '7', 'Hol'].map((label, rowIndex) => {
@@ -358,7 +364,7 @@ interface RelayElevatorPageProps {
 export function RelayElevatorPage({ gapi, prefs }: RelayElevatorPageProps) {
   const capabilities = useGateCapabilities();
   const settings = useGateSettings(gapi);
-  const relays = trackerRelays(trackerOf(prefs), capabilities);
+  const relays = withCommandRelays(settings.openableRelays);
   const shownRelays = new Set(relays);
   const boardFields = settings.reply?.fields ?? settings.fields;
   const relayElevKeys = boardFields
@@ -427,7 +433,6 @@ export function RelayElevatorPage({ gapi, prefs }: RelayElevatorPageProps) {
 interface SecurityPageProps {
   gapi: GateApi;
   floors: boolean;
-  relays: number[];
   relayLabels?: Record<string, string | undefined>;
   prefs?: GatePrefs;
 }
@@ -435,27 +440,21 @@ interface SecurityPageProps {
 /**
  * Security Levels: per level (02-30), each of its 4 time zones' begin/end times, days, relays and floors (the
  * Floors column only when the gate's Floors feature is on). With Holidays for Security Levels on (working copy),
- * TZ4 is the Holiday time zone and shows as HOL, as in DoorKing32. shown: relays 0-2 plus the Tracker relays.
+ * TZ4 is the Holiday time zone and shows as HOL, as in DoorKing32.
  *
  * @param props - Component props.
  * @param props.gapi - Gate-scoped API fetch helper.
  * @param props.floors - Floors.
- * @param props.relays - Relays.
  * @param [props.relayLabels] - Configured relay labels.
  * @param [props.prefs] - Gate preferences (used for Tracker relay availability).
  * @returns Rendered React element.
  */
-export function SecurityPage({
-  gapi,
-  floors: showFloors,
-  relays: shown,
-  relayLabels,
-  prefs,
-}: SecurityPageProps) {
+export function SecurityPage({ gapi, floors: showFloors, relayLabels, prefs }: SecurityPageProps) {
   const phone = usePhone();
   const pageDisabled = usePageDisabled();
   const capabilities = useGateCapabilities();
   const settings = useGateSettings(gapi);
+  const shown = settings.openableRelays;
   const holForSlRow = settings.field(HOL_FOR_SL);
   const hol = holForSlRow ? settings.current(holForSlRow) === 'Yes' : false;
   const shownRelays = new Set(shown);
@@ -530,8 +529,8 @@ export function SecurityPage({
       buttons={picker}
       intro={`Pick a level (02–30) and edit each of its 4 time zones: begin/end times, days, ${
         showFloors
-          ? `relays (${relayRanges(shown)}) and floors (comma-separated, 1–64)`
-          : `and relays (${relayRanges(shown)})`
+          ? `relays${relayRanges(shown)} and floors (comma-separated, 1–64)`
+          : `and relays${relayRanges(shown)}`
       }. ${
         hol
           ? 'Holidays for Security Levels is on (Holidays page), so TZ4 is the Holiday time zone (HOL): on a holiday it overrides the other time zones of the level. '
@@ -555,6 +554,8 @@ export function SecurityPage({
           const curEnd = settings.current(end);
           const curDays = settings.current(days);
           const curRelays = settings.current(relays);
+          const relaysUnreadable = curRelays !== '' && !isSecurityRelayMask(curRelays);
+          const relaysNoteId = `${relays.key}-unreadable`;
           const active = Boolean(curBegin || curEnd);
           const pill = settingStatusPill({ edited, pending, active });
           return (
@@ -595,7 +596,14 @@ export function SecurityPage({
                   labelPrefix={tzLabel}
                   onToggle={(day, on) => settings.edit(days, setWeekday(curDays, day, on))}
                 />
-                <Inline gap={6} align="center" wrap>
+                <Inline
+                  gap={6}
+                  align="center"
+                  wrap
+                  role="group"
+                  aria-label={`${tzLabel} relays`}
+                  aria-describedby={relaysUnreadable ? relaysNoteId : undefined}
+                >
                   <Typography
                     variant="labelMedium"
                     tone="muted"
@@ -604,17 +612,21 @@ export function SecurityPage({
                   >
                     Relays
                   </Typography>
-                  {shown.map((relay) => (
-                    <MobileFilterChip
-                      key={relay}
-                      label={relayLabel(relayLabels, relay)}
-                      selected={curRelays[relay] === '1'}
-                      showCheck
-                      onClick={() =>
-                        settings.edit(relays, setBit(curRelays, relay, curRelays[relay] !== '1'))
-                      }
-                    />
-                  ))}
+                  {shown.map((relay) => {
+                    const selected = !relaysUnreadable && curRelays[relay] === '1';
+                    return (
+                      <MobileFilterChip
+                        key={relay}
+                        label={relayLabel(relayLabels, relay)}
+                        selected={selected}
+                        showCheck
+                        onClick={() =>
+                          settings.edit(relays, setSecurityRelay(curRelays, relay, !selected))
+                        }
+                      />
+                    );
+                  })}
+                  {relaysUnreadable && <UnreadableValueNote id={relaysNoteId} value={curRelays} />}
                   {(showFloors || floors.key in settings.edits) && (
                     <TextField
                       variant="filled"

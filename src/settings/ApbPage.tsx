@@ -1,10 +1,15 @@
-import type { ReactNode } from 'react';
+import { useId, type ReactNode } from 'react';
 import { Switch } from 'material/react';
 import { Choice } from '../panes/fields.tsx';
 import type { GatePrefs, GateSettingRow } from '../types.ts';
 import { useGateCapabilities, type GateApi } from '../api.ts';
 import { relayLabel } from '../format.ts';
-import { clearScopedRelaySetting, collectPageDormancyNotes } from '../lib/dormancy-draft.ts';
+import {
+  clearScopedRelaySetting,
+  collectPageDormancyNotes,
+  MAX_APB_RELAYS,
+  parseApbRelays,
+} from '../lib/dormancy-draft.ts';
 import { setWeekday } from '../lib/prefs-forms.ts';
 import { HelpTip } from '../HelpTip.tsx';
 import { usePhone } from '../phone.ts';
@@ -28,11 +33,11 @@ import {
   rowState,
   TimeBox,
   TogglePill,
+  UnreadableValueNote,
   WeekdayRow,
 } from './GroupPage.tsx';
 import { useGateSettings, type GateSettings } from './useGateSettings.ts';
 
-const MAX_RELAYS = 10;
 /** Values Clear resets shown, active APB fields back to unset. */
 const CLEAR: Record<string, string> = {
   apbMode: 'Off',
@@ -151,6 +156,7 @@ interface RelayPicksProps {
 
 /**
  * In/Out relays: checkboxes for the shown relays; hidden relays already set are kept. At most 10 in total.
+ * An unreadable stored list shows as text with nothing selected, and picking a relay replaces it.
  *
  * @param props - Component props.
  * @param props.settings - Settings map or configuration.
@@ -160,14 +166,23 @@ interface RelayPicksProps {
  * @returns Rendered React element.
  */
 function RelayPicks({ settings, setting, name, shown }: RelayPicksProps) {
-  const on = new Set(settings.current(setting).split(',').filter(Boolean).map(Number));
+  const cur = settings.current(setting);
+  const unreadable = cur.startsWith('? (');
+  const noteId = useId();
+  const on = new Set(parseApbRelays(cur));
   const set = (relay: number, picked: boolean) => {
     on.delete(relay);
     if (picked) on.add(relay);
     settings.edit(setting, [...on].sort((a, b) => a - b).join(','));
   };
   return (
-    <Inline gap={6} wrap>
+    <Inline
+      gap={6}
+      wrap
+      role="group"
+      aria-label={setting.name}
+      aria-describedby={unreadable ? noteId : undefined}
+    >
       {shown.map((relay) => {
         const active = on.has(relay);
         const label = name(relay);
@@ -177,11 +192,12 @@ function RelayPicks({ settings, setting, name, shown }: RelayPicksProps) {
             label={label}
             ariaLabel={`Relay ${label}`}
             active={active}
-            disabled={!active && on.size >= MAX_RELAYS}
+            disabled={!active && on.size >= MAX_APB_RELAYS}
             onToggle={(checked) => set(relay, checked)}
           />
         );
       })}
+      {unreadable && <UnreadableValueNote id={noteId} value={cur} />}
     </Inline>
   );
 }
@@ -208,7 +224,9 @@ function Resync({ settings, all, list, apbOn }: ResyncProps) {
   const enabled = settings.current(all) === 'Yes';
   const cur = settings.current(list);
   const showList = shouldShowApbResyncList(apbOn, cur, list.key in settings.edits);
-  const slots = (cur || ',,,,').split(',');
+  const unreadable = cur.startsWith('? (');
+  const slots = unreadable ? [] : cur.split(',');
+  const noteId = useId();
   return (
     <Stack gap={10}>
       <Inline gap={8} align="center" justify="space-between">
@@ -230,7 +248,13 @@ function Resync({ settings, all, list, apbOn }: ResyncProps) {
           <Typography variant="labelMedium" tone="muted" style={{ fontWeight: 500 }}>
             Re-Sync List (up to 5 device IDs)
           </Typography>
-          <Inline gap={8} wrap>
+          <Inline
+            gap={8}
+            wrap
+            role="group"
+            aria-label="Re-Sync List"
+            aria-describedby={unreadable ? noteId : undefined}
+          >
             {Array.from({ length: 5 }, (_, i) => (
               <NativeField
                 key={i}
@@ -251,6 +275,7 @@ function Resync({ settings, all, list, apbOn }: ResyncProps) {
               />
             ))}
           </Inline>
+          {unreadable && <UnreadableValueNote id={noteId} value={cur} />}
         </Stack>
       )}
     </Stack>
@@ -272,23 +297,22 @@ function allDefined(fields: (GateSettingRow | undefined)[]): fields is GateSetti
 interface ApbPageProps {
   gapi: GateApi;
   relayLabels: Record<string, string | undefined>;
-  relays: number[];
   prefs?: GatePrefs;
 }
 
 /**
  * Anti-Pass Back (names.bin block 20): mode, In/Out relays, facility counter, one-time re-sync and the scheduled
- * Re-Sync All. shown: relays 0-2 plus the Tracker relays.
+ * Re-Sync All.
  *
  * @param props - Component props.
  * @param props.gapi - Gate-scoped API fetch helper.
  * @param props.relayLabels - Relay labels.
- * @param props.relays - Relays.
  * @param [props.prefs] - Gate preferences (used for Tracker relay availability).
  * @returns Rendered React element.
  */
-export function ApbPage({ gapi, relayLabels, relays: shown, prefs }: ApbPageProps) {
+export function ApbPage({ gapi, relayLabels, prefs }: ApbPageProps) {
   const settings = useGateSettings(gapi);
+  const shown = settings.openableRelays;
   const capabilities = useGateCapabilities();
   const phone = usePhone();
   const pageDisabled = usePageDisabled();

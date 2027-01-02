@@ -20,7 +20,6 @@ import type {
   ConnType,
   GateCapabilities,
   GatePrefs,
-  GateTracker,
   Relay,
   RelayTimer,
   SystemFamily,
@@ -30,7 +29,8 @@ import { useBackLayer } from '../back.ts';
 import { DroppedEditsNotice } from './settings-primitives.tsx';
 import { detectWebSurface, startWebTrace } from '../firebase.ts';
 import { useConfirm } from '../Confirm.tsx';
-import { trackerOf, trackerRelays, trackerToggleBody } from '../format.ts';
+import { trackerOf, trackerToggleBody } from '../format.ts';
+import { commandRelaysOf, withCommandRelays } from '../lib/dormancy-draft.ts';
 import {
   isClientConnType,
   isSeries1812,
@@ -727,14 +727,13 @@ interface RelaysPageProps extends Common {
 }
 
 /**
- * Builds the relay rows and labels for the settings editor. Series 30/4E uses `trackerRelays`
- * so locked Tracker command relays (1 & 2) remain visible as read-only rows/cards instead of
- * falling through into `FieldGrid`; live relay controls keep `openableRelays`.
+ * Builds the relay rows and labels for the settings editor from the settings reply's `openableRelays`. Series 30/4E
+ * adds relays 1 & 2 so locked Tracker command relays remain visible as read-only rows/cards instead of falling
+ * through into `FieldGrid`; live relay controls keep the session's `openableRelays`.
  */
 export function buildRelaySettingsRelays(
   caps: GateCapabilities,
-  tracker: GateTracker,
-  openableRelays: number[] | undefined,
+  openableRelays: number[],
   relayLabels: GatePrefs['relayLabels'],
 ): {
   relays: number[];
@@ -742,18 +741,19 @@ export function buildRelaySettingsRelays(
   lockedRelays: Record<number, string>;
 } {
   const relays =
-    caps.systemFamily === 'series1812' ? (openableRelays ?? []) : trackerRelays(tracker, caps);
+    caps.systemFamily === 'series1812'
+      ? openableRelays
+      : withCommandRelays(openableRelays).filter((relay) => relay < caps.maxRelays);
   const labels = Object.fromEntries(
     relays.map((i) => [i, (relayLabels && relayLabels[String(i)]) || `Relay ${i}`]),
   );
-  const lockedRelays: Record<number, string> = !caps.supportsTracker
-    ? {}
-    : Object.fromEntries(
-        TRACKERS.filter((option) => tracker[option.key]).map((option) => [
-          option.relay,
-          TRACKER_NOTE(option.range, caps.supportsRelay0),
-        ]),
-      );
+  const commandRelays = commandRelaysOf(openableRelays, caps);
+  const lockedRelays: Record<number, string> = Object.fromEntries(
+    TRACKERS.filter((option) => commandRelays.includes(option.relay)).map((option) => [
+      option.relay,
+      TRACKER_NOTE(option.range, caps.supportsRelay0),
+    ]),
+  );
   return { relays, labels, lockedRelays };
 }
 
@@ -793,9 +793,9 @@ export function RelaysPage({
       (prefs.relayLabels && prefs.relayLabels[String(i)]) || `Relay ${i}`,
     ]),
   );
-  const editorRelays = buildRelaySettingsRelays(caps, tracker, openableRelays, prefs.relayLabels);
+  const settings = useGateSettings(common.gapi);
+  const editorRelays = buildRelaySettingsRelays(caps, settings.openableRelays, prefs.relayLabels);
   const { lockedRelays } = editorRelays;
-  const settings = useGateSettings(common.gapi, Object.keys(lockedRelays).map(Number));
   return (
     <Stack gap={24}>
       <Typography variant="headlineSmall" as="h1" style={{ fontWeight: 700, margin: 0 }}>
@@ -806,7 +806,11 @@ export function RelaysPage({
           gapi={common.gapi}
           labels={liveLabels}
           relays={liveRelayList}
-          commandRelays={Object.keys(lockedRelays).map(Number)}
+          commandRelays={
+            caps.supportsTracker
+              ? TRACKERS.filter((option) => tracker[option.key]).map((option) => option.relay)
+              : []
+          }
           maxRelays={capabilities.maxRelays}
           systemFamily={effectiveFamily}
           manualRelayRefreshOnly={Boolean(caps.manualRelayRefreshOnly)}
@@ -890,18 +894,16 @@ export function RelaysPage({
 export function RelaySettingsPage({
   prefs,
   capabilities,
-  openableRelays,
   dkCloudEnabled,
   ...common
-}: RelaysPageProps) {
+}: Omit<RelaysPageProps, 'openableRelays'>) {
   const phone = usePhone();
   const caps = capabilities;
   const effectiveFamily = caps.systemFamily;
   const is1812 = effectiveFamily === 'series1812';
-  const tracker = trackerOf(prefs);
-  const editorRelays = buildRelaySettingsRelays(caps, tracker, openableRelays, prefs.relayLabels);
+  const settings = useGateSettings(common.gapi);
+  const editorRelays = buildRelaySettingsRelays(caps, settings.openableRelays, prefs.relayLabels);
   const { lockedRelays } = editorRelays;
-  const settings = useGateSettings(common.gapi, Object.keys(lockedRelays).map(Number));
   return (
     <Stack gap={phone ? 10 : 24}>
       <Typography
@@ -916,7 +918,7 @@ export function RelaySettingsPage({
       >
         Relays
       </Typography>
-      {caps.supportsTracker && tracker.enabled && (
+      {caps.supportsTracker && trackerOf(prefs).enabled && (
         <TrackerRelays
           prefs={prefs}
           settings={settings}

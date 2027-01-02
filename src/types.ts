@@ -544,6 +544,8 @@ export interface SettingsReply {
   saved: string;
   cache: { conflicts: ConflictView[]; files: { name: string; changedBlocks?: number[] }[] };
   fields: GateSettingRow[];
+  /** Relays (0-18) the gate can open at this revision; Tracker command relays and missing relays are left out. */
+  openableRelays: number[];
   boardInfo?: BoardInfo | null;
   notes?: DormantNote[];
 }

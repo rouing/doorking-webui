@@ -224,6 +224,8 @@ test('resolveJobRecovery maps each recovery action and hides Overwrite from non-
   assert.ok(repair);
   assert.equal(repair.showPortalLink, true);
   assert.equal(repair.showOverwrite, false);
+  // Some of these refusals are fixed in this app, so only the server's message may name the place.
+  assert.doesNotMatch(repair.instruction, /in DK Cloud/);
 
   const pull = resolveJobRecovery({ state: 'failed', recovery: 'check_pull' }, false);
   assert.ok(pull);

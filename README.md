@@ -44,7 +44,8 @@
 
 ## Requirements
 
-- **Node.js `>= 26`** and a same-origin [`doorking-api`](https://github.com/rouing/doorking-api) server.
+- **Node.js `>= 26`** and a same-origin [`doorking-api`](https://github.com/rouing/doorking-api) at [`e22f9ee`](https://github.com/rouing/doorking-api/commit/e22f9ee31a3d7b96422cfaa04aed9df31a59f252) or later. Older APIs omit `openableRelays`, so Hold Open, Security Levels, Anti-Pass Back, and Relay/Elevator show no relays.
+- Update the API first. If you roll it back below that commit, roll the web UI back too.
 - **Optional:** Desktop Chrome/Edge/Opera (HTTPS or `localhost`) for Web Serial and Web Bluetooth (`p4-wifi6`/`p4-nano`).
 
 ## Quick Start

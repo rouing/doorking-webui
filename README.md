@@ -38,7 +38,7 @@
 - **Resident Portal:** Buzz Me In with live cooldown and SSE status, masked keypad codes with reroll, welcome PDFs, clips, and change requests.
 - **Admin Console:** Directory `<DataTable>`, E.164 phone parsing, duplicate checks (`00000`–`65405`), CSV import/export, virtualized logs, camera-to-relay mapping, and 24-hour insights.
 - **Local RS-232 (Web Serial):** `WebSerialModal.tsx` handles `local_serial` pulls (`FULLHTTP.BIN`, `rcv_out.bin`), `diffHash`-bound sends with `sendBlockers`, and live relays in Chromium browsers.
-- **DK Cloud Web:** Opt-in edit-send path for Series 30 SOAP gates using existing DKS credentials; pulls and relays stay on SOAP (`CLOUD_APB_LABELS_UNVERIFIED` guard). Send and Overwrite dialogs unlock automatically when a valid DK Cloud wait expires, while other blockers stay enforced.
+- **DK Cloud Web:** Opt-in full `Send All Data` path for Series 30 SOAP gates using existing DKS credentials; pulls and relays stay on SOAP, and unsupported edits return `sendBlockers` before transfer. Send and Overwrite dialogs unlock automatically when a valid DK Cloud wait expires, while other blockers stay enforced.
 - **Serial Bridge:** Manage `p4-eth`, `p4-wifi6`, and `p4-nano` bridges with LAN handoff, USB-C Web Serial, PoE claim, Web Bluetooth, QR labels, and `/approve` device-code flow.
 - **Safe saves & zero telemetry:** Settings use `expectedRevision` (`409 SETTINGS_CHANGED`); SSE drives `JobDock`. Firebase stays unloaded unless `VITE_FIREBASE_*` is set.
 

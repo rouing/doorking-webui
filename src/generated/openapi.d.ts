@@ -4304,8 +4304,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Register a public PKCE-only MCP OAuth client (RFC 7591)
-         * @description Alias of `POST /oauth/register`. Registers a public PKCE-only MCP OAuth client (`token_endpoint_auth_method: "none"`).
+         * Register a public MCP OAuth client (RFC 7591)
+         * @description Alias of `POST /oauth/register`. Registers a public MCP OAuth client (`token_endpoint_auth_method: "none"`) supporting PKCE `authorization_code`, RFC 8628 `device_code`, or both.
          */
         post: operations["postRegister"];
         delete?: never;
@@ -4324,8 +4324,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Register a public PKCE-only MCP OAuth client (RFC 7591)
-         * @description Registers a public PKCE-only MCP OAuth client (`token_endpoint_auth_method: "none"`).
+         * Register a public MCP OAuth client (RFC 7591)
+         * @description Registers a public MCP OAuth client (`token_endpoint_auth_method: "none"`) supporting PKCE `authorization_code`, RFC 8628 `device_code`, or both.
          */
         post: operations["postOauthRegister"];
         delete?: never;
@@ -4374,6 +4374,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/oauth/device_authorization": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start RFC 8628 device authorization flow
+         * @description Public CORS-enabled endpoint that issues a short-lived `device_code` and human-typeable `user_code` (`XXXX-XXXX`) for a client registered with `urn:ietf:params:oauth:grant-type:device_code`. Optional RFC 8707 `resource` must contain no `#` fragment and must match `{origin}/mcp`.
+         */
+        post: operations["postOauthDeviceAuthorization"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/oauth/device": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Render RFC 8628 device user-code entry page
+         * @description Renders a self-contained CSP-nonced HTML form for entering a device `user_code`. Sets or reuses the HttpOnly `dk_mcp_consent` cookie and optionally pre-fills `user_code`, but never auto-submits or creates a consent record on `GET`.
+         */
+        get: operations["getOauthDevice"];
+        put?: never;
+        /**
+         * Verify RFC 8628 user code and start consent
+         * @description Validates exact `Origin === requestOrigin`, the HttpOnly `dk_mcp_consent` cookie, CSRF token, and normalized `user_code`. On match with an unexpired pending device code for this origin, creates a device-linked consent record and redirects to `/oauth/consent/{id}`.
+         */
+        post: operations["postOauthDevice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/oauth/consent/{id}": {
         parameters: {
             query?: never;
@@ -4405,7 +4449,7 @@ export interface paths {
         put?: never;
         /**
          * Approve or deny an MCP OAuth consent request
-         * @description Validates the `Origin` header, bound cookie session, browser cookie, CSRF token, elevated-approval confirmation proof (`STEP_UP_REQUIRED` for passkey or password step-up on ordinary gates, `STRONG_AUTH_REQUIRED` for passkey or MFA SSO step-up on `requireStrongAdmin` gates), and selected scopes/relays intersected against the caller's permissions. Redirects to the registered redirect URI with `code` and `state` on approval, or `error=access_denied` on denial.
+         * @description Validates exact `Origin === requestOrigin`, bound cookie session, browser cookie, CSRF token, elevated-approval confirmation proof (`STEP_UP_REQUIRED` for passkey or password step-up on ordinary gates, `STRONG_AUTH_REQUIRED` for passkey or MFA SSO step-up on `requireStrongAdmin` gates), and selected scopes/relays intersected against the caller's permissions. For authorization-code consents, redirects to the registered redirect URI with `code` and `state` (or `error=access_denied`). For device-authorization consents, updates the device code status and returns an HTML completion page (`200`).
          */
         post: operations["postOauthApprove"];
         delete?: never;
@@ -4424,8 +4468,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Exchange authorization code or refresh token for MCP access tokens
-         * @description Alias of `POST /oauth/token`. Supports `authorization_code` (mandatory PKCE S256; replay revokes the grant) and `refresh_token` (rotating refresh tokens) with optional RFC 8707 `resource` binding.
+         * Exchange authorization code, device code, or refresh token for MCP access tokens
+         * @description Alias of `POST /oauth/token`. Supports `authorization_code` (mandatory PKCE S256; replay revokes the grant), `refresh_token` (rotating refresh tokens), and `urn:ietf:params:oauth:grant-type:device_code` (RFC 8628 polling; replay revokes the grant) with optional RFC 8707 `resource` binding.
          */
         post: operations["postToken"];
         delete?: never;
@@ -4444,8 +4488,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Exchange authorization code or refresh token for MCP access tokens
-         * @description Supports `authorization_code` (mandatory PKCE S256; replay revokes the grant) and `refresh_token` (rotating refresh tokens) with optional RFC 8707 `resource` binding.
+         * Exchange authorization code, device code, or refresh token for MCP access tokens
+         * @description Supports `authorization_code` (mandatory PKCE S256; replay revokes the grant), `refresh_token` (rotating refresh tokens), and `urn:ietf:params:oauth:grant-type:device_code` (RFC 8628 polling; replay revokes the grant) with optional RFC 8707 `resource` binding.
          */
         post: operations["postOauthToken"];
         delete?: never;
@@ -6813,36 +6857,38 @@ export interface components {
             /** Format: uri */
             authorization_endpoint: string;
             /** Format: uri */
+            device_authorization_endpoint: string;
+            /** Format: uri */
             token_endpoint: string;
             /** Format: uri */
             registration_endpoint: string;
             /** Format: uri */
             revocation_endpoint: string;
             response_types_supported: "code"[];
-            grant_types_supported: ("authorization_code" | "refresh_token")[];
+            grant_types_supported: ("authorization_code" | "refresh_token" | "urn:ietf:params:oauth:grant-type:device_code")[];
             code_challenge_methods_supported: "S256"[];
             token_endpoint_auth_methods_supported: "none"[];
             revocation_endpoint_auth_methods_supported: "none"[];
             scopes_supported: ("doorking:read" | "doorking:portal" | "doorking:stage" | "doorking:physical")[];
         };
-        OAuthClientRegistrationRequest: {
-            redirect_uris: string[];
+        OAuthClientRegistrationRequest: ({
+            redirect_uris?: string[];
             client_name?: string;
             /** @enum {string} */
             token_endpoint_auth_method?: "none";
-            grant_types?: ("authorization_code" | "refresh_token")[];
+            grant_types?: ("authorization_code" | "refresh_token" | "urn:ietf:params:oauth:grant-type:device_code")[];
             response_types?: "code"[];
             scope?: string;
         } & {
             [key: string]: unknown;
-        };
+        }) & unknown;
         OAuthClientRegistrationResponse: {
             client_id: string;
             client_name: string;
             redirect_uris: string[];
             /** @enum {string} */
             token_endpoint_auth_method: "none";
-            grant_types: ("authorization_code" | "refresh_token")[];
+            grant_types: ("authorization_code" | "refresh_token" | "urn:ietf:params:oauth:grant-type:device_code")[];
             response_types: "code"[];
             scope?: string;
             client_id_issued_at: number;
@@ -6857,18 +6903,39 @@ export interface components {
             /** @enum {string} */
             allowActivity?: "1";
         };
+        OAuthDeviceAuthorizationRequest: {
+            client_id: string;
+            scope?: string;
+            /** Format: uri */
+            resource?: string;
+        };
+        OAuthDeviceAuthorizationResponse: {
+            device_code: string;
+            user_code: string;
+            /** Format: uri */
+            verification_uri: string;
+            /** Format: uri */
+            verification_uri_complete: string;
+            expires_in: number;
+            interval: number;
+        };
+        OAuthDeviceVerifyRequest: {
+            user_code: string;
+            csrf: string;
+        };
         OAuthTokenRequest: {
             /** @enum {string} */
-            grant_type: "authorization_code" | "refresh_token";
+            grant_type: "authorization_code" | "refresh_token" | "urn:ietf:params:oauth:grant-type:device_code";
             client_id: string;
             code?: string;
             /** Format: uri */
             redirect_uri?: string;
             code_verifier?: string;
+            device_code?: string;
             refresh_token?: string;
             /** Format: uri */
             resource?: string;
-        } & (unknown & unknown);
+        } & (unknown & unknown & unknown);
         OAuthTokenResponse: {
             access_token: string;
             /** @enum {string} */
@@ -7232,6 +7299,8 @@ export interface components {
         oauthCodeChallengeMethod: "S256";
         oauthScope: string;
         oauthResource: string;
+        /** @description Optional user code to pre-fill in the form (never auto-submitted). */
+        oauthUserCode: string;
         oauthConsentId: string;
         oauthSameSiteHop: "1";
     };
@@ -12313,6 +12382,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     deleteSessionGate: {
@@ -17848,6 +17918,187 @@ export interface operations {
             };
         };
     };
+    postOauthDeviceAuthorization: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-www-form-urlencoded": components["schemas"]["OAuthDeviceAuthorizationRequest"];
+            };
+        };
+        responses: {
+            /** @description Issued device code, user code, verification URIs, expiration, and polling interval. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OAuthDeviceAuthorizationResponse"];
+                };
+            };
+            /** @description OAuth error (`invalid_request`, `invalid_client`, `invalid_scope`, `invalid_target`, or `unauthorized_client`). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OAuthError"];
+                };
+            };
+            /** @description Request body exceeds the 16 KiB form limit. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Content-Type must be `application/x-www-form-urlencoded`. */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Too many device authorization attempts (`temporarily_unavailable`). */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OAuthError"];
+                };
+            };
+            /** @description Temporary server error (`server_error`). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OAuthError"];
+                };
+            };
+        };
+    };
+    getOauthDevice: {
+        parameters: {
+            query?: {
+                /** @description Optional user code to pre-fill in the form (never auto-submitted). */
+                user_code?: components["parameters"]["oauthUserCode"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description HTML device code entry page. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/html": string;
+                };
+            };
+            /** @description Forbidden host or duplicate query parameters. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/html": string;
+                };
+            };
+            /** @description Authorization header rejected (HTML) or delegated token refused (JSON). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/html": string;
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    postOauthDevice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-www-form-urlencoded": components["schemas"]["OAuthDeviceVerifyRequest"];
+            };
+        };
+        responses: {
+            /** @description Redirect to `/oauth/consent/{id}` to sign in and review permissions. */
+            302: {
+                headers: {
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid/expired user code or missing browser cookie (HTML), or duplicate form parameter (JSON). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/html": string;
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing/mismatched `Origin`, Authorization header present, or invalid CSRF token. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/html": string;
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Request body exceeds the 16 KiB form limit. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Content-Type must be `application/x-www-form-urlencoded`. */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Too many verification attempts. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/html": string;
+                };
+            };
+        };
+    };
     getOauthConsentById: {
         parameters: {
             query?: {
@@ -17904,6 +18155,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description HTML completion page for an approved or denied device authorization request. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/html": string;
+                };
+            };
             /** @description Redirect to the registered client redirect URI with `code`/`state` or `error=access_denied`. */
             302: {
                 headers: {
@@ -17983,7 +18243,7 @@ export interface operations {
                     "application/json": components["schemas"]["OAuthTokenResponse"];
                 };
             };
-            /** @description OAuth error (`invalid_request`, `invalid_grant`, `invalid_target`, or `unsupported_grant_type`). */
+            /** @description OAuth error (`invalid_request`, `invalid_grant`, `invalid_target`, `authorization_pending`, `slow_down`, `access_denied`, `expired_token`, or `unsupported_grant_type`). */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -18052,7 +18312,7 @@ export interface operations {
                     "application/json": components["schemas"]["OAuthTokenResponse"];
                 };
             };
-            /** @description OAuth error (`invalid_request`, `invalid_grant`, `invalid_target`, or `unsupported_grant_type`). */
+            /** @description OAuth error (`invalid_request`, `invalid_grant`, `invalid_target`, `authorization_pending`, `slow_down`, `access_denied`, `expired_token`, or `unsupported_grant_type`). */
             400: {
                 headers: {
                     [name: string]: unknown;
